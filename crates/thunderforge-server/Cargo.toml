@@ -241,3 +241,8 @@ path = "../../packs/systems/roll_for_shoes/server"
 [dev-dependencies.opentelemetry_sdk]
 version = "0.33.0"
 features = ["testing"]
+
+# Paused time, so the background loop's test is deterministic.
+[dev-dependencies.tokio]
+version = "1.53.1"
+features = ["full", "test-util"]

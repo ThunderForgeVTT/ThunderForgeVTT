@@ -538,19 +538,22 @@ const TICK_SECONDS: u64 = 300;
 /// style — a `spawn_*_task` in the library, called from the binary, owning its
 /// own schedule and staying off every hot path.
 pub fn spawn_standing_task(state: AppState) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(TICK_SECONDS));
-        loop {
-            interval.tick().await;
-            match run_due_standing_work(&state).await {
-                Ok(report) if report != SweepReport::default() => {
-                    eprintln!("[Standing] sweep: {report:?}");
+    crate::background::spawn_periodic(
+        "standing",
+        std::time::Duration::from_secs(TICK_SECONDS),
+        move || {
+            let state = state.clone();
+            async move {
+                match run_due_standing_work(&state).await {
+                    Ok(report) if report != SweepReport::default() => {
+                        eprintln!("[Standing] sweep: {report:?}");
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("[Standing] ⚠️  {e}"),
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("[Standing] ⚠️  {e}"),
             }
-        }
-    });
+        },
+    );
 }
 
 /// FR-031: the person appeals. One appeal per window, in their own words.

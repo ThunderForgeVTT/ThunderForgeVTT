@@ -54,17 +54,18 @@ pub async fn touch_last_seen(pool: DbPool, player_id: Uuid, world_id: Uuid) -> R
 /// This prevents players_online from growing unbounded if clients crash
 /// without sending disconnect messages.
 pub fn spawn_session_cleanup_task(pool: DbPool) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(60)); // Run every minute
-
-        loop {
-            interval.tick().await;
-
-            if let Err(e) = cleanup_idle_sessions(pool.clone()).await {
-                eprintln!("⚠️  Session cleanup error: {}", e);
+    crate::background::spawn_periodic(
+        "session_cleanup",
+        std::time::Duration::from_secs(60),
+        move || {
+            let pool = pool.clone();
+            async move {
+                if let Err(e) = cleanup_idle_sessions(pool).await {
+                    eprintln!("⚠️  Session cleanup error: {}", e);
+                }
             }
-        }
-    });
+        },
+    );
 }
 
 /// Clean up idle sessions

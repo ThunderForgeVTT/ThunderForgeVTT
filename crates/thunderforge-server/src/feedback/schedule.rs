@@ -195,13 +195,14 @@ pub async fn purge(state: &AppState, submission_id: Uuid) -> Result<(), String> 
 /// library, called from the binary, owning its own schedule and staying off
 /// every hot path.
 pub fn spawn_feedback_delivery_task(state: AppState) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(TICK_SECONDS));
-        loop {
-            interval.tick().await;
-            tick(&state).await;
-        }
-    });
+    crate::background::spawn_periodic(
+        "feedback",
+        std::time::Duration::from_secs(TICK_SECONDS),
+        move || {
+            let state = state.clone();
+            async move { tick(&state).await }
+        },
+    );
 }
 
 /// One pass. Separate from the loop so a test can run exactly one.

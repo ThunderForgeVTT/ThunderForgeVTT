@@ -111,27 +111,29 @@ pub fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, 
 /// scheduler would be a new deployment component for a loop the process can
 /// hold itself.
 pub fn spawn_lore_sync_task(state: crate::AppState) {
-    tokio::spawn(async move {
-        let mut interval = tokio::time::interval(std::time::Duration::from_secs(TICK_SECONDS));
-        loop {
-            interval.tick().await;
-
-            // A tick that cannot read the database is not an error worth
-            // shouting about every thirty seconds — the rest of the server is
-            // already failing loudly if the pool is gone.
-            let Ok(mut conn) = state.db_pool.get() else {
-                continue;
-            };
-            let now = Utc::now().naive_utc();
-            match due_now(&mut conn, now) {
-                Ok(due) if !due.is_empty() => {
-                    eprintln!("[LoreSync] {} connection(s) due", due.len());
+    crate::background::spawn_periodic(
+        "lore_sync",
+        std::time::Duration::from_secs(TICK_SECONDS),
+        move || {
+            let state = state.clone();
+            async move {
+                // A tick that cannot read the database is not an error worth
+                // shouting about every thirty seconds — the rest of the server
+                // is already failing loudly if the pool is gone.
+                let Ok(mut conn) = state.db_pool.get() else {
+                    return;
+                };
+                let now = Utc::now().naive_utc();
+                match due_now(&mut conn, now) {
+                    Ok(due) if !due.is_empty() => {
+                        eprintln!("[LoreSync] {} connection(s) due", due.len());
+                    }
+                    Ok(_) => {}
+                    Err(e) => eprintln!("[LoreSync] ⚠️  could not select connections: {e}"),
                 }
-                Ok(_) => {}
-                Err(e) => eprintln!("[LoreSync] ⚠️  could not select connections: {e}"),
             }
-        }
-    });
+        },
+    );
 }
 
 #[cfg(test)]
