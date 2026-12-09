@@ -352,3 +352,127 @@ async fn a_scene_on_a_base_map_carries_its_credit_and_others_do_not() {
     let blank = created(&create(&instance, Some(Value::Null)).await).0;
     assert_eq!(read_credits(&instance, blank).await, vec![Value::Null]);
 }
+
+// ── createScene's baseMapId ────────────────────────────────────────────────
+//
+// Any scene, not only the Starting Scene, can start from a shipped map: the
+// Scenes page's "new scene" offers the same picker `createWorld` does.
+
+const CREATE_SCENE: &str = r#"
+    mutation CreateScene($input: GraphQLCreateSceneInput!) {
+        createScene(input: $input) { sceneId width height }
+    }
+"#;
+
+/// A world on a blank Starting Scene, to add scenes to.
+async fn blank_world(instance: &Instance) -> Uuid {
+    let response = create(instance, Some(Value::Null)).await;
+    no_errors(&response);
+    created(&response).0
+}
+
+async fn create_scene(
+    instance: &Instance,
+    world_id: Uuid,
+    base_map_id: Option<Value>,
+) -> async_graphql::Response {
+    let mut input = json!({ "worldId": world_id, "name": "The Next Room" });
+    if let Some(id) = base_map_id {
+        input["baseMapId"] = id;
+    }
+    instance
+        .schema
+        .execute(
+            Request::new(CREATE_SCENE)
+                .variables(Variables::from_json(json!({ "input": input })))
+                .data(as_user(instance.gm)),
+        )
+        .await
+}
+
+fn new_scene_id(response: &async_graphql::Response) -> Uuid {
+    let data = response.data.clone().into_json().expect("json");
+    let id = data["createScene"]["sceneId"].as_str();
+    Uuid::parse_str(id.unwrap_or_else(|| panic!("no sceneId: {:?}", response.errors)))
+        .expect("uuid")
+}
+
+fn scenes_in(instance: &Instance, world_id: Uuid) -> i64 {
+    let mut conn = instance.state.db_pool.get().expect("conn");
+    scenes::table
+        .filter(scenes::world_id.eq(world_id))
+        .count()
+        .get_result(&mut conn)
+        .expect("count")
+}
+
+/// A scene started from a map has its picture, size, walls, doors and
+/// lights, and the scene the mutation returns is already the map's size.
+#[tokio::test]
+async fn a_new_scene_can_start_from_a_base_map() {
+    let instance = instance(true);
+    let world_id = blank_world(&instance).await;
+
+    let response = create_scene(&instance, world_id, Some(json!(MAP))).await;
+    no_errors(&response);
+    let scene_id = new_scene_id(&response);
+    let data = response.data.clone().into_json().expect("json");
+    assert_eq!(data["createScene"]["width"], json!(SIZE));
+    assert_eq!(data["createScene"]["height"], json!(SIZE));
+
+    let scene = scene(&instance, world_id, scene_id);
+    assert_eq!(scene.base_map_id.as_deref(), Some(MAP));
+    assert_eq!((scene.walls, scene.doors, scene.lights), (1, 1, 1));
+    assert_eq!(scene.imported_events, 1);
+}
+
+/// Left out, a new scene is blank, as it always was.
+#[tokio::test]
+async fn a_new_scene_without_a_base_map_is_blank() {
+    let instance = instance(true);
+    let world_id = blank_world(&instance).await;
+
+    let response = create_scene(&instance, world_id, None).await;
+    no_errors(&response);
+    let scene = scene(&instance, world_id, new_scene_id(&response));
+    assert_eq!(scene.base_map_id, None);
+    assert_eq!((scene.walls, scene.doors, scene.lights), (0, 0, 0));
+}
+
+/// A map this instance does not have is refused before the scene exists.
+#[tokio::test]
+async fn a_new_scene_on_an_unknown_map_is_refused_and_not_made() {
+    let instance = instance(true);
+    let world_id = blank_world(&instance).await;
+    let before = scenes_in(&instance, world_id);
+
+    let response = create_scene(&instance, world_id, Some(json!("../etc/passwd"))).await;
+    assert_eq!(response.errors.len(), 1, "{:?}", response.errors);
+    assert_eq!(response.errors[0].message, super::apply::UNKNOWN_MAP);
+    assert_eq!(scenes_in(&instance, world_id), before);
+}
+
+/// A map that cannot go on leaves the scene, blank, with `SCENE_MAP_FAILED`
+/// beside it — never a failed create a client would retry into a duplicate.
+#[tokio::test]
+async fn a_new_scene_whose_map_fails_stays_and_says_so() {
+    let instance = instance(false);
+    let world_id = blank_world(&instance).await;
+
+    let response = create_scene(&instance, world_id, Some(json!(MAP))).await;
+    let scene_id = new_scene_id(&response);
+    assert_eq!(response.errors.len(), 1, "{:?}", response.errors);
+    let code = response.errors[0]
+        .extensions
+        .as_ref()
+        .and_then(|extensions| extensions.get("code"))
+        .cloned();
+    assert_eq!(
+        code,
+        Some(async_graphql::Value::from(super::apply::SCENE_MAP_FAILED))
+    );
+
+    let scene = scene(&instance, world_id, scene_id);
+    assert_eq!(scene.base_map_id, None);
+    assert_eq!(scene.walls + scene.doors + scene.lights, 0);
+}

@@ -35,7 +35,7 @@ export function baseMapsEnv() {
   };
 }
 
-export async function ensureBaseMaps() {
+export async function ensureBaseMaps({ prefix = "e2e" } = {}) {
   const listing = join(BASE_MAPS_DIR, "maps.json");
   const notice = join(BASE_MAPS_DIR, "NOTICE.txt");
   if (
@@ -47,7 +47,7 @@ export async function ensureBaseMaps() {
   }
   await runCommand(
     "cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps target/base-maps",
-    { name: "base maps", prefix: "e2e" },
+    { name: "base maps", prefix },
   );
 }
 

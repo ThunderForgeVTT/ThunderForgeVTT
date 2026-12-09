@@ -46,6 +46,23 @@ pub fn choose(maps: &BaseMaps, requested: &MaybeUndefined<ID>) -> Result<Option<
     }
 }
 
+/// The non-fatal error `createScene` adds when the scene was made but its
+/// map was not.
+pub const SCENE_MAP_FAILED: &str = "SCENE_MAP_FAILED";
+pub const SCENE_MAP_FAILED_MESSAGE: &str =
+    "Your scene is ready, but its map could not be added. You can import it from the scene.";
+
+/// The map `createScene` starts from: none, or one this instance has.
+pub fn choose_for_scene(maps: &BaseMaps, requested: Option<&ID>) -> Result<Option<String>, String> {
+    match requested {
+        None => Ok(None),
+        Some(id) => maps
+            .get(id.as_str().trim())
+            .map(|map| Some(map.id.clone()))
+            .ok_or_else(|| UNKNOWN_MAP.to_string()),
+    }
+}
+
 /// Puts the map on the scene. The world and scene already exist.
 pub async fn apply(
     state: &AppState,

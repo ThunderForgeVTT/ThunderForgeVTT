@@ -25,6 +25,7 @@ import {
   terminateChildren,
   waitForProcess,
 } from "./shared.mjs";
+import { BASE_MAPS_DIR, ensureBaseMaps } from "./e2e/base-maps.mjs";
 
 let shuttingDown = false;
 
@@ -122,6 +123,16 @@ function readTunnelEnv() {
     // already, and if it does not the quick-tunnel path says so out loud.
   }
   return found;
+}
+
+/** Whether the repo-root `.env` sets `key` on a line of its own (not commented). */
+function envFileNames(key) {
+  try {
+    const text = readFileSync(path.join(ROOT_DIR, ".env"), "utf8");
+    return text.split("\n").some((line) => new RegExp(`^\\s*${key}\\s*=`).test(line));
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -319,6 +330,15 @@ async function run() {
   // unoptimised PDF reader, and the difference is megabytes a person waits for.
   await ensurePdfBuild({ force: args.force });
   await buildSheetReaders({ force: args.force });
+  // Spec 088's base maps, so a world made in dev opens on a shipped map and
+  // the Scenes page can start a scene from one, as the image does. Built only
+  // when the example maps or their importer changed. A directory named by
+  // the shell or by `.env` wins: dotenvy never overrides a variable already
+  // set, so the default is only exported when neither names one.
+  await ensureBaseMaps({ prefix: "dev" });
+  if (!process.env.THUNDERFORGE_BASE_MAPS_DIR && !envFileNames("THUNDERFORGE_BASE_MAPS_DIR")) {
+    process.env.THUNDERFORGE_BASE_MAPS_DIR = BASE_MAPS_DIR;
+  }
 
   // Started in dependency order, each gated on the next being ready — the
   // database is already waited for by the Makefile's `services-up`.

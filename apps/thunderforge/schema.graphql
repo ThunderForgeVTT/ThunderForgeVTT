@@ -3652,6 +3652,12 @@ input GraphQLCreateSceneInput {
 	width: Int
 	height: Int
 	metadata: JSON
+	"""
+	A shipped base map to start the scene from (the same maps
+	`createWorld` offers). Left out or `null`: a blank scene. An id this
+	instance does not have is refused before the scene is created.
+	"""
+	baseMapId: ID
 }
 
 input GraphQLCreateSceneLevelInput {

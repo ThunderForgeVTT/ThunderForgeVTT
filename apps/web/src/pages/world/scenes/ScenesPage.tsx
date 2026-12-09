@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
-import { createScene, getScenes } from "@/api/scenes";
+import { listBaseMaps, type BaseMap } from "@/api/baseMaps";
+import { createSceneReporting, getScenes } from "@/api/scenes";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button/Button";
 import { Input } from "@/components/ui/input";
 import { FullMapCredit } from "@/components/world/MapCredit";
+import { BaseMapPicker } from "@/pages/world/BaseMapPicker";
 import type { SceneRecord } from "@/types/scene";
 
 export interface ScenesPageProps {
@@ -28,6 +30,28 @@ export function ScenesPage({ worldId, isGm }: ScenesPageProps) {
   const [newName, setNewName] = useState("");
   const [isCreating, setIsCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  // The shipped maps a new scene can start from (spec 088's base maps).
+  // Blank stays the default: choosing a map is a deliberate act here, unlike
+  // a new world, which opens on one.
+  const [baseMaps, setBaseMaps] = useState<BaseMap[]>([]);
+  const [newMapId, setNewMapId] = useState<string | null>(null);
+  const [mapFailed, setMapFailed] = useState(false);
+
+  useEffect(() => {
+    if (!isGm) return;
+    let live = true;
+    listBaseMaps()
+      .then((choices) => {
+        if (live) setBaseMaps(choices.maps);
+      })
+      // No list, no picker: the form makes a blank scene, as it always has.
+      .catch(() => {
+        if (live) setBaseMaps([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [isGm]);
 
   // Reset during render rather than at the top of the effect below: this
   // is state derived from the arguments, and doing it in the effect commits
@@ -64,9 +88,16 @@ export function ScenesPage({ worldId, isGm }: ScenesPageProps) {
     }
     setIsCreating(true);
     setCreateError(null);
+    setMapFailed(false);
     try {
-      await createScene({ worldId, name });
+      const created = await createSceneReporting({
+        worldId,
+        name,
+        ...(newMapId ? { baseMapId: newMapId } : {}),
+      });
+      setMapFailed(created.mapFailed);
       setNewName("");
+      setNewMapId(null);
       setRefreshTick((current) => current + 1);
     } catch (err) {
       setCreateError(
@@ -201,9 +232,39 @@ export function ScenesPage({ worldId, isGm }: ScenesPageProps) {
           >
             New scene
           </Button>
+          {baseMaps.length > 0 ? (
+            <details
+              className="sm:col-span-2"
+              data-testid="new-scene-map-details"
+            >
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                {newMapId
+                  ? `Starting from ${baseMaps.find((map) => map.id === newMapId)?.name ?? newMapId}`
+                  : "Start from a map (optional)"}
+              </summary>
+              <div className="pt-3">
+                <BaseMapPicker
+                  maps={baseMaps}
+                  value={newMapId}
+                  onChange={setNewMapId}
+                  legend="Start from a map"
+                />
+              </div>
+            </details>
+          ) : null}
           {createError ? (
             <p className="text-sm text-destructive sm:col-span-2">
               {createError}
+            </p>
+          ) : null}
+          {mapFailed ? (
+            <p
+              className="text-sm text-muted-foreground sm:col-span-2"
+              role="status"
+              data-testid="new-scene-map-failed"
+            >
+              Your scene is ready, but its map could not be added. You can
+              import it from the scene.
             </p>
           ) : null}
         </div>

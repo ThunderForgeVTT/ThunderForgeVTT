@@ -36,6 +36,10 @@ pub struct GraphQLCreateSceneInput {
     pub width: Option<i32>,
     pub height: Option<i32>,
     pub metadata: Option<Json<serde_json::Value>>,
+    /// A shipped base map to start the scene from (the same maps
+    /// `createWorld` offers). Left out or `null`: a blank scene. An id this
+    /// instance does not have is refused before the scene is created.
+    pub base_map_id: Option<async_graphql::ID>,
 }
 
 /// Input for updating scene properties

@@ -202,6 +202,47 @@ pub async fn launch_scene_impl(
     Ok(GraphQLWorld::from(updated_world))
 }
 
+/// Puts a base map on a scene `createScene` just made, and returns the scene
+/// as the map left it. A failed apply is not a failed create: the scene
+/// stays, blank, and a coded error beside the data says why, so a client
+/// never retries into a second scene.
+async fn apply_scene_base_map(
+    ctx: &Context<'_>,
+    state: &AppState,
+    user_id: uuid::Uuid,
+    scene: crate::models::Scene,
+    base_map_id: &str,
+) -> GraphQLResult<GraphQLScene> {
+    let (world_id, scene_id) = (scene.world_id, scene.scene_id);
+    if let Err(error) =
+        crate::base_maps::apply::apply(state, user_id, world_id, scene_id, base_map_id).await
+    {
+        tracing::warn!(%world_id, %scene_id, %base_map_id, %error, "a new scene's base map could not be applied");
+        use async_graphql::ErrorExtensions;
+        ctx.add_error(
+            Error::new(crate::base_maps::apply::SCENE_MAP_FAILED_MESSAGE)
+                .extend_with(|_, e| e.set("code", crate::base_maps::apply::SCENE_MAP_FAILED))
+                .into_server_error(ctx.item.pos),
+        );
+        return Ok(GraphQLScene::from(scene));
+    }
+
+    let pool = state.db_pool.clone();
+    let reloaded = tokio::task::spawn_blocking(move || {
+        use crate::schema::scenes;
+        use diesel::prelude::*;
+        let mut conn = pool.get().map_err(|_| diesel::result::Error::NotFound)?;
+        scenes::table
+            .filter(scenes::scene_id.eq(scene_id))
+            .select(crate::models::Scene::as_select())
+            .first(&mut conn)
+    })
+    .await
+    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("Failed to read the new scene"))?;
+    Ok(GraphQLScene::from(reloaded))
+}
+
 #[derive(Default)]
 pub struct SceneMutation;
 
@@ -230,6 +271,12 @@ impl SceneMutation {
         {
             return Err(Error::new("Forbidden"));
         }
+
+        // Chosen before anything is written, so an unknown map creates
+        // nothing — the same rule `createWorld` keeps.
+        let base_map =
+            crate::base_maps::apply::choose_for_scene(&state.base_maps, input.base_map_id.as_ref())
+                .map_err(Error::new)?;
 
         let mut conn = state
             .db_pool
@@ -321,7 +368,10 @@ impl SceneMutation {
         .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to create scene"))?;
 
-        Ok(GraphQLScene::from(inserted_scene))
+        let Some(base_map_id) = base_map else {
+            return Ok(GraphQLScene::from(inserted_scene));
+        };
+        apply_scene_base_map(ctx, state, user_id, inserted_scene, &base_map_id).await
     }
 
     async fn update_scene(

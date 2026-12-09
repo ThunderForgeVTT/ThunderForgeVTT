@@ -1,4 +1,4 @@
-import { postGraphQL } from "@/api/graphqlClient";
+import { postGraphQL, postGraphQLTolerating } from "@/api/graphqlClient";
 import type { SceneRecord } from "@/types/scene";
 
 const SCENE_FIELDS = `
@@ -126,19 +126,35 @@ export type CreateSceneInput = {
   gridType?: string;
   width?: number;
   height?: number;
+  /** A shipped base map to start from (`listBaseMaps`); left out, blank. */
+  baseMapId?: string | null;
 };
 
 type CreateSceneMutation = {
   createScene: SceneRecord;
 };
 
+/** The scene was made, but the base map asked for could not be put on it. */
+export const SCENE_MAP_FAILED = "SCENE_MAP_FAILED";
+
+export interface CreatedScene {
+  scene: SceneRecord;
+  /**
+   * The scene exists, blank, because its base map could not be applied. The
+   * page says so; nothing about the scene itself went wrong, so it is not
+   * an error a caller should retry into a second scene.
+   */
+  mapFailed: boolean;
+}
+
 /**
  * Create a new scene in a world (scene owner = the caller, enforced
- * server-side). Used by the SceneSwitcher's "New scene" flow — the
- * primary way a GM gets a second map to switch to.
+ * server-side), optionally starting from a shipped base map.
  */
-export function createScene(input: CreateSceneInput): Promise<SceneRecord> {
-  return postGraphQL<CreateSceneMutation>(
+export async function createSceneReporting(
+  input: CreateSceneInput,
+): Promise<CreatedScene> {
+  const { data, notices } = await postGraphQLTolerating<CreateSceneMutation>(
     `
       mutation CreateScene($input: GraphQLCreateSceneInput!) {
         createScene(input: $input) {
@@ -147,7 +163,20 @@ export function createScene(input: CreateSceneInput): Promise<SceneRecord> {
       }
     `,
     { input },
-  ).then((data) => data.createScene);
+    [SCENE_MAP_FAILED],
+  );
+  return {
+    scene: data.createScene,
+    mapFailed: notices.includes(SCENE_MAP_FAILED),
+  };
+}
+
+/**
+ * The scene alone. Used by the SceneSwitcher's "New scene" flow — the
+ * primary way a GM gets a second map to switch to.
+ */
+export function createScene(input: CreateSceneInput): Promise<SceneRecord> {
+  return createSceneReporting(input).then(({ scene }) => scene);
 }
 
 export type UpdateSceneInput = {

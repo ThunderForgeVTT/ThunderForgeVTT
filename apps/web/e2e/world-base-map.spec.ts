@@ -279,3 +279,71 @@ test.describe("A new world opens on one of our maps, credited", () => {
     await expect(line).toHaveAttribute("data-open", "true");
   });
 });
+
+test.describe("Any new scene can start from one of our maps", () => {
+  test("the Scenes page makes a scene on a shipped map, sized and credited", async ({
+    page,
+  }) => {
+    await register(page, freshCredentials("e2ebasescene"));
+    const made = await graphql<{ data?: { createWorld?: { id: string } } }>(
+      page,
+      CREATE_WORLD,
+      { input: { name: `Scene Map World ${uniqueSuffix()}`, baseMapId: null } },
+    );
+    const worldId = made.data?.createWorld?.id;
+    expect(worldId, JSON.stringify(made)).toBeTruthy();
+
+    await page.goto(`/world/${worldId}/scenes`);
+    await page.getByTestId("new-scene-name-input").fill("The Tavern");
+    // Optional, and closed until asked for: a blank scene is still one click.
+    const details = page.getByTestId("new-scene-map-details");
+    await expect(details).toBeVisible({ timeout: 15_000 });
+    await details.locator("summary").click();
+    await expect(
+      details.getByTestId("base-map-option-none").getByRole("radio"),
+    ).toBeChecked();
+    await details.getByTestId("base-map-option-tavern-sample").click();
+    await expect(details.locator("summary")).toContainText("Starting from");
+    await page.getByTestId("add-scene-button").click();
+
+    // The form clears only once `createScene` has answered, and the map is
+    // on the scene by then: the mutation applies it before it returns. Read
+    // the scene after that, not as soon as its row exists.
+    await expect(page.getByTestId("new-scene-name-input")).toHaveValue("", {
+      timeout: 30_000,
+    });
+    await expect(page.getByTestId("new-scene-map-failed")).toHaveCount(0);
+    const result = await graphql<{ data?: { scenes?: Scene[] } }>(
+      page,
+      SCENES,
+      { worldId },
+    );
+    const tavern = result.data?.scenes?.find((s) => s.name === "The Tavern");
+    expect(tavern, JSON.stringify(result)).toBeTruthy();
+
+    expect(tavern!.backgroundUrl, "the map is the scene's background").toEqual(
+      expect.any(String),
+    );
+    expect(tavern!.backgroundCredit).toMatchObject({
+      author: "MBRound18",
+      licence: "CC BY-SA 4.0",
+      ...CREDIT,
+    });
+    const listed = await graphql<{
+      data?: { baseMaps?: { id: string; width: number; height: number }[] };
+    }>(page, BASE_MAPS, {});
+    const map = listed.data?.baseMaps?.find((m) => m.id === "tavern-sample");
+    expect(map, JSON.stringify(listed)).toBeTruthy();
+    expect({ width: tavern!.width, height: tavern!.height }).toEqual({
+      width: map!.width,
+      height: map!.height,
+    });
+
+    // Credited in the list, beside its name.
+    await expect(
+      page
+        .getByTestId(`scene-row-${tavern!.sceneId}`)
+        .getByTestId("map-credit"),
+    ).toContainText("MBRound18");
+  });
+});

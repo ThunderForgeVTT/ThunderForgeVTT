@@ -17,8 +17,11 @@ export function BaseMapPicker({
   maps,
   value,
   onChange,
+  legend = "Starting map",
 }: {
   maps: BaseMap[];
+  /** What the group is called: a new world's Starting Scene, or a new scene. */
+  legend?: string;
   /** The chosen map's id, or `null` for **None**. */
   value: string | null;
   onChange: (id: string | null) => void;
@@ -26,7 +29,7 @@ export function BaseMapPicker({
   const credit = maps[0]?.credit;
   return (
     <fieldset className="grid gap-3" data-testid="base-map-picker">
-      <legend className="mb-2 text-sm font-medium">Starting map</legend>
+      <legend className="mb-2 text-sm font-medium">{legend}</legend>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {maps.map((map) => (
           <Card
