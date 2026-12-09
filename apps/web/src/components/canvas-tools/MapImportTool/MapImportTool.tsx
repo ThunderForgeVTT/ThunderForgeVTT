@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { Button } from "@/components/ui/button/Button";
 import { Panel } from "@/components/ui/panel/Panel";
 import { Loader } from "@/components/ui/loader/Loader";
-import { withCsrf } from "@/api/auth";
+import { withCsrf } from "@/api/http";
 import { Checkbox } from "@/components/ui/checkbox";
 import { recordMapImported } from "@/telemetry/firstSession";
 

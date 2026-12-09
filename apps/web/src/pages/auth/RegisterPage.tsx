@@ -1,7 +1,8 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { getSetupStatus, startOAuthLogin } from "@/api/auth";
+import { startOAuthLogin } from "@/api/auth";
+import { getSetupStatus } from "@/api/setup";
 import { SEO } from "@/components/seo/SEO";
 import { Button } from "@/components/ui/button/Button";
 import { Card } from "@/components/ui/card/Card";

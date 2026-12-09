@@ -2,11 +2,9 @@ export {
   basicLogin,
   basicSignUp,
   getCurrentSession,
-  getSetupStatus,
   login,
   logout,
   refresh,
   register,
-  setupBasic,
-  startSetupOAuth,
 } from "@/api/auth";
+export { getSetupStatus, setupBasic, startSetupOAuth } from "@/api/setup";

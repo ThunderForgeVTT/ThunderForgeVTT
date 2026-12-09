@@ -1,5 +1,5 @@
 import { retry, type Backoff } from "@thunderforge/retry";
-import { withCsrf } from "@/api/auth";
+import { withCsrf } from "@/api/http";
 import { withLastEvent } from "@/api/lastEvent";
 import { traceRequest } from "@/api/requestTracing";
 import { reportPlayPausedIn } from "@/api/playPauseSignal";

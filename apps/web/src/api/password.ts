@@ -1,4 +1,4 @@
-import { withCsrf } from "@/api/auth";
+import { withCsrf } from "@/api/http";
 
 const API_BASE = "/api";
 

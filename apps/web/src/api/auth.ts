@@ -1,36 +1,20 @@
+import {
+  normalizeAuthResponse,
+  type AuthResponsePayload,
+} from "@/api/authResponse";
+import { API_BASE, readJson, withCsrf } from "@/api/http";
 import type {
   AuthSessionResponse,
-  AuthUser,
   LoginPayload,
   OAuthActionResponse,
   RegisterPayload,
-  SetupStatus,
-  UserDataDeleteResponse,
 } from "@/types/auth";
 
-const API_BASE = "/api";
-
-export interface SetupProvider {
-  provider_key: string;
-  display_name: string;
-}
-
-interface AuthResponsePayload {
-  status?: string;
-  message?: string;
-  login_two_factor_challenge_id?: string | null;
-  requires_email_verification?: boolean;
-  session?: {
-    authenticated: boolean;
-    session_expires_at: string;
-    user: AuthUser;
-    account_disabled?: boolean;
-  } | null;
-}
-
-interface SetupOAuthStartResponse {
-  authorization_url: string;
-}
+/**
+ * Signing in and staying signed in: password, OAuth, two-factor and the
+ * session itself. Transport helpers live in `http.ts`, first-run setup in
+ * `setup.ts`, and a person's data export and deletion in `userData.ts`.
+ */
 
 interface OAuthResponsePayload {
   status?: string;
@@ -49,66 +33,6 @@ function encodeCredentials(
   id = "",
 ): string {
   return btoa([id, username, password].join(SEPARATOR));
-}
-
-function readCookie(name: string): string | null {
-  if (typeof document === "undefined") {
-    return null;
-  }
-
-  const prefix = `${name}=`;
-  return (
-    document.cookie
-      .split(";")
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(prefix))
-      ?.slice(prefix.length) ?? null
-  );
-}
-
-export function withCsrf(headers: HeadersInit = {}): HeadersInit {
-  const csrfToken = readCookie("csrf_token");
-  if (!csrfToken) {
-    return headers;
-  }
-
-  return {
-    ...headers,
-    "x-csrf-token": csrfToken,
-  };
-}
-
-async function readJson<T>(response: Response): Promise<T | null> {
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.includes("application/json")) {
-    return null;
-  }
-
-  return (await response.json()) as T;
-}
-
-function normalizeAuthResponse(
-  payload: AuthResponsePayload | null,
-): AuthSessionResponse {
-  return {
-    status: payload?.status ?? "unknown",
-    message: payload?.message ?? "Request completed",
-    loginTwoFactorChallengeId: payload?.login_two_factor_challenge_id ?? null,
-    requiresEmailVerification: payload?.requires_email_verification ?? false,
-    session: payload?.session
-      ? {
-          authenticated: payload.session.authenticated,
-          sessionExpiresAt: payload.session.session_expires_at,
-          accountDisabled: payload.session.account_disabled ?? false,
-          user: {
-            ...payload.session.user,
-            role:
-              payload.session.user.role ??
-              (payload.session.user.is_admin ? "admin" : "user"),
-          },
-        }
-      : null,
-  };
 }
 
 function normalizeOAuthResponse(
@@ -162,30 +86,6 @@ async function expectOAuthResponse(
   }
 
   return payload;
-}
-
-async function expectDeleteResponse(
-  response: Response,
-): Promise<UserDataDeleteResponse> {
-  const payload = await readJson<UserDataDeleteResponse>(response);
-
-  if (!response.ok || !payload) {
-    throw new Error(payload?.message || "Delete request failed");
-  }
-
-  return payload;
-}
-
-export async function getSetupStatus(): Promise<SetupStatus> {
-  const response = await fetch(`${API_BASE}/authentication/setup/status`, {
-    credentials: "same-origin",
-  });
-
-  if (!response.ok) {
-    throw new Error("Failed to load setup status");
-  }
-
-  return response.json() as Promise<SetupStatus>;
 }
 
 export function login(payload: LoginPayload): Promise<AuthSessionResponse> {
@@ -338,34 +238,6 @@ export function verifyTwoFactor(
   }).then(expectOAuthResponse);
 }
 
-export async function exportUserData(
-  format: "json" | "zip" = "json",
-): Promise<Blob> {
-  const response = await fetch(
-    `${API_BASE}/user/data/export?format=${format}`,
-    {
-      credentials: "same-origin",
-    },
-  );
-
-  if (!response.ok) {
-    const payload = await readJson<{ message?: string }>(response);
-    throw new Error(payload?.message || "Export request failed");
-  }
-
-  return response.blob();
-}
-
-export function deleteUserData(): Promise<UserDataDeleteResponse> {
-  return fetch(`${API_BASE}/user/data`, {
-    method: "DELETE",
-    credentials: "same-origin",
-    headers: withCsrf({
-      "Content-Type": "application/json",
-    }),
-  }).then(expectDeleteResponse);
-}
-
 export function basicLogin(
   username: string,
   password: string,
@@ -385,85 +257,4 @@ export function basicSignUp(
   password: string,
 ): Promise<string> {
   return basicLogin(username, password);
-}
-
-export async function setupBasic(
-  adminCode: string,
-  username: string,
-  email: string,
-  password: string,
-  /** Spec 039 FR-041: the operator statement version the person acknowledged. */
-  operatorVersionId: string,
-): Promise<string> {
-  const response = await fetch(`${API_BASE}/authentication/setup/basic`, {
-    method: "POST",
-    credentials: "same-origin",
-    headers: withCsrf({
-      "Content-Type": "application/json",
-    }),
-    body: JSON.stringify({
-      admin_code: adminCode,
-      username,
-      email,
-      password,
-      operator_acknowledgement: { terms_version_id: operatorVersionId },
-    }),
-  });
-
-  const payload = normalizeAuthResponse(
-    await readJson<AuthResponsePayload>(response),
-  );
-  if (!response.ok) {
-    throw new Error(payload.message);
-  }
-
-  return payload.message;
-}
-
-export async function startSetupOAuth(
-  providerKey: string,
-  adminCode: string,
-  /**
-   * Spec 039 FR-041: the operator statement version acknowledged. Carried
-   * through the provider round trip on the server and recorded at the
-   * callback, so the OAuth path cannot make an administrator the local path
-   * would refuse.
-   */
-  operatorVersionId: string,
-  username?: string,
-): Promise<void> {
-  const redirectUri = `${window.location.origin}${API_BASE}/authentication/setup/oauth/${providerKey}/callback`;
-  const returnTo = `${window.location.origin}/setup/callback?oauth=success`;
-
-  const response = await fetch(
-    `${API_BASE}/authentication/setup/oauth/${providerKey}/start`,
-    {
-      method: "POST",
-      credentials: "same-origin",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        admin_code: adminCode,
-        redirect_uri: redirectUri,
-        username: username?.trim() ? username.trim() : undefined,
-        return_to: returnTo,
-        operator_acknowledgement: { terms_version_id: operatorVersionId },
-      }),
-    },
-  );
-
-  if (!response.ok) {
-    const payload = normalizeAuthResponse(
-      await readJson<AuthResponsePayload>(response),
-    );
-    throw new Error(payload.message);
-  }
-
-  const payload = await readJson<SetupOAuthStartResponse>(response);
-  if (!payload) {
-    throw new Error("OAuth start response was not valid JSON");
-  }
-
-  window.location.assign(payload.authorization_url);
 }

@@ -28,7 +28,7 @@
  * afterwards: the server applies the whole payload in one transaction, so a
  * request that never arrived complete was never applied at all.
  */
-import { withCsrf } from "@/api/auth";
+import { withCsrf } from "@/api/http";
 import { postGraphQL } from "@/api/graphqlClient";
 import type { ContentEntry } from "@/engine/sdk/ContentEntry";
 

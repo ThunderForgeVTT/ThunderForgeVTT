@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { deleteUserData, exportUserData } from "@/api/auth";
+import { deleteUserData, exportUserData } from "@/api/userData";
 import { SEO } from "@/components/seo/SEO";
 import { Button } from "@/components/ui/button/Button";
 import { Card } from "@/components/ui/card/Card";

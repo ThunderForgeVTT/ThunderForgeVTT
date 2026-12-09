@@ -1,4 +1,4 @@
-import { withCsrf } from "@/api/auth";
+import { withCsrf } from "@/api/http";
 import { postGraphQL } from "@/api/graphqlClient";
 import type { SetupStatus } from "@/types/auth";
 
