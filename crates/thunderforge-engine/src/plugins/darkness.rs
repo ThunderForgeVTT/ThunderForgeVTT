@@ -58,7 +58,7 @@ use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dPlugin};
 
 use super::darkness_probe;
 use crate::TokenIdentity;
-use crate::resources::{CanvasLayer, LightSet, SceneAmbient, WallSet};
+use crate::resources::{AmbientShade, CanvasLayer, LightSet, SceneAmbient, WallSet};
 #[cfg(test)]
 use crate::systems::lighting::effective_light_position;
 use crate::systems::lighting::live_light_position;
@@ -125,6 +125,9 @@ pub struct DarknessUniform {
     pub lights: [Vec4; MAX_LIGHTS],
     /// rgb = colour, a = intensity.
     pub light_colors: [Vec4; MAX_LIGHTS],
+    /// x = how much the light flickers (0 steady), y = its phase, so two
+    /// torches never waver in step.
+    pub light_flicker: [Vec4; MAX_LIGHTS],
 }
 
 impl Default for DarknessUniform {
@@ -135,6 +138,7 @@ impl Default for DarknessUniform {
             sight: Vec4::ZERO,
             lights: [Vec4::ZERO; MAX_LIGHTS],
             light_colors: [Vec4::ZERO; MAX_LIGHTS],
+            light_flicker: [Vec4::ZERO; MAX_LIGHTS],
         }
     }
 }
@@ -249,9 +253,19 @@ impl Plugin for DarknessPlugin {
             // was always `None` — the command reported success and changed
             // nothing, and the whole lighting layer saw permanent daylight.
             .init_resource::<SceneAmbient>()
+            .init_resource::<AmbientShade>()
             .init_resource::<ShadowMap>()
             .init_resource::<ShadowStats>()
-            .add_systems(Update, sync_darkness);
+            .init_resource::<super::time_of_day::TimeOfDay>()
+            .add_systems(
+                Update,
+                (
+                    super::time_of_day::tick_time_of_day,
+                    sync_darkness,
+                    super::time_of_day::fade_night_background,
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -267,6 +281,19 @@ fn darkness_strength(level: Illumination) -> f32 {
         Illumination::Dim => 0.35,
         Illumination::Dark => 0.92,
     }
+}
+
+/// How dark the map is drawn (spec 099 FR-006): an explicit shade, then the
+/// clock, then the ambient level.
+pub(crate) fn drawn_darkness(
+    shade: Option<&AmbientShade>,
+    clock: Option<f32>,
+    level: Illumination,
+) -> f32 {
+    shade
+        .and_then(|shade| shade.0)
+        .or(clock)
+        .unwrap_or_else(|| darkness_strength(level))
 }
 
 /// A light, where it actually is: a light carried by a token is where the
@@ -386,6 +413,15 @@ fn pack_row(distances: &[f32], reach: f32) -> Vec<u8> {
     texels
 }
 
+/// Where in its waver a light starts, from its id: the same light always
+/// flickers the same way, and neighbours differ.
+fn phase_of(id: &str) -> f32 {
+    let hash = id.bytes().fold(2_166_136_261u32, |h, b| {
+        (h ^ u32::from(b)).wrapping_mul(16_777_619)
+    });
+    (hash % 1000) as f32 / 1000.0 * std::f32::consts::TAU
+}
+
 /// A row for a light that casts no shadows: it reaches its full radius in
 /// every direction.
 fn unshadowed_row() -> Vec<u8> {
@@ -429,6 +465,9 @@ fn new_shadow_image() -> Image {
 fn sync_darkness(
     mut commands: Commands,
     ambient: Option<Res<SceneAmbient>>,
+    shade: Option<Res<AmbientShade>>,
+    time_of_day: Option<Res<super::time_of_day::TimeOfDay>>,
+    time: Res<Time>,
     light_set: Res<LightSet>,
     wall_set: Res<WallSet>,
     mut meshes: ResMut<Assets<Mesh>>,
@@ -437,7 +476,11 @@ fn sync_darkness(
     mut shadows: ResMut<ShadowMap>,
     mut stats: ResMut<ShadowStats>,
     eyes: Option<Res<Eyes>>,
-    tokens: Query<(&Transform, &TokenIdentity)>,
+    tokens: Query<(
+        &Transform,
+        &TokenIdentity,
+        Option<&crate::systems::token_glide::TokenGlide>,
+    )>,
     cameras: Query<(&Projection, &GlobalTransform), With<Camera2d>>,
     mut existing: Query<
         (Entity, &MeshMaterial2d<DarknessMaterial>, &mut Transform),
@@ -448,11 +491,24 @@ fn sync_darkness(
         thunderforge_canvas_core::vision::AmbientLight::daylight,
         |a| a.0,
     );
-    let strength = darkness_strength(ambient.level);
+    // Spec 099 FR-006: an explicit shade, then the clock, then the level.
+    let clock = time_of_day.as_ref().and_then(|t| t.shade());
+    let strength = drawn_darkness(shade.as_deref(), clock, ambient.level);
+    // Spec 099 US3: how much a night light burns now.
+    let night = super::time_of_day::TimeOfDay::night_factor(strength);
+    let by_night = |id: &str| {
+        time_of_day
+            .as_ref()
+            .is_some_and(|t| t.night_lights.contains(id))
+    };
 
     let positions: HashMap<String, Vec2> = tokens
         .iter()
-        .map(|(transform, identity)| (identity.0.clone(), transform.translation.truncate()))
+        // Where the token is drawn, so a carried torch glides with it.
+        .map(|(transform, identity, glide)| {
+            let drawn = transform.translation.truncate() + glide.map_or(Vec2::ZERO, |g| g.offset());
+            (identity.0.clone(), drawn)
+        })
         .collect();
     // Where the viewer stands, if this client looks through a token (spec
     // 076). A token named but not in the scene is nobody's eyes.
@@ -481,6 +537,8 @@ fn sync_darkness(
     let placed: Vec<Placed> = light_set
         .lights()
         .iter()
+        // A night light is out by day: it costs no slot.
+        .filter(|light| night > 0.0 || !by_night(&light.id))
         .filter_map(|light| {
             Some(Placed {
                 light,
@@ -504,11 +562,15 @@ fn sync_darkness(
 
     let mut uniform = DarknessUniform {
         ambient: {
-            let tint = ambient.color.unwrap_or(Rgb {
-                r: 0.02,
-                g: 0.03,
-                b: 0.08,
-            });
+            // The clock owns the shadow's colour: amber at dusk, blue by night.
+            let tint = match clock {
+                Some(_) => thunderforge_canvas_core::daylight::tint_at(strength),
+                None => ambient.color.unwrap_or(Rgb {
+                    r: 0.02,
+                    g: 0.03,
+                    b: 0.08,
+                }),
+            };
             Vec4::new(tint.r, tint.g, tint.b, strength)
         },
         ..Default::default()
@@ -525,7 +587,14 @@ fn sync_darkness(
             .as_deref()
             .and_then(Rgb::parse_hex)
             .unwrap_or(Rgb::WHITE);
-        uniform.light_colors[index] = Vec4::new(color.r, color.g, color.b, light.intensity);
+        let intensity = match by_night(&light.id) {
+            true => light.intensity * night,
+            false => light.intensity,
+        };
+        uniform.light_colors[index] = Vec4::new(color.r, color.g, color.b, intensity);
+        if light.flicker > 0.0 {
+            uniform.light_flicker[index] = Vec4::new(light.flicker, phase_of(&light.id), 0.0, 0.0);
+        }
 
         // The fingerprint is taken afresh only when it can have changed: the
         // walls did, or the light moved to where other walls are.
@@ -569,6 +638,11 @@ fn sync_darkness(
         }
     }
     uniform.params.x = in_view.len() as f32;
+    // The clock only while a flame in view needs it: a changed uniform is a
+    // rebuilt bind group, so a steady scene keeps writing nothing.
+    if in_view.iter().any(|p| p.light.flicker > 0.0) {
+        uniform.params.y = time.elapsed_secs_wrapped();
+    }
 
     // The viewer's own line of sight, cached like a light's row: recomputed
     // when the viewer moves, the view's reach steps, or a wall near them
@@ -779,6 +853,13 @@ mod tests {
     }
 
     #[test]
+    fn a_light_flickers_the_same_way_every_time_and_unlike_its_neighbour() {
+        assert_eq!(phase_of("torch-0"), phase_of("torch-0"));
+        assert_ne!(phase_of("torch-0"), phase_of("torch-1"));
+        assert!((0.0..std::f32::consts::TAU).contains(&phase_of("torch-0")));
+    }
+
+    #[test]
     fn a_carried_light_is_culled_by_where_its_token_is() {
         let torch = LightSource {
             id: "torch".into(),
@@ -790,6 +871,7 @@ mod tests {
             attached_token_id: Some("hero".into()),
             casts_shadows: true,
             bright_radius: None,
+            flicker: 0.0,
         };
         let positions: HashMap<String, Vec2> =
             [("hero".to_string(), Vec2::new(5000.0, 0.0))].into();

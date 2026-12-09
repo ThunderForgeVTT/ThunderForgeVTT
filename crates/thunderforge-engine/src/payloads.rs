@@ -105,6 +105,17 @@ pub(crate) struct WorldTokenPayload {
     /// almost no real token art is square.
     #[serde(default, rename = "photoUrl")]
     pub(crate) photo_url: Option<String>,
+    /// Token art as the image itself: a base64 PNG (or WebP) the host drew a
+    /// moment ago and never put at a URL — a hero built on the page, a
+    /// portrait painted in a canvas. `photoUrl` is for art that has an
+    /// address; this is for art that has none yet.
+    ///
+    /// Wins over `photoUrl` when both are sent. Decoded once, on the update
+    /// that carries it; a later positional update without it leaves the art
+    /// alone, like `photoUrl`. Bytes that do not decode keep the previous art
+    /// and log why.
+    #[serde(default, rename = "photoData")]
+    pub(crate) photo_data: Option<String>,
     /// What this token represents, deciding the colour it is drawn in when
     /// it has no art.
     ///
@@ -131,6 +142,10 @@ pub(crate) struct WorldTokenPayload {
     /// list is the one that clears them.
     #[serde(default)]
     pub(crate) conditions: Option<Vec<ConditionPayload>>,
+    /// Spec 096: the host says this token is down (greyed under a skull)
+    /// or up. Absent leaves it as it was, the way `conditions` does.
+    #[serde(default)]
+    pub(crate) defeated: Option<bool>,
     /// Who owns the token (spec 085): a player's box takes only their own.
     ///
     /// Three states, because a positional update says nothing about the
@@ -227,12 +242,18 @@ pub(crate) struct WorldLightPayload {
     /// it, which draws the light as it always was: bright to half its radius.
     #[serde(rename = "brightRadius", default)]
     pub(crate) bright_radius: Option<f32>,
+    /// How much the flame wavers, 0 to 1. Absent is a steady light.
+    #[serde(default)]
+    pub(crate) flicker: Option<f32>,
     pub(crate) intensity: f32,
     pub(crate) color: Option<String>,
     #[serde(rename = "attachedTokenId")]
     pub(crate) attached_token_id: Option<String>,
     #[serde(rename = "castsShadows")]
     pub(crate) casts_shadows: bool,
+    /// Lit by night only, with the clock (spec 099 US3).
+    #[serde(rename = "byNight", default)]
+    pub(crate) by_night: bool,
 }
 
 /// Confirmed/authoritative shape state from the server (T053), matching
@@ -375,6 +396,8 @@ pub(crate) enum ExternalCommand {
         path: Option<String>,
         width: f32,
         height: f32,
+        /// The map by night (spec 099), from `nightImagePath`.
+        night_path: Option<String>,
     },
     /// FR-010: whether the local session may author walls/shapes
     /// (`WallPlugin`/`ShapePlugin` gate all authoring input on
@@ -420,6 +443,8 @@ pub(crate) enum ExternalCommand {
         origin_x: f32,
         origin_y: f32,
         visible: bool,
+        /// The grid's ink; `None` is the default pale line.
+        color: Option<Color>,
     },
     /// Sets a token's grid behaviour: how many cells across it is, and whether
     /// it snaps. Tokens are one cell and snapping unless told otherwise.
@@ -535,6 +560,9 @@ pub(crate) enum ExternalCommand {
     SetAmbientLight {
         level: String,
         color: Option<String>,
+        /// How dark the map looks, 0 to 1, overriding the level's own (a
+        /// dusk). Absent: the level decides.
+        shade: Option<f32>,
     },
     /// Draws the lighting/vision debug overlay: light radii and vision cones.
     SetLightingOverlay {
@@ -564,10 +592,26 @@ pub(crate) enum ExternalCommand {
     SetReducedMotion {
         reduced: bool,
     },
+    /// The table's hour (spec 099): at once, or over `over_secs`. Hours past
+    /// 24 are the next day. `None` takes the clock away.
+    SetTimeOfDay {
+        hour: Option<f32>,
+        over_secs: Option<f32>,
+    },
     /// Whether to draw at all (spec 090). Off waits for the next command;
     /// see `plugins/render_pause.rs`.
     SetRendering {
         on: bool,
+    },
+    /// A line or a roll said as a token (spec 103); see `plugins/speech.rs`.
+    Say {
+        say: crate::plugins::speech::Say,
+    },
+    /// Every bubble down at once: the chat is open and being read.
+    ClearSpeech,
+    /// The CSS px of the canvas that page chrome covers.
+    SetViewInsets {
+        insets: crate::plugins::speech::ViewInsets,
     },
 }
 

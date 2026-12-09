@@ -45,7 +45,7 @@ async function walkToDoor(page: Page) {
     await page.keyboard.press("ArrowDown");
     await expect.poll(async () => (await saidLog(page)).length).toBe(n + 1);
   }
-  expect(await square(page)).toBe("-3,-1.5");
+  expect(await square(page)).toBe("2,0.5");
 }
 
 test.describe("the door on the table", () => {
@@ -67,7 +67,8 @@ test.describe("the door on the table", () => {
       await walkToDoor(page);
       // The engine draws only while its frame is on screen; sight comes from drawing.
       await roomFrame(page).scrollIntoViewIfNeeded();
-      await expect.poll(() => seen(page, HALL_POINT), { message: `${width}px` }).toBe(false);
+      // The landing shows the whole map: the shut door hides nothing.
+      await expect.poll(() => seen(page, HALL_POINT), { message: `${width}px` }).toBe(true);
       const at = await iconOnPage(page, "door-hall");
       const n = (await saidLog(page)).length;
       await page.mouse.move(at.x, at.y);

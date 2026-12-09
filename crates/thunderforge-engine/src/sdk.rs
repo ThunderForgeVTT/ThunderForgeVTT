@@ -185,10 +185,15 @@ pub(crate) fn parse_command(input: &str) -> Option<ExternalCommand> {
             };
             let width = value.get("width")?.as_f64()? as f32;
             let height = value.get("height")?.as_f64()? as f32;
+            let night_path = value
+                .get("nightImagePath")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
             Some(ExternalCommand::SetSceneBackground {
                 path,
                 width,
                 height,
+                night_path,
             })
         }
         "set_scene_grid" => Some(ExternalCommand::SetSceneGrid {
@@ -211,6 +216,11 @@ pub(crate) fn parse_command(input: &str) -> Option<ExternalCommand> {
                 .get("visible")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            color: value
+                .get("color")
+                .and_then(Value::as_str)
+                .and_then(|hex| Srgba::hex(hex).ok())
+                .map(Color::from),
         }),
         "set_token_grid" => Some(ExternalCommand::SetTokenGrid {
             token_id: value.get("tokenId")?.as_str()?.to_owned(),
@@ -312,6 +322,7 @@ pub(crate) fn parse_command(input: &str) -> Option<ExternalCommand> {
                 .get("color")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            shade: value.get("shade").and_then(Value::as_f64).map(|f| f as f32),
         }),
         "set_lighting_overlay" => Some(ExternalCommand::SetLightingOverlay {
             enabled: value.get("enabled")?.as_bool()?,
@@ -349,9 +360,52 @@ pub(crate) fn parse_command(input: &str) -> Option<ExternalCommand> {
         "set_reduced_motion" => Some(ExternalCommand::SetReducedMotion {
             reduced: value.get("reduced")?.as_bool()?,
         }),
+        "set_time_of_day" => Some(ExternalCommand::SetTimeOfDay {
+            hour: value.get("hour").and_then(Value::as_f64).map(|h| h as f32),
+            over_secs: value
+                .get("overSecs")
+                .and_then(Value::as_f64)
+                .map(|s| s as f32),
+        }),
         "set_rendering" => Some(ExternalCommand::SetRendering {
             on: value.get("on")?.as_bool()?,
         }),
+        "say" => {
+            use crate::plugins::speech::{Say, SpeechKind};
+            Some(ExternalCommand::Say {
+                say: Say {
+                    id: value.get("id")?.as_str()?.to_owned(),
+                    token_id: value.get("tokenId")?.as_str()?.to_owned(),
+                    name: value.get("name")?.as_str()?.to_owned(),
+                    text: value.get("text")?.as_str()?.to_owned(),
+                    kind: match value.get("kind").and_then(Value::as_str) {
+                        Some("roll") => SpeechKind::Roll,
+                        _ => SpeechKind::Line,
+                    },
+                    ms: value
+                        .get("ms")
+                        .and_then(Value::as_u64)
+                        .map_or(6000, |ms| ms.min(60_000) as u32),
+                },
+            })
+        }
+        "clear_speech" => Some(ExternalCommand::ClearSpeech),
+        "set_view_insets" => {
+            let edge = |key: &str| {
+                value
+                    .get(key)
+                    .and_then(Value::as_f64)
+                    .map_or(0.0, |v| (v as f32).max(0.0))
+            };
+            Some(ExternalCommand::SetViewInsets {
+                insets: crate::plugins::speech::ViewInsets {
+                    top: edge("top"),
+                    right: edge("right"),
+                    bottom: edge("bottom"),
+                    left: edge("left"),
+                },
+            })
+        }
         _ => None,
     }
 }
@@ -641,6 +695,71 @@ mod selection_command_tests {
         assert!(parse_command(r#"{"type":"set_rendering","on":"no"}"#).is_none());
     }
 
+    /// Spec 103: a line said as a token, with its kind and life; a roll is
+    /// named, anything else is a line, and a missing life is six seconds.
+    #[test]
+    fn a_say_carries_its_line_and_defaults_its_kind_and_life() {
+        use crate::plugins::speech::SpeechKind;
+        let Some(ExternalCommand::Say { say }) = parse_command(
+            r#"{"type":"say","id":"roll:1","tokenId":"t","name":"Brakka","text":"Attack 17","kind":"roll","ms":4000}"#,
+        ) else {
+            panic!("a say");
+        };
+        assert_eq!(
+            (say.kind, say.ms, say.text.as_str()),
+            (SpeechKind::Roll, 4000, "Attack 17")
+        );
+        let Some(ExternalCommand::Say { say }) = parse_command(
+            r#"{"type":"say","id":"chat:1","tokenId":"t","name":"Brakka","text":"Hi"}"#,
+        ) else {
+            panic!("a say");
+        };
+        assert_eq!((say.kind, say.ms), (SpeechKind::Line, 6000));
+        assert!(parse_command(r#"{"type":"say","id":"x","name":"n","text":"t"}"#).is_none());
+        assert!(matches!(
+            parse_command(r#"{"type":"clear_speech"}"#),
+            Some(ExternalCommand::ClearSpeech)
+        ));
+    }
+
+    /// Missing or negative edges are zero: chrome never makes the view bigger.
+    #[test]
+    fn view_insets_default_missing_and_negative_edges_to_zero() {
+        let Some(ExternalCommand::SetViewInsets { insets }) =
+            parse_command(r#"{"type":"set_view_insets","bottom":180,"left":-4}"#)
+        else {
+            panic!("insets");
+        };
+        assert_eq!(
+            (insets.top, insets.right, insets.bottom, insets.left),
+            (0.0, 0.0, 180.0, 0.0)
+        );
+    }
+
+    /// A light table names its grid's ink; a scene that does not gets the
+    /// default back, and ink that is not a colour is ignored, not refused.
+    #[test]
+    fn a_grid_takes_its_ink_only_when_named() {
+        let ink = |input: &str| match parse_command(input) {
+            Some(ExternalCommand::SetSceneGrid { color, .. }) => color,
+            _ => panic!("not a grid: {input}"),
+        };
+        assert_eq!(
+            ink(r##"{"type":"set_scene_grid","size":48,"color":"#1f2a2e33"}"##),
+            Some(Color::from(Srgba::new(
+                0x1f as f32 / 255.0,
+                0x2a as f32 / 255.0,
+                0x2e as f32 / 255.0,
+                0x33 as f32 / 255.0
+            )))
+        );
+        assert_eq!(ink(r#"{"type":"set_scene_grid","size":48}"#), None);
+        assert_eq!(
+            ink(r#"{"type":"set_scene_grid","size":48,"color":"ink"}"#),
+            None
+        );
+    }
+
     /// Spec 091: a reduced-motion fit lands at once; an old caller glides.
     #[test]
     fn a_fit_is_immediate_only_when_asked() {
@@ -707,5 +826,34 @@ mod viewer_command_tests {
             panic!("upsert_shape without a creator should parse");
         };
         assert_eq!(shape.created_by, None);
+    }
+}
+
+#[cfg(test)]
+mod ambient_command_tests {
+    use super::*;
+
+    fn shade(input: &str) -> Option<Option<f32>> {
+        match parse_command(input)? {
+            ExternalCommand::SetAmbientLight { shade, .. } => Some(shade),
+            _ => None,
+        }
+    }
+
+    /// A dusk: a bright scene drawn darker without hiding anyone.
+    #[test]
+    fn a_shade_is_read_beside_the_level() {
+        assert_eq!(
+            shade(r#"{"type":"set_ambient_light","level":"bright","shade":0.5}"#),
+            Some(Some(0.5))
+        );
+    }
+
+    #[test]
+    fn without_a_shade_the_level_decides() {
+        assert_eq!(
+            shade(r#"{"type":"set_ambient_light","level":"dark"}"#),
+            Some(None)
+        );
     }
 }

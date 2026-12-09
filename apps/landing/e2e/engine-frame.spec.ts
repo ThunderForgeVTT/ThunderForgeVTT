@@ -35,8 +35,9 @@ test.describe("before the click", () => {
     // Spec 091 FR-025: the room's art waits for its click, and the map the
     // room shares with the legend is fetched once.
     const paths = opened.requests.map((u) => new URL(u).pathname);
-    expect(paths.filter((p) => p.startsWith("/room/"))).toEqual([]);
-    expect(paths.filter((p) => p === "/maps/demo.webp").length).toBeLessThanOrEqual(1);
+    // The party's portraits belong to the first screen's table now.
+    expect(paths.filter((p) => p.startsWith("/room/chest"))).toEqual([]);
+    expect(paths.filter((p) => p === "/maps/dungeon-sample.webp").length).toBeLessThanOrEqual(1);
     expectClean(opened);
   });
 
@@ -52,6 +53,17 @@ test.describe("before the click", () => {
     await expect(frame(page)).toContainText("can't run the table here (no WebGL2)");
     await expect(frame(page).getByRole("link", { name: "Try the demo" })).toBeVisible();
     expect(opened.requests.filter(isEngineFile)).toEqual([]);
+    expectClean(opened);
+  });
+
+  test("every way into the demo opens its world's play field", async ({ page }) => {
+    // Spec 100 US1: no dashboard or staging between the landing and the board.
+    const opened = await openLanding(page);
+    const links = page.locator('a[href*="/demo/"]');
+    expect(await links.count()).toBeGreaterThan(0);
+    for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute("href")))) {
+      expect(href).toMatch(/\/demo\/world\/[^/]+\/play$/);
+    }
     expectClean(opened);
   });
 
@@ -76,6 +88,22 @@ test.describe("the engine", () => {
   test.beforeEach(({}, info) => {
     test.skip(info.project.name !== "desktop", "the engine boots at the desktop width only");
     test.setTimeout(BOOT_TIMEOUT + 120_000);
+  });
+
+  test("asked to save data, a frame takes the engine once the page's mat has loaded it", async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "connection", { get: () => ({ saveData: true }) });
+    });
+    // Under 1200px the dungeon keeps its own frame, as on a phone.
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await openLanding(page); // emulates reduce
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.reload();
+    await expect(page.locator("body.in-engine")).toBeAttached({ timeout: BOOT_TIMEOUT });
+    const room = page.locator("#room-table");
+    await room.scrollIntoViewIfNeeded();
+    await expect(room).not.toHaveClass(/engine-frame--unsupported/);
+    await expect(room).toHaveClass(/engine-frame--running/, { timeout: BOOT_TIMEOUT });
   });
 
   test("the click loads the demo's engine, with its progress in words", async ({ page }) => {
@@ -128,7 +156,9 @@ test.describe("the engine", () => {
   test("reduced motion follows the setting, before the first throw and on change", async ({ page }) => {
     const opened = await openLanding(page); // emulates reduce
     await boot(page);
+    const before = (await landed(page)).length;
     await page.getByRole("button", { name: /Attack/ }).click();
+    await expect.poll(async () => (await landed(page)).length, { timeout: 30_000 }).toBe(before + 1);
     expect((await landed(page)).at(-1)!.reducedMotion).toBe(true);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     const count = (await landed(page)).length;

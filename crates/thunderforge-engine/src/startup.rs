@@ -111,6 +111,8 @@ pub fn start(canvas_selector: &str) {
         // `AssetServer` exactly as it did before (Constitution Principle II
         // — see the module docs in `plugins/cached_assets.rs`).
         .add_plugins(CachedAssetsPlugin)
+        // Adreno phones lose Mesh2d UVs; see plugins/mesh2d_uv_fix.rs.
+        .add_plugins(plugins::mesh2d_uv_fix::Mesh2dUvFixPlugin)
         // Spec 090: `set_rendering` stops and resumes drawing.
         .add_plugins(plugins::render_pause::RenderPausePlugin)
         // Phase 4.7.F2: System Registration & Plugin Setup
@@ -156,9 +158,14 @@ pub fn start(canvas_selector: &str) {
         .add_plugins(StatusDisplayPlugin)
         // Playtest 2026-09-10 P7: names above tokens, above their bars.
         .add_plugins(plugins::nameplate::NameplatePlugin)
+        .add_plugins(plugins::speech::SpeechPlugin)
         // Spec 067 Story 4: a marker for each condition a token's character
         // is under.
         .add_plugins(plugins::condition_markers::ConditionMarkersPlugin)
+        // Spec 097: the host asks for a way round the walls.
+        .add_plugins(plugins::pathing::PathingPlugin)
+        // Spec 096: a token that is down, greyed under a skull.
+        .add_plugins(plugins::token_defeated::TokenDefeatedPlugin)
         // Native canvas authoring (specs/001-bevy-canvas-authoring): shared
         // layer-ordering resource, must be added before Wall/Lighting/Shape
         // plugins so it exists when they build (Constitution Principle II)

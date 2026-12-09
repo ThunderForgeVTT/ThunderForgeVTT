@@ -50,7 +50,25 @@ export interface SdkErrorEvent {
   command: string | null;
 }
 
+/** An immediate `fit_camera_to` took effect, in the update that draws it. */
+export interface CameraFittedEvent {
+  type: "cameraFitted";
+  centerX: number;
+  centerY: number;
+}
+
+/** Spec 099: the scene's clock, as the engine draws it (every 0.01 of dark). */
+export interface TimeOfDayEvent {
+  type: "time_of_day";
+  /** The hour, 0 to 24; null while no clock runs. */
+  hour: number | null;
+  /** The darkness drawn, 0 (day) to 1. */
+  darkness: number;
+}
+
 export type EngineEvent =
+  | CameraFittedEvent
+  | TimeOfDayEvent
   | TokenMovedEvent
   | MovementBlockedEvent
   | DoorIconPressedEvent
@@ -146,6 +164,17 @@ function sdkError(event: Fields): SdkErrorEvent | null {
 }
 
 /** One engine event string, typed; null for any other kind and anything malformed. */
+function cameraFitted(event: Fields): CameraFittedEvent | null {
+  if (!isNumber(event.centerX) || !isNumber(event.centerY)) return null;
+  return { type: "cameraFitted", centerX: event.centerX, centerY: event.centerY };
+}
+
+function timeOfDay(event: Fields): TimeOfDayEvent | null {
+  const hour = event.hour ?? null;
+  if (!(hour === null || isNumber(hour)) || !isNumber(event.darkness)) return null;
+  return { type: "time_of_day", hour, darkness: event.darkness };
+}
+
 export function parseEngineEvent(raw: string): EngineEvent | null {
   let event: unknown;
   try {
@@ -165,6 +194,10 @@ export function parseEngineEvent(raw: string): EngineEvent | null {
       return interactionTriggered(event);
     case "sdkError":
       return sdkError(event);
+    case "cameraFitted":
+      return cameraFitted(event);
+    case "time_of_day":
+      return timeOfDay(event);
     default:
       return null;
   }

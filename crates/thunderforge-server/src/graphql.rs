@@ -57,6 +57,7 @@ pub use helpers::{
 pub mod actor_conditions;
 pub mod exploration;
 pub mod queries;
+pub mod scene_time;
 pub mod world_system_settings;
 pub use queries::{
     AbilityQuery, AbilityVocabularyQuery, ActorQuery, AdminQuery, HealthcheckQuery, InventoryQuery,
@@ -236,6 +237,8 @@ pub use mutations_reroll::RerollMutation;
 // Play-view Chat + Combat. Both are built on the existing `world_events`
 // bus rather than a separate transport — see each module's doc comment.
 pub mod mutations_chat;
+// Spec 103: a line or roll said as a token.
+pub mod speaker;
 pub use mutations_chat::{ChatMutation, ChatQuery};
 pub mod mutations_combat;
 pub use mutations_combat::{CombatMutation, CombatQuery};
@@ -499,6 +502,8 @@ pub struct QueryRoot(
 pub struct MutationRoot(
     // Spec 045 US7: turning a scene's memory on, and resetting it.
     exploration::ExplorationMutation,
+    // Spec 099 US5: the Game Master sets the table's time.
+    scene_time::SceneTimeMutation,
     world_system_settings::WorldSystemSettingsMutation,
     actor_conditions::ActorConditionsMutation,
     queries::token_status::TokenDisclosureMutation,

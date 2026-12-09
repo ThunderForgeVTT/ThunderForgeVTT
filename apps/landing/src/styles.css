@@ -19,6 +19,9 @@
   --text-red: #b72f25;
   --text-green: #1d6e3b;
   --paper: #fbfbf8;
+  /* The black that stays black: a terminal and a skip link are dark by day
+     and by night, where --ink-black turns to chalk. */
+  --ink-fixed: #1f2a2e;
 
   --marker-w: 7px;
   --marker-thin: 3.5px;
@@ -52,7 +55,8 @@ html {
   scrollbar-color: var(--ink-black) var(--mat-deep);
   scroll-behavior: smooth;
   /* A focused control scrolls in with its focus ring, not flush to the edge. */
-  scroll-padding-block: 3rem;
+  /* The bottom keeps a focused stop clear of the journey card. */
+  scroll-padding-block: 3rem 9rem;
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -130,7 +134,7 @@ img {
   left: 0.5rem;
   z-index: 100;
   padding: 0.6rem 1rem;
-  background: var(--ink-black);
+  background: var(--ink-fixed);
   color: #fff;
   font-weight: 700;
   border-radius: 4px;
@@ -404,6 +408,94 @@ img {
   min-height: calc(var(--cell) * 8);
 }
 
+/* The tavern under the headline, the party inside it; beside it once the
+   page is wide enough for both (eleven cells of map). */
+.hero--tavern .hero-body {
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--cell) * 1.25);
+  align-items: start;
+}
+@media (min-width: 1200px) {
+  .hero--tavern .hero-body {
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  }
+}
+/* Under the headline, the goblins stand on the grass below the map. */
+@media (max-width: 1199px) {
+  .hero--tavern .hero-tavern {
+    padding-bottom: calc(var(--cell) * 6.5);
+  }
+}
+/* A phone: the map fits between 16px gutters, centred, at up to a cell a
+   square. */
+@media (max-width: 559px) {
+  .hero--tavern .hero-tavern {
+    margin-inline: calc(16px - var(--cell));
+  }
+  .hero-tavern-map {
+    width: min(calc(var(--cell) * 11), 100%);
+    height: auto;
+    aspect-ratio: 11 / 8;
+    margin-inline: auto;
+  }
+  .hero-tavern-credit {
+    padding-inline: calc(var(--cell) - 16px);
+  }
+}
+.hero--tavern .room h1 {
+  font-size: clamp(3rem, 1.5rem + 3.4vw, 5.5rem);
+}
+.hero-tavern {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+/* One map square to one page cell, so its lines are the page's lines. */
+.hero-tavern-map {
+  position: relative;
+  width: calc(var(--cell) * 11);
+  height: calc(var(--cell) * 8);
+}
+.hero-tavern-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hero-tavern-token {
+  position: absolute;
+  pointer-events: none;
+}
+/* The party are buttons: a tap picks who walks the page. */
+.hero-tavern-pick {
+  padding: 0;
+  border: 0;
+  background: none;
+  pointer-events: auto;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.hero-tavern-pick img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.hero-tavern-pick:focus-visible {
+  outline: var(--marker-w) solid var(--ink-blue);
+  outline-offset: 2px;
+  border-radius: 50%;
+}
+.hero-tavern-credit {
+  margin: 0.5rem 0 0;
+  max-width: calc(var(--cell) * 11);
+  color: var(--text-soft);
+  font-size: 0.9rem;
+}
+/* The tavern runs past the first screen; no note is needed to say so. */
+.hero--tavern .scroll-cue {
+  display: none;
+}
+
 /* The note at the foot of the first screen: a word in marker and a drawn
    arrow on a slip of paper, pinned to the viewport's lower right on wide
    screens, where the hero fills the first screen and often runs a little
@@ -549,6 +641,25 @@ img {
   text-wrap: balance;
 }
 
+/* The door's own handle, on the doorway: a tap opens or shuts it. */
+.door-toggle {
+  position: absolute;
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  padding: 0.2rem 0.55rem;
+  font: 700 0.8rem/1.3 var(--font-body);
+  color: var(--paper);
+  background: var(--ink-red);
+  border: 2px solid var(--ink-black);
+  border-radius: 8px 6px 9px 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.door-toggle.is-open {
+  color: var(--ink-black);
+  background: var(--paper);
+}
+
 .token {
   position: absolute;
   top: 0;
@@ -659,15 +770,12 @@ main {
 }
 .section {
   position: relative;
-  width: min(100% - 2 * var(--cell), 75rem);
-  margin: 0 auto;
+  /* The column's edges stand on grid lines: whole cells wide, its left edge
+     a whole number of cells from the page's corner, where the grid starts. */
+  --column: round(down, min(100% - 2 * var(--cell), 75rem), var(--cell));
+  width: var(--column);
+  margin: 0 0 0 round(nearest, (100% - var(--column)) / 2, var(--cell));
   padding: calc(var(--cell) * 2) 0;
-}
-@media (max-width: 559px) {
-  .section {
-    width: calc(100% - 32px);
-    padding: calc(var(--cell) * 1.75) 0;
-  }
 }
 .marker-head {
   margin: 0 0 1.1rem;
@@ -697,7 +805,7 @@ main {
 
 .dream {
   display: grid;
-  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-columns: round(nearest, (100% - var(--cell) * 2) * 0.524, var(--cell)) minmax(0, 1fr);
   gap: calc(var(--cell) * 2);
   align-items: start;
 }
@@ -772,8 +880,8 @@ main {
 
 .dice-section {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-  gap: calc(var(--cell) * 1.5);
+  grid-template-columns: round(nearest, (100% - var(--cell) * 2) * 0.4, var(--cell)) minmax(0, 1fr);
+  gap: calc(var(--cell) * 2);
   align-items: start;
 }
 @media (max-width: 899px) {
@@ -960,8 +1068,8 @@ main {
 
 .legend-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-  gap: calc(var(--cell) * 1);
+  grid-template-columns: round(nearest, (100% - var(--cell)) * 0.608, var(--cell)) minmax(0, 1fr);
+  gap: var(--cell);
   align-items: start;
 }
 .legend-layout--loading {
@@ -1233,7 +1341,7 @@ main {
 
 .systems {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: round(nearest, (100% - var(--cell) * 2) * 0.5, var(--cell)) minmax(0, 1fr);
   gap: calc(var(--cell) * 2);
   align-items: start;
 }
@@ -1307,7 +1415,7 @@ main {
 }
 .measures li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: round(nearest, (100% - var(--cell)) / 2, var(--cell)) minmax(0, 1fr);
   gap: 0.25rem calc(var(--cell) * 1);
   align-items: baseline;
 }
@@ -1365,8 +1473,8 @@ main {
 
 .self-host {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
-  gap: calc(var(--cell) * 1.5);
+  grid-template-columns: round(nearest, (100% - var(--cell) * 2) * 0.444, var(--cell)) minmax(0, 1fr);
+  gap: calc(var(--cell) * 2);
   align-items: center;
 }
 @media (max-width: 899px) {
@@ -1401,7 +1509,9 @@ main {
 }
 .terminal {
   margin: 0;
-  background: var(--ink-black);
+  background: var(--ink-fixed);
+  /* By night the mat is as dark as the terminal; the edge keeps it a card. */
+  outline: 1.5px solid rgb(233 236 239 / 0.22);
   color: #e9ecef;
   border-radius: 6px 9px 5px 8px;
   overflow: hidden;
@@ -1423,7 +1533,7 @@ main {
   min-height: 40px;
   padding: 0 0.9rem;
   font: 700 0.9rem var(--font-body);
-  color: var(--ink-black);
+  color: var(--ink-fixed);
   background: #f5f8ff;
   border: 0;
   border-radius: 4px;
@@ -1453,8 +1563,8 @@ main {
 
 .stance {
   display: grid;
-  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.3fr);
-  gap: calc(var(--cell) * 1.5);
+  grid-template-columns: round(nearest, (100% - var(--cell) * 2) * 0.35, var(--cell)) minmax(0, 1fr);
+  gap: calc(var(--cell) * 2);
   align-items: center;
 }
 .screen {
@@ -1577,9 +1687,45 @@ main {
 .support {
   padding-top: calc(var(--cell) * 2);
 }
+.support-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--cell);
+  align-items: start;
+}
+/* A narrower page has the camp under the thanks, in the middle. */
+.support > .camp {
+  width: fit-content;
+  margin: var(--cell) auto 0;
+}
+/* The camp, beside the heading: one map square to one page cell. */
+.camp {
+  position: relative;
+  z-index: 1;
+}
+.camp-map {
+  position: relative;
+  width: calc(var(--cell) * 8);
+  height: calc(var(--cell) * 8);
+}
+.camp-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.camp-token {
+  position: absolute;
+  pointer-events: none;
+}
+.camp-credit {
+  margin: 0.5rem 0 0;
+  max-width: calc(var(--cell) * 8);
+  color: var(--text-soft);
+  font-size: 0.9rem;
+}
 .support-ways {
   display: grid;
-  grid-template-columns: 1.3fr 1fr 1fr;
+  grid-template-columns: round(nearest, 100% * 0.394, var(--cell)) round(nearest, 100% * 0.303, var(--cell)) minmax(0, 1fr);
   gap: 0;
   margin-top: calc(var(--cell) * 1);
   border-top: var(--marker-w) solid rgb(196 53 42 / 0.9);
