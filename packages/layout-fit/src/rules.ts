@@ -84,9 +84,14 @@ export function pastEdge(m: Measurement): RawFinding[] {
 /**
  * FR-008: no text is cut short, by its own overflow or by a hiding ancestor,
  * unless the whole text is available as a title or accessible name.
+ *
+ * Text cut by an ancestor is reported once per ancestor: one unbreakable word
+ * widens a whole form, and every label in it is then cut by the same card.
+ * The finding names the ancestor and, as `other`, the widest text it cuts.
  */
 export function clippedText(m: Measurement): RawFinding[] {
   const found: RawFinding[] = [];
+  const byOwner = new Map<number, MeasuredElement[]>();
   for (const el of m.elements) {
     if (!el.text || el.text.full) continue;
     if (el.text.clips && el.text.overflows) {
@@ -98,19 +103,34 @@ export function clippedText(m: Measurement): RawFinding[] {
       });
       continue;
     }
-    if (el.hiddenClip === null) {
-      continue;
-    }
+    if (el.hiddenClip === null) continue;
     const cutX =
       el.box.x < el.hiddenClip.x - TOLERANCE ||
       right(el.box) > right(el.hiddenClip) + TOLERANCE;
     if (cutX) {
-      found.push({
-        rule: "clipped-text",
-        el: el.i,
-        detail: "its text runs past an ancestor that hides overflow",
-      });
+      byOwner.set(el.hiddenBy, [...(byOwner.get(el.hiddenBy) ?? []), el]);
     }
+  }
+  for (const [owner, cut] of byOwner) {
+    const widest = cut.reduce((a, b) => (b.box.width > a.box.width ? b : a));
+    const clip = widest.hiddenClip as Box;
+    const lost = Math.round(
+      Math.max(right(widest.box) - right(clip), clip.x - widest.box.x),
+    );
+    found.push(
+      owner === -1
+        ? {
+            rule: "clipped-text",
+            el: widest.i,
+            detail: `its text runs past an ancestor that hides overflow (${lost}px cut)`,
+          }
+        : {
+            rule: "clipped-text",
+            el: owner,
+            other: widest.i,
+            detail: `hides the overflow of ${cut.length} text element(s) running past its edge; the widest loses ${lost}px`,
+          },
+    );
   }
   return found;
 }

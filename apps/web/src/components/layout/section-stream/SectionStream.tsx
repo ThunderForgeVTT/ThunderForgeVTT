@@ -184,6 +184,7 @@ export function SectionStream({
       }
       const settle = () => {
         window.removeEventListener("scrollend", settle);
+        window.removeEventListener("scroll", moving);
         window.clearTimeout(fallback);
         jumpingRef.current = false;
         pinnedRef.current = () => element;
@@ -192,9 +193,17 @@ export function SectionStream({
           pinAnchorWhenItAppears(hash.slice(1), pinnedRef);
         }
       };
+      // `scrollend` does not fire when nothing had to move, so a quiet
+      // spell settles too. It restarts on every scroll: a fixed timeout fired
+      // in the middle of a long smooth scroll (spec 104 measured one over
+      // 20,000px), settled early, and the landing was never corrected.
+      let fallback = window.setTimeout(settle, 300);
+      const moving = () => {
+        window.clearTimeout(fallback);
+        fallback = window.setTimeout(settle, 300);
+      };
       window.addEventListener("scrollend", settle);
-      // `scrollend` does not fire when nothing had to move.
-      const fallback = window.setTimeout(settle, 1200);
+      window.addEventListener("scroll", moving, { passive: true });
       element.scrollIntoView({ block: "start", behavior });
     },
     [mount, markActive],

@@ -22,6 +22,7 @@ export function measureInPage(args: MeasureArgs): Measurement {
     parent: number;
     clip: Box | null;
     hiddenClip: Box | null;
+    hiddenBy: number;
     clippedX: boolean;
     pinnedRoot: number;
     ignored: boolean;
@@ -143,6 +144,7 @@ export function measureInPage(args: MeasureArgs): Measurement {
       vis,
       clippedX: fixed ? false : ctx.clippedX,
       hiddenClip: fixed ? null : ctx.hiddenClip,
+      hiddenBy: fixed ? -1 : ctx.hiddenBy,
       pinnedRoot: ctx.pinnedRoot === -1 && pinned ? index : ctx.pinnedRoot,
       interactive,
       inlineLink,
@@ -172,7 +174,9 @@ export function measureInPage(args: MeasureArgs): Measurement {
     // outer ancestor hides is the container's own edge, not its content.
     const scrollsX = style.overflowX === "auto" || style.overflowX === "scroll";
     let hiddenClip = fixed || (!isRoot && scrollsX) ? null : ctx.hiddenClip;
+    let hiddenBy = fixed || (!isRoot && scrollsX) ? -1 : ctx.hiddenBy;
     if (hidesX) {
+      hiddenBy = index;
       const own: Box = { x: box.x, y: -1e9, width: box.width, height: 2e9 };
       hiddenClip = inter(ctx.hiddenClip, own) ?? EMPTY;
     }
@@ -180,6 +184,7 @@ export function measureInPage(args: MeasureArgs): Measurement {
       parent: index,
       clip,
       hiddenClip,
+      hiddenBy,
       clippedX: (fixed ? false : ctx.clippedX) || clipsX,
       pinnedRoot: ctx.pinnedRoot === -1 && pinned ? index : ctx.pinnedRoot,
       ignored,
@@ -193,6 +198,7 @@ export function measureInPage(args: MeasureArgs): Measurement {
       parent: -1,
       clip: null,
       hiddenClip: null,
+      hiddenBy: -1,
       clippedX: false,
       pinnedRoot: -1,
       ignored: false,
@@ -303,15 +309,21 @@ export function outlineInPage(indices: number[]): void {
  * Which elements make the page wider than the viewport. Layout does not say
  * why a box is wide: a too-wide element stretches every auto-width ancestor
  * and, through a shared grid track, its siblings too, so "the outermost box
- * past the edge" is usually a victim. This asks the layout instead: starting
- * at `body`, hide one child at a time and descend into the one whose absence
- * brings the page back inside the viewport (or narrows it most), until no
- * child does; that element is a cause. Repeats, with the found cause hidden,
- * until the page fits or five causes are found. Everything is restored.
+ * past the edge" is usually a victim. This asks the layout instead.
  *
- * Returns indices into the kept elements (see `measureInPage`).
+ * Starting at `body`, it hides each child in turn. When exactly one child's
+ * absence brings the page back inside the viewport, the cause is in that
+ * child, and it descends. When several would (a row of links, each of which
+ * frees enough room), the overflow is their sum and the cause is the element
+ * holding them, which does not wrap or shrink. When none would on its own,
+ * there are several causes: it descends into the one whose absence narrows
+ * the page most, records it, hides it and looks again, up to five times.
+ * Everything is restored.
+ *
+ * Returns indices into the kept elements (see `measureInPage`), each with
+ * the page's width while that cause was still there.
  */
-export function blameInPage(): number[] {
+export function blameInPage(): { index: number; pageWidth: number }[] {
   const kept =
     (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
   const html = document.documentElement;
@@ -333,29 +345,40 @@ export function blameInPage(): number[] {
     el.style.display = el.dataset.layoutFitDisplay ?? "";
     delete el.dataset.layoutFitDisplay;
   };
-  const causes: number[] = [];
+  const causes: { index: number; pageWidth: number }[] = [];
   try {
     for (let round = 0; round < 5 && width() > vw + 1; round += 1) {
+      const pageWidth = width();
       let at: Element = document.body;
       for (;;) {
         const before = width();
-        let best: { child: HTMLElement; width: number } | null = null;
+        const fixing: HTMLElement[] = [];
+        let narrowest: { child: HTMLElement; width: number } | null = null;
         for (const child of at.children) {
           if (!(child instanceof HTMLElement) || child.tagName === "SCRIPT")
             continue;
           hide(child);
           const without = width();
           show(child);
-          if (without < before - 1 && (!best || without < best.width)) {
-            best = { child, width: without };
+          if (without <= vw + 1) fixing.push(child);
+          if (
+            without < before - 1 &&
+            (!narrowest || without < narrowest.width)
+          ) {
+            narrowest = { child, width: without };
           }
         }
-        if (!best) break;
-        at = best.child;
+        if (fixing.length === 1) {
+          at = fixing[0];
+        } else if (fixing.length === 0 && narrowest) {
+          at = narrowest.child;
+        } else {
+          break;
+        }
       }
       if (at === document.body) break;
       const index = kept.indexOf(at);
-      if (index !== -1) causes.push(index);
+      if (index !== -1) causes.push({ index, pageWidth });
       hide(at as HTMLElement);
       hidden.push(at as HTMLElement);
     }

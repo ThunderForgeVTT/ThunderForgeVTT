@@ -6,6 +6,39 @@ import type { Finding, KnownProblem, ScreenLabel } from "./types.ts";
  * covered its screens, is stale and fails, so the record only shrinks.
  */
 
+/**
+ * A selector as a pattern: list positions (`:nth-of-type(7)`) and generated
+ * ids in test ids become wildcards, so fifty rows with one problem are one
+ * finding and one known entry. Entries may write `nth-of-type(n)` and `*`.
+ */
+export function selectorPattern(selector: string): string {
+  return selector
+    .replace(/:nth-of-type\(\d+\)/g, ":nth-of-type(n)")
+    .replace(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
+      "*",
+    );
+}
+
+function selectorMatches(entry: string, selector: string): boolean {
+  if (entry === selector) return true;
+  const pattern = selectorPattern(entry);
+  if (!pattern.includes("*") && !pattern.includes("(n)")) {
+    return pattern === selectorPattern(selector);
+  }
+  const regex = new RegExp(
+    `^${pattern
+      .split("*")
+      .map((part) =>
+        part
+          .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+          .replace(/nth-of-type\\\(n\\\)/g, "nth-of-type\\(\\d+\\)"),
+      )
+      .join('[^"\\]]*')}$`,
+  );
+  return regex.test(selector);
+}
+
 const narrows = (entry: KnownProblem, screen: ScreenLabel | undefined) =>
   screen !== undefined &&
   (entry.width === undefined || entry.width === screen.width) &&
@@ -21,7 +54,7 @@ export function knownMatch(
     (entry) =>
       entry.route === finding.screen?.route &&
       entry.rule === finding.rule &&
-      entry.selector === finding.selector &&
+      selectorMatches(entry.selector, finding.selector) &&
       narrows(entry, finding.screen),
   );
 }

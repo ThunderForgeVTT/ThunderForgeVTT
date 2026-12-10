@@ -25,7 +25,7 @@ export default defineConfig({
     ["list"],
     ["json", { outputFile: "../test-results/layout/report.json" }],
   ],
-  timeout: 60_000,
+  timeout: process.env.LAYOUT_TIER === "full" ? 120_000 : 60_000,
   globalSetup: "./global-setup.ts",
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,

@@ -187,7 +187,12 @@ export function AppHeader({ brandHref, navItems }: AppHeaderProps) {
                 size="sm"
               />
               <div className="hidden sm:grid">
-                <strong className="text-sm">
+                {/* Spec 104: a long name kept the header from fitting at
+                    768px; it is cut with its full text in the title. */}
+                <strong
+                  className="max-w-40 truncate text-sm"
+                  title={user?.username ?? "Archmage"}
+                >
                   {user?.username ?? "Archmage"}
                 </strong>
                 <small className="text-xs tracking-wide text-muted-foreground uppercase">

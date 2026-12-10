@@ -1,6 +1,6 @@
 import { test, type Page } from "@playwright/test";
 import { axeFindings, settleAnimations } from "./a11y.ts";
-import { knownMatch } from "./known.ts";
+import { knownMatch, selectorPattern } from "./known.ts";
 import {
   blameInPage,
   describeInPage,
@@ -19,7 +19,7 @@ import {
 } from "./types.ts";
 
 export * from "./types.ts";
-export { judgeKnown, knownMatch, entryKey } from "./known.ts";
+export { judgeKnown, knownMatch, entryKey, selectorPattern } from "./known.ts";
 export { expectNoAxeViolations, WCAG_22_AA_TAGS } from "./a11y.ts";
 
 /**
@@ -94,12 +94,10 @@ export async function measureFit(
       const vw = measurement.viewport.width;
       raw = raw.filter((f) => f.rule !== "past-edge");
       for (const cause of causes) {
-        const el = measurement.elements[cause];
-        const over = Math.round(el.box.x + el.box.width - vw);
         raw.push({
           rule: "past-edge",
-          el: cause,
-          detail: `makes the page too wide: it reaches ${over}px past the right edge${
+          el: cause.index,
+          detail: `makes the page too wide: with it the page is ${cause.pageWidth}px in a ${vw}px viewport${
             victims.length
               ? `, stretching ${victims.slice(0, 3).join(", ")}${victims.length > 3 ? ", …" : ""}`
               : ""
@@ -164,7 +162,7 @@ export const fmtScreen = (screen?: ScreenLabel) =>
 /** FR-013: one line per finding, readable without opening the code. */
 export function formatFinding(f: Finding): string {
   const other = f.other
-    ? `\n      overlaps ${f.other.selector} ${fmtBox(f.other.box)}`
+    ? `\n      ${f.rule === "overlap" ? "overlaps" : "widest"} ${f.other.selector} ${fmtBox(f.other.box)}`
     : "";
   return `  ${f.rule} · ${fmtScreen(f.screen)}\n      ${f.selector} ${fmtBox(f.box)}\n      ${f.detail}${other}`;
 }
@@ -199,10 +197,19 @@ export async function expectFits(
       // A screenshot that cannot be taken costs the picture, not the report.
       console.warn(`layout-fit: no screenshot: ${(error as Error).message}`);
     }
+    // Fifty rows with one problem read as one problem, counted.
+    const groups = new Map<string, Finding[]>();
+    for (const f of unknown) {
+      const key = `${f.rule} ${selectorPattern(f.selector)}`;
+      groups.set(key, [...(groups.get(key) ?? []), f]);
+    }
+    const lines = [...groups.values()].map((group) =>
+      group.length === 1
+        ? formatFinding(group[0])
+        : `${formatFinding(group[0])}\n      (and ${group.length - 1} more like it: ${selectorPattern(group[0].selector)})`,
+    );
     throw new Error(
-      `${unknown.length} layout problem(s) on ${fmtScreen(options.screen)}:\n${unknown
-        .map(formatFinding)
-        .join("\n")}`,
+      `${unknown.length} layout problem(s) on ${fmtScreen(options.screen)}:\n${lines.join("\n")}`,
     );
   }
   return { findings: strip(findings), unknown: [] };

@@ -66,3 +66,49 @@ test("an entry without a reason is reported", () => {
   const result = judgeKnown([], [entry({ reason: " " })], []);
   assert.equal(result.unreasoned.length, 1);
 });
+
+test("an entry may name every row of a list at once", () => {
+  const rows = [3, 17, 50].map((n) =>
+    finding(
+      390,
+      `[data-testid="invitation-list"] > li:nth-of-type(${n}) > span`,
+    ),
+  );
+  const result = judgeKnown(
+    rows,
+    [
+      entry({
+        selector: '[data-testid="invitation-list"] > li:nth-of-type(n) > span',
+      }),
+    ],
+    [screen(390)],
+  );
+  assert.equal(result.unknown.length, 0);
+});
+
+test("an entry may wildcard a generated id", () => {
+  const result = judgeKnown(
+    [
+      finding(
+        390,
+        '[data-testid="legal-enquiry-0190aaaa-0000-7000-8000-000000000001"] > span',
+      ),
+    ],
+    [entry({ selector: '[data-testid="legal-enquiry-*"] > span' })],
+    [screen(390)],
+  );
+  assert.equal(result.unknown.length, 0);
+});
+
+test("a row pattern does not match a different element", () => {
+  const result = judgeKnown(
+    [finding(390, '[data-testid="invitation-list"] > li:nth-of-type(3) > div')],
+    [
+      entry({
+        selector: '[data-testid="invitation-list"] > li:nth-of-type(n) > span',
+      }),
+    ],
+    [screen(390)],
+  );
+  assert.equal(result.unknown.length, 1);
+});

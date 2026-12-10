@@ -31,6 +31,7 @@ function el(
     vis: b,
     clippedX: false,
     hiddenClip: null,
+    hiddenBy: -1,
     pinnedRoot: -1,
     interactive: false,
     inlineLink: false,
@@ -98,14 +99,33 @@ test("clipped text: an ellipsis without the full text fails; with a title it pas
   );
 });
 
-test("clipped text: text running past a hiding ancestor fails", () => {
+test("clipped text: text running past a hiding ancestor fails, once per ancestor", () => {
+  const cut = { clips: false, overflows: false, full: false };
   const m = measurement([
-    el(0, box(0, 0, 300, 20), {
+    el(0, box(0, 0, 200, 200)),
+    el(1, box(0, 0, 300, 20), {
+      parent: 0,
+      hiddenBy: 0,
       hiddenClip: box(0, -1e9, 200, 2e9),
-      text: { clips: false, overflows: false, full: false },
+      text: cut,
+    }),
+    el(2, box(0, 30, 520, 20), {
+      parent: 0,
+      hiddenBy: 0,
+      hiddenClip: box(0, -1e9, 200, 2e9),
+      text: cut,
+    }),
+    el(3, box(0, 60, 100, 20), {
+      parent: 0,
+      hiddenBy: 0,
+      hiddenClip: box(0, -1e9, 200, 2e9),
+      text: cut,
     }),
   ]);
-  assert.equal(clippedText(m).length, 1);
+  const found = clippedText(m);
+  assert.equal(found.length, 1);
+  assert.deepEqual([found[0].el, found[0].other], [0, 2]);
+  assert.match(found[0].detail, /2 text element\(s\).*widest loses 320px/);
 });
 
 test("overlap: two controls sharing space fail", () => {

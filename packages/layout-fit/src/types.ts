@@ -72,6 +72,8 @@ export interface MeasuredElement {
   clippedX: boolean;
   /** The box after only `overflow: hidden | clip` ancestors, for cut text. */
   hiddenClip: Box | null;
+  /** The nearest ancestor hiding overflow sideways (index), -1 for none. */
+  hiddenBy: number;
   /** Index of the outermost fixed or sticky element it is in (or is); -1. */
   pinnedRoot: number;
   interactive: boolean;

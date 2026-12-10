@@ -181,8 +181,14 @@ function scalarValue(
     : words(h, 2);
 }
 
-function listLength(ctx: MockContext): number {
-  return ctx.content === "stress" ? 50 : ctx.content === "empty" ? 0 : 3;
+/**
+ * Stress lists are long at the top (50 rows) and ordinary inside a row (3):
+ * fifty rows of fifty is a page nobody has, and too large to measure.
+ */
+function listLength(ctx: MockContext, seed: string): number {
+  if (ctx.content === "empty") return 0;
+  const nested = seed.split(".").some((part) => /^\d+$/.test(part));
+  return ctx.content === "stress" && !nested ? 50 : 3;
 }
 
 const pathKey = (info: { path: { prev: unknown; key: string | number } }) => {
@@ -210,7 +216,7 @@ function valueFor(
     return null;
   }
   if (isListType(inner)) {
-    return Array.from({ length: listLength(ctx) }, (_, i) =>
+    return Array.from({ length: listLength(ctx, seed) }, (_, i) =>
       valueFor(inner.ofType, field, `${seed}.${i}`, ctx),
     );
   }
