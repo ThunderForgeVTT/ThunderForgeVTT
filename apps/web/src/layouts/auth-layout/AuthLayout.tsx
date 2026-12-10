@@ -19,7 +19,7 @@ export function AuthLayout({
 }: AuthLayoutProps) {
   return (
     <main className="min-h-full py-10 pb-12">
-      <Container className="grid gap-6">
+      <Container className="grid grid-cols-[minmax(0,1fr)] gap-6">
         {title ? (
           <section className="grid max-w-3xl gap-2">
             {eyebrow ? (

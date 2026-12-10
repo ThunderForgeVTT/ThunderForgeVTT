@@ -16,19 +16,19 @@ description: "Tasks for spec 104: layout fit validation"
 
 ## Phase 1: Setup
 
-- [ ] T001 Create `packages/layout-fit/` (`package.json` named `@thunderforge/layout-fit`, `"type": "module"`, exports `./src/index.ts`, scripts `test` = `node --test src/*.test.ts`, `typecheck`; deps `@axe-core/playwright`, peer `@playwright/test`; `tsconfig.json` strict, matching `packages/hero-builder/tsconfig.json`)
-- [ ] T002 [P] Create `apps/web/e2e-layout/playwright.config.ts`: `testDir` `.`, two `webServer`s (the web app's `vite preview` and the demo's `vite preview`, free ports from env with defaults), `reducedMotion: "reduce"`, `locale: "en-US"`, `timezoneId: "UTC"`, the demo's GPU launch flags and `DBUS_SYSTEM_BUS_ADDRESS`, `fullyParallel: true`, screenshots off (the fit check attaches its own)
+- [x] T001 Create `packages/layout-fit/` (`package.json` named `@thunderforge/layout-fit`, `"type": "module"`, exports `./src/index.ts`, scripts `test` = `node --test src/*.test.ts`, `typecheck`; deps `@axe-core/playwright`, peer `@playwright/test`; `tsconfig.json` strict, matching `packages/hero-builder/tsconfig.json`)
+- [x] T002 [P] Create `apps/web/e2e-layout/playwright.config.ts`: `testDir` `.`, two `webServer`s (the web app's `vite preview` and the demo's `vite preview`, free ports from env with defaults), `reducedMotion: "reduce"`, `locale: "en-US"`, `timezoneId: "UTC"`, the demo's GPU launch flags and `DBUS_SYSTEM_BUS_ADDRESS`, `fullyParallel: true`, screenshots off (the fit check attaches its own)
 - [ ] T003 [P] Add root `package.json` scripts: `layout:fixtures`, `e2e:layout` (= `e2e:layout:standalone`), `e2e:layout:standalone` (quick tier), `e2e:layout:full` (full grid, sharded via `scripts/layout-full.mjs`); add the `layout` slice to `scripts/e2e/slices.json` (paths `apps/web/e2e-layout/**`, `packages/layout-fit/**`, `packages/ui/**`, standalone only)
 
 ---
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T004 [P] Pure rule geometry in `packages/layout-fit/src/rules/{sidewaysScroll,pastEdge,clippedText,overlap,tapSize,pinnedChrome,pageCap}.ts`: each takes measured boxes/flags (plain data, no DOM) and returns `Finding[]`, per research R5's table (24 px WCAG 2.5.8 spacing exception; scroll-container ancestors excuse past-edge; fixed/sticky chrome and `ignore` selectors excluded from overlap)
-- [ ] T005 [P] Node tests for every rule in `packages/layout-fit/src/rules/*.test.ts`, one passing and one failing case each, including the spacing exception, a clipped element with a `title`, and overlap inside sticky chrome
-- [ ] T006 In-page measurement in `packages/layout-fit/src/measure.ts`: one `page.evaluate` collecting document scroll width, visible element boxes with computed `overflow`/`position`/`text-overflow`, interactive boxes, pinned top chrome bottom, `--page-max`, and a unique selector per element (prefer `data-testid`, then a short CSS path); feeds the rules from T004
-- [ ] T007 [P] Move `apps/web/e2e/fixtures/axe.ts`'s scan into `packages/layout-fit/src/a11y.ts` (WCAG 2.2 AA tags incl. contrast, returns `Finding[]` with rule `a11y`); leave `apps/web/e2e/fixtures/axe.ts` re-exporting it so existing callers keep working
-- [ ] T008 `packages/layout-fit/src/index.ts`: `measureFit`, `expectFits` (waits `document.fonts.ready` + two frames, runs measure + a11y, throws one error listing every unknown finding), per contracts/layout-fit.md
+- [x] T004 [P] Pure rule geometry in `packages/layout-fit/src/rules/{sidewaysScroll,pastEdge,clippedText,overlap,tapSize,pinnedChrome,pageCap}.ts`: each takes measured boxes/flags (plain data, no DOM) and returns `Finding[]`, per research R5's table (24 px WCAG 2.5.8 spacing exception; scroll-container ancestors excuse past-edge; fixed/sticky chrome and `ignore` selectors excluded from overlap)
+- [x] T005 [P] Node tests for every rule in `packages/layout-fit/src/rules/*.test.ts`, one passing and one failing case each, including the spacing exception, a clipped element with a `title`, and overlap inside sticky chrome
+- [x] T006 In-page measurement in `packages/layout-fit/src/measure.ts`: one `page.evaluate` collecting document scroll width, visible element boxes with computed `overflow`/`position`/`text-overflow`, interactive boxes, pinned top chrome bottom, `--page-max`, and a unique selector per element (prefer `data-testid`, then a short CSS path); feeds the rules from T004
+- [x] T007 [P] Move `apps/web/e2e/fixtures/axe.ts`'s scan into `packages/layout-fit/src/a11y.ts` (WCAG 2.2 AA tags incl. contrast, returns `Finding[]` with rule `a11y`); leave `apps/web/e2e/fixtures/axe.ts` re-exporting it so existing callers keep working
+- [x] T008 `packages/layout-fit/src/index.ts`: `measureFit`, `expectFits` (waits `document.fonts.ready` + two frames, runs measure + a11y, throws one error listing every unknown finding), per contracts/layout-fit.md
 - [ ] T009 Add `packages/layout-fit` to `pnpm-workspace.yaml` coverage if needed and as a devDependency of `apps/web` and `apps/demo`; `pnpm install`; `pnpm -F @thunderforge/layout-fit typecheck test` green
 
 **Checkpoint**: `expectFits` usable from any Playwright spec.
@@ -40,13 +40,13 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Every covered page runs through `expectFits` at its widths and fails on a planted overflow.
 **Independent test**: quickstart scenarios 1 and 3.
 
-- [ ] T010 [US1] Schema-executed GraphQL mock in `apps/web/e2e-layout/mock/server.ts` per contracts/mock-graphql.md: `page.route("**/graphql")` executes the request against `apps/thunderforge/schema.graphql` (graphql-js `buildSchema` + `execute`) over the fixture root; `page.route("**/authentication/**")` answers the role's session (401 for `signed-out`); every other non-asset request aborts and fails the test
-- [ ] T011 [P] [US1] Ordinary fixtures in `apps/web/e2e-layout/fixtures/ordinary.ts`: roots for the operations the admin portal, account settings, worlds list, sign-in, sign-up, invite, error and not-found pages ask (collect them by loading each page once with the mock in record mode and listing unanswered fields)
+- [x] T010 [US1] Schema-executed GraphQL mock in `apps/web/e2e-layout/mock/server.ts` per contracts/mock-graphql.md: `page.route("**/graphql")` executes the request against `apps/thunderforge/schema.graphql` (graphql-js `buildSchema` + `execute`) over the fixture root; `page.route("**/authentication/**")` answers the role's session (401 for `signed-out`); every other non-asset request aborts and fails the test
+- [x] T011 [P] [US1] Ordinary fixtures in `apps/web/e2e-layout/fixtures/ordinary.ts`: roots for the operations the admin portal, account settings, worlds list, sign-in, sign-up, invite, error and not-found pages ask (collect them by loading each page once with the mock in record mode and listing unanswered fields)
 - [ ] T012 [US1] `scripts/layout-fixtures.mjs` (`pnpm layout:fixtures`): reuses `scripts/check-graphql-contract.mjs`'s operation collection, executes each operation used by a web-hosted covered route against every fixture root, exits non-zero naming operation and path on any GraphQL error (FR-003)
 - [ ] T013 [US1] Saved-world generator `apps/demo/scripts/layout-worlds.ts`: builds the ordinary world from `buildSeed` (`apps/demo/src/backend/seed*`) and writes it as a `version: 4` saved state JSON to `apps/demo/.layout-worlds/ordinary.json` (git-ignored); run by the suite's global setup
-- [ ] T014 [US1] Page grid `apps/web/e2e-layout/pages.spec.ts`: for each route in `routes.ts` × width × theme × content × role, set viewport (data-model widths/heights), `colorScheme`, `page.clock.install` at a fixed instant, the mock (web host) or `addInitScript` writing the saved world to `localStorage` (demo host), navigate, wait for the page's ready marker, `mountStream` if `stream`, then `expectFits`; tier filters from env (`LAYOUT_TIER=quick|full`, `LAYOUT_ROUTE`, `LAYOUT_WIDTH`, `LAYOUT_THEME`, `LAYOUT_CONTENT`)
-- [ ] T015 [US1] Initial `apps/web/e2e-layout/routes.ts` with `/admin`, `/settings`, `/worlds`, `/login`, `/register` (web host) and `/world/:id` (demo host, `stream: true`) covered for ordinary content
-- [ ] T016 [US1] Prove quickstart scenario 1 (planted `min-w-[2000px]` fails naming the element at widths < 2000, then passes when removed) and scenario 3 (wide table in `overflow-x-auto` passes); record the run in the spec's notes, revert the plants
+- [x] T014 [US1] Page grid `apps/web/e2e-layout/pages.spec.ts`: for each route in `routes.ts` × width × theme × content × role, set viewport (data-model widths/heights), `colorScheme`, `page.clock.install` at a fixed instant, the mock (web host) or `addInitScript` writing the saved world to `localStorage` (demo host), navigate, wait for the page's ready marker, `mountStream` if `stream`, then `expectFits`; tier filters from env (`LAYOUT_TIER=quick|full`, `LAYOUT_ROUTE`, `LAYOUT_WIDTH`, `LAYOUT_THEME`, `LAYOUT_CONTENT`)
+- [x] T015 [US1] Initial `apps/web/e2e-layout/routes.ts` with `/admin`, `/settings`, `/worlds`, `/login`, `/register` (web host) and `/world/:id` (demo host, `stream: true`) covered for ordinary content
+- [x] T016 [US1] Prove quickstart scenario 1 (planted `min-w-[2000px]` fails naming the element at widths < 2000, then passes when removed) and scenario 3 (wide table in `overflow-x-auto` passes); record the run in the spec's notes, revert the plants
 
 **Checkpoint**: MVP: six pages proven at six widths.
 
@@ -57,10 +57,10 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Stress and empty content sets for both hosts.
 **Independent test**: a world page with an 80-character unbroken NPC name fails if a card does not wrap it.
 
-- [ ] T017 [P] [US2] Stress and empty fixture roots in `apps/web/e2e-layout/fixtures/{stress,empty}.ts` per data-model "Content set" (names ≥ 80 chars, one unbroken word each, 200-char unbreakable free text, ≥ 50 rows; empty lists, absent optional text), derived from `ordinary.ts` by a helper so new fields follow
+- [x] T017 [P] [US2] Stress and empty fixture roots in `apps/web/e2e-layout/fixtures/{stress,empty}.ts` per data-model "Content set" (names ≥ 80 chars, one unbroken word each, 200-char unbreakable free text, ≥ 50 rows; empty lists, absent optional text), derived from `ordinary.ts` by a helper so new fields follow
 - [ ] T018 [P] [US2] Stress and empty worlds in `apps/demo/scripts/layout-worlds.ts`: transform the seed (world, scenes, NPCs, items, lore, books, abilities, members) the same way; write `stress.json` and `empty.json`
 - [ ] T019 [US2] `pnpm layout:fixtures` covers all three roots; `pages.spec.ts` runs the `content` dimension
-- [ ] T020 [US2] Run the full tier for the covered routes with stress content; triage each finding: fix it if it is in a shared piece (deferred to US8's package if the piece moves), otherwise hold it for the known-problems record (US6)
+- [x] T020 [US2] Run the full tier for the covered routes with stress content; triage each finding: fix it if it is in a shared piece (deferred to US8's package if the piece moves), otherwise hold it for the known-problems record (US6)
 
 ---
 
@@ -69,8 +69,8 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Each failure names route, width, theme, content, role, rule, selector, box, and carries an outlined screenshot.
 **Independent test**: one planted overlap produces a report readable without opening the code.
 
-- [ ] T021 [US3] `packages/layout-fit/src/report.ts`: format findings as `rule · screen · selector · box · detail` (overlap lists both elements); outline each offending element (injected style, removed after) and `testInfo.attach` one screenshot per failing screen
-- [ ] T022 [US3] Wire `report.ts` into `expectFits`; check the output of quickstart scenario 1 and a planted overlap read as intended
+- [x] T021 [US3] `packages/layout-fit/src/report.ts`: format findings as `rule · screen · selector · box · detail` (overlap lists both elements); outline each offending element (injected style, removed after) and `testInfo.attach` one screenshot per failing screen
+- [x] T022 [US3] Wire `report.ts` into `expectFits`; check the output of quickstart scenario 1 and a planted overlap read as intended
 
 ---
 
@@ -91,8 +91,8 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Dark and light both checked; nothing lands under pinned chrome.
 **Independent test**: shrinking `--app-header-h` without moving the chip strip fails `under-pinned-chrome` on `/admin`.
 
-- [ ] T027 [US5] `mountStream` in `packages/layout-fit/src/index.ts` per contracts/layout-fit.md: click each `[data-section-link]`, wait for no `[aria-busy="true"]` inside `[data-section-id]`, after each landing run the `under-pinned-chrome` rule; also check at the top and at each section address's arrival
-- [ ] T028 [US5] Theme dimension in `pages.spec.ts` through `colorScheme` with no stored theme (`apps/web/src/hooks/useTheme.tsx` reads `prefers-color-scheme`); confirm dark is applied (`html.dark`) before measuring
+- [x] T027 [US5] `mountStream` in `packages/layout-fit/src/index.ts` per contracts/layout-fit.md: click each `[data-section-link]`, wait for no `[aria-busy="true"]` inside `[data-section-id]`, after each landing run the `under-pinned-chrome` rule; also check at the top and at each section address's arrival
+- [x] T028 [US5] Theme dimension in `pages.spec.ts` through `colorScheme` with no stored theme (`apps/web/src/hooks/useTheme.tsx` reads `prefers-color-scheme`); confirm dark is applied (`html.dark`) before measuring
 - [ ] T029 [US5] Prove the independent test above, revert
 
 ---
@@ -121,7 +121,7 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Existing page-level problems recorded with reasons; the record only shrinks.
 **Independent test**: quickstart scenario 6.
 
-- [ ] T041 [US6] `packages/layout-fit/src/known.ts` `judgeKnown` per contracts/layout-fit.md and data-model "Known problem" (exact selector match; optional narrowing fields; stale only if a run covered the entry's screens; `reason` required), with node tests in `known.test.ts`
+- [x] T041 [US6] `packages/layout-fit/src/known.ts` `judgeKnown` per contracts/layout-fit.md and data-model "Known problem" (exact selector match; optional narrowing fields; stale only if a run covered the entry's screens; `reason` required), with node tests in `known.test.ts`
 - [ ] T042 [US6] `apps/web/e2e-layout/known-problems.json` and its loading in `pages.spec.ts`; a teardown step reporting stale entries across the shard's screens (full tier merges shard results in `scripts/layout-full.mjs` before judging staleness)
 - [ ] T043 [US6] Run the full tier; record every remaining page-level finding with a reason; green
 - [ ] T044 [US6] Prove quickstart scenario 6, revert

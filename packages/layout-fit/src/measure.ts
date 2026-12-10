@@ -32,7 +32,11 @@ export function measureInPage(args: MeasureArgs): Measurement {
     '[role="button"], [role="link"], [role="tab"], [role="menuitem"], ' +
     '[role="checkbox"], [role="radio"], [role="switch"], [role="option"], ' +
     '[role="combobox"], [role="slider"]';
+  // A native select's options are drawn by the browser's own popup, not in
+  // the page: their boxes say nothing about whether the page fits.
   const SKIP = new Set([
+    "OPTION",
+    "OPTGROUP",
     "SCRIPT",
     "STYLE",
     "TEMPLATE",
@@ -128,10 +132,13 @@ export function measureInPage(args: MeasureArgs): Measurement {
         node !== null &&
         ((node.getAttribute("title") ?? "").trim() !== "" ||
           (node.getAttribute("aria-label") ?? "").trim() !== "");
+      // A select's chosen value may be cut short in its trigger: the whole
+      // of it is in the list the trigger opens.
       const full =
         named(el) ||
         named(el.closest("[title]")) ||
-        named(el.closest(INTERACTIVE));
+        named(el.closest(INTERACTIVE)) ||
+        el.closest('[role="combobox"], select') !== null;
       textInfo = { clips, overflows, full };
     }
 

@@ -1,4 +1,5 @@
 import { markdown } from "@codemirror/lang-markdown";
+import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 import { useTheme } from "@/hooks/theme-context";
 
@@ -29,7 +30,8 @@ export function SceneSummaryEditor({
       <CodeMirror
         value={value}
         onChange={onChange}
-        extensions={[markdown()]}
+        // Prose wraps at the editor's edge (spec 104).
+        extensions={[markdown(), EditorView.lineWrapping]}
         theme={theme}
         editable={!disabled}
         basicSetup={{

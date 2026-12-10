@@ -138,6 +138,9 @@ export function LoreMarkdownEditor({
 
     return [
       markdown(),
+      // Prose wraps at the editor's edge. Unwrapped, one long paragraph set
+      // the width of every card holding the editor (spec 104).
+      EditorView.lineWrapping,
       EditorView.contentAttributes.of({ "aria-label": label }),
       autocompletion({ override: [loreLinkCompletionSource] }),
       EditorView.domEventHandlers({

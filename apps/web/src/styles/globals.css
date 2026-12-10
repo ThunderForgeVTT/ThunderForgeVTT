@@ -27,8 +27,11 @@
 }
 
 /* The one page width. A variable rather than a theme size, so a caller's
- * `max-w-2xl` merges over `max-w-(--page-max)` in `cn`. */
-:root {
+ * `max-w-2xl` merges over `max-w-(--page-max)` in `cn`. On `html`, not
+ * `:root`: the first `:root` block is the colour tokens, which the Forge
+ * pack must reproduce exactly (`the_base_pack_still_reproduces_the_stylesheet
+ * _exactly`); a layout width there hid every colour from that check. */
+html {
     --page-max: 165rem;
 }
 

@@ -16,6 +16,15 @@ import {
   type GraphQLTypeResolver,
 } from "graphql";
 import { repoRoot } from "../repo";
+import {
+  hash,
+  LONG_TOKEN,
+  stressName,
+  stressText,
+  UNBROKEN,
+  words,
+  type Content,
+} from "@thunderforge/layout-fit/content";
 
 /**
  * Spec 104 R2: GraphQL answers for the web-hosted pages, generated from the
@@ -36,7 +45,7 @@ import { repoRoot } from "../repo";
  * override names a field the schema still has, without a browser (FR-003).
  */
 
-export type Content = "ordinary" | "stress" | "empty";
+export type { Content };
 export type Role = "signed-out" | "player" | "gm" | "operator";
 
 export interface MockContext {
@@ -67,39 +76,6 @@ export function schema(): GraphQLSchema {
 }
 
 /** A small stable hash, so the same path always gets the same value. */
-function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
-
-const WORDS = [
-  "Ashen",
-  "Vale",
-  "Thorn",
-  "Lantern",
-  "Hollow",
-  "Ember",
-  "Crown",
-  "Mire",
-  "Gale",
-  "Rook",
-  "Cinder",
-  "Marsh",
-];
-const UNBROKEN =
-  "Ashenvalethornlanternhollowembercrownmiregalerookcindermarshfrostspire";
-const LONG_TOKEN = `${UNBROKEN}${UNBROKEN}${UNBROKEN}`.slice(0, 200);
-
-const words = (seed: number, count: number) =>
-  Array.from(
-    { length: count },
-    (_, i) => WORDS[(seed + i * 7) % WORDS.length],
-  ).join(" ");
-
 function uuid(seed: string): string {
   const hex = Array.from({ length: 4 }, (_, i) =>
     hash(`${seed}:${i}`).toString(16).padStart(8, "0"),
@@ -163,17 +139,11 @@ function scalarValue(
     return `${field.toLowerCase()}-${h % 10}`;
   }
   if (NAME.test(field) || /(username|owner|author|by)$/i.test(field)) {
-    if (ctx.content === "stress") {
-      return h % 3 === 0
-        ? UNBROKEN.slice(0, 84)
-        : `${words(h, 14)} ${words(h + 3, 4)}`.slice(0, 96);
-    }
+    if (ctx.content === "stress") return stressName(seed);
     return words(h, 2);
   }
   if (TEXT.test(field)) {
-    if (ctx.content === "stress") {
-      return `${words(h, 30)} ${LONG_TOKEN} ${words(h + 5, 30)}`;
-    }
+    if (ctx.content === "stress") return stressText(seed);
     return `${words(h, 9)}.`;
   }
   return ctx.content === "stress"

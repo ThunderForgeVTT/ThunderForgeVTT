@@ -10,5 +10,44 @@
     "rule": "clipped-text",
     "selector": "#telemetry",
     "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "a11y",
+    "selector": ".flex-wrap.gap-2.flex > select",
+    "reason": "The Players section's role and character selects for each member have no label (select-name); they need an aria-label naming the member."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"npc-catalog-row-*\"] > td:nth-of-type(n)",
+    "reason": "The NPC catalog's description column truncates (max-w-xs truncate) with no title, so the rest of a description cannot be read from the table."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"scene-row-*\"] > td:nth-of-type(n) > span",
+    "reason": "The Scenes table truncates a scene's text at phone widths with no title holding the rest."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"player-card-*\"]",
+    "content": "stress",
+    "reason": "A member's card in the Players section lays out what they hold in a row that does not wrap, so long names are cut at the card edge."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"recent-scenes\"] > ol > li:nth-of-type(n)",
+    "content": "stress",
+    "reason": "The Overview's recent scenes list keeps a scene's link on one line inside a row that hides overflow, so a long scene name is cut."
+  },
+  {
+    "route": "/world/:id",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"world-players-card\"] > ul > li:nth-of-type(n) > span > span:nth-of-type(n)",
+    "content": "stress",
+    "reason": "The Overview's players card truncates long member and character names with no title holding the rest."
   }
 ]

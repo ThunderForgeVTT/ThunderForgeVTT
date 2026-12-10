@@ -15,6 +15,12 @@ export const SCREENS_DIR = path.join(
   "apps/web/test-results/layout/screens",
 );
 
+/** The demo worlds `global-setup.ts` writes for world pages (`demo.ts`). */
+export const WORLDS_DIR = path.join(
+  repoRoot(),
+  "apps/web/test-results/layout/worlds",
+);
+
 export function recordScreen(screen: ScreenLabel, findings: Finding[]): void {
   mkdirSync(SCREENS_DIR, { recursive: true });
   const shard = process.env.LAYOUT_SHARD ?? "0";

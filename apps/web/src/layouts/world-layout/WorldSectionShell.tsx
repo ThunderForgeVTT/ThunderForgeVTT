@@ -44,7 +44,7 @@ export function WorldSectionShell({
   return (
     <WorldAppearance worldId={worldId}>
       <div
-        className="mx-auto grid w-full max-w-(--page-max) gap-4 p-4 sm:p-6 lg:p-8"
+        className="mx-auto grid w-full max-w-(--page-max) grid-cols-[minmax(0,1fr)] gap-4 p-4 sm:p-6 lg:p-8"
         data-testid="world-section-shell"
       >
         <div className="flex justify-end">
@@ -53,10 +53,15 @@ export function WorldSectionShell({
             variant="primary"
             size="lg"
             icon="spark"
+            className="h-auto min-h-9 max-w-full min-w-0 shrink py-2 text-left whitespace-normal"
             data-testid="play-button"
           >
             <Link to={`/world/${worldId}/play`}>
-              {scene ? `Resume in ${scene}` : "Play"}
+              {/* Spec 104: a long scene name wraps rather than making the
+                  page scroll sideways. */}
+              <span className="min-w-0">
+                {scene ? `Resume in ${scene}` : "Play"}
+              </span>
             </Link>
           </Button>
         </div>

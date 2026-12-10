@@ -362,7 +362,7 @@ function WorldSections({ landedOn }: { landedOn: string }) {
   }
 
   const header = (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
           <h1 className="text-3xl font-semibold">{world.name}</h1>
@@ -404,10 +404,15 @@ function WorldSections({ landedOn }: { landedOn: string }) {
             variant="primary"
             size="lg"
             icon="spark"
+            className="h-auto min-h-9 max-w-full min-w-0 shrink py-2 text-left whitespace-normal"
             data-testid="play-button"
           >
             <Link to={`/world/${world.id}/play`}>
-              {scene ? `Resume in ${scene}` : "Play"}
+              {/* Spec 104: a long scene name wraps rather than making the
+                  page scroll sideways. */}
+              <span className="min-w-0">
+                {scene ? `Resume in ${scene}` : "Play"}
+              </span>
             </Link>
           </Button>
         </div>

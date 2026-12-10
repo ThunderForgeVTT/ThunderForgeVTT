@@ -1,3 +1,4 @@
+import { DEMO_WORLD } from "./demo";
 import type { Content, Role } from "./mock/generate";
 
 /**
@@ -66,6 +67,15 @@ export const ROUTES: RouteEntry[] = [
     status: "covered",
     host: "web",
     roles: ["operator"],
+    stream: true,
+    quick: true,
+  },
+  {
+    path: "/world/:id",
+    status: "covered",
+    host: "demo",
+    url: `/world/${DEMO_WORLD}`,
+    roles: ["gm", "player"],
     stream: true,
     quick: true,
   },

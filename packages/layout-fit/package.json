@@ -7,7 +7,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./routes": "./src/routes.ts"
+    "./routes": "./src/routes.ts",
+    "./content": "./src/content.ts"
   },
   "scripts": {
     "test": "node --test src/*.test.ts",
