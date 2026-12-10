@@ -499,6 +499,12 @@ async fn an_n_use_invitation_admits_exactly_n_under_concurrency() {
 
 /// Inserts an enabled provider nobody else uses, so the OAuth tests own it.
 fn insert_test_provider(state: &crate::state::AppState) -> String {
+    insert_test_provider_admitting(state, false)
+}
+
+/// As [`insert_test_provider`], choosing whether the provider is trusted to
+/// admit new accounts under `invite_only`.
+fn insert_test_provider_admitting(state: &crate::state::AppState, admits: bool) -> String {
     let key = format!("test-{}", &Uuid::now_v7().simple().to_string()[20..]);
     let now = chrono::Utc::now().naive_utc();
     let mut conn = state.db_pool.get().unwrap();
@@ -519,6 +525,7 @@ fn insert_test_provider(state: &crate::state::AppState) -> String {
             created_at: now,
             updated_at: now,
             config_source: "test".to_string(),
+            admits_new_users: admits,
         })
         .execute(&mut conn)
         .unwrap();
@@ -756,3 +763,6 @@ async fn a_world_link_sign_in_never_creates_an_account_in_any_mode() {
         );
     }
 }
+
+#[path = "provider_admission_tests.rs"]
+mod provider_admission;

@@ -111,6 +111,7 @@ async fn every_declared_provider_reaches_a_live_authorization_route() {
                 created_at: now,
                 updated_at: now,
                 config_source: "env".to_string(),
+                admits_new_users: resolved.admits_new_users,
             })
             .execute(&mut conn)
             .unwrap_or_else(|e| panic!("{kind:?}: failed to materialize provider row: {e}"));

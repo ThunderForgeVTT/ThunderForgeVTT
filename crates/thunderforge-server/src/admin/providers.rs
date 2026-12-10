@@ -306,6 +306,7 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
                             oauth_providers::configured.eq(true),
                             oauth_providers::config_source.eq("env"),
                             oauth_providers::enabled.eq(enabled),
+                            oauth_providers::admits_new_users.eq(r.admits_new_users),
                             oauth_providers::updated_at.eq(now),
                         ))
                         .execute(&mut conn)?;
@@ -327,6 +328,7 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
                         updated_at: now,
                         config_source: "env".to_string(),
                         issuer_url: r.issuer_url.clone(),
+                        admits_new_users: r.admits_new_users,
                     };
                     diesel::insert_into(oauth_providers::table)
                         .values(&new_row)
@@ -346,6 +348,9 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
                 diesel::update(oauth_providers::table.filter(oauth_providers::id.eq(row.id)))
                     .set((
                         oauth_providers::config_source.eq("admin"),
+                        // The trust came from the env var that is now gone,
+                        // and nothing on the admin side can grant it back.
+                        oauth_providers::admits_new_users.eq(false),
                         oauth_providers::updated_at.eq(now),
                     ))
                     .execute(&mut conn)?;

@@ -322,6 +322,55 @@ pub(crate) fn redeem_for_account_sync(
     Ok(true)
 }
 
+/// Whether the enabled provider `provider_key` is trusted to admit new
+/// accounts under `invite_only`. A missing or disabled provider is not.
+pub(crate) async fn provider_admits_new_users(
+    state: &AppState,
+    provider_key: &str,
+) -> Result<bool, String> {
+    use crate::schema::oauth_providers;
+    let mut conn = state
+        .db_pool
+        .get()
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let key = provider_key.to_string();
+    let found = tokio::task::spawn_blocking(move || {
+        oauth_providers::table
+            .filter(oauth_providers::provider_key.eq(&key))
+            .filter(oauth_providers::enabled.eq(true))
+            .select(oauth_providers::admits_new_users)
+            .first::<bool>(&mut conn)
+            .optional()
+    })
+    .await
+    .map_err(|_| "Failed to spawn blocking task".to_string())?
+    .map_err(|_| "Failed to read the provider".to_string())?;
+    Ok(found.unwrap_or(false))
+}
+
+/// Records that a trusted provider admitted `user_id`, inside the transaction
+/// that writes the account, so the log never names an account that does not
+/// exist and never misses one that does. Only `invite_only` admits this way.
+pub(crate) fn record_provider_admission_sync(
+    conn: &mut diesel::PgConnection,
+    user_id: Uuid,
+    route: &AdmissionRoute,
+) -> QueryResult<()> {
+    let row = NewInstanceAccessEvent {
+        id: Uuid::now_v7(),
+        event_type: "admitted_by_provider".to_string(),
+        actor_user_id: Some(user_id),
+        previous_policy: None,
+        new_policy: None,
+        attempted_route: Some(route.as_db_str()),
+        policy_at_attempt: Some(InstanceAccessPolicy::InviteOnly.as_db_str().to_string()),
+    };
+    diesel::insert_into(instance_access_events::table)
+        .values(&row)
+        .execute(conn)?;
+    Ok(())
+}
+
 /// Records a refused admission (FR-012), best-effort.
 ///
 /// Best-effort on purpose: an audit write that fails must not turn a clean

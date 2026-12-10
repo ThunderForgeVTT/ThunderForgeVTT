@@ -155,6 +155,7 @@ pub(super) fn provision_oauth_account_sync(
     password_hash: String,
     link: &NewUserOAuthAccount,
     invitation: Option<(uuid::Uuid, &AdmissionRoute)>,
+    admitted_by_provider: Option<&AdmissionRoute>,
 ) -> Result<bool, diesel::result::Error> {
     let now = link.created_at;
     let outcome = conn.transaction::<(), diesel::result::Error, _>(|conn| {
@@ -187,6 +188,13 @@ pub(super) fn provision_oauth_account_sync(
             )?
         {
             return Err(diesel::result::Error::RollbackTransaction);
+        }
+        if let Some(route) = admitted_by_provider {
+            crate::auth::instance_access::record_provider_admission_sync(
+                conn,
+                link.user_id,
+                route,
+            )?;
         }
         Ok(())
     });

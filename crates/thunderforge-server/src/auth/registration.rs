@@ -33,6 +33,11 @@ pub(crate) enum Admission {
     /// refuses as for an exhausted invitation if the claim fails. Carries the
     /// row id so the claim does not look the code up twice.
     AllowedByInvitation(uuid::Uuid),
+    /// Admit under `invite_only` because the OAuth provider is trusted to
+    /// gate who reaches us (`oauth_providers.admits_new_users`). The caller
+    /// records the admission in the transaction that writes the account
+    /// ([`crate::auth::instance_access::record_provider_admission_sync`]).
+    AllowedByProvider,
 }
 
 /// Why the gate refused. The caller turns this into a `409` or a redirect;
@@ -74,6 +79,17 @@ pub(crate) enum AdmissionRefused {
 /// FR-001 — "no account may be created by any means". Reopening to
 /// `invite_only` makes an issued invitation work again; the policy switch
 /// never alters the invitation's own validity (FR-020).
+///
+/// # A trusted provider stands in for an invitation
+///
+/// Under `invite_only`, an OAuth route whose provider is marked
+/// `admits_new_users` is admitted without a code: the operator has said the
+/// provider already decides who may reach this instance. Only an OAuth route
+/// can qualify. `AdmissionRoute::Local` never reaches the lookup, so password
+/// registration still needs a code. A code that is presented anyway is still
+/// judged and redeemed, so the redemption list stays true. If that code is
+/// unusable, the trusted provider admits regardless, because a stale link
+/// should not lock out someone the provider let through.
 pub(crate) async fn ensure_admission_allowed(
     state: &AppState,
     route: &crate::auth::instance_access::AdmissionRoute,
@@ -103,12 +119,38 @@ pub(crate) async fn ensure_admission_allowed(
             Some(code) => judge_invitation(state, code, route).await,
             None => Ok(Admission::Allowed),
         },
-        InstanceAccessPolicy::InviteOnly => match invitation {
-            Some(code) => judge_invitation(state, code, route).await,
-            None => Err(AdmissionRefused::Policy(NOT_ACCEPTING.to_string())),
-        },
+        InstanceAccessPolicy::InviteOnly => {
+            let judged = match invitation {
+                Some(code) => judge_invitation(state, code, route).await,
+                None => Err(AdmissionRefused::Policy(NOT_ACCEPTING.to_string())),
+            };
+            match judged {
+                Err(AdmissionRefused::Policy(_) | AdmissionRefused::InvitationUnusable)
+                    if provider_admits(state, route).await? =>
+                {
+                    Ok(Admission::AllowedByProvider)
+                }
+                other => other,
+            }
+        }
         // No exception for a valid invitation. FR-001.
         InstanceAccessPolicy::Closed => Err(AdmissionRefused::Policy(NOT_ACCEPTING.to_string())),
+    }
+}
+
+/// Whether this route is an OAuth provider trusted to admit new accounts.
+/// `Local` is never one; a lookup failure fails shut.
+async fn provider_admits(
+    state: &AppState,
+    route: &crate::auth::instance_access::AdmissionRoute,
+) -> Result<bool, AdmissionRefused> {
+    match route {
+        crate::auth::instance_access::AdmissionRoute::Local => Ok(false),
+        crate::auth::instance_access::AdmissionRoute::OAuth(key) => {
+            crate::auth::instance_access::provider_admits_new_users(state, key)
+                .await
+                .map_err(AdmissionRefused::Unavailable)
+        }
     }
 }
 

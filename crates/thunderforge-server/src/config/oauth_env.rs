@@ -26,6 +26,7 @@ const FIELD_SUFFIXES: &[&str] = &[
     "ISSUER_URL",
     "SCOPES",
     "LABEL",
+    "ADMITS_NEW_USERS",
 ];
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub struct ParsedInstanceFields {
     pub issuer_url: Option<String>,
     pub scopes: Option<String>,
     pub label: Option<String>,
+    pub admits_new_users: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +85,7 @@ pub fn parse_oauth_env_vars(
             "ISSUER_URL" => entry.issuer_url = Some(value),
             "SCOPES" => entry.scopes = Some(value),
             "LABEL" => entry.label = Some(value),
+            "ADMITS_NEW_USERS" => entry.admits_new_users = Some(value),
             _ => unreachable!("match_field_suffix only returns known FIELD_SUFFIXES entries"),
         }
     }
@@ -140,6 +143,10 @@ pub struct ResolvedProviderInstance {
     /// for a generic provider whose endpoints were given one by one — in
     /// neither case is there an issuer to record.
     pub issuer_url: Option<String>,
+    /// `ADMITS_NEW_USERS`: a first sign-in through this provider admits a new
+    /// account under `invite_only`. Only an explicit yes turns it on; a value
+    /// this build does not recognise leaves it off, as trust should.
+    pub admits_new_users: bool,
 }
 
 /// Why a candidate `OAUTH_*` env-var group could not be resolved into a
@@ -256,7 +263,20 @@ pub fn resolve(parsed: &ParsedProviderInstance) -> Result<ResolvedProviderInstan
         client_id,
         client_secret,
         issuer_url,
+        admits_new_users: parsed
+            .fields
+            .admits_new_users
+            .as_deref()
+            .is_some_and(is_yes),
     })
+}
+
+/// `true`, `1` or `yes`, in any case. Everything else is no.
+fn is_yes(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "true" | "1" | "yes"
+    )
 }
 
 fn title_case(s: &str) -> String {
@@ -381,6 +401,56 @@ mod tests {
         assert_eq!(parsed.len(), 1);
         let err = resolve(&parsed[0]).unwrap_err();
         assert_eq!(err.field, "CLIENT_SECRET");
+    }
+
+    #[test]
+    fn admits_new_users_is_off_unless_said_plainly() {
+        let resolve_with = |value: Option<&str>| {
+            let mut env = vec![
+                ("OAUTH_BOOPNINJA_CLIENT_ID", "abc"),
+                ("OAUTH_BOOPNINJA_CLIENT_SECRET", "shh"),
+                (
+                    "OAUTH_BOOPNINJA_AUTHORIZATION_URL",
+                    "https://idp.example/auth",
+                ),
+                ("OAUTH_BOOPNINJA_TOKEN_URL", "http://idp.internal/token"),
+            ];
+            if let Some(v) = value {
+                env.push(("OAUTH_BOOPNINJA_ADMITS_NEW_USERS", v));
+            }
+            let parsed = parse_oauth_env_vars(vars(&env).into_iter());
+            assert_eq!(parsed.len(), 1, "the flag must not split off a provider");
+            resolve(&parsed[0]).expect("should resolve")
+        };
+        let resolved = resolve_with(Some("true"));
+        assert_eq!(resolved.provider_key, "boopninja");
+        assert!(resolved.admits_new_users);
+        for yes in ["1", "YES", " True "] {
+            assert!(resolve_with(Some(yes)).admits_new_users, "{yes:?}");
+        }
+        for no in ["false", "0", "no", "on", "enabled"] {
+            assert!(!resolve_with(Some(no)).admits_new_users, "{no:?}");
+        }
+        assert!(!resolve_with(None).admits_new_users);
+    }
+
+    #[test]
+    fn a_preset_instance_carries_the_flag_too() {
+        let parsed = parse_oauth_env_vars(
+            vars(&[
+                ("OAUTH_KEYCLOAK_WORK_CLIENT_ID", "abc"),
+                ("OAUTH_KEYCLOAK_WORK_CLIENT_SECRET", "shh"),
+                (
+                    "OAUTH_KEYCLOAK_WORK_ISSUER_URL",
+                    "https://idp.example/realms/r",
+                ),
+                ("OAUTH_KEYCLOAK_WORK_ADMITS_NEW_USERS", "true"),
+            ])
+            .into_iter(),
+        );
+        let resolved = resolve(&parsed[0]).expect("should resolve");
+        assert_eq!(resolved.provider_key, "keycloak__work");
+        assert!(resolved.admits_new_users);
     }
 
     #[test]

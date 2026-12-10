@@ -312,6 +312,10 @@ pub struct OAuthProvider {
     /// fixed-endpoint provider, and on an issuer-derived one nobody has
     /// configured yet — which is the Keycloak row's state as seeded.
     pub issuer_url: Option<String>,
+    /// A first sign-in through this provider admits a new account under
+    /// `invite_only`, as a valid invitation would. Set by
+    /// `OAUTH_<PROVIDER>_[<INSTANCE>_]ADMITS_NEW_USERS`; never under `closed`.
+    pub admits_new_users: bool,
 }
 
 #[derive(Insertable, Debug, Clone, Serialize, Deserialize)]
@@ -332,6 +336,7 @@ pub struct NewOAuthProvider {
     pub updated_at: chrono::NaiveDateTime,
     pub config_source: String,
     pub issuer_url: Option<String>,
+    pub admits_new_users: bool,
 }
 
 #[derive(Queryable, Selectable, Insertable, Debug, Clone, Serialize, Deserialize)]

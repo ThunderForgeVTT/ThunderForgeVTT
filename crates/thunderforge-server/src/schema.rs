@@ -707,6 +707,7 @@ diesel::table! {
         configured -> Bool,
         config_source -> Varchar,
         issuer_url -> Nullable<Varchar>,
+        admits_new_users -> Bool,
     }
 }
 

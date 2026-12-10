@@ -123,7 +123,8 @@ pub(crate) async fn register(
     // so every refusal below leaves the invitation as it found it.
     let invitation_id = match admission {
         Admission::AllowedByInvitation(id) => Some(id),
-        Admission::Allowed => None,
+        // Never for `AdmissionRoute::Local`: the gate only looks up providers.
+        Admission::Allowed | Admission::AllowedByProvider => None,
     };
     let user_id = match super::account_creation::create_local_account(
         &state,

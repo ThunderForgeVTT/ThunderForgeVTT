@@ -342,6 +342,8 @@ pub(crate) async fn resolve_oauth_login(
         Some(Admission::AllowedByInvitation(id)) => Some(id),
         _ => None,
     };
+    let provider_route =
+        matches!(admission, Some(Admission::AllowedByProvider)).then(|| route.clone());
     let claim_route = route.clone();
 
     let outcome =
@@ -424,6 +426,7 @@ pub(crate) async fn resolve_oauth_login(
                     random_password_hash,
                     &link,
                     invitation,
+                    provider_route.as_ref(),
                 )? {
                     return Ok(ResolveOutcome::NotAdmitted(
                         "This invitation is no longer valid".to_string(),

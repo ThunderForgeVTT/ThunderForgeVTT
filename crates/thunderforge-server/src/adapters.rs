@@ -127,6 +127,9 @@ impl From<CoreOAuthProvider> for DbOAuthProvider {
             // none. Harmless, because a provider whose endpoints come from an
             // issuer already has them filled in here.
             issuer_url: None,
+            // Trust to admit new accounts is granted only by an operator's env
+            // var, never inferred, so a row built from core has none.
+            admits_new_users: false,
         }
     }
 }
