@@ -58,11 +58,18 @@ export function StatusBadge({
   return (
     <Badge
       variant={VARIANT_MAP[variant]}
-      className={cn("gap-1", VARIANT_EXTRA_CLASS[variant], className)}
+      // A status is often a sentence, not a word. The badge's fixed height
+      // and `nowrap` cut it at the card edge on a phone (spec 104), so a
+      // status wraps inside the width it is given, its icon on the first line.
+      className={cn(
+        "h-auto min-h-5 max-w-full items-start gap-1 rounded-xl whitespace-normal",
+        VARIANT_EXTRA_CLASS[variant],
+        className,
+      )}
       data-testid={testId}
     >
-      <FantasyIcon name={iconName} size={14} />
-      <span>{children}</span>
+      <FantasyIcon name={iconName} size={14} className="mt-px shrink-0" />
+      <span className="min-w-0">{children}</span>
     </Badge>
   );
 }

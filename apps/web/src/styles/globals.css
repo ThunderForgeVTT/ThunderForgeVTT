@@ -168,6 +168,18 @@
     }
   body {
     @apply bg-background text-foreground;
+    /* Spec 104: names, titles and keys come from people and run as long as
+     * they like. One unbreakable word set the min-content width of every
+     * flex row and card it sat in, so a card that hides overflow cut it and
+     * a row without one widened the page. `anywhere` lets it break and,
+     * unlike `break-word`, counts the break when sizing. */
+    overflow-wrap: anywhere;
+    }
+  /* A table that is too wide scrolls in its wrapper; its cells keep their
+   * words whole when sizing the columns, and break them only to fit. */
+  th,
+  td {
+    overflow-wrap: break-word;
     }
   html {
     @apply font-sans;

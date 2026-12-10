@@ -79,6 +79,7 @@ export default function InstanceInvitePage() {
                   <Button
                     key={provider.provider_key}
                     variant="secondary"
+                    className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
                     data-testid={`invite-provider-${provider.provider_key}`}
                     onClick={() => {
                       // The same entry point every other provider sign-in

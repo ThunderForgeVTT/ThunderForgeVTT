@@ -211,6 +211,7 @@ export default function RegisterPage() {
                       key={provider.provider_key}
                       type="button"
                       variant="secondary"
+                      className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
                       icon="spark"
                       onClick={() =>
                         startOAuthLogin(

@@ -10,17 +10,5 @@
     "rule": "clipped-text",
     "selector": "#telemetry",
     "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
-  },
-  {
-    "route": "/admin",
-    "rule": "clipped-text",
-    "selector": "[data-testid=\"instance-setting-key-*\"] > div:nth-of-type(n) > span",
-    "reason": "The value-source chip ('Fixed by …') beside a setting does not wrap, and the card hides what runs past its edge at phone widths."
-  },
-  {
-    "route": "/admin",
-    "rule": "clipped-text",
-    "selector": "[data-testid=\"readiness-summary\"] > span",
-    "reason": "The readiness summary's status chip does not wrap and is cut at the card edge at phone widths."
   }
 ]

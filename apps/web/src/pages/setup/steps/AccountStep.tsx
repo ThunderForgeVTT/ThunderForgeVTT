@@ -463,6 +463,7 @@ export function AccountStep({
                 key={provider.provider_key}
                 data-testid={`setup-oauth-start-${provider.provider_key}`}
                 variant="secondary"
+                className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
                 icon="wand"
                 disabled={Boolean(isStartingOAuth)}
                 onClick={() =>
