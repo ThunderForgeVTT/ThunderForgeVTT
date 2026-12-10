@@ -58,3 +58,7 @@ pnpm -F @thunderforge/ui test:layout -- --component=data-table
     contiguous run and every stress world page landed in one; screens are
     now dealt round-robin (`LAYOUT_SHARD=i/n`). Unsharded at 8 workers:
     14m37s.
+
+    Component suite (SC-008), 2026-12-10: 171 tests (every fixture, input
+    and theme, each measured at all six widths by resizing one page) in
+    **47s** at the default workers.

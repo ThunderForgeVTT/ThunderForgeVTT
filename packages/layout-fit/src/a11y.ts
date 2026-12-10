@@ -48,6 +48,49 @@ const summary = (text?: string) =>
     .map((line) => line.trim())
     .filter((line) => line && !/^Fix (any|all)/.test(line))[0] ?? "";
 
+const key = (target: unknown[]) => target.map(String).join(" >>> ");
+
+/**
+ * Two axe rules whose premise an open Radix layer removes (spec 104 US8):
+ *
+ * - `aria-hidden-focus` on what a modal layer hides (`#root` behind an
+ *   open Select or modal menu). The rule guards against focus landing on
+ *   hidden content; while Radix's focus guards are in the page, focus is
+ *   trapped in the layer and cannot. Radix Select has no way not to hide.
+ * - `scrollable-region-focusable` on an open `menu` or `listbox` (or
+ *   inside one). Its items are reached with the arrow keys (roving focus,
+ *   `tabindex=-1`), which scrolls the region; axe counts only tab stops.
+ *
+ * Anything else these rules find is still a finding.
+ */
+async function heldByOpenLayer(
+  page: Page,
+  violations: Array<{ id: string; nodes: Array<{ target: unknown[] }> }>,
+): Promise<Set<string>> {
+  const asked = violations.flatMap((violation) =>
+    violation.id === "aria-hidden-focus" ||
+    violation.id === "scrollable-region-focusable"
+      ? violation.nodes.map((node) => ({
+          id: violation.id,
+          selector: node.target.length === 1 ? String(node.target[0]) : null,
+          key: `${violation.id} ${key(node.target)}`,
+        }))
+      : [],
+  );
+  if (asked.length === 0) return new Set();
+  const held = await page.evaluate((nodes) => {
+    const trapped = document.querySelector("[data-radix-focus-guard]") !== null;
+    return nodes
+      .filter(({ id, selector }) => {
+        if (id === "aria-hidden-focus") return trapped;
+        const el = selector ? document.querySelector(selector) : null;
+        return el?.closest('[role="menu"], [role="listbox"]') != null;
+      })
+      .map(({ key }) => key);
+  }, asked);
+  return new Set(held);
+}
+
 export async function axeFindings(
   page: Page,
   scope?: string | null,
@@ -57,12 +100,15 @@ export async function axeFindings(
   if (scope) builder = builder.include(scope);
   for (const selector of exclude) builder = builder.exclude(selector);
   const { violations } = await builder.analyze();
+  const held = await heldByOpenLayer(page, violations);
   return violations.flatMap((violation) =>
-    violation.nodes.map((node) => ({
-      rule: "a11y" as const,
-      selector: node.target.map((part) => String(part)).join(" >>> "),
-      detail: `${violation.id} [${violation.impact ?? "unknown"}]: ${violation.help}\n      ${summary(node.failureSummary)}\n      ${node.html.replace(/\s+/g, " ").slice(0, 160)}`,
-    })),
+    violation.nodes
+      .filter((node) => !held.has(`${violation.id} ${key(node.target)}`))
+      .map((node) => ({
+        rule: "a11y" as const,
+        selector: node.target.map((part) => String(part)).join(" >>> "),
+        detail: `${violation.id} [${violation.impact ?? "unknown"}]: ${violation.help}\n      ${summary(node.failureSummary)}\n      ${node.html.replace(/\s+/g, " ").slice(0, 160)}`,
+      })),
   );
 }
 

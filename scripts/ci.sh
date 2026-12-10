@@ -5,7 +5,7 @@
 # ci.yaml` there.
 #
 # What it runs is what needs no cluster and no database: every check in
-# `scripts/verify.mjs` (the pre-push hook's nineteen), `make lint` (clippy
+# `scripts/verify.mjs` (the pre-push hook's twenty-one), `make lint` (clippy
 # with -D warnings for the host and for wasm32), the web typecheck and the web
 # unit tests. Not here, and why:
 #

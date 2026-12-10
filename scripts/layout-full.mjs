@@ -49,9 +49,33 @@ run(process.execPath, [
 ]);
 mkdirSync(results, { recursive: true });
 
-console.log(`layout: ${shards} shard(s) × ${workers} worker(s), full tier`);
-const exits = await Promise.all(
-  Array.from({ length: shards }, (_, i) => {
+console.log(
+  `layout: ${shards} shard(s) × ${workers} worker(s), full tier, and the component suite`,
+);
+
+/** The components of `@thunderforge/ui`, alone (US8), beside the pages. */
+function components() {
+  const log = path.join(results, "layout-components.log");
+  const child = spawn("pnpm", ["-F", "@thunderforge/ui", "test:layout"], {
+    cwd: root,
+    stdio: ["ignore", openSync(log, "w"), openSync(log, "a")],
+    env: {
+      ...process.env,
+      LAYOUT_WORKERS: String(workers),
+      UI_HARNESS_PORT: String(5390 + shards * 2),
+    },
+  });
+  return new Promise((resolve) =>
+    child.on("exit", (code) => {
+      console.log(`components: exit ${code}  (${log})`);
+      resolve(code ?? 1);
+    }),
+  );
+}
+
+const exits = await Promise.all([
+  components(),
+  ...Array.from({ length: shards }, (_, i) => {
     const log = path.join(results, `layout-shard-${i + 1}.log`);
     const child = spawn(
       "pnpm",
@@ -81,7 +105,7 @@ const exits = await Promise.all(
       }),
     );
   }),
-);
+]);
 
 const report = judgeRun(
   screens,

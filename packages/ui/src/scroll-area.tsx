@@ -18,6 +18,10 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
+        // A keyboard user scrolls it by focusing it: a scroll area may hold
+        // only text, with nothing focusable inside (axe
+        // scrollable-region-focusable; spec 104).
+        tabIndex={0}
         className="size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1"
       >
         {children}

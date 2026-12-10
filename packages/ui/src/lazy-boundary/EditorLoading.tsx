@@ -8,6 +8,7 @@
 export function EditorLoading({ value }: { value: string }) {
   return (
     <div
+      role="status"
       aria-busy="true"
       aria-label="Loading the editor"
       className="min-h-[200px] rounded-md border border-border bg-muted/40 p-3 font-mono text-sm whitespace-pre-wrap text-muted-foreground"

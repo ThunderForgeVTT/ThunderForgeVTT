@@ -16,7 +16,10 @@ const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       theme={theme as ToasterProps["theme"]}
-      className="toaster group"
+      // Below 600px sonner makes its list `width: 100%` and then offsets it,
+      // running it 16px past the edge (spec 104); between its offsets it
+      // needs no width of its own.
+      className="toaster group max-[600px]:!w-auto"
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,
@@ -35,6 +38,12 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast",
+          // A long action label wraps inside the toast instead of running
+          // past the screen (spec 104).
+          actionButton:
+            "!h-auto !min-h-6 !max-w-full !whitespace-normal ![overflow-wrap:anywhere]",
+          cancelButton:
+            "!h-auto !min-h-6 !max-w-full !whitespace-normal ![overflow-wrap:anywhere]",
         },
       }}
       {...props}

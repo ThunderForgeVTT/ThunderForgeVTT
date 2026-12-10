@@ -8,10 +8,7 @@ import {
 } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "../button/Button";
-import {
-  FantasyIcon,
-  type FantasyIconName,
-} from "../fantasy-icon/FantasyIcon";
+import { FantasyIcon, type FantasyIconName } from "../fantasy-icon/FantasyIcon";
 import { LazyBoundary } from "../lazy-boundary/LazyBoundary";
 import { Loader } from "../loader/Loader";
 import { cn } from "../utils";

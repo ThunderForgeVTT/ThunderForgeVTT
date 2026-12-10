@@ -39,7 +39,7 @@
  * to a widely-included header.
  *
  * So `.hooks/pre-commit` runs the flat-cost seven by id and `.hooks/pre-push`
- * runs all nineteen. The point of the split is not that the compiled checks
+ * runs all twenty-one. The point of the split is not that the compiled checks
  * matter less; it is that a hook with an unbounded worst case teaches people
  * to pass `--no-verify`, and a gate that is routinely bypassed gates nothing.
  */
@@ -48,7 +48,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 const fix = process.argv.includes("--fix");
 
 /**
@@ -61,7 +64,9 @@ const fix = process.argv.includes("--fix");
  * thing. The hooks name ids; the commands live here only.
  */
 const onlyArg = process.argv.find((arg) => arg.startsWith("--only="));
-const only = onlyArg ? onlyArg.slice("--only=".length).split(",").filter(Boolean) : null;
+const only = onlyArg
+  ? onlyArg.slice("--only=".length).split(",").filter(Boolean)
+  : null;
 
 /**
  * One check. `cwd` is relative to the repo root so this works from anywhere,
@@ -73,7 +78,9 @@ const steps = [
     id: "rust-fmt",
     name: "rust format",
     cwd: ".",
-    command: fix ? ["cargo", "fmt", "--all"] : ["cargo", "fmt", "--all", "--check"],
+    command: fix
+      ? ["cargo", "fmt", "--all"]
+      : ["cargo", "fmt", "--all", "--check"],
   },
   {
     id: "rust-lint",
@@ -129,12 +136,46 @@ const steps = [
     ],
   },
   {
+    // Spec 104 US8: the primitives left `apps/web/src`, and so the two steps
+    // either side of this one; these keep them formatted and linted where
+    // they live now.
+    id: "ui-fmt",
+    name: "ui format",
+    cwd: "packages/ui",
+    command: fix
+      ? [
+          "pnpm",
+          "exec",
+          "prettier",
+          "--write",
+          "{src,harness}/**/*.{ts,tsx,css,html}",
+          "*.{ts,mjs,json}",
+        ]
+      : ["pnpm", "run", "format"],
+  },
+  {
+    id: "ui-lint",
+    name: "ui lint",
+    cwd: "packages/ui",
+    command: fix
+      ? ["pnpm", "exec", "eslint", ".", "--fix"]
+      : ["pnpm", "exec", "eslint", ".", "--max-warnings=0"],
+  },
+  {
     id: "web-lint",
     name: "web lint",
     cwd: "apps/web",
     command: fix
       ? ["pnpm", "exec", "eslint", ".", "--ext", ".ts,.tsx", "--fix"]
-      : ["pnpm", "exec", "eslint", ".", "--ext", ".ts,.tsx", "--max-warnings=0"],
+      : [
+          "pnpm",
+          "exec",
+          "eslint",
+          ".",
+          "--ext",
+          ".ts,.tsx",
+          "--max-warnings=0",
+        ],
   },
   {
     // Playtest 2026-09-10 P8. The hero factory is a package of its own, which

@@ -108,10 +108,10 @@ description: "Tasks for spec 104: layout fit validation"
 - [x] T033 [US8] Tailwind: `@source "../../../../packages/ui/src";` in `apps/web/src/styles/globals.css` and the equivalent in `apps/demo/src/demo.css`; verify a moved component's classes are emitted in the web build
 - [x] T034 [US8] Amend `.specify/memory/constitution.md` "Frontend shell" to name `packages/ui/` (bump its version line per its own amendment rules)
 - [ ] T035 [US8] Prove the move: `tsc` for web, demo, ui; `pnpm -F @thunderforge/web build`; vitest for web; `make lint`; the neighbour e2e slices `pnpm e2e:which --diff` names, one at a time
-- [ ] T036 [US8] Component harness `packages/ui/harness/` (Vite, `index.html`, `main.tsx` reading `?component=&input=&theme=`), with Tailwind and the web app's `globals.css` tokens; registry built by `import.meta.glob("../src/**/*.fixtures.tsx")`
-- [ ] T037 [P] [US8] Fixtures `packages/ui/src/<component>/<component>.fixtures.tsx` (`ordinary`, `stress`, `empty`, optional `container` width) for every export: one task per batch of ~8 components, split across agents
-- [ ] T038 [US8] `packages/ui/playwright.config.ts` and `packages/ui/layout.spec.ts`: every fixture × width × theme × input through `expectFits` (no known-problems record, FR-016a); a test that fails naming any export without a fixture file (FR-019b); script `test:layout`, filter `LAYOUT_COMPONENT`
-- [ ] T039 [US8] Run the component suite; fix every finding in `packages/ui` (the admin badges' emerald contrast among them, `packages/ui/src/status-badge` and `badge.tsx`); green
+- [x] T036 [US8] Component harness `packages/ui/harness/` (Vite, `index.html`, `main.tsx` reading `?component=&input=&theme=`), with Tailwind and the web app's `globals.css` tokens; registry built by `import.meta.glob("../src/**/*.fixtures.tsx")`
+- [x] T037 [P] [US8] Fixtures `packages/ui/src/<component>/<component>.fixtures.tsx` (`ordinary`, `stress`, `empty`, optional `container` width) for every export: one task per batch of ~8 components, split across agents
+- [x] T038 [US8] `packages/ui/playwright.config.ts` and `packages/ui/layout.spec.ts`: every fixture × width × theme × input through `expectFits` (no known-problems record, FR-016a); a test that fails naming any export without a fixture file (FR-019b); script `test:layout`, filter `LAYOUT_COMPONENT`
+- [x] T039 [US8] Run the component suite; fix every finding in `packages/ui` (the admin badges' emerald contrast among them, `packages/ui/src/status-badge` and `badge.tsx`); green
 - [ ] T040 [US8] Prove quickstart scenario 7 (a primitive given a fixed width > 320 fails naming it), revert
 
 ---

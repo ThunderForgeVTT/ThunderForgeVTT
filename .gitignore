@@ -241,3 +241,7 @@ deploy/k8s/*
 
 # Spec 048: real D&D Beyond exports for measure_corpus. Personal; never committed.
 sheet-corpus/
+
+# Spec 104: the component harness build and its layout suite
+packages/ui/dist-harness/
+packages/ui/test-results/

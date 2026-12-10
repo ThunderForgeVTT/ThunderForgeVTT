@@ -2,7 +2,7 @@
 #
 # The gates that cost the same every time.
 #
-# `scripts/verify.mjs` has nineteen checks and they fall into two cost classes.
+# `scripts/verify.mjs` has twenty-one checks and they fall into two cost classes.
 # rustfmt, prettier, the node checkers and the file-length script read files
 # and exit — a few seconds together, and that figure does not move. clippy
 # and eslint compile, so their cost is bounded by what changed: sub-second on
@@ -37,4 +37,4 @@ node ./scripts/e2e/run-lock.mjs check --purpose="a commit"
 # reason: a crate in the wrong place is cheapest to move before it is committed.
 # `packs` reads `git ls-files` under `packs/systems`, and a pack with a part
 # nothing reads is cheapest to refuse before the next pack is copied from it.
-exec node ./scripts/verify.mjs --only=rust-fmt,web-fmt,registry,seam,graphql-ops,filelength,e2e-slices,layout,packs
+exec node ./scripts/verify.mjs --only=rust-fmt,web-fmt,ui-fmt,registry,seam,graphql-ops,filelength,e2e-slices,layout,packs

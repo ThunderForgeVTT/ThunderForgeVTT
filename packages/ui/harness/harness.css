@@ -1,0 +1,5 @@
+/* The interface's own tokens, fonts and Tailwind setup, so a component is
+ * measured as the app draws it. A package reaching into an app is the one
+ * exception the harness makes (spec 104 plan, T036): the stylesheet is the
+ * app's, and `globals.css` already reads `packages/ui/src` for classes. */
+@import "../../../apps/web/src/styles/globals.css";

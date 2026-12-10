@@ -10,7 +10,11 @@
   },
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "harness": "vite -c harness/vite.config.ts",
+    "test:layout": "playwright test -c playwright.config.ts",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --check \"{src,harness}/**/*.{ts,tsx,css,html}\" \"*.{ts,mjs,json}\""
   },
   "dependencies": {
     "@thunderforge/retry": "workspace:^",
@@ -28,12 +32,27 @@
     "react-router-dom": "^7.18.3"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@playwright/test": "^1.62.1",
+    "@tailwindcss/vite": "^4.2.4",
+    "@thunderforge/layout-fit": "workspace:^",
+    "@types/node": "^26.2.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "eslint": "^9.39.1",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "eslint-plugin-react-refresh": "^0.4.24",
+    "globals": "^16.5.0",
+    "prettier": "^3.6.2",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "react-router-dom": "^7.18.3",
+    "tailwindcss": "4.2.4",
     "typescript": "6.0.3",
+    "typescript-eslint": "^8.46.2",
+    "vite": "^8.0.10",
     "vitest": "^4.1.11"
   }
 }

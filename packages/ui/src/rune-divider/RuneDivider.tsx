@@ -13,7 +13,7 @@ export function RuneDivider({
   return (
     <div className={cn("flex items-center gap-3", className)}>
       <Separator className="flex-1" />
-      <span className="shrink-0 text-xs font-medium tracking-widest text-muted-foreground uppercase">
+      <span className="max-w-[80%] min-w-0 text-center text-xs [overflow-wrap:anywhere] font-medium tracking-widest text-muted-foreground uppercase">
         {label}
       </span>
       <Separator className="flex-1" />
