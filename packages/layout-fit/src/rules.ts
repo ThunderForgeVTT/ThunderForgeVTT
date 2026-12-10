@@ -93,7 +93,8 @@ export function clippedText(m: Measurement): RawFinding[] {
       found.push({
         rule: "clipped-text",
         el: el.i,
-        detail: "its text is cut off by its own overflow, with no title or accessible name holding the rest",
+        detail:
+          "its text is cut off by its own overflow, with no title or accessible name holding the rest",
       });
       continue;
     }
@@ -123,10 +124,28 @@ const interactiveTargets = (m: Measurement) =>
       el.vis.height > TOLERANCE,
   );
 
+const FIELDS = new Set(["input", "textarea", "select"]);
+
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - TOLERANCE &&
+  inner.y >= outer.y - TOLERANCE &&
+  right(inner) <= right(outer) + TOLERANCE &&
+  bottom(inner) <= bottom(outer) + TOLERANCE;
+
+/** A button drawn inside a text field (show password, clear) is part of it. */
+function adornment(one: MeasuredElement, two: MeasuredElement): boolean {
+  const field = FIELDS.has(one.tag) ? one : FIELDS.has(two.tag) ? two : null;
+  if (!field) return false;
+  const other = field === one ? two : one;
+  if (FIELDS.has(other.tag)) return false;
+  return inside(other.vis as Box, field.vis as Box);
+}
+
 /**
  * FR-009: no two controls cover each other. Controls in different pinned
  * layers (a sticky header over content) are expected to, at some scroll
- * position; a control nested in another is part of it.
+ * position; a control nested in another is part of it, and so is a button
+ * drawn inside a text field.
  */
 export function overlap(m: Measurement): RawFinding[] {
   const targets = interactiveTargets(m).filter((el) => !el.ignored);
@@ -142,7 +161,8 @@ export function overlap(m: Measurement): RawFinding[] {
       }
       if (
         isAncestor(m.elements, one.i, two.i) ||
-        isAncestor(m.elements, two.i, one.i)
+        isAncestor(m.elements, two.i, one.i) ||
+        adornment(one, two)
       ) {
         continue;
       }

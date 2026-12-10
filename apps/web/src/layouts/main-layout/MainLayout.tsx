@@ -10,7 +10,7 @@ interface MainLayoutProps {
 
 export function MainLayout({ brandHref, navItems }: MainLayoutProps) {
   return (
-    <div className="grid min-h-screen grid-rows-[auto_1fr_auto] bg-background">
+    <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background">
       <AppHeader brandHref={brandHref} navItems={navItems} />
       <main className="pt-6 pb-12">
         <Outlet />

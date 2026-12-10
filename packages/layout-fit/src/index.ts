@@ -2,6 +2,7 @@ import { test, type Page } from "@playwright/test";
 import { axeFindings, settleAnimations } from "./a11y.ts";
 import { knownMatch } from "./known.ts";
 import {
+  blameInPage,
   describeInPage,
   measureInPage,
   outlineInPage,
@@ -37,6 +38,8 @@ export interface FitOptions {
   known?: readonly KnownProblem[];
   /** Findings `mountStream` collected at its landing positions. */
   extra?: readonly Finding[];
+  /** Every finding, known ones included, before judging (for records). */
+  onFindings?: (findings: Finding[]) => void;
 }
 
 export interface FitResult {
@@ -47,7 +50,8 @@ export interface FitResult {
 async function waitForStillness(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await document.fonts.ready;
-    const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
     let last = -1;
     for (let stable = 0; stable < 3; ) {
       await frame();
@@ -71,9 +75,38 @@ export async function measureFit(
     ignore: options.ignore ?? [],
   });
 
-  const raw: RawFinding[] = [];
+  let raw: RawFinding[] = [];
   for (const [rule, check] of Object.entries(DOM_RULES)) {
     if (rules.has(rule as FitRule)) raw.push(...check(measurement));
+  }
+  // FR-013: name what makes the page wide, not the boxes it stretched.
+  const stretched = raw.filter((f) => f.rule === "past-edge");
+  if (
+    stretched.length > 0 &&
+    measurement.scrollWidth > measurement.viewport.width + 1
+  ) {
+    const causes = await page.evaluate(blameInPage);
+    if (causes.length > 0) {
+      const victims = await page.evaluate(
+        describeInPage,
+        stretched.map((f) => f.el),
+      );
+      const vw = measurement.viewport.width;
+      raw = raw.filter((f) => f.rule !== "past-edge");
+      for (const cause of causes) {
+        const el = measurement.elements[cause];
+        const over = Math.round(el.box.x + el.box.width - vw);
+        raw.push({
+          rule: "past-edge",
+          el: cause,
+          detail: `makes the page too wide: it reaches ${over}px past the right edge${
+            victims.length
+              ? `, stretching ${victims.slice(0, 3).join(", ")}${victims.length > 3 ? ", …" : ""}`
+              : ""
+          }`,
+        });
+      }
+    }
   }
   const indices = [
     ...new Set(raw.flatMap((f) => [f.el, f.other ?? -1]).filter((i) => i >= 0)),
@@ -145,6 +178,7 @@ export async function expectFits(
   options: FitOptions = {},
 ): Promise<FitResult> {
   const findings = await measureFit(page, options);
+  options.onFindings?.(strip(findings));
   const unknown = findings.filter(
     (f) => !options.known || !knownMatch(f, options.known),
   );
@@ -154,14 +188,16 @@ export async function expectFits(
     );
     try {
       await page.evaluate(outlineInPage, indices);
-      const shot = await page.screenshot({ fullPage: true });
+      const file = test.info().outputPath("layout-fit.png");
+      await page.screenshot({ path: file, fullPage: true });
       await page.evaluate(outlineInPage, []);
       await test.info().attach(`layout-fit ${fmtScreen(options.screen)}`, {
-        body: shot,
+        path: file,
         contentType: "image/png",
       });
-    } catch {
+    } catch (error) {
       // A screenshot that cannot be taken costs the picture, not the report.
+      console.warn(`layout-fit: no screenshot: ${(error as Error).message}`);
     }
     throw new Error(
       `${unknown.length} layout problem(s) on ${fmtScreen(options.screen)}:\n${unknown
@@ -190,7 +226,9 @@ export async function mountStream(
 ): Promise<Finding[]> {
   const ids = await page.evaluate(() =>
     [...document.querySelectorAll<HTMLElement>("[data-section-link]")]
-      .filter((el) => el.getClientRects().length > 0 && el.offsetParent !== null)
+      .filter(
+        (el) => el.getClientRects().length > 0 && el.offsetParent !== null,
+      )
       .map((el) => el.getAttribute("data-section-link") ?? ""),
   );
   const findings: Finding[] = [];
@@ -219,7 +257,12 @@ export async function mountStream(
         })
         .map((el) => el.getBoundingClientRect())
         .filter((b) => b.width > 0 && b.height > 0)
-        .map((b) => ({ x: b.left, y: b.top, width: b.width, height: b.height }));
+        .map((b) => ({
+          x: b.left,
+          y: b.top,
+          width: b.width,
+          height: b.height,
+        }));
       return {
         heading: { x: r.left, y: r.top, width: r.width, height: r.height },
         bars,

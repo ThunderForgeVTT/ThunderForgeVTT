@@ -92,10 +92,14 @@
     --secondary: oklch(0.97 0 0);
     --secondary-foreground: oklch(0.205 0 0);
     --muted: oklch(0.97 0 0);
-    --muted-foreground: oklch(0.556 0 0);
+    /* Spec 104: 0.556 read 4.34:1 on the muted and secondary surfaces it
+       sits on (WCAG AA wants 4.5); 0.51 reads 4.78:1 on the darkest of them
+       (#eaeaea) and 5.27:1 on --muted. */
+    --muted-foreground: oklch(0.51 0 0);
     --accent: oklch(0.97 0 0);
     --accent-foreground: oklch(0.205 0 0);
-    --destructive: oklch(0.577 0.245 27.325);
+    /* Spec 104: 0.577 read 4.37:1 as text on --muted; 0.54 reads 4.86:1. */
+    --destructive: oklch(0.54 0.245 27.325);
     --border: oklch(0.922 0 0);
     --input: oklch(0.922 0 0);
     --ring: oklch(0.65 0 0);
@@ -130,7 +134,9 @@
     --muted-foreground: oklch(0.708 0 0);
     --accent: oklch(0.269 0 0);
     --accent-foreground: oklch(0.985 0 0);
-    --destructive: oklch(0.704 0.191 22.216);
+    /* Spec 104: 0.704 read 3.92:1 on its own tint over a card (the
+       destructive button); 0.84 clears 4.5:1 with the tint it lightens. */
+    --destructive: oklch(0.84 0.191 22.216);
     --border: oklch(1 0 0 / 10%);
     --input: oklch(1 0 0 / 15%);
     --ring: oklch(0.556 0 0);

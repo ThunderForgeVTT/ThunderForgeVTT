@@ -145,6 +145,22 @@ test("overlap: a control nested in another is part of it", () => {
   assert.equal(overlap(m).length, 0);
 });
 
+test("overlap: a button drawn inside a text field is part of it", () => {
+  const m = measurement([
+    el(0, box(0, 0, 300, 40), { interactive: true, tag: "input" }),
+    el(1, box(250, 6, 44, 28), { interactive: true, tag: "button" }),
+  ]);
+  assert.equal(overlap(m).length, 0);
+});
+
+test("overlap: a button half over a text field still fails", () => {
+  const m = measurement([
+    el(0, box(0, 0, 300, 40), { interactive: true, tag: "input" }),
+    el(1, box(280, 6, 44, 28), { interactive: true, tag: "button" }),
+  ]);
+  assert.equal(overlap(m).length, 1);
+});
+
 test("overlap: controls scrolled out of their container are not visible", () => {
   const m = measurement([
     el(0, box(0, 0, 100, 40), { interactive: true }),
@@ -189,10 +205,13 @@ test("tap size: a link in running text is exempt", () => {
 });
 
 test("page cap: content wider than the page's maximum fails", () => {
-  const m = measurement([el(0, box(0, 0, 2600, 10)), el(1, box(0, 0, 2000, 10))], {
-    pageMax: 2400,
-    mainChildren: [0, 1],
-  });
+  const m = measurement(
+    [el(0, box(0, 0, 2600, 10)), el(1, box(0, 0, 2000, 10))],
+    {
+      pageMax: 2400,
+      mainChildren: [0, 1],
+    },
+  );
   assert.deepEqual(
     pageCap(m).map((f) => f.el),
     [0],

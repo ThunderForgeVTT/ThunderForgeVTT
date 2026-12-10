@@ -11,7 +11,10 @@ const screen = (width: number, route = "/admin"): ScreenLabel => ({
   role: "operator",
 });
 
-const finding = (width: number, selector = "[data-testid=\"badge\"]"): Finding => ({
+const finding = (
+  width: number,
+  selector = '[data-testid="badge"]',
+): Finding => ({
   rule: "a11y",
   selector,
   detail: "color-contrast",
@@ -21,7 +24,7 @@ const finding = (width: number, selector = "[data-testid=\"badge\"]"): Finding =
 const entry = (extra: Partial<KnownProblem> = {}): KnownProblem => ({
   route: "/admin",
   rule: "a11y",
-  selector: "[data-testid=\"badge\"]",
+  selector: '[data-testid="badge"]',
   reason: "emerald badge contrast, fixed with the badge move",
   ...extra,
 });
@@ -41,9 +44,11 @@ test("a recorded problem is known, an unrecorded one is not", () => {
 });
 
 test("narrowing fields restrict the match", () => {
-  const result = judgeKnown([finding(1440)], [entry({ width: 390 })], [
-    screen(1440),
-  ]);
+  const result = judgeKnown(
+    [finding(1440)],
+    [entry({ width: 390 })],
+    [screen(1440)],
+  );
   assert.equal(result.unknown.length, 1);
 });
 

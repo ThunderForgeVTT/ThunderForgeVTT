@@ -5,7 +5,7 @@ export default function BaseLayout() {
   const isSetupFlow = location.pathname.startsWith("/setup");
 
   return (
-    <div className="grid min-h-screen grid-rows-[auto_1fr]">
+    <div className="grid min-h-screen grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
       <header className="border-b border-border px-6 py-4">
         <Link
           to={isSetupFlow ? "/setup" : "/login"}

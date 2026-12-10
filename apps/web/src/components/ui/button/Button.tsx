@@ -25,7 +25,7 @@ const VARIANT_MAP: Record<
 };
 
 const VARIANT_EXTRA_CLASS: Partial<Record<ButtonVariant, string>> = {
-  success: "bg-emerald-600 text-white hover:bg-emerald-600/90",
+  success: "bg-emerald-700 text-white hover:bg-emerald-700/90",
 };
 
 const SIZE_MAP: Record<ButtonSize, "sm" | "default" | "lg"> = {

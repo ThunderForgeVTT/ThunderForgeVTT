@@ -41,6 +41,13 @@ export async function settleAnimations(
   }, scope ?? null);
 }
 
+/** Axe's own explanation, first line: for contrast it carries the ratio. */
+const summary = (text?: string) =>
+  (text ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !/^Fix (any|all)/.test(line))[0] ?? "";
+
 export async function axeFindings(
   page: Page,
   scope?: string | null,
@@ -54,7 +61,7 @@ export async function axeFindings(
     violation.nodes.map((node) => ({
       rule: "a11y" as const,
       selector: node.target.map((part) => String(part)).join(" >>> "),
-      detail: `${violation.id} [${violation.impact ?? "unknown"}]: ${violation.help}`,
+      detail: `${violation.id} [${violation.impact ?? "unknown"}]: ${violation.help}\n      ${summary(node.failureSummary)}\n      ${node.html.replace(/\s+/g, " ").slice(0, 160)}`,
     })),
   );
 }

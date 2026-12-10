@@ -94,6 +94,12 @@ const outDir = path.resolve(__dirname, "../../data/client");
 export default defineConfig({
   root: __dirname,
   base: "/",
+  // Spec 104: the layout suite answers `/api` in the browser and has no
+  // backend, so its preview proxies nothing (`preview.proxy` otherwise
+  // inherits `server.proxy`, which sends `/assets` to the backend too).
+  ...(process.env.THUNDERFORGE_WEB_PREVIEW_NO_PROXY === "1"
+    ? { preview: { proxy: {} } }
+    : {}),
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

@@ -1,0 +1,62 @@
+[
+  {
+    "route": "/admin",
+    "rule": "a11y",
+    "selector": "div[role=\"tablist\"]",
+    "reason": "The legal enquiries panel puts its refresh button inside role=tablist beside the tabs (aria-required-children); the button belongs outside the tab row."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "#telemetry > h3",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-install-id\"]",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-panel\"] > p:nth-of-type(3)",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-panel\"] > table > tbody > tr:nth-of-type(1) > td:nth-of-type(3)",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-panel\"] > table > tbody > tr:nth-of-type(2) > td:nth-of-type(3)",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-panel\"] > table > thead > tr > th:nth-of-type(4)",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"telemetry-summary\"]",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"instance-setting-key-6\"] > div:nth-of-type(1) > span > span",
+    "reason": "The value-source chip ('Fixed by \u2026') beside a setting does not wrap, and the card hides what runs past its edge at phone widths."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "[data-testid=\"readiness-summary\"] > span > span",
+    "reason": "The readiness summary's status chip does not wrap and is cut at the card edge at phone widths."
+  }
+]

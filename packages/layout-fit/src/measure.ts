@@ -112,7 +112,8 @@ export function measureInPage(args: MeasureArgs): Measurement {
     let textInfo: Measurement["elements"][number]["text"];
     if (text !== null) {
       const he = el as HTMLElement;
-      const clampsLines = style.getPropertyValue("-webkit-line-clamp") !== "none" &&
+      const clampsLines =
+        style.getPropertyValue("-webkit-line-clamp") !== "none" &&
         style.getPropertyValue("-webkit-line-clamp") !== "";
       const clips =
         style.textOverflow === "ellipsis" ||
@@ -167,7 +168,10 @@ export function measureInPage(args: MeasureArgs): Measurement {
       };
       clip = inter(ownClip, own) ?? EMPTY;
     }
-    let hiddenClip = fixed ? null : ctx.hiddenClip;
+    // Content inside a scroll container is reached by scrolling it; what an
+    // outer ancestor hides is the container's own edge, not its content.
+    const scrollsX = style.overflowX === "auto" || style.overflowX === "scroll";
+    let hiddenClip = fixed || (!isRoot && scrollsX) ? null : ctx.hiddenClip;
     if (hidesX) {
       const own: Box = { x: box.x, y: -1e9, width: box.width, height: 2e9 };
       hiddenClip = inter(ctx.hiddenClip, own) ?? EMPTY;
@@ -231,13 +235,21 @@ export function measureInPage(args: MeasureArgs): Measurement {
  * as the content is, which the suite's fixed data makes it.
  */
 export function describeInPage(indices: number[]): string[] {
-  const kept = (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
+  const kept =
+    (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
   const anchor = (el: Element): string | null => {
     const testId = el.getAttribute("data-testid");
-    if (testId && document.querySelectorAll(`[data-testid="${CSS.escape(testId)}"]`).length === 1) {
+    if (
+      testId &&
+      document.querySelectorAll(`[data-testid="${CSS.escape(testId)}"]`)
+        .length === 1
+    ) {
       return `[data-testid="${testId}"]`;
     }
-    if (el.id && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
+    if (
+      el.id &&
+      document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1
+    ) {
       return `#${CSS.escape(el.id)}`;
     }
     return null;
@@ -247,7 +259,9 @@ export function describeInPage(indices: number[]): string[] {
     const parent = el.parentElement;
     if (!parent) return tag;
     const same = [...parent.children].filter((c) => c.tagName === el.tagName);
-    return same.length === 1 ? tag : `${tag}:nth-of-type(${same.indexOf(el) + 1})`;
+    return same.length === 1
+      ? tag
+      : `${tag}:nth-of-type(${same.indexOf(el) + 1})`;
   };
   return indices.map((index) => {
     const el = kept[index];
@@ -271,7 +285,8 @@ export function describeInPage(indices: number[]): string[] {
 
 /** Outline the kept elements by index (empty list removes the outlines). */
 export function outlineInPage(indices: number[]): void {
-  const kept = (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
+  const kept =
+    (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
   for (const el of document.querySelectorAll("[data-layout-fit-outline]")) {
     (el as HTMLElement).style.outline = "";
     el.removeAttribute("data-layout-fit-outline");
@@ -282,4 +297,72 @@ export function outlineInPage(indices: number[]): void {
     el.setAttribute("data-layout-fit-outline", "");
     el.style.outline = "3px solid #ff00ff";
   }
+}
+
+/**
+ * Which elements make the page wider than the viewport. Layout does not say
+ * why a box is wide: a too-wide element stretches every auto-width ancestor
+ * and, through a shared grid track, its siblings too, so "the outermost box
+ * past the edge" is usually a victim. This asks the layout instead: starting
+ * at `body`, hide one child at a time and descend into the one whose absence
+ * brings the page back inside the viewport (or narrows it most), until no
+ * child does; that element is a cause. Repeats, with the found cause hidden,
+ * until the page fits or five causes are found. Everything is restored.
+ *
+ * Returns indices into the kept elements (see `measureInPage`).
+ */
+export function blameInPage(): number[] {
+  const kept =
+    (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
+  const html = document.documentElement;
+  const vw = html.clientWidth;
+  const saved = {
+    html: html.style.overflowX,
+    body: document.body.style.overflowX,
+  };
+  html.style.overflowX = "visible";
+  document.body.style.overflowX = "visible";
+  const width = () =>
+    document.scrollingElement?.scrollWidth ?? html.scrollWidth;
+  const hidden: HTMLElement[] = [];
+  const hide = (el: HTMLElement) => {
+    el.dataset.layoutFitDisplay = el.style.display;
+    el.style.setProperty("display", "none", "important");
+  };
+  const show = (el: HTMLElement) => {
+    el.style.display = el.dataset.layoutFitDisplay ?? "";
+    delete el.dataset.layoutFitDisplay;
+  };
+  const causes: number[] = [];
+  try {
+    for (let round = 0; round < 5 && width() > vw + 1; round += 1) {
+      let at: Element = document.body;
+      for (;;) {
+        const before = width();
+        let best: { child: HTMLElement; width: number } | null = null;
+        for (const child of at.children) {
+          if (!(child instanceof HTMLElement) || child.tagName === "SCRIPT")
+            continue;
+          hide(child);
+          const without = width();
+          show(child);
+          if (without < before - 1 && (!best || without < best.width)) {
+            best = { child, width: without };
+          }
+        }
+        if (!best) break;
+        at = best.child;
+      }
+      if (at === document.body) break;
+      const index = kept.indexOf(at);
+      if (index !== -1) causes.push(index);
+      hide(at as HTMLElement);
+      hidden.push(at as HTMLElement);
+    }
+  } finally {
+    for (const el of hidden) show(el);
+    html.style.overflowX = saved.html;
+    document.body.style.overflowX = saved.body;
+  }
+  return causes;
 }

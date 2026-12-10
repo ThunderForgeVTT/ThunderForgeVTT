@@ -234,7 +234,10 @@
     {
       "name": "book-import",
       "summary": "Importing a source book and reading its PDF (specs/047-the-bestiary, specs/049-importing-a-source-book)",
-      "own": ["book-import-", "pdf-reader.spec.ts"],
+      "own": [
+        "book-import-",
+        "pdf-reader.spec.ts"
+      ],
       "neighbours": [
         {
           "spec": "library-book-list.spec.ts",
@@ -378,7 +381,11 @@
     {
       "name": "companion",
       "summary": "The companion app, chat and session notes (specs/021-unified-markdown-editor, specs/036-concurrent-client-sessions)",
-      "own": ["companion-", "chat-panel.spec.ts", "session-notes.spec.ts"],
+      "own": [
+        "companion-",
+        "chat-panel.spec.ts",
+        "session-notes.spec.ts"
+      ],
       "neighbours": [
         {
           "spec": "live-sync.spec.ts",
@@ -403,7 +410,10 @@
     {
       "name": "compendium",
       "summary": "The world compendium and abilities (specs/011-world-compendium, specs/025-world-abilities-compendium, specs/033-abilities-vocabulary, specs/055-a-compendium-you-can-find-things-in)",
-      "own": ["abilities-", "world-compendium.spec.ts"],
+      "own": [
+        "abilities-",
+        "world-compendium.spec.ts"
+      ],
       "neighbours": [
         {
           "spec": "combat-attack.spec.ts",
@@ -449,7 +459,9 @@
     {
       "name": "engine-other",
       "summary": "The other engine perf and monitor specs, measured lane except engine-monitor (specs/028-client-world-cache, specs/030-interactive-elements, specs/045-token-movement-and-vision); owns the engine- prefix, so a new engine spec lands here unless named elsewhere",
-      "own": ["engine-"],
+      "own": [
+        "engine-"
+      ],
       "neighbours": [],
       "paths": [
         "apps/web/src/components/diagnostics/EngineMonitor.tsx",
@@ -473,7 +485,9 @@
     {
       "name": "feedback",
       "summary": "In-app feedback (specs/037-in-app-feedback)",
-      "own": ["feedback"],
+      "own": [
+        "feedback"
+      ],
       "neighbours": [],
       "paths": [
         "apps/web/src/api/feedback.ts",
@@ -492,7 +506,9 @@
     {
       "name": "game-systems",
       "summary": "Game-system settings and panel slots (specs/016-system-pack-legal-compliance, specs/032-pack-architecture, specs/033-abilities-vocabulary)",
-      "own": ["system-"],
+      "own": [
+        "system-"
+      ],
       "neighbours": [
         {
           "spec": "status-systems.spec.ts",
@@ -526,7 +542,9 @@
     {
       "name": "genie",
       "summary": "The Genie house system (specs/018-genie-house-system, specs/019-genie-leveling-and-trading, specs/020-genie-economy-and-shops)",
-      "own": ["genie-"],
+      "own": [
+        "genie-"
+      ],
       "neighbours": [
         {
           "spec": "system-panel-slots.spec.ts",
@@ -544,7 +562,9 @@
     {
       "name": "hero-builder",
       "summary": "Hero builder (specs/044-hero-builder)",
-      "own": ["hero-builder-"],
+      "own": [
+        "hero-builder-"
+      ],
       "neighbours": [
         {
           "spec": "players-hero-edit.spec.ts",
@@ -608,7 +628,9 @@
     {
       "name": "interactive",
       "summary": "Interactive elements: doors, props, regions and secrets (specs/030-interactive-elements, specs/045-token-movement-and-vision); interactive-lighting belongs to lighting by exact name",
-      "own": ["interactive-"],
+      "own": [
+        "interactive-"
+      ],
       "neighbours": [
         {
           "spec": "token-movement-walls.spec.ts",
@@ -650,6 +672,17 @@
       "standalone": "pnpm -F @thunderforge/encounter check && pnpm -F @thunderforge/dice-throw check && pnpm -F @thunderforge/demo run build && pnpm -F @thunderforge/landing e2e && node apps/landing/scripts/compress.mjs && node apps/landing/scripts/check-serving.mjs"
     },
     {
+      "name": "layout",
+      "summary": "Every page and shared component measured to fit, on mocked data at six widths and both themes (specs/104-layout-fit-validation); its specs live in apps/web/e2e-layout and need no stack, so it has no integration half",
+      "own": [],
+      "neighbours": [],
+      "paths": [
+        "packages/layout-fit/**",
+        "apps/web/e2e-layout/**"
+      ],
+      "standalone": "pnpm -F @thunderforge/layout-fit test && pnpm -F @thunderforge/web run e2e:layout"
+    },
+    {
       "name": "lighting",
       "summary": "Light, darkvision and reach of light (specs/030-interactive-elements, specs/045-token-movement-and-vision); owns scene-lighting, scene-time and interactive-lighting by exact name, over the scene- and interactive- prefixes",
       "own": [
@@ -687,7 +720,9 @@
     {
       "name": "lore",
       "summary": "The lore wiki and its git sync (specs/012-lore-wiki, specs/034-lore-git-sync); lore-repository-sync runs in the GitHub-apps lane",
-      "own": ["lore-"],
+      "own": [
+        "lore-"
+      ],
       "neighbours": [],
       "paths": [
         "apps/web/src/api/{lore,loreSync}.ts",
@@ -713,7 +748,11 @@
     {
       "name": "moderation",
       "summary": "DMCA notices, takedowns and legal enquiries (specs/015-dmca-notice-takedown, specs/052-access-mode-and-legal-duty, specs/053-moderation-across-the-instance)",
-      "own": ["dmca-", "takedown-reach.spec.ts", "legal-enquiries.spec.ts"],
+      "own": [
+        "dmca-",
+        "takedown-reach.spec.ts",
+        "legal-enquiries.spec.ts"
+      ],
       "neighbours": [
         {
           "spec": "collection-moderation.spec.ts",
@@ -778,7 +817,9 @@
     {
       "name": "play-pause",
       "summary": "Pausing and resuming play (specs/051-operator-playfield-shutdown)",
-      "own": ["play-pause"],
+      "own": [
+        "play-pause"
+      ],
       "neighbours": [
         {
           "spec": "world-event-catchup.spec.ts",
@@ -809,7 +850,9 @@
     {
       "name": "resumable-downloads",
       "summary": "Resumable downloads (specs/080-resumable-downloads)",
-      "own": ["resumable-downloads-"],
+      "own": [
+        "resumable-downloads-"
+      ],
       "neighbours": [
         {
           "spec": "engine-loading.spec.ts",
@@ -837,7 +880,9 @@
     {
       "name": "rolls",
       "summary": "Rolls at the table: every board animates a roll, the chat lists it as each viewer may see it, and the GM reveals hidden ones (specs/081-rolls-at-the-table, specs/083-dice-on-the-screen); rolls-dice-frame-rate is measured lane, so a run that includes it builds a release engine",
-      "own": ["rolls-"],
+      "own": [
+        "rolls-"
+      ],
       "neighbours": [
         {
           "spec": "dice-roll.spec.ts",
@@ -932,7 +977,9 @@
     {
       "name": "sheet-import",
       "summary": "Bringing a character in from a sheet (specs/048-bringing-a-character-in)",
-      "own": ["sheet-import-"],
+      "own": [
+        "sheet-import-"
+      ],
       "standalone": "pnpm -F @thunderforge/dnd5e test:sheet-reader",
       "neighbours": [
         {
@@ -989,7 +1036,9 @@
     {
       "name": "status",
       "summary": "In-engine status displays (specs/029-in-engine-status-displays)",
-      "own": ["status-"],
+      "own": [
+        "status-"
+      ],
       "neighbours": [
         {
           "spec": "combat-hit-points.spec.ts",
@@ -1012,7 +1061,9 @@
     {
       "name": "telemetry",
       "summary": "Full telemetry: the served config, the browser reporter and the server's tiers (specs/086-full-telemetry)",
-      "own": ["telemetry-"],
+      "own": [
+        "telemetry-"
+      ],
       "neighbours": [],
       "paths": [
         "packages/telemetry/**",
@@ -1090,7 +1141,9 @@
     {
       "name": "torture",
       "summary": "Concurrency torture specs under e2e/torture (specs/036-concurrent-client-sessions)",
-      "own": ["torture/"],
+      "own": [
+        "torture/"
+      ],
       "neighbours": [],
       "paths": [
         "apps/web/playwright.torture.config.ts",
@@ -1105,7 +1158,10 @@
     {
       "name": "world-cache",
       "summary": "The client world cache, prefetch, repair and storage (specs/028-client-world-cache, specs/059-a-map-that-arrives-in-pieces); owns scene-preload by exact name, over the scene- prefix, and the world-cache prefix except the four core specs",
-      "own": ["world-cache", "scene-preload.spec.ts"],
+      "own": [
+        "world-cache",
+        "scene-preload.spec.ts"
+      ],
       "neighbours": [],
       "paths": [
         "apps/web/public/sw.js",
