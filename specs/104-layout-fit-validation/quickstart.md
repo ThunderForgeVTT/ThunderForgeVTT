@@ -62,3 +62,8 @@ pnpm -F @thunderforge/ui test:layout -- --component=data-table
     Component suite (SC-008), 2026-12-10: 171 tests (every fixture, input
     and theme, each measured at all six widths by resizing one page) in
     **47s** at the default workers.
+
+    With the box shared (another session's 6 GB job running), the full grid
+    and the component suite at `LAYOUT_SHARDS=2 LAYOUT_WORKERS=2` took
+    27m46s, peaking near 5 GB; 4 shards × 3 workers peaked near 9 GB. Under
+    10 minutes needs the box to itself.

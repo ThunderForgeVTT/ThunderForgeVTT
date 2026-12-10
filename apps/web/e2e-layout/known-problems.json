@@ -57,32 +57,11 @@
     "reason": "A library entry's button hangs below its own row, over the next entry's summary (or the list's 'more' link) at 1024px and up."
   },
   {
-    "route": "/settings/security",
-    "rule": "past-edge",
-    "selector": "[data-testid=\"session-end-all\"]",
-    "width": 320,
-    "reason": "The 'End all sessions' button does not wrap, and at 320px it is 5px wider than the screen."
-  },
-  {
-    "route": "/settings/security",
-    "rule": "sideways-scroll",
-    "selector": "html",
-    "width": 320,
-    "reason": "Caused by the 'End all sessions' button (above)."
-  },
-  {
     "route": ["/setup", "/setup/:code"],
     "rule": "a11y",
     "selector": ".max-h-72",
     "content": "stress",
     "reason": "Setup's scrolling list holds no focusable element when long, so a keyboard user cannot scroll it (scrollable-region-focusable)."
-  },
-  {
-    "route": "/welcome",
-    "rule": "clipped-text",
-    "selector": "#root > div:nth-of-type(n) > main > div > main > section:nth-of-type(n) > div > div:nth-of-type(n)",
-    "content": "stress",
-    "reason": "A welcome card's description does not break and is cut at the card's edge."
   },
   {
     "route": [
