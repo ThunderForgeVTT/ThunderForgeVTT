@@ -15,6 +15,7 @@ import {
   pauseWorldAsOperator,
   pauseWorldPlayRaw,
 } from "./fixtures/playPause";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Spec 051 User Story 1 (T018, quickstart scenario 1): an operator pauses a
@@ -228,10 +229,7 @@ async function expectNoticeReadsZoomedAndAcrossARoom(
     await page.setViewportSize({ width: 640, height: 360 });
     await expect(heading).toBeInViewport();
     await expect(status).toContainText(worldName);
-    const sideways = await page.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    expect(sideways, "the notice must not scroll sideways at 200%").toBe(0);
+    await expectNoSidewaysScroll(page, "pause notice at 200%");
     const box = await status.boundingBox();
     expect(box, "the sentence is laid out").not.toBeNull();
     expect(box!.x).toBeGreaterThanOrEqual(0);

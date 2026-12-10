@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { expectNoAxeViolations } from "./fixtures/axe";
 import { graphql, registerAndCreateWorld } from "./fixtures/helpers";
 import { expect, test } from "./fixtures/test";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Genie's actor sheet as a laid-out page, not one column of tabs.
@@ -169,13 +170,7 @@ test("Genie's sheet is laid out in columns on a wide screen and one column at 37
     expect(box.x).toBeCloseTo(firstX, 0);
     previousBottom = box.y + box.height;
   }
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  expect(
-    overflow,
-    "the page must not scroll sideways at 375px",
-  ).toBeLessThanOrEqual(0);
+  await expectNoSidewaysScroll(page, "genie sheet");
   await expectNoAxeViolations(page, '[data-testid="genie-actor-sheet"]');
 
   // Read-only: the same regions, and nothing to change.

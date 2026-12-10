@@ -6,6 +6,7 @@ import {
   register,
   uniqueSuffix,
 } from "./fixtures/helpers";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * `/worlds`: tiles up to six, a table from seven, and a control that flips
@@ -196,13 +197,13 @@ test.describe("The world archive draws tiles or a table", () => {
       });
 
       await expectNoAxeViolations(page, "main");
-      await expect(await pageScrollsSideways(page)).toBe(false);
+      await expectNoSidewaysScroll(page, "/worlds");
 
       await page.getByTestId("worlds-view-table").click();
       await expect(page.getByTestId("worlds-table")).toBeVisible();
       await expectNoAxeViolations(page, "main");
       // The table's own container scrolls at 375px; the document does not.
-      await expect(await pageScrollsSideways(page)).toBe(false);
+      await expectNoSidewaysScroll(page, "/worlds");
 
       await page.getByTestId("worlds-view-tiles").click();
     }
@@ -210,11 +211,3 @@ test.describe("The world archive draws tiles or a table", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
   });
 });
-
-async function pageScrollsSideways(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () =>
-      document.documentElement.scrollWidth >
-      document.documentElement.clientWidth + 1,
-  );
-}

@@ -8,6 +8,7 @@ import {
 } from "./fixtures/helpers";
 import { createNpcViaCompendium } from "./fixtures/content";
 import { createScene } from "./fixtures/world-cache";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * The world dashboard leads with figures and names only the scenes touched
@@ -115,12 +116,7 @@ test.describe("The world dashboard shows figures, not every scene", () => {
         timeout: 20_000,
       });
       await expectNoAxeViolations(page, "[data-testid=world-at-a-glance]");
-      const overflows = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth >
-          document.documentElement.clientWidth + 1,
-      );
-      expect(overflows, `page scrolls sideways at ${width}px`).toBe(false);
+      await expectNoSidewaysScroll(page, "world dashboard");
     }
     await page.setViewportSize({ width: 1280, height: 900 });
 

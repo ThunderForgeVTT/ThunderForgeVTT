@@ -4,6 +4,7 @@ import {
   registerAndCreateWorld,
   setWorldSystem,
 } from "./fixtures/helpers";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Spec 088 US3 (SC-004, FR-034 to FR-036, contracts/layouts.md): the actor
@@ -59,12 +60,6 @@ function columns(page: Page): Promise<number> {
   );
 }
 
-function scrollsSideways(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-}
-
 const WIDTHS: { width: number; columns: number; capped: boolean }[] = [
   { width: 320, columns: 1, capped: false },
   { width: 375, columns: 1, capped: false },
@@ -97,7 +92,7 @@ test("the actor view takes a column, then a rail beside the sheet, capped at 264
       ).toBeVisible();
 
       await expect.poll(() => columns(page)).toBe(expected);
-      expect(await scrollsSideways(page), "no sideways scroll").toBe(false);
+      await expectNoSidewaysScroll(page, "actor view");
 
       const box = await page.getByTestId("actor-view").boundingBox();
       expect(box).not.toBeNull();

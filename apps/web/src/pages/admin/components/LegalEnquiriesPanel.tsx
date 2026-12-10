@@ -162,38 +162,42 @@ export function LegalEnquiriesPanel() {
         </Button>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-2"
-        role="tablist"
-        aria-label="Enquiry kinds"
-      >
-        {TABS.map((tab) => {
-          const selected = kind === tab.kind;
-          const count = counts.get(tab.kind ?? "all") ?? 0;
-          return (
-            <Button
-              key={tab.label}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              variant={selected ? "secondary" : "ghost"}
-              size="sm"
-              onClick={() => setKind(tab.kind)}
-              data-testid={`legal-enquiries-tab-${tab.kind ?? "all"}`}
-            >
-              {tab.label}
-              {/* The count is what makes an empty tab read as empty rather
+      {/* The closed toggle sits beside the tabs, not in their list: a
+          tablist may hold only tabs (axe aria-required-children). */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="tablist"
+          aria-label="Enquiry kinds"
+        >
+          {TABS.map((tab) => {
+            const selected = kind === tab.kind;
+            const count = counts.get(tab.kind ?? "all") ?? 0;
+            return (
+              <Button
+                key={tab.label}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                variant={selected ? "secondary" : "ghost"}
+                size="sm"
+                onClick={() => setKind(tab.kind)}
+                data-testid={`legal-enquiries-tab-${tab.kind ?? "all"}`}
+              >
+                {tab.label}
+                {/* The count is what makes an empty tab read as empty rather
                   than as inert. Spoken as words so it is not a bare number
                   beside a label a screen reader has already moved past. */}
-              <span
-                className="ml-1.5 rounded-full bg-secondary px-1.5 py-0.5 text-xs tabular-nums"
-                aria-label={`${count} open`}
-              >
-                {count}
-              </span>
-            </Button>
-          );
-        })}
+                <span
+                  className="ml-1.5 rounded-full bg-secondary px-1.5 py-0.5 text-xs tabular-nums"
+                  aria-label={`${count} open`}
+                >
+                  {count}
+                </span>
+              </Button>
+            );
+          })}
+        </div>
         <Button
           type="button"
           variant="ghost"

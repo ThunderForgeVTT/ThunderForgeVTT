@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./fixtures/test";
 import { seatPlayer } from "./fixtures/helpers";
 import { expectNoAxeViolations } from "./fixtures/axe";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * specs/016-system-pack-legal-compliance: the persistent world System
@@ -384,12 +385,7 @@ test.describe("System settings is readable on a desktop and on a phone", () => {
       // its own container; the document may not. At 375px the world rail
       // used to sit beside the content and leave it about 95px, which is
       // what this assertion was failing on before the rail became a strip.
-      const overflows = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth >
-          document.documentElement.clientWidth + 1,
-      );
-      expect(overflows, `page scrolls sideways at ${width}px`).toBe(false);
+      await expectNoSidewaysScroll(page, "system settings");
     }
 
     await page.setViewportSize({ width: 1280, height: 900 });

@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "./fixtures/test";
 import { registerAndCreateWorld } from "./fixtures/helpers";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Spec 088 US4 (SC-004, FR-033 to FR-036, contracts/layouts.md): the world
@@ -17,12 +18,6 @@ function columns(page: Page): Promise<number> {
       getComputedStyle(grid)
         .gridTemplateColumns.split(" ")
         .filter((track) => track.trim() !== "").length,
-  );
-}
-
-function scrollsSideways(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
   );
 }
 
@@ -48,7 +43,7 @@ test("the world page takes one or two columns, capped at 2640 px, with a Players
         timeout: 15_000,
       });
       await expect.poll(() => columns(page)).toBe(expected);
-      expect(await scrollsSideways(page), "no sideways scroll").toBe(false);
+      await expectNoSidewaysScroll(page, "world dashboard");
       if (capped) {
         const box = await page.getByTestId("world-section-shell").boundingBox();
         expect(box).not.toBeNull();

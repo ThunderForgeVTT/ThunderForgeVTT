@@ -8,6 +8,7 @@ import {
   register,
 } from "./fixtures/helpers";
 import { expect, test } from "./fixtures/test";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * The D&D 5e character sheet, as a table would use it.
@@ -390,25 +391,8 @@ test("the 5e sheet lays out, derives, persists, and its proficiencies reach the 
     expect(box.x).toBeCloseTo(firstX, 0);
     previousBottom = box.y + box.height;
   }
-  const overflow = await page.evaluate(
-    () => document.documentElement.scrollWidth - window.innerWidth,
-  );
-  // Named in the failure, because "32" alone does not say what is too wide.
-  const tooWide = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("body *")]
-      .filter((el) => el.getBoundingClientRect().right > window.innerWidth + 1)
-      .slice(0, 12)
-      .map(
-        (el) =>
-          `${el.tagName.toLowerCase()}[${el.dataset.testid ?? el.id}] ${Math.round(
-            el.getBoundingClientRect().right,
-          )}px .${String(el.className).slice(0, 60)}`,
-      ),
-  );
-  expect(
-    overflow,
-    `the page must not scroll sideways at 375px; past the edge: ${tooWide.join(" | ")}`,
-  ).toBeLessThanOrEqual(0);
+  // Names what makes the page wide, not just by how much.
+  await expectNoSidewaysScroll(page, "dnd5e sheet");
   await expectNoAxeViolations(page, '[data-testid="dnd5e-actor-sheet"]');
 
   // 5. Read-only: the same regions, the same facts, nothing to change.

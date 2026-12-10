@@ -1,84 +1,51 @@
 [
   {
     "route": "/admin",
-    "rule": "a11y",
-    "selector": "div[role=\"tablist\"]",
-    "reason": "The legal enquiries panel puts its refresh button inside role=tablist beside the tabs (aria-required-children); the button belongs outside the tab row."
-  },
-  {
-    "route": "/admin",
     "rule": "clipped-text",
     "selector": "#telemetry",
     "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "a11y",
     "selector": ".flex-wrap.gap-2.flex > select",
     "reason": "The Players section's role and character selects for each member have no label (select-name); they need an aria-label naming the member."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"npc-catalog-row-*\"] > td:nth-of-type(n)",
     "reason": "The NPC catalog's description column truncates (max-w-xs truncate) with no title, so the rest of a description cannot be read from the table."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"scene-row-*\"] > td:nth-of-type(n) > span",
     "reason": "The Scenes table truncates a scene's text at phone widths with no title holding the rest."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"player-card-*\"]",
     "content": "stress",
     "reason": "A member's card in the Players section lays out what they hold in a row that does not wrap, so long names are cut at the card edge."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"recent-scenes\"] > ol > li:nth-of-type(n)",
     "content": "stress",
     "reason": "The Overview's recent scenes list keeps a scene's link on one line inside a row that hides overflow, so a long scene name is cut."
   },
   {
-    "route": [
-      "/world/:id",
-      "/world/:id/staging",
-      "/world/:id/actor-select"
-    ],
+    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"world-players-card\"] > ul > li:nth-of-type(n) > span > span:nth-of-type(n)",
     "content": "stress",
     "reason": "The Overview's players card truncates long member and character names with no title holding the rest."
   },
   {
-    "route": [
-      "/world/:id/lore/:slug/view",
-      "/world/:id/lore/:slug/edit"
-    ],
+    "route": ["/world/:id/lore/:slug/view", "/world/:id/lore/:slug/edit"],
     "rule": "a11y",
     "selector": "div[data-testid=\"lore-tree\"] > ul > li:nth-child(n) > .text-primary.hover\\:underline[data-discover=\"true\"]",
     "reason": "The lore tree's links differ from the text around them by colour alone (1.1:1, link-in-text-block); they need an underline or another non-colour cue."
@@ -104,10 +71,7 @@
     "reason": "Caused by the 'End all sessions' button (above)."
   },
   {
-    "route": [
-      "/setup",
-      "/setup/:code"
-    ],
+    "route": ["/setup", "/setup/:code"],
     "rule": "a11y",
     "selector": ".max-h-72",
     "content": "stress",
@@ -164,10 +128,7 @@
     "reason": "The 'linked from' list keeps a long lore title on one line, cut at the panel edge."
   },
   {
-    "route": [
-      "/world/:id/lore/:slug/view",
-      "/world/:id/lore/:slug/edit"
-    ],
+    "route": ["/world/:id/lore/:slug/view", "/world/:id/lore/:slug/edit"],
     "rule": "clipped-text",
     "selector": "[data-testid=\"lore-organisation\"]",
     "content": "stress",

@@ -9,6 +9,7 @@ import {
   seatATable,
   signInTheOperator,
 } from "../fixtures/journeyTable";
+import { expectNoSidewaysScroll } from "../fixtures/layout";
 
 /**
  * Spec 051 T069, US2 as people live it: after a pause, every way a person
@@ -53,7 +54,6 @@ interface PartBox {
 async function measureNotice(page: Page): Promise<{
   parts: PartBox[];
   viewport: { width: number; height: number };
-  scrollWidth: number;
 }> {
   return page.evaluate((selectors) => {
     const parts = Object.entries(selectors).map(([name, selector]) => {
@@ -80,7 +80,6 @@ async function measureNotice(page: Page): Promise<{
     return {
       parts,
       viewport: { width: window.innerWidth, height: window.innerHeight },
-      scrollWidth: document.documentElement.scrollWidth,
     };
   }, NOTICE_PARTS);
 }
@@ -112,14 +111,14 @@ async function expectReadableAt(
     contentType: "image/png",
   });
 
-  const { parts, viewport, scrollWidth } = await measureNotice(page);
+  const { parts, viewport } = await measureNotice(page);
   testInfo.annotations.push({
     type: `notice ${width}x${height}`,
     description: JSON.stringify(parts),
   });
 
   expect(viewport).toEqual({ width, height });
-  expect(scrollWidth, "no sideways scrolling").toBeLessThanOrEqual(width);
+  await expectNoSidewaysScroll(page, `back-in notice at ${width}px`);
   for (const part of parts) {
     expect(part.left, `${part.name} starts on screen`).toBeGreaterThanOrEqual(
       0,

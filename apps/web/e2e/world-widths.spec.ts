@@ -7,6 +7,7 @@ import {
 } from "./fixtures/helpers";
 import { claimFor } from "../playtest/combat";
 import { closeTable, openTable, placeCast, sitDown } from "../playtest/table";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Spec 100 US4 (SC-005): every world page fills the screen it is on. At
@@ -24,12 +25,6 @@ const WIDTHS = [
   { width: 1440, height: 900 },
   { width: 3440, height: 1440 },
 ];
-
-function scrollsSideways(page: Page): Promise<boolean> {
-  return page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-}
 
 async function createCharacter(page: Page, worldId: string): Promise<string> {
   const result = await graphql<{
@@ -73,7 +68,7 @@ async function fillsEveryWidth(
       await page.setViewportSize({ width, height });
       await page.goto(path);
       await expect(page.getByTestId(ready)).toBeVisible({ timeout: 15_000 });
-      expect(await scrollsSideways(page), "no sideways scroll").toBe(false);
+      await expectNoSidewaysScroll(page, path);
       if (width < 3440) return;
 
       const box = await page.getByTestId(content).boundingBox();

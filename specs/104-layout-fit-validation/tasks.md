@@ -133,8 +133,8 @@ description: "Tasks for spec 104: layout fit validation"
 **Goal**: Existing e2e specs use `expectFits` instead of their own `scrollWidth` checks (FR-019).
 **Independent test**: `grep -rn scrollWidth apps/web/e2e` finds only `packages/layout-fit` uses.
 
-- [ ] T045 [P] [US7] Replace the ad-hoc checks in `apps/web/e2e/{world-widths,world-layout-widths,actor-layout-widths,system-settings,dnd5e-sheet,genie-sheet-layout}.spec.ts` with `expectFits` (scoped with `scope`/`rules` where the spec checks one region); run each spec
-- [ ] T046 [P] [US7] Same for `apps/web/e2e/{players-hero-edit,play-pause,system-roll-for-shoes,system-roll-for-shoes-table,world-compendium,world-dashboard-statistics,worlds-list}.spec.ts` and `apps/web/e2e/journeys/every-way-back-in.journey.spec.ts`; run each spec
+- [x] T045 [P] [US7] Replace the ad-hoc checks in `apps/web/e2e/{world-widths,world-layout-widths,actor-layout-widths,system-settings,dnd5e-sheet,genie-sheet-layout}.spec.ts` with `expectFits` (scoped with `scope`/`rules` where the spec checks one region); run each spec
+- [x] T046 [P] [US7] Same for `apps/web/e2e/{players-hero-edit,play-pause,system-roll-for-shoes,system-roll-for-shoes-table,world-compendium,world-dashboard-statistics,worlds-list}.spec.ts` and `apps/web/e2e/journeys/every-way-back-in.journey.spec.ts`; run each spec — the two Roll for Shoes checks stay: they measure the dock's own overflow (`scrollWidth` of `rfs-sheet`), which no page rule covers
 
 ---
 

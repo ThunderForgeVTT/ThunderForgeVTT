@@ -7,6 +7,7 @@ import {
   uniqueSuffix,
 } from "./fixtures/helpers";
 import { must } from "../playtest/table";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * Hotfix (owner, 2026-10-08): "why can't my players edit their heroes from
@@ -284,11 +285,7 @@ test.describe("A player edits their own hero from the Players screen", () => {
         // The card's padding is 16 px a side.
         expect(box.width).toBeGreaterThanOrEqual(card.width - 32 - 2);
       }
-      expect(
-        await player.evaluate(
-          () => document.documentElement.scrollWidth <= window.innerWidth,
-        ),
-      ).toBe(true);
+      await expectNoSidewaysScroll(player, "hero edit");
 
       // The builder fills the screen, and closes back to where it opened.
       await build.click();

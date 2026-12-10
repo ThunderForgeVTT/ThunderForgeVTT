@@ -3,6 +3,7 @@ import {
   PRESET_HEROES,
   renderToken,
 } from "../../../packages/heroes/src/index.ts";
+import { expectNoSidewaysScroll } from "./fixtures/layout";
 
 /**
  * specs/011-world-compendium (Foundational + US1/US2 read paths): the
@@ -117,12 +118,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       await expect(page.getByTestId("world-compendium-page")).toBeVisible({
         timeout: 15_000,
       });
-      const sideways = await page.evaluate(
-        () =>
-          document.documentElement.scrollWidth -
-          document.documentElement.clientWidth,
-      );
-      expect(sideways, `compendium ${tab} tab scrolls sideways`).toBe(0);
+      await expectNoSidewaysScroll(page, `compendium ${tab} tab`);
     }
   });
 
