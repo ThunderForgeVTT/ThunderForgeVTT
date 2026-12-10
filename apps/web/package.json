@@ -23,6 +23,7 @@
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.62.1",
     "@tailwindcss/vite": "^4.2.4",
+    "@thunderforge/layout-fit": "workspace:^",
     "@types/dompurify": "^3.2.0",
     "@types/node": "^26.2.0",
     "@types/react": "^19.2.14",

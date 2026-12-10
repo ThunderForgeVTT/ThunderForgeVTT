@@ -1,0 +1,28 @@
+{
+  "name": "@thunderforge/layout-fit",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "description": "Spec 104: one measured check that a screen fits, for pages and components alike",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./routes": "./src/routes.ts"
+  },
+  "scripts": {
+    "test": "node --test src/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "4.13.0"
+  },
+  "peerDependencies": {
+    "@playwright/test": "^1.62.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^26.2.0",
+    "typescript": "6.0.3"
+  }
+}

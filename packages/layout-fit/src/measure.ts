@@ -1,0 +1,285 @@
+import type { Box, Measurement } from "./types.ts";
+
+/**
+ * Spec 104: the in-page half of the fit check. One `page.evaluate` walks the
+ * rendered tree once and returns every visible element's geometry as plain
+ * data; the rules in `rules.ts` judge it in node.
+ *
+ * Everything below runs in the browser, so it must stay self-contained: no
+ * imports, no helpers from outside the function.
+ *
+ * The elements are kept on `window` until the next measurement, so a finding
+ * can be turned into a selector (`describeElements`) and outlined for its
+ * screenshot (`outlineElements`) without measuring again.
+ */
+export interface MeasureArgs {
+  scope: string | null;
+  ignore: string[];
+}
+
+export function measureInPage(args: MeasureArgs): Measurement {
+  type Ctx = {
+    parent: number;
+    clip: Box | null;
+    hiddenClip: Box | null;
+    clippedX: boolean;
+    pinnedRoot: number;
+    ignored: boolean;
+  };
+  const INTERACTIVE =
+    'a[href], button, input:not([type="hidden"]), select, textarea, summary, ' +
+    '[role="button"], [role="link"], [role="tab"], [role="menuitem"], ' +
+    '[role="checkbox"], [role="radio"], [role="switch"], [role="option"], ' +
+    '[role="combobox"], [role="slider"]';
+  const SKIP = new Set([
+    "SCRIPT",
+    "STYLE",
+    "TEMPLATE",
+    "NOSCRIPT",
+    "LINK",
+    "META",
+    "HEAD",
+  ]);
+  const scrollX = window.scrollX;
+  const scrollY = window.scrollY;
+  const vw = document.documentElement.clientWidth;
+  const vh = window.innerHeight;
+
+  const inter = (a: Box | null, b: Box): Box | null => {
+    if (a === null) return b;
+    const x = Math.max(a.x, b.x);
+    const y = Math.max(a.y, b.y);
+    const r = Math.min(a.x + a.width, b.x + b.width);
+    const btm = Math.min(a.y + a.height, b.y + b.height);
+    return r > x && btm > y ? { x, y, width: r - x, height: btm - y } : null;
+  };
+  const EMPTY: Box = { x: 0, y: 0, width: 0, height: 0 };
+
+  const kept: Element[] = [];
+  const elements: Measurement["elements"] = [];
+  const isIgnored = (el: Element) =>
+    args.ignore.some((selector) => el.matches(selector));
+
+  const ownText = (el: Element) => {
+    for (const node of el.childNodes) {
+      if (node.nodeType === Node.TEXT_NODE && node.textContent?.trim()) {
+        return node.textContent.trim();
+      }
+    }
+    return null;
+  };
+
+  const visit = (el: Element, ctx: Ctx) => {
+    if (SKIP.has(el.tagName)) return;
+    if (el.getAttribute("aria-hidden") === "true" || el.hasAttribute("inert")) {
+      return;
+    }
+    const style = getComputedStyle(el);
+    if (style.display === "none") return;
+    if (style.display === "contents") {
+      for (const child of el.children) visit(child, ctx);
+      return;
+    }
+    if (style.visibility === "hidden" || Number(style.opacity) === 0) return;
+    const rect = el.getBoundingClientRect();
+    // Visually hidden text (`sr-only`) is for screen readers; its 1px box
+    // is not a layout.
+    if (rect.width <= 2 && rect.height <= 2 && el.tagName !== "svg") {
+      if (style.overflow !== "visible") return;
+    }
+    const box: Box = {
+      x: rect.left + scrollX,
+      y: rect.top + scrollY,
+      width: rect.width,
+      height: rect.height,
+    };
+    const pinned = style.position === "fixed" || style.position === "sticky";
+    const ignored = ctx.ignored || isIgnored(el);
+    const index = elements.length;
+    // A fixed element leaves every ancestor's clipping behind.
+    const fixed = style.position === "fixed";
+    const ownClip = fixed ? null : ctx.clip;
+    const vis = rect.width > 0 && rect.height > 0 ? inter(ownClip, box) : null;
+    const interactive = el.matches(INTERACTIVE);
+    const text = ownText(el);
+    const parentEl = el.parentElement;
+    const inlineLink =
+      el.tagName === "A" &&
+      style.display === "inline" &&
+      parentEl !== null &&
+      ownText(parentEl) !== null;
+
+    let textInfo: Measurement["elements"][number]["text"];
+    if (text !== null) {
+      const he = el as HTMLElement;
+      const clampsLines = style.getPropertyValue("-webkit-line-clamp") !== "none" &&
+        style.getPropertyValue("-webkit-line-clamp") !== "";
+      const clips =
+        style.textOverflow === "ellipsis" ||
+        style.overflowX === "hidden" ||
+        style.overflowX === "clip" ||
+        clampsLines;
+      const overflows =
+        he.scrollWidth > he.clientWidth + 1 ||
+        (clampsLines && he.scrollHeight > he.clientHeight + 1);
+      const named = (node: Element | null) =>
+        node !== null &&
+        ((node.getAttribute("title") ?? "").trim() !== "" ||
+          (node.getAttribute("aria-label") ?? "").trim() !== "");
+      const full =
+        named(el) ||
+        named(el.closest("[title]")) ||
+        named(el.closest(INTERACTIVE));
+      textInfo = { clips, overflows, full };
+    }
+
+    kept.push(el);
+    elements.push({
+      i: index,
+      parent: ctx.parent,
+      tag: el.tagName.toLowerCase(),
+      box,
+      vis,
+      clippedX: fixed ? false : ctx.clippedX,
+      hiddenClip: fixed ? null : ctx.hiddenClip,
+      pinnedRoot: ctx.pinnedRoot === -1 && pinned ? index : ctx.pinnedRoot,
+      interactive,
+      inlineLink,
+      ignored,
+      ...(textInfo ? { text: textInfo } : {}),
+    });
+
+    // SVG internals are drawing, not layout.
+    if (el.tagName.toLowerCase() === "svg") return;
+
+    const isRoot = el === document.body || el === document.documentElement;
+    const clipsX = !isRoot && style.overflowX !== "visible";
+    const clipsY = !isRoot && style.overflowY !== "visible";
+    const hidesX =
+      !isRoot && (style.overflowX === "hidden" || style.overflowX === "clip");
+    let clip = ownClip;
+    if (clipsX || clipsY) {
+      const own: Box = {
+        x: clipsX ? box.x : -1e9,
+        y: clipsY ? box.y : -1e9,
+        width: clipsX ? box.width : 2e9,
+        height: clipsY ? box.height : 2e9,
+      };
+      clip = inter(ownClip, own) ?? EMPTY;
+    }
+    let hiddenClip = fixed ? null : ctx.hiddenClip;
+    if (hidesX) {
+      const own: Box = { x: box.x, y: -1e9, width: box.width, height: 2e9 };
+      hiddenClip = inter(ctx.hiddenClip, own) ?? EMPTY;
+    }
+    const childCtx: Ctx = {
+      parent: index,
+      clip,
+      hiddenClip,
+      clippedX: (fixed ? false : ctx.clippedX) || clipsX,
+      pinnedRoot: ctx.pinnedRoot === -1 && pinned ? index : ctx.pinnedRoot,
+      ignored,
+    };
+    for (const child of el.children) visit(child, childCtx);
+  };
+
+  const root = args.scope ? document.querySelector(args.scope) : document.body;
+  if (root) {
+    visit(root, {
+      parent: -1,
+      clip: null,
+      hiddenClip: null,
+      clippedX: false,
+      pinnedRoot: -1,
+      ignored: false,
+    });
+  }
+  (window as unknown as { __layoutFit: Element[] }).__layoutFit = kept;
+
+  const pageMaxRaw = getComputedStyle(document.documentElement)
+    .getPropertyValue("--page-max")
+    .trim();
+  let pageMax: number | null = null;
+  if (pageMaxRaw) {
+    const probe = document.createElement("div");
+    probe.style.width = pageMaxRaw;
+    probe.style.position = "absolute";
+    probe.style.visibility = "hidden";
+    document.body.appendChild(probe);
+    pageMax = probe.getBoundingClientRect().width;
+    probe.remove();
+  }
+  const main = document.querySelector("main");
+  const mainChildren = main
+    ? [...main.children]
+        .map((child) => kept.indexOf(child))
+        .filter((at) => at !== -1)
+    : [];
+
+  return {
+    viewport: { width: vw, height: vh },
+    scrollWidth: document.scrollingElement?.scrollWidth ?? vw,
+    elements,
+    pageMax,
+    mainChildren,
+  };
+}
+
+/**
+ * A selector for each kept element: the nearest `data-testid` or `id`
+ * ancestor, then `tag:nth-of-type` steps down to the element. Stable as long
+ * as the content is, which the suite's fixed data makes it.
+ */
+export function describeInPage(indices: number[]): string[] {
+  const kept = (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
+  const anchor = (el: Element): string | null => {
+    const testId = el.getAttribute("data-testid");
+    if (testId && document.querySelectorAll(`[data-testid="${CSS.escape(testId)}"]`).length === 1) {
+      return `[data-testid="${testId}"]`;
+    }
+    if (el.id && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) {
+      return `#${CSS.escape(el.id)}`;
+    }
+    return null;
+  };
+  const step = (el: Element) => {
+    const tag = el.tagName.toLowerCase();
+    const parent = el.parentElement;
+    if (!parent) return tag;
+    const same = [...parent.children].filter((c) => c.tagName === el.tagName);
+    return same.length === 1 ? tag : `${tag}:nth-of-type(${same.indexOf(el) + 1})`;
+  };
+  return indices.map((index) => {
+    const el = kept[index];
+    if (!el) return "(not measured)";
+    const parts: string[] = [];
+    for (let at: Element | null = el; at; at = at.parentElement) {
+      const named = anchor(at);
+      if (named) {
+        parts.unshift(named);
+        break;
+      }
+      if (at === document.body) {
+        parts.unshift("body");
+        break;
+      }
+      parts.unshift(step(at));
+    }
+    return parts.join(" > ");
+  });
+}
+
+/** Outline the kept elements by index (empty list removes the outlines). */
+export function outlineInPage(indices: number[]): void {
+  const kept = (window as unknown as { __layoutFit?: Element[] }).__layoutFit ?? [];
+  for (const el of document.querySelectorAll("[data-layout-fit-outline]")) {
+    (el as HTMLElement).style.outline = "";
+    el.removeAttribute("data-layout-fit-outline");
+  }
+  for (const index of indices) {
+    const el = kept[index] as HTMLElement | undefined;
+    if (!el) continue;
+    el.setAttribute("data-layout-fit-outline", "");
+    el.style.outline = "3px solid #ff00ff";
+  }
+}

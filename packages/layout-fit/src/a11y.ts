@@ -1,0 +1,78 @@
+import AxeBuilder from "@axe-core/playwright";
+import type { Page } from "@playwright/test";
+import type { Finding } from "./types.ts";
+
+/**
+ * WCAG 2.2 AA by axe's tags: the A and AA rules of 2.0, 2.1 and 2.2, contrast
+ * included. Axe's "best-practice" rules are left out: they are advice, not
+ * the standard, and a check that fails on advice gets switched off.
+ *
+ * Moved here from `apps/web/e2e/fixtures/axe.ts` (spec 051), which now
+ * re-exports `expectNoAxeViolations` from this package.
+ */
+export const WCAG_22_AA_TAGS = [
+  "wcag2a",
+  "wcag2aa",
+  "wcag21a",
+  "wcag21aa",
+  "wcag22aa",
+];
+
+/**
+ * Let entrance animations finish first. A result that fades in is checked
+ * half-transparent otherwise, and fails contrast on text that passes once it
+ * has arrived. Endless animations (spinners) never finish and are left alone.
+ */
+export async function settleAnimations(
+  page: Page,
+  scope?: string | null,
+): Promise<void> {
+  await page.evaluate(async (selector) => {
+    const root = selector ? document.querySelector(selector) : document.body;
+    const running = (root ?? document.body)
+      .getAnimations({ subtree: true })
+      .filter(
+        (animation) =>
+          animation.effect?.getComputedTiming().iterations !== Infinity,
+      );
+    await Promise.all(
+      running.map((animation) => animation.finished.catch(() => undefined)),
+    );
+  }, scope ?? null);
+}
+
+export async function axeFindings(
+  page: Page,
+  scope?: string | null,
+  exclude: string[] = [],
+): Promise<Finding[]> {
+  let builder = new AxeBuilder({ page }).withTags(WCAG_22_AA_TAGS);
+  if (scope) builder = builder.include(scope);
+  for (const selector of exclude) builder = builder.exclude(selector);
+  const { violations } = await builder.analyze();
+  return violations.flatMap((violation) =>
+    violation.nodes.map((node) => ({
+      rule: "a11y" as const,
+      selector: node.target.map((part) => String(part)).join(" >>> "),
+      detail: `${violation.id} [${violation.impact ?? "unknown"}]: ${violation.help}`,
+    })),
+  );
+}
+
+/** The spec 051 helper, kept for the specs that call it. */
+export async function expectNoAxeViolations(
+  page: Page,
+  selector?: string,
+): Promise<void> {
+  await settleAnimations(page, selector);
+  const findings = await axeFindings(page, selector);
+  if (findings.length === 0) return;
+  const report = findings
+    .map((finding) => `  ${finding.detail}\n    - ${finding.selector}`)
+    .join("\n");
+  throw new Error(
+    `axe found ${findings.length} WCAG 2.2 AA violation(s)${
+      selector === undefined ? "" : ` within ${selector}`
+    }:\n${report}`,
+  );
+}
