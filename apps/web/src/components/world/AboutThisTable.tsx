@@ -66,9 +66,9 @@ export function AboutThisTable({ world }: AboutThisTableProps) {
       data-testid="about-this-table"
     >
       <div className="grid gap-1">
-        <h2 id={headingId} className="text-lg font-semibold">
+        <h3 id={headingId} className="text-lg font-semibold">
           About this table
-        </h2>
+        </h3>
         <p className="max-w-prose text-sm text-muted-foreground">
           The rules this world plays by, the licence they come with, and the
           choices your Game Master has made.

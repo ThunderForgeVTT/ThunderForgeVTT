@@ -3,7 +3,7 @@
  *
  * # Why there is one of these and there were six
  *
- * `WorldCompendiumPage`, `AbilityCompendiumTab`, `AbilityPreviewPanel`,
+ * `CompendiumSections`, `AbilityCompendiumTab`, `AbilityPreviewPanel`,
  * `AbilityDetailPage`, `ActorAbilitiesPanel` and the shared-ability page each
  * fetched the system manifest and cast its `abilityFacets` table themselves.
  * Spec 033's FR-006 requires every surface naming an ability type to use the

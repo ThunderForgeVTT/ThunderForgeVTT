@@ -366,12 +366,17 @@ test.describe("spec 051 US1 journey: an operator pauses a table through the port
         await operator.getByTestId("admin-nav-play-pauses").click();
         await operator.waitForURL(/\/admin\/play-pauses$/);
         await expect(
-          operator.getByRole("heading", { name: "Play pauses", level: 1 }),
+          operator.getByRole("heading", { name: "Play pauses", level: 2 }),
         ).toBeVisible({ timeout: 20_000 });
         await expect(
           operator.getByTestId("admin-nav-play-pauses"),
         ).toHaveAttribute("aria-current", "page");
-        await expectNoAxeViolations(operator);
+        // The Play pauses section: the portal is one page now, and the
+        // other sections are not this journey's.
+        await expectNoAxeViolations(
+          operator,
+          '[data-testid="stream-section-play-pauses"]',
+        );
       });
 
       const candidate = operator.locator(
@@ -477,9 +482,14 @@ test.describe("spec 051 US1 journey: an operator pauses a table through the port
         await operator.keyboard.press("Enter");
         await operator.waitForURL(/\/admin\/play-pauses$/);
         await expect(
-          operator.getByRole("heading", { name: "Play pauses", level: 1 }),
+          operator.getByRole("heading", { name: "Play pauses", level: 2 }),
         ).toBeVisible({ timeout: 20_000 });
-        await expectNoAxeViolations(operator);
+        // The Play pauses section: the portal is one page now, and the
+        // other sections are not this journey's.
+        await expectNoAxeViolations(
+          operator,
+          '[data-testid="stream-section-play-pauses"]',
+        );
       });
 
       const search = operator.getByRole("textbox", {

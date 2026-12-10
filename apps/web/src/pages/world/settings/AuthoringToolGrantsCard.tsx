@@ -144,7 +144,7 @@ export function AuthoringToolGrantsCard({
   return (
     <Card className="grid gap-4 p-6" data-testid="authoring-tool-grants-card">
       <div>
-        <h3 className="text-lg font-semibold">Player authoring tools</h3>
+        <h4 className="text-lg font-semibold">Player authoring tools</h4>
         <p className="text-sm text-muted-foreground">
           Players select and draw by default; everything else on the map is
           yours. Give a player a tool here and it appears in their rail; take

@@ -74,7 +74,10 @@ async function addNpcFromStaging(
   await page.waitForURL(/\/compendium\/npc\/[^/]+\/edit$/, { timeout: 15_000 });
   const actorId = /\/compendium\/npc\/([^/]+)\/edit$/.exec(page.url())![1];
   await page.goto(`/world/${worldId}/compendium`);
-  await expect(page.getByText(name)).toBeVisible({ timeout: 10_000 });
+  // Scoped: the world's page also names NPCs in the Players section.
+  await expect(
+    page.getByTestId("npc-catalog-table").getByText(name),
+  ).toBeVisible({ timeout: 10_000 });
   return actorId;
 }
 
@@ -141,10 +144,10 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     await expect(page.getByRole("link", { name: "Welcome" })).toBeVisible();
     await expect(page.locator("canvas")).toHaveCount(0);
 
-    // NPCs tab selected by default, real data visible.
-    await expect(page.getByRole("tab", { name: "NPCs" })).toHaveAttribute(
-      "data-state",
-      "active",
+    // NPCs is where the compendium opens, with real data visible.
+    await expect(page.getByTestId("world-nav-npcs")).toHaveAttribute(
+      "aria-current",
+      "page",
     );
     await expect(page.getByTestId("npc-catalog-table")).toContainText(npcName);
 
@@ -168,7 +171,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     );
 
     // Items tab (spec 013): fully real now — empty state, not "coming soon".
-    await page.getByRole("tab", { name: "Items" }).click();
+    await page.getByTestId("world-nav-items").click();
     await expect(page.getByText("No Items yet.")).toBeVisible();
 
     // Abilities was a placeholder when this test was written. Spec 025 built
@@ -181,7 +184,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     // system's own words (FR-002, FR-003). This world runs no system, so the
     // words are the application's — but the shape is a tab set with an empty
     // state inside it, not a single "No Abilities yet." line.
-    await page.getByRole("tab", { name: "Abilities" }).click();
+    await page.getByTestId("world-nav-abilities").click();
     await expect(page.getByTestId("ability-type-tabs")).toBeVisible();
     await expect(page.getByTestId("ability-tab-empty")).toBeVisible();
     await expect(page.getByTestId("compendium-coming-soon")).toHaveCount(0);
@@ -204,13 +207,14 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       await outsiderPage.waitForURL(/\/worlds\/create$/, { timeout: 15_000 });
 
       await outsiderPage.goto(`/world/${worldId}/compendium`);
-      // The route renders (matching the existing staging-route precedent
-      // of no dedicated route guard), but the underlying world-scoped
-      // queries reject a non-member, surfacing as a load failure rather
-      // than any real NPC data.
-      await expect(outsiderPage.getByText(/Failed to load NPCs/i)).toBeVisible({
-        timeout: 10_000,
-      });
+      // The compendium is a section of the world's page, and the world
+      // itself refuses a non-member: the page says it could not be opened
+      // and draws no section, so no NPC data at all.
+      await expect(
+        outsiderPage.getByRole("heading", {
+          name: "This world could not be opened.",
+        }),
+      ).toBeVisible({ timeout: 10_000 });
       await expect(outsiderPage.getByTestId("npc-catalog-table")).toHaveCount(
         0,
       );
@@ -274,7 +278,12 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     );
     await page.getByTestId("actor-preview-panel-edit").click();
     await page.waitForURL(/\/actor\/[^/]+\/edit$/, { timeout: 15_000 });
-    const descriptionField = page.getByLabel("Description");
+    // The address changes at once, but the world's page stays on screen
+    // until the editor's code arrives, and it has a Description field of its
+    // own (the compendium's introduction, in System settings).
+    const editor = page.getByTestId("actor-view");
+    await expect(editor).toBeVisible({ timeout: 15_000 });
+    const descriptionField = editor.getByLabel("Description");
     await descriptionField.fill("Updated via Compendium edit flow");
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 10_000 });
@@ -438,7 +447,9 @@ async function addItemFromCompendium(
   await page.getByTestId("item-editor-save").click();
   // Saving returns to the items tab, where the new item is listed.
   await page.waitForURL(/\/compendium\?tab=items$/, { timeout: 15_000 });
-  await expect(page.getByText(name)).toBeVisible({ timeout: 10_000 });
+  await expect(
+    page.getByTestId("item-catalog-table").getByText(name),
+  ).toBeVisible({ timeout: 10_000 });
 }
 
 test.describe("Spec 013 US1: DM authors an Item with a description and structured effects", () => {
@@ -539,7 +550,7 @@ test.describe("Spec 013 US4: a Player browses the Items tab with the same read a
       );
 
       await playerPage.goto(`/world/${worldId}/compendium`);
-      await playerPage.getByRole("tab", { name: "Items" }).click();
+      await playerPage.getByTestId("world-nav-items").click();
 
       // Same browse/preview as the DM.
       await expect(playerPage.getByTestId("item-catalog-table")).toContainText(

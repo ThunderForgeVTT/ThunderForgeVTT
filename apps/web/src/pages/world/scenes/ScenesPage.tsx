@@ -122,15 +122,6 @@ export function ScenesPage({ worldId, isGm }: ScenesPageProps) {
 
   return (
     <div className="grid gap-4">
-      <header className="grid gap-1">
-        <h1 className="text-xl font-semibold">Scenes</h1>
-        <p className="text-sm text-muted-foreground">
-          {isGm
-            ? "Create scenes, import maps, write summaries, and control what players can see."
-            : "Browse the maps the GM has made visible."}
-        </p>
-      </header>
-
       {scenes.length === 0 ? (
         <p className="text-sm text-muted-foreground italic">No scenes yet.</p>
       ) : (

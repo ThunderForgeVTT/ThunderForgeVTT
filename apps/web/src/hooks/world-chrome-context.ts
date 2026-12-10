@@ -48,6 +48,20 @@ export interface WorldChromeStore {
 
 export const WorldChromeContext = createContext<WorldChromeStore | null>(null);
 
+/**
+ * Counts arrivals on a page that stays mounted while its address changes
+ * (`WorldSectionsPage`): a link, the nav, Back or Forward, but not the
+ * address following the scroll. Every read here runs again on a new one, as
+ * it would have when each section was a page of its own (spec 101: what was
+ * known shows at once, and is refreshed behind the page). 0 everywhere else.
+ */
+export const WorldVisitContext = createContext(0);
+
+/** The current visit, for a read that should run again on each one. */
+export function useWorldVisit(): number {
+  return useContext(WorldVisitContext);
+}
+
 /** The store itself, for a hook that needs more than one key's value. */
 export function useWorldChromeStore(): WorldChromeStore {
   return useStore();
@@ -77,12 +91,13 @@ export function useWorldChrome<K extends keyof WorldChrome>(
   load: (worldId: string) => Promise<WorldChrome[K]>,
 ): WorldChrome[K] | undefined {
   const { chrome, refresh } = useStore();
+  const visit = useWorldVisit();
   useEffect(() => {
     // Answers are kept by world, so one for a world the page has left is
     // still right, just not shown here. What was known stays on a failed
     // read; a page never loses its chrome to one.
     refresh(worldId, key, load).catch(() => undefined);
-  }, [worldId, key, load, refresh]);
+  }, [worldId, key, load, refresh, visit]);
   return chrome[worldId]?.[key];
 }
 
@@ -109,6 +124,7 @@ export interface KnownWorld {
 export function useKnownWorld(worldId: string): KnownWorld {
   const { chrome, refresh } = useStore();
   const [unanswered, setUnanswered] = useState<string | null>(null);
+  const visit = useWorldVisit();
   useEffect(() => {
     let active = true;
     refresh(worldId, "world", readWorld).catch(() => {
@@ -117,7 +133,7 @@ export function useKnownWorld(worldId: string): KnownWorld {
     return () => {
       active = false;
     };
-  }, [worldId, refresh]);
+  }, [worldId, refresh, visit]);
   const world = chrome[worldId]?.world;
   return {
     world: world ?? null,

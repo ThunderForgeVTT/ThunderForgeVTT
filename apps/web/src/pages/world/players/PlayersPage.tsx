@@ -248,15 +248,6 @@ export function PlayersPage({ worldId, isGm }: PlayersPageProps) {
 
   return (
     <div className="grid gap-4">
-      <header className="grid gap-1">
-        <h1 className="text-xl font-semibold">Players</h1>
-        <p className="text-sm text-muted-foreground">
-          {isGm
-            ? "See who's playing what character, invite players, and manage roles and membership."
-            : "See who's playing what character in this world."}
-        </p>
-      </header>
-
       {/* Spec 088 (FR-001): the world's links, for those who run it. Not in
           the demo, whose world lives in one browser (spec 074 FR-013). */}
       {isGm && !IN_DEMO ? (
@@ -323,7 +314,7 @@ export function PlayersPage({ worldId, isGm }: PlayersPageProps) {
             >
               <div className="grid gap-1">
                 <div className="flex flex-wrap items-start justify-between gap-2">
-                  <h2
+                  <h3
                     className="text-base font-medium break-words"
                     data-testid={`player-name-${member.id}`}
                   >
@@ -333,7 +324,7 @@ export function PlayersPage({ worldId, isGm }: PlayersPageProps) {
                         (you)
                       </span>
                     ) : null}
-                  </h2>
+                  </h3>
                   <Badge
                     variant="secondary"
                     data-testid={`player-role-${member.id}`}

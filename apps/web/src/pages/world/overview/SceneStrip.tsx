@@ -61,9 +61,9 @@ export function SceneStrip({
       data-testid="recent-scenes"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="scene-strip-heading" className="text-xl font-semibold">
+        <h3 id="scene-strip-heading" className="text-lg font-semibold">
           Scenes
-        </h2>
+        </h3>
         <Link
           to={`/world/${worldId}/scenes`}
           className="text-sm text-primary underline-offset-4 hover:underline"

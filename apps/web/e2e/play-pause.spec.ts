@@ -165,7 +165,7 @@ async function pauseFromPortal(
 ): Promise<number> {
   await adminPage.goto("/admin/play-pauses");
   await expect(
-    adminPage.getByRole("heading", { name: "Play pauses", level: 1 }),
+    adminPage.getByRole("heading", { name: "Play pauses", level: 2 }),
   ).toBeVisible({ timeout: 20_000 });
   await adminPage.getByTestId("play-pause-search").fill(worldId);
   await adminPage.getByRole("button", { name: "Find world" }).click();

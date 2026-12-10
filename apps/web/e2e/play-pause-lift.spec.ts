@@ -229,7 +229,7 @@ test.describe("spec 051 US4: lifting a pause", () => {
       // 2. The operator lifts it in the portal.
       await adminPage.goto("/admin/play-pauses");
       await expect(
-        adminPage.getByRole("heading", { name: "Play pauses", level: 1 }),
+        adminPage.getByRole("heading", { name: "Play pauses", level: 2 }),
       ).toBeVisible({ timeout: 20_000 });
       const row = activeRow(adminPage, worldId);
       await expect(row).toContainText(grounds, { timeout: 20_000 });

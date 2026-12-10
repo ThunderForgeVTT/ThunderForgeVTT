@@ -92,7 +92,7 @@ async function openPortal(operator: Page): Promise<void> {
   await operator.getByTestId("admin-nav-play-pauses").click();
   await operator.waitForURL(/\/admin\/play-pauses$/);
   await expect(
-    operator.getByRole("heading", { name: "Play pauses", level: 1 }),
+    operator.getByRole("heading", { name: "Play pauses", level: 2 }),
   ).toBeVisible({ timeout: 20_000 });
 }
 

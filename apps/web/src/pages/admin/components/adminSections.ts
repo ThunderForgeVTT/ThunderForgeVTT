@@ -15,6 +15,8 @@ import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
  * edit in three files.
  */
 export interface AdminSection {
+  /** The section's id in the admin stream. */
+  id: string;
   label: string;
   description: string;
   /** The canonical path. Aliases redirect here; nothing links to them. */
@@ -25,6 +27,7 @@ export interface AdminSection {
 
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
   {
+    id: "overview",
     label: "Overview",
     description: "System analytics and live counts",
     to: "/admin",
@@ -32,6 +35,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-overview",
   },
   {
+    id: "configuration",
     label: "Configuration",
     description: "OAuth providers and manifest editing",
     to: "/admin/configuration",
@@ -45,6 +49,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
      and because a person sent here to fix a copyright-notice address should
      not have to scroll past OAuth to find it. */
   {
+    id: "instance",
     label: "Instance",
     description: "Every setting, where it came from, and who changed it",
     to: "/admin/instance",
@@ -52,6 +57,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-instance",
   },
   {
+    id: "readiness",
     label: "Readiness",
     description: "What this instance can and cannot do yet",
     to: "/admin/readiness",
@@ -59,6 +65,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-readiness",
   },
   {
+    id: "mail",
     label: "Mail",
     description: "Delivery settings, a test message, and the outbox",
     to: "/admin/mail",
@@ -66,6 +73,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-mail",
   },
   {
+    id: "storage",
     label: "Storage",
     description: "Disk posture and persisted footprint",
     to: "/admin/storage",
@@ -73,6 +81,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-storage",
   },
   {
+    id: "security",
     label: "Security",
     description: "2FA enforcement and bootstrap record",
     to: "/admin/security",
@@ -80,6 +89,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-security",
   },
   {
+    id: "access",
     label: "Access",
     description: "Who may create an account, and invitations",
     to: "/admin/access",
@@ -87,6 +97,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-access",
   },
   {
+    id: "legal",
     label: "Legal",
     description: "Terms disputes and privacy requests",
     to: "/admin/legal",
@@ -94,6 +105,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
     testId: "admin-nav-legal",
   },
   {
+    id: "moderation",
     label: "Moderation",
     description: "Takedown cases and repeat-infringer flags",
     to: "/admin/moderation",
@@ -104,6 +116,7 @@ export const ADMIN_SECTIONS: readonly AdminSection[] = [
      Moderation because it acts on a live table, not on content, and an
      operator reaching for it may have seconds rather than a case to read. */
   {
+    id: "play-pauses",
     label: "Play pauses",
     description: "Pause a world's live play, and the pauses in force",
     to: "/admin/play-pauses",

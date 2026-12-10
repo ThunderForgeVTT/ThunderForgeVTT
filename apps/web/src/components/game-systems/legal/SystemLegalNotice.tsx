@@ -17,7 +17,7 @@ export interface SystemLegalNoticeProps {
  * pack's required legal/attribution metadata. Used both at the point a GM
  * assigns/changes a world's system (variant="selection") and from the
  * persistent per-world System Settings view (variant="settings") — see
- * WorldSystemSettingsPage.tsx for why both call sites are actually the
+ * WorldSystemSettingsSection.tsx for why both call sites are actually the
  * same page in this app today.
  */
 export function SystemLegalNotice({ legal, variant }: SystemLegalNoticeProps) {

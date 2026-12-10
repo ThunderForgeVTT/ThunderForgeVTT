@@ -15,7 +15,7 @@
  * |---|---|---|
  * | `ActorDetailPage` | is this that system, and is the actor an NPC | the NPC shop |
  * | `WorldStagingPage` | is this world that system | the session loop |
- * | `WorldSystemSettingsPage` | is this a GM, on a world of that system | a carryover card |
+ * | `WorldSystemSettingsSection` | is this a GM, on a world of that system | a carryover card |
  * | `ClocksPanel` | is this world *not* that system → empty state | the session loop |
  *
  * All four sat on `check-system-registry.mjs`'s `KNOWN` list against

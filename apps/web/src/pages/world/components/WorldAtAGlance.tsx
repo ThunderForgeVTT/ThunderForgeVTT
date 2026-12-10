@@ -70,9 +70,9 @@ export function WorldAtAGlance({ worldId }: { worldId: string }) {
       data-testid="world-at-a-glance"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="world-at-a-glance-heading" className="text-xl font-semibold">
+        <h3 id="world-at-a-glance-heading" className="text-lg font-semibold">
           At a glance
-        </h2>
+        </h3>
         {encounter ? (
           <p
             className="inline-flex items-center gap-2 rounded-full border border-primary/40 bg-primary/10 px-3 py-1 text-sm font-medium text-primary"

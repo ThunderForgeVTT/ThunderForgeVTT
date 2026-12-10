@@ -489,15 +489,14 @@ export function AbilityCompendiumTab({
            * button will make.
            */}
           <div className="grid gap-1">
-            {/* `h2`, under the page's own `h1` and level with the preview
-                panel's heading beside it. An `h3` here would skip a level:
-                this tab contributes no `h2` of its own. */}
-            <h2
+            {/* `h3`, under the section's own `h2` and level with the preview
+                panel's heading beside it. */}
+            <h3
               className="text-sm font-semibold"
               data-testid="ability-create-heading"
             >
               Add a {inSentence(newKindLabel)} to the library
-            </h2>
+            </h3>
             <p className="max-w-[70ch] text-sm text-muted-foreground">
               It joins this world&apos;s {inSentence(newKindPluralLabel)} for
               anyone here to attach to a character or an item. Names can be

@@ -320,7 +320,7 @@ function requestRow(adminPage: Page, worldId: string): Locator {
 async function openPortal(adminPage: Page): Promise<void> {
   await adminPage.goto("/admin/play-pauses");
   await expect(
-    adminPage.getByRole("heading", { name: "Play pauses", level: 1 }),
+    adminPage.getByRole("heading", { name: "Play pauses", level: 2 }),
   ).toBeVisible({ timeout: 20_000 });
 }
 

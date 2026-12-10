@@ -19,7 +19,7 @@ export interface ActiveSystemCardProps {
 export function ActiveSystemCard({ manifest }: ActiveSystemCardProps) {
   return (
     <Card className="grid gap-4 p-6" data-testid="active-system-card">
-      <h3 className="text-lg font-semibold">Active system</h3>
+      <h4 className="text-lg font-semibold">Active system</h4>
       {manifest ? (
         <div className="grid gap-3">
           <p className="text-sm">

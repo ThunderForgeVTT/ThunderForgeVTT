@@ -43,7 +43,7 @@ export function WorldSystemSettingsCard({
   return (
     <Card className="grid gap-4 p-6" data-testid="world-system-settings-card">
       <div>
-        <h3 className="text-lg font-semibold">How this table plays</h3>
+        <h4 className="text-lg font-semibold">How this table plays</h4>
         <p className="text-sm text-muted-foreground">
           {isGm
             ? "The choices this game system leaves to the table. A change reaches everyone at once."

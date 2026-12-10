@@ -108,8 +108,7 @@ test.describe("Spec 034 User Story 2: a world is unharmed by its mirror", () => 
 
     // Then do the thing FR-028 protects: read and write lore.
     const title = `Unharmed ${uniqueSuffix()}`;
-    await page.goto(`/world/${worldId}/compendium`);
-    await page.getByRole("tab", { name: "Lore" }).click();
+    await page.goto(`/world/${worldId}/compendium?tab=lore`);
     await page.getByTestId("new-lore-entry-title-input").fill(title);
     await page.getByTestId("add-lore-entry-button").click();
 

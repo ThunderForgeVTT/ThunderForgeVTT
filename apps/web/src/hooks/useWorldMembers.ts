@@ -20,7 +20,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getWorldMembers } from "@/api/worldMembers";
-import { useWorldChromeStore } from "@/hooks/world-chrome-context";
+import {
+  useWorldChromeStore,
+  useWorldVisit,
+} from "@/hooks/world-chrome-context";
 import type { WorldMemberDoc } from "../db/collections/worldMembersCollection";
 import { sortMembersByRole } from "../db/collections/worldMembersCollection";
 import { isWorldMemberRole } from "@/types/world";
@@ -88,9 +91,10 @@ export function useWorldMembers(worldId: string): UseWorldMembersResult {
     [worldId, refresh],
   );
 
+  const visit = useWorldVisit();
   useEffect(() => {
     void read();
-  }, [read]);
+  }, [read, visit]);
 
   const known = chrome[worldId]?.members;
   const failed = failure?.worldId === worldId ? failure.error : null;

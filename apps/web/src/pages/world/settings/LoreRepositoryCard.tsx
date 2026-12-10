@@ -175,7 +175,7 @@ export function LoreRepositoryCard({ worldId }: LoreRepositoryCardProps) {
   return (
     <Card className="grid gap-4 p-6" data-testid="lore-repository-card">
       <div>
-        <h3 className="text-lg font-semibold">Lore repository</h3>
+        <h4 className="text-lg font-semibold">Lore repository</h4>
         <p className="text-sm text-muted-foreground">
           Mirror this world&apos;s lore, as Markdown files, into a Git
           repository you own. ThunderForge writes to the repository; it never

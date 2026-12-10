@@ -170,7 +170,7 @@ export function BookListTab({
   return (
     <div className="grid gap-4" data-testid="world-book-list">
       <header className="grid gap-1">
-        <h2 className="text-lg font-semibold">Books this table is running</h2>
+        <h3 className="text-lg font-semibold">Books this table is running</h3>
         <p className="text-sm text-muted-foreground">
           {managesBooks
             ? `Switched on from ${isOwner ? "your library" : "the world owner's library"}. Nothing is copied into this world — the content is read from that shelf, so switching a book off takes it back out again.`
@@ -357,9 +357,9 @@ export function BookListTab({
 
       {managesBooks && (
         <section className="grid gap-2" data-testid="books-offered">
-          <h3 className="text-sm font-semibold">
+          <h4 className="text-sm font-semibold">
             {isOwner ? "From your library" : "From the world owner's library"}
-          </h3>
+          </h4>
           {offered.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {isOwner ? (

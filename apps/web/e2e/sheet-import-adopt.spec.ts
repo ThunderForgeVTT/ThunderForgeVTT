@@ -119,17 +119,17 @@ test.describe("Spec 048: adopting what players brought in", () => {
       );
       expect(alerts.map((piece) => piece.id)).toEqual([alert.id]);
 
-      // A Player has no queue: the tab is not offered, and asking for it
-      // lands on the compendium's first tab.
+      // A Player has no queue: the section is not offered, and asking for
+      // it lands on the compendium's first section.
       await first.player.goto(`/world/${worldId}/compendium?tab=brought`);
-      await expect(
-        first.player.getByRole("tablist", { name: "Sections" }),
-      ).toBeVisible({
-        timeout: 20_000,
-      });
-      await expect(
-        first.player.getByRole("tab", { name: "Brought by players" }),
-      ).toHaveCount(0);
+      await expect(first.player.getByTestId("world-nav-npcs")).toHaveAttribute(
+        "aria-current",
+        "page",
+        { timeout: 20_000 },
+      );
+      await expect(first.player.getByTestId("world-nav-brought")).toHaveCount(
+        0,
+      );
       await expect(
         first.player.getByRole("region", { name: "Brought by players" }),
       ).toHaveCount(0);

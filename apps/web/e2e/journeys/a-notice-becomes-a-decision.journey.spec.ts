@@ -229,7 +229,7 @@ async function operatorInThePortal(browser: Browser): Promise<Page> {
   await operator.getByTestId("admin-nav-play-pauses").click();
   await operator.waitForURL(/\/admin\/play-pauses$/);
   await expect(
-    operator.getByRole("heading", { name: "Play pauses", level: 1 }),
+    operator.getByRole("heading", { name: "Play pauses", level: 2 }),
   ).toBeVisible({ timeout: 20_000 });
   return operator;
 }
@@ -567,7 +567,7 @@ test.describe("spec 051 US3 journey: a notice becomes a decision", () => {
       const sceneId = await startingSceneId(seat);
       await secondTab.goto("/admin/play-pauses");
       await expect(
-        secondTab.getByRole("heading", { name: "Play pauses", level: 1 }),
+        secondTab.getByRole("heading", { name: "Play pauses", level: 2 }),
       ).toBeVisible({ timeout: 20_000 });
 
       await fileNotice(browser, "Scene", sceneId, `The scene "Starting Scene"`);

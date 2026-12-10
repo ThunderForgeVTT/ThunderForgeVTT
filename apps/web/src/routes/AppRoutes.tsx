@@ -7,6 +7,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { usePlayPauseRedirect } from "@/hooks/usePlayPauseRedirect";
 import { MainLayout } from "@/layouts/main-layout/MainLayout";
 import type { SetupStatus } from "@/types/auth";
+import { ADMIN_SECTIONS } from "@/pages/admin/components/adminSections";
 import { pageLoaders } from "./pageLoaders";
 import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
 
@@ -18,16 +19,14 @@ const TermsOfServicePage = lazy(pageLoaders.termsOfService);
 const PrivacyPolicyPage = lazy(pageLoaders.privacyPolicy);
 const OperatorResponsibilitiesPage = lazy(pageLoaders.operatorResponsibilities);
 const AdminSettingsPage = lazy(pageLoaders.adminSettings);
-const AdminModerationReviewPage = lazy(pageLoaders.adminModerationReview);
 const SetupPage = lazy(pageLoaders.setup);
 const SetupCallbackPage = lazy(pageLoaders.setupCallback);
 const WelcomePage = lazy(pageLoaders.welcome);
 const WorldListPage = lazy(pageLoaders.worldList);
 const CreateWorldPage = lazy(pageLoaders.createWorld);
-const WorldOverviewPage = lazy(pageLoaders.worldOverview);
+const WorldSectionsPage = lazy(pageLoaders.worldSections);
 const WorldPage = lazy(pageLoaders.worldWorkspace);
 const WorldStagingRoutePage = lazy(pageLoaders.worldStaging);
-const WorldCompendiumRoutePage = lazy(pageLoaders.worldCompendium);
 /*
   Spec 031 (T068, FR-035): the compendium's own authoring pages. Declared here
   rather than in `pageLoaders` because nothing prefetches them — they are
@@ -48,12 +47,7 @@ const ItemEditorPage = lazy(
 const PlayPausedPage = lazy(
   retryImport(() => import("@/pages/world/PlayPausedPage")),
 );
-const AdminPlayPausesPage = lazy(
-  retryImport(() => import("@/pages/admin/PlayPausesPage")),
-);
-const ScenesRoutePage = lazy(pageLoaders.worldScenes);
 const SceneDetailRoutePage = lazy(pageLoaders.worldSceneDetail);
-const PlayersRoutePage = lazy(pageLoaders.worldPlayers);
 const ActorSelectionPage = lazy(pageLoaders.actorSelection);
 const ActorDetailPage = lazy(pageLoaders.actorView);
 const SheetImportPage = lazy(pageLoaders.actorImport);
@@ -67,7 +61,6 @@ const SharedItemPage = lazy(pageLoaders.sharedItem);
 const SharedCollectionPage = lazy(pageLoaders.sharedCollection);
 const InstanceInvitePage = lazy(pageLoaders.instanceInvite);
 const WorldCollectionsPage = lazy(pageLoaders.worldCollections);
-const WorldSystemSettingsPage = lazy(pageLoaders.worldSystemSettings);
 const StorageSettingsPage = lazy(pageLoaders.storageSettings);
 const FeedbackSettingsPage = lazy(
   retryImport(() => import("@/pages/user/FeedbackSettingsPage")),
@@ -427,17 +420,32 @@ export default function AppRoutes({
             "Loading operator responsibilities",
           )}
         />
+        {/* The admin portal is one scrolling page (`SectionStream`): every
+            section keeps its address, and they are children of one route so
+            moving between them, by scrolling or by the nav, keeps the page
+            mounted. The aliases redirect into it as before. */}
         <Route
           path="/admin"
           element={
             <RequireAdmin>
               {renderLazyPage(
-                <AdminSettingsPage initialSection="overview" />,
-                "Loading admin command center",
+                <AdminSettingsPage />,
+                "Loading instance administration",
               )}
             </RequireAdmin>
           }
-        />
+        >
+          <Route index element={null} />
+          {ADMIN_SECTIONS.filter((section) => section.to !== "/admin").map(
+            (section) => (
+              <Route
+                key={section.id}
+                path={section.to.slice("/admin/".length)}
+                element={null}
+              />
+            ),
+          )}
+        </Route>
         <Route
           path="/admin/welcome"
           element={<Navigate to="/admin" replace />}
@@ -447,74 +455,8 @@ export default function AppRoutes({
           element={<Navigate to="/admin" replace />}
         />
         <Route
-          path="/admin/configuration"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="configuration" />,
-                "Loading admin configuration",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/instance"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="instance" />,
-                "Loading instance settings",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/readiness"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="readiness" />,
-                "Loading instance readiness",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/mail"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="mail" />,
-                "Loading mail settings",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/legal"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="legal" />,
-                "Loading legal enquiries",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
           path="/admin/analytics"
           element={<Navigate to="/admin/storage" replace />}
-        />
-        <Route
-          path="/admin/storage"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="storage" />,
-                "Loading admin analytics",
-              )}
-            </RequireAdmin>
-          }
         />
         <Route
           path="/admin/oauth"
@@ -523,47 +465,6 @@ export default function AppRoutes({
         <Route
           path="/admin/system"
           element={<Navigate to="/admin/security" replace />}
-        />
-        <Route
-          path="/admin/access"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="access" />,
-                "Loading instance access",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/security"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminSettingsPage initialSection="security" />,
-                "Loading admin security",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/moderation"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(
-                <AdminModerationReviewPage />,
-                "Loading moderation review",
-              )}
-            </RequireAdmin>
-          }
-        />
-        <Route
-          path="/admin/play-pauses"
-          element={
-            <RequireAdmin>
-              {renderLazyPage(<AdminPlayPausesPage />, "Loading play pauses")}
-            </RequireAdmin>
-          }
         />
         <Route
           path="/welcome"
@@ -615,14 +516,25 @@ export default function AppRoutes({
             </RequireAuthenticated>
           }
         />
+        {/*
+          One page for a world's sections (`WorldSectionsPage`): each child
+          is an address the page scrolls to, so moving between them keeps
+          the page mounted. Detail pages below stay pages of their own.
+        */}
         <Route
           path="/world/:id"
           element={
             <RequireAuthenticated>
-              {renderLazyPage(<WorldOverviewPage />, "Loading the world")}
+              {renderLazyPage(<WorldSectionsPage />, "Loading the world")}
             </RequireAuthenticated>
           }
-        />
+        >
+          <Route index element={null} />
+          <Route path="scenes" element={null} />
+          <Route path="players" element={null} />
+          <Route path="compendium" element={null} />
+          <Route path="settings/system" element={null} />
+        </Route>
         {/*
           Spec 051 US1: outside the playfield, inside the ordinary layout. A
           table sent here has left play; the header is how it goes elsewhere.
@@ -664,17 +576,6 @@ export default function AppRoutes({
           }
         />
         <Route
-          path="/world/:id/compendium"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <WorldCompendiumRoutePage />,
-                "Loading world compendium",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
           path="/world/:id/compendium/npc/new"
           element={
             <RequireAuthenticated>
@@ -707,26 +608,10 @@ export default function AppRoutes({
           }
         />
         <Route
-          path="/world/:id/scenes"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ScenesRoutePage />, "Loading scenes")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
           path="/world/:id/scenes/:sceneId"
           element={
             <RequireAuthenticated>
               {renderLazyPage(<SceneDetailRoutePage />, "Loading scene")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/players"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<PlayersRoutePage />, "Loading players")}
             </RequireAuthenticated>
           }
         />
@@ -902,17 +787,6 @@ export default function AppRoutes({
           element={
             <RequireAuthenticated>
               {renderLazyPage(<StandingPage />, "Loading your standing")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/settings/system"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <WorldSystemSettingsPage />,
-                "Loading system settings",
-              )}
             </RequireAuthenticated>
           }
         />

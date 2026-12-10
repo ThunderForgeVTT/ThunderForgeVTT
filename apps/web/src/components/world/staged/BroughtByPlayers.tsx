@@ -35,7 +35,7 @@ export function BroughtByPlayersView({
 }: BroughtByPlayersViewProps) {
   const groups = groupByPlayer(pieces);
   return (
-    <section className="space-y-6" aria-label="Brought by players">
+    <div className="space-y-6">
       <p className="text-sm text-muted-foreground">
         Pieces players brought in on their sheets stay off the table until you
         adopt them into this world.
@@ -88,7 +88,7 @@ export function BroughtByPlayersView({
           </ul>
         </div>
       ))}
-    </section>
+    </div>
   );
 }
 

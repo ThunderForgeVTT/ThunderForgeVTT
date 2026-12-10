@@ -157,9 +157,9 @@ test.describe("US1: every system's own tab set, in its own words", () => {
       ).toBeGreaterThan(0);
 
       // FR-003: the umbrella term names the area itself, not just the tabs.
-      await expect(
-        page.getByRole("tab", { name: vocabulary.umbrella.pluralLabel }),
-      ).toBeVisible();
+      await expect(page.getByTestId("world-nav-abilities")).toHaveText(
+        vocabulary.umbrella.pluralLabel,
+      );
     });
   }
 

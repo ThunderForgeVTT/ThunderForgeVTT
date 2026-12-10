@@ -72,7 +72,7 @@ export function AbilityPreviewPanel({
               </span>
             ) : null}
           </p>
-          <h2 className="text-lg font-semibold">
+          <h3 className="text-lg font-semibold">
             {ability.name}
             {ability.gmOnly ? (
               <span
@@ -83,7 +83,7 @@ export function AbilityPreviewPanel({
                 GM-only
               </span>
             ) : null}
-          </h2>
+          </h3>
         </div>
         <Button
           variant="ghost"

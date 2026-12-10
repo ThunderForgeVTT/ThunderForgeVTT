@@ -142,9 +142,9 @@ export function PartyStrip({
       data-testid="world-players-card"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="party-strip-heading" className="text-xl font-semibold">
+        <h3 id="party-strip-heading" className="text-lg font-semibold">
           The party
-        </h2>
+        </h3>
         <span className="flex flex-wrap items-baseline gap-x-3">
           <span className="font-medium" data-testid="world-players-members">
             {current === "failed"

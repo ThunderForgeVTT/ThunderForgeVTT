@@ -104,7 +104,11 @@ test("Session Setup shows exactly Play, Players, and Last Session Notes", async 
   // The authoring entry point, not the old inline form's placeholder: that
   // placeholder no longer exists anywhere, so asserting its absence here
   // would pass without testing anything (spec 031 FR-035).
-  await expect(page.getByTestId("new-npc-link")).toHaveCount(0);
+  // The Overview's own section: the NPCs section further down the world's
+  // page does offer it.
+  await expect(
+    page.getByTestId("world-staging-page").getByTestId("new-npc-link"),
+  ).toHaveCount(0);
 });
 
 test("DM edits and saves Last Session Notes; a Player sees it read-only", async ({

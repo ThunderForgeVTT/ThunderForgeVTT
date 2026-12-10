@@ -413,7 +413,7 @@
       "paths": [
         "apps/web/src/abilities/**",
         "apps/web/src/api/{abilities,compendium,compendiumOverview,items,itemAbilities,inventory}.ts",
-        "apps/web/src/pages/world/WorldCompendiumRoutePage.tsx",
+        "apps/web/src/pages/world/WorldSectionsPage.tsx",
         "apps/web/src/pages/world/actor/{ActorAbilitiesPanel,ActorInventoryPanel}.tsx",
         "apps/web/src/pages/world/settings/CompendiumOverviewSettingsCard.tsx",
         "apps/web/src/pages/world/{compendium,ability,item}/**",
@@ -507,7 +507,7 @@
         "apps/web/src/pages/world/actor/{PackActorSheet.tsx,systemActorSheets.ts}",
         "apps/web/src/hooks/useWorldSystemSettings.ts",
         "apps/web/src/components/world/AboutThisTable.tsx",
-        "apps/web/src/pages/world/settings/{WorldSystemSettingsPage,WorldSystemSettingsCard,ActiveSystemCard,GameMastersSideOfTheTable}.tsx",
+        "apps/web/src/pages/world/settings/{WorldSystemSettingsSection,WorldSystemSettingsCard,ActiveSystemCard,GameMastersSideOfTheTable}.tsx",
         "apps/web/src/panels/**",
         "apps/web/src/sheet-layout/**",
         "apps/web/src/types/systemManifest.ts",

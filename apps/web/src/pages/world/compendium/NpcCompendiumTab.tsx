@@ -34,7 +34,7 @@ export interface NpcCompendiumTabProps {
   refreshKey?: number;
   /**
    * Called whenever the roster is (re)fetched, so the parent
-   * `WorldCompendiumPage` can resolve `selectedActorId` into a full
+   * `CompendiumSections` can resolve `selectedActorId` into a full
    * `WorldActorRecord` for the preview panel without a second network
    * round trip (research.md §3). Not part of the external component
    * contract's minimal signature (contracts/compendium-npcs.md) — an

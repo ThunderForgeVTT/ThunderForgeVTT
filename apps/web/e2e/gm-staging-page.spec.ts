@@ -109,7 +109,9 @@ test.describe("US1: GM sees a real staging page, not the old placeholder shell",
     // The starter scene, by its own name — it is no longer named after the
     // world (spec 026 FR-009f; see STARTER_SCENE_NAME).
     await expect(
-      page.getByRole("link", { name: STARTER_SCENE_NAME, exact: true }),
+      page
+        .getByTestId("world-staging-page")
+        .getByRole("link", { name: STARTER_SCENE_NAME, exact: true }),
     ).toBeVisible({
       timeout: 10_000,
     });

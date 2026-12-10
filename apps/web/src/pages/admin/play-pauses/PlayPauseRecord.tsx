@@ -22,7 +22,7 @@ export function PlayPauseRecord({ state }: { state: PlayPausesState }) {
   return (
     <Card className="grid gap-5 p-6" data-testid="play-pause-record">
       <div className="grid gap-1">
-        <h2 className="text-lg font-semibold">Record</h2>
+        <h3 className="text-lg font-semibold">Record</h3>
         <p className="max-w-[70ch] text-sm text-muted-foreground">
           Every pause, in force or lifted, and every decided request, newest
           first. The record stays when a world is deleted.

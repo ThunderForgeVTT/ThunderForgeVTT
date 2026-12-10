@@ -48,7 +48,7 @@ export function ItemPreviewPanel({
           <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
             Item
           </p>
-          <h2 className="text-lg font-semibold">{item.name}</h2>
+          <h3 className="text-lg font-semibold">{item.name}</h3>
         </div>
         <Button
           variant="ghost"

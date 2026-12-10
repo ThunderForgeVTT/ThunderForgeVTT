@@ -6,24 +6,14 @@ import {
   getRepeatInfringerFlags,
   resolveModerationCase,
 } from "@/api/moderation";
-import { SEO } from "@/components/seo/SEO";
 import { Button } from "@/components/ui/button/Button";
 import { Card } from "@/components/ui/card/Card";
 import { Input } from "@/components/ui/input";
 import { Loader } from "@/components/ui/loader/Loader";
 import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
 import type { ModerationCaseRecord } from "@/types/moderation";
-import type { SeoConfig } from "@/types/seo";
-import { AdminSectionShell } from "./components/AdminSectionShell";
 import { CaseAgreement } from "./components/CaseAgreement";
 import { TerminationPanel } from "./components/TerminationPanel";
-
-export const moderationReviewPageSeo: SeoConfig = {
-  title: "Content moderation review",
-  description: "Review DMCA takedown case history and repeat-infringer flags.",
-  canonicalPath: "/admin/moderation",
-  noindex: true,
-};
 
 /**
  * Spec 015 (US3, T033): compliance-staff-only surface listing accounts
@@ -131,150 +121,139 @@ export default function ModerationReviewPage() {
     }
   };
 
+  // A section of the admin stream: its heading is the stream's.
   return (
     <>
-      <SEO {...moderationReviewPageSeo} />
-      <AdminSectionShell>
-        <div className="grid gap-6">
-          <div>
-            <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-              Compliance
+      <div className="grid gap-6" data-testid="moderation-review">
+        {error ? <StatusBadge variant="danger">{error}</StatusBadge> : null}
+
+        <Card className="grid gap-3 p-6">
+          <h3 className="text-lg font-semibold">Open a case</h3>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={(event) => void openCase(event)}
+          >
+            <label htmlFor="moderation-case-reference" className="sr-only">
+              Case reference
+            </label>
+            <Input
+              id="moderation-case-reference"
+              className="max-w-md font-mono"
+              placeholder="Case reference"
+              value={caseReference}
+              onChange={(event) => setCaseReference(event.target.value)}
+            />
+            <Button type="submit" size="sm">
+              Open case
+            </Button>
+          </form>
+          {openedCase === "missing" ? (
+            <p className="text-sm text-muted-foreground">
+              No case has that reference.
             </p>
-            <h1 className="text-2xl font-semibold">
-              Content moderation review
-            </h1>
-          </div>
-
-          {error ? <StatusBadge variant="danger">{error}</StatusBadge> : null}
-
-          <Card className="grid gap-3 p-6">
-            <h2 className="text-lg font-semibold">Open a case</h2>
-            <form
-              className="flex flex-wrap items-center gap-2"
-              onSubmit={(event) => void openCase(event)}
-            >
-              <label htmlFor="moderation-case-reference" className="sr-only">
-                Case reference
-              </label>
-              <Input
-                id="moderation-case-reference"
-                className="max-w-md font-mono"
-                placeholder="Case reference"
-                value={caseReference}
-                onChange={(event) => setCaseReference(event.target.value)}
-              />
-              <Button type="submit" size="sm">
-                Open case
-              </Button>
-            </form>
-            {openedCase === "missing" ? (
-              <p className="text-sm text-muted-foreground">
-                No case has that reference.
-              </p>
-            ) : openedCase ? (
-              <div className="grid gap-2" data-testid="opened-case">
-                <div className="flex items-center justify-between gap-3">
-                  <code className="text-sm">{openedCase.caseId}</code>
-                  <StatusBadge variant="warning">
-                    {openedCase.currentStatus}
-                  </StatusBadge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {openedCase.entityType} · {openedCase.entityId}
-                </p>
-                <CaseAgreement
-                  entityType={openedCase.entityType}
-                  entityId={openedCase.entityId}
-                />
+          ) : openedCase ? (
+            <div className="grid gap-2" data-testid="opened-case">
+              <div className="flex items-center justify-between gap-3">
+                <code className="text-sm">{openedCase.caseId}</code>
+                <StatusBadge variant="warning">
+                  {openedCase.currentStatus}
+                </StatusBadge>
               </div>
-            ) : null}
-          </Card>
+              <p className="text-xs text-muted-foreground">
+                {openedCase.entityType} · {openedCase.entityId}
+              </p>
+              <CaseAgreement
+                entityType={openedCase.entityType}
+                entityId={openedCase.entityId}
+              />
+            </div>
+          ) : null}
+        </Card>
 
+        <Card className="grid gap-3 p-6">
+          <h3 className="text-lg font-semibold">Repeat-infringer flags</h3>
+          {flaggedAccountIds === null ? (
+            <Loader label="Loading flags" />
+          ) : flaggedAccountIds.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No accounts currently flagged.
+            </p>
+          ) : (
+            <ul className="grid gap-2">
+              {flaggedAccountIds.map((accountId) => (
+                <li
+                  key={accountId}
+                  className="flex items-center justify-between gap-3"
+                >
+                  <code className="text-sm">{accountId}</code>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void loadHistory(accountId)}
+                  >
+                    View history
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+
+        {selectedAccountId ? (
           <Card className="grid gap-3 p-6">
-            <h2 className="text-lg font-semibold">Repeat-infringer flags</h2>
-            {flaggedAccountIds === null ? (
-              <Loader label="Loading flags" />
-            ) : flaggedAccountIds.length === 0 ? (
+            <h3 className="text-lg font-semibold">
+              Case history — {selectedAccountId}
+            </h3>
+            <TerminationPanel
+              key={selectedAccountId}
+              accountId={selectedAccountId}
+            />
+            {history === null ? (
+              <Loader label="Loading case history" />
+            ) : history.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                No accounts currently flagged.
+                No cases found for this account.
               </p>
             ) : (
-              <ul className="grid gap-2">
-                {flaggedAccountIds.map((accountId) => (
+              <ul className="grid gap-3">
+                {history.map((moderationCase) => (
                   <li
-                    key={accountId}
-                    className="flex items-center justify-between gap-3"
+                    key={moderationCase.caseId}
+                    className="grid gap-1 border-b pb-3 last:border-0"
                   >
-                    <code className="text-sm">{accountId}</code>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void loadHistory(accountId)}
-                    >
-                      View history
-                    </Button>
+                    <div className="flex items-center justify-between gap-3">
+                      <code className="text-sm">{moderationCase.caseId}</code>
+                      <StatusBadge variant="warning">
+                        {moderationCase.currentStatus}
+                      </StatusBadge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {moderationCase.entityType} · {moderationCase.entityId}
+                    </p>
+                    <CaseAgreement
+                      entityType={moderationCase.entityType}
+                      entityId={moderationCase.entityId}
+                    />
+                    {moderationCase.currentStatus ===
+                    "COUNTER_NOTICE_FORWARDED" ? (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        className="justify-self-start"
+                        onClick={() =>
+                          void handleResolve(moderationCase.caseId)
+                        }
+                      >
+                        Block restoration (content remains disabled)
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>
             )}
           </Card>
-
-          {selectedAccountId ? (
-            <Card className="grid gap-3 p-6">
-              <h2 className="text-lg font-semibold">
-                Case history — {selectedAccountId}
-              </h2>
-              <TerminationPanel
-                key={selectedAccountId}
-                accountId={selectedAccountId}
-              />
-              {history === null ? (
-                <Loader label="Loading case history" />
-              ) : history.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No cases found for this account.
-                </p>
-              ) : (
-                <ul className="grid gap-3">
-                  {history.map((moderationCase) => (
-                    <li
-                      key={moderationCase.caseId}
-                      className="grid gap-1 border-b pb-3 last:border-0"
-                    >
-                      <div className="flex items-center justify-between gap-3">
-                        <code className="text-sm">{moderationCase.caseId}</code>
-                        <StatusBadge variant="warning">
-                          {moderationCase.currentStatus}
-                        </StatusBadge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {moderationCase.entityType} · {moderationCase.entityId}
-                      </p>
-                      <CaseAgreement
-                        entityType={moderationCase.entityType}
-                        entityId={moderationCase.entityId}
-                      />
-                      {moderationCase.currentStatus ===
-                      "COUNTER_NOTICE_FORWARDED" ? (
-                        <Button
-                          variant="danger"
-                          size="sm"
-                          className="justify-self-start"
-                          onClick={() =>
-                            void handleResolve(moderationCase.caseId)
-                          }
-                        >
-                          Block restoration (content remains disabled)
-                        </Button>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          ) : null}
-        </div>
-      </AdminSectionShell>
+        ) : null}
+      </div>
     </>
   );
 }

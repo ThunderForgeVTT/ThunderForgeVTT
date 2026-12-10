@@ -14,8 +14,9 @@ export interface WorldSectionShellProps {
 }
 
 /**
- * Shared chrome for the world's "hub" pages (Session Setup, Compendium,
- * System settings) — a persistent category sidebar plus a consistent
+ * Shared chrome for a world's detail pages (a scene, an actor), which stay
+ * pages of their own; the world's sections are one page
+ * (`WorldSectionsPage`). A persistent category sidebar plus a consistent
  * top-right Play button, alongside whatever the page itself renders.
  * Kept as a thin wrapper (not a nested route layout); what the pages read
  * again on every arrival (the world, its members, the play state) comes
@@ -62,8 +63,8 @@ export function WorldSectionShell({
         {/* Spec 051 US5: here rather than on one page, so every hub screen a
             member lands on says that play is paused, and since when. */}
         <PlayPausedBanner worldId={worldId} />
-        {/* Stacked on a narrow screen, side by side from `lg` — the same
-            arrangement `AdminSectionShell` makes, for the same reason. A
+        {/* Stacked on a narrow screen, side by side from `lg`, as the
+            world's own page arranges its nav (`SectionStream`). A
             14rem rail beside the content leaves about 95px for the content on
             a 375px phone, which is not a narrow column: it is a page that
             scrolls sideways, and every card on these screens was being blamed

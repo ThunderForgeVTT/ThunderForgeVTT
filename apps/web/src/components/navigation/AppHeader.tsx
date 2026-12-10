@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { prefetchPage } from "@/routes/pageLoaders";
 import type { PrefetchablePage } from "@/routes/pageLoaders";
@@ -28,6 +29,23 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ brandHref, navItems }: AppHeaderProps) {
+  // The header wraps onto two rows on a phone, so its height is measured
+  // rather than assumed: anything pinned under it (a section stream's nav)
+  // reads `--app-header-h` to sit just below it.
+  const headerRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const header = headerRef.current;
+    if (!header || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--app-header-h", `${header.offsetHeight}px`);
+    });
+    observer.observe(header);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty("--app-header-h");
+    };
+  }, []);
   const navigate = useNavigate();
   const { isAdmin, isAuthenticated, logout, user } = useAuth();
   // The demo is a second client served beside this one, so entering it is a
@@ -77,7 +95,10 @@ export function AppHeader({ brandHref, navItems }: AppHeaderProps) {
     : demoItems;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-sm">
+    <header
+      ref={headerRef}
+      className="sticky top-0 z-30 border-b border-border bg-background/95 backdrop-blur-sm"
+    >
       <div className="mx-auto flex min-h-20 w-full max-w-(--page-max) px-4 sm:px-6 lg:px-8 flex-wrap items-center justify-between gap-4 py-3 md:flex-nowrap md:py-0">
         <NavLink
           to={brandHref}

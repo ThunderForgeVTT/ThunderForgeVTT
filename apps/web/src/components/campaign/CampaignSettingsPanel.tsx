@@ -89,7 +89,7 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
     <section>
       <Card surface="parchment" className="grid gap-6 p-6">
         <div>
-          <h2 className="text-xl font-semibold">Campaign Settings</h2>
+          <h3 className="text-lg font-semibold">Campaign Settings</h3>
           <p className="text-muted-foreground">
             Player-created characters, character art and NPC damage
           </p>
@@ -117,7 +117,7 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
 
         {/* Spec 017 (FR-007): player-created character setting */}
         <div className="grid gap-3">
-          <h3 className="font-semibold">Player-created characters</h3>
+          <h4 className="font-semibold">Player-created characters</h4>
           <p className="text-sm text-muted-foreground">
             When on, a joining player without a GM-designated character can
             create their own on the Actor Selection screen. Off by default.
@@ -140,7 +140,7 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
 
         {/* Spec 044 FR-030a: players and their own character's art */}
         <div className="grid gap-3">
-          <h3 className="font-semibold">Players&apos; character art</h3>
+          <h4 className="font-semibold">Players&apos; character art</h4>
           <p className="text-sm text-muted-foreground">
             When on, the player who holds a character may change its portrait
             and token, and build a look for it. Turning this off stops every
@@ -164,7 +164,7 @@ export function CampaignSettingsPanel({ worldId }: CampaignSettingsPanelProps) {
 
         {/* Spec 046 FR-006: auto-apply for the Game Master's own NPCs */}
         <div className="grid gap-3">
-          <h3 className="font-semibold">Damage to your NPCs</h3>
+          <h4 className="font-semibold">Damage to your NPCs</h4>
           <p className="text-sm text-muted-foreground">
             When on, a hit on a creature no player controls is applied at once
             instead of waiting for you to take it. Damage to a player&apos;s

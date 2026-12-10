@@ -76,7 +76,7 @@ export function ActorPreviewPanel({
           <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
             {actor.isNpc ? "NPC" : "Player Character"}
           </p>
-          <h2 className="text-lg font-semibold">{actor.label}</h2>
+          <h3 className="text-lg font-semibold">{actor.label}</h3>
         </div>
         <Button
           variant="ghost"

@@ -26,7 +26,10 @@ import { useNavigate } from "react-router-dom";
 import { getMyActorClaim } from "@/api/actorClaims";
 import { getMyWorldMemberRole } from "@/api/world";
 import { useAuth } from "@/hooks/useAuth";
-import { useWorldChromeStore } from "@/hooks/world-chrome-context";
+import {
+  useWorldChromeStore,
+  useWorldVisit,
+} from "@/hooks/world-chrome-context";
 import {
   isWorldMemberRole,
   runsTheWorld,
@@ -87,6 +90,8 @@ export function useActorClaimGate(
   // The world's id, not the record: a background refresh of the world must
   // not run the check a second time.
   const knownWorldId = world?.id;
+  // Checked again on each visit (spec 101 SC-003: a lost claim redirects).
+  const visit = useWorldVisit();
 
   useEffect(() => {
     if (!worldId || !knownWorldId || !user || isCreator) {
@@ -133,7 +138,7 @@ export function useActorClaimGate(
     return () => {
       active = false;
     };
-  }, [worldId, knownWorldId, user, isCreator, navigate, remember]);
+  }, [worldId, knownWorldId, user, isCreator, navigate, remember, visit]);
 
   return {
     cleared: isCreator || remembered || exempt || hasClaim || lookingAround,

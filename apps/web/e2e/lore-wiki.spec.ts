@@ -89,8 +89,7 @@ async function createLoreEntry(
   worldId: string,
   title: string,
 ): Promise<string> {
-  await page.goto(`/world/${worldId}/compendium`);
-  await page.getByRole("tab", { name: "Lore" }).click();
+  await page.goto(`/world/${worldId}/compendium?tab=lore`);
   await page.getByTestId("new-lore-entry-title-input").fill(title);
   await page.getByTestId("add-lore-entry-button").click();
   const row = page
@@ -307,8 +306,7 @@ test.describe("US2: correlate lore entries with each other and with actors", () 
     );
 
     // Backlink appears on Entry B's detail page.
-    await page.goto(`/world/${worldId}/compendium`);
-    await page.getByRole("tab", { name: "Lore" }).click();
+    await page.goto(`/world/${worldId}/compendium?tab=lore`);
     await page
       .getByTestId("lore-catalog-table")
       .locator("tr", { hasText: entryBTitle })
@@ -370,8 +368,7 @@ test.describe("US2: correlate lore entries with each other and with actors", () 
     ).toBeVisible();
 
     // Reciprocal backlink on the item's own detail page.
-    await page.goto(`/world/${worldId}/compendium`);
-    await page.getByRole("tab", { name: "Items" }).click();
+    await page.goto(`/world/${worldId}/compendium?tab=items`);
     await page.getByTestId("item-catalog-table").getByText(itemName).click();
     await page.getByTestId("item-preview-panel-view").click();
     await page.waitForURL(/\/item\/[^/]+\/view$/, { timeout: 15_000 });
@@ -520,7 +517,7 @@ test.describe("FR-021: entry-level Owner (not DM-only) can delete; Viewer cannot
       await playerPage.waitForURL(new RegExp(`/world/${worldId}/compendium$`), {
         timeout: 10_000,
       });
-      await playerPage.getByRole("tab", { name: "Lore" }).click();
+      await playerPage.getByTestId("world-nav-lore").click();
       await expect(playerPage.getByText(title)).toHaveCount(0);
     } finally {
       await playerContext.close();
