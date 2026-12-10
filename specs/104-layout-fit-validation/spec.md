@@ -40,6 +40,15 @@ full server and database, for the handful of pages their authors thought to
 measure. Every other page, width and kind of content is checked by someone
 looking, or not at all.
 
+## Clarifications
+
+### Session 2026-12-10
+
+- Q: Should every page run at all 6 widths × 2 themes × 3 data sets, or should the full grid be reserved for the stress data? → A: The full grid for everything, split into parallel shards so a full run still finishes in under 10 minutes on one machine.
+- Q: When should the layout suite run automatically, and should it block? → A: Two tiers. A quick tier (ordinary content at 390 and 1440 px in both themes, empty content at 390 px in light) runs in `make ci`, blocking, whenever a change touches web UI files. The full grid, stress content included, runs in parallel shards on demand, for larger layout changes, and is not part of every run.
+- Q: What should move into the new components package in this spec, so each component gets its own isolated stress tests? → A: The shared UI primitives and the shared layout pieces (section stream, page container, nav strip, panels) move into a components package, each with its own isolated stress tests. Moving every reusable component, world feature components included, is the eventual goal and a later spec.
+- Q: When the first run finds existing layout problems, should this spec fix them or only record them? → A: Problems in the components package's primitives and layout pieces are fixed in this spec; problems inside individual pages are recorded as known problems, with reasons, and fixed later.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A layout regression is caught before anyone looks (Priority: P1)
@@ -194,9 +203,10 @@ landing position.
 
 ### User Story 6 - Today's known problems do not block tomorrow's work (Priority: P3)
 
-The first run will find existing problems (the admin contrast failures
-already known among them). Each existing problem is recorded once, with the
-reason it is accepted for now. The suite fails only on problems not on that
+The first run will find existing problems. Those in the shared primitives
+and layout pieces (the admin badges' contrast among them) are fixed in this
+feature (FR-016a); each one inside an individual page is recorded once, with
+the reason it is accepted for now. The suite fails only on problems not on that
 record, and fails if a recorded problem no longer occurs, so the record only
 ever shrinks.
 
@@ -234,6 +244,41 @@ measurements: none remain outside the shared check, and those specs still pass.
 
 1. **Given** the existing specs that measure page width, **When** this feature
    is done, **Then** each uses the shared check and none measures width itself.
+
+---
+
+### User Story 8 - Each building block proves itself alone (Priority: P2)
+
+The shared UI primitives (buttons, cards, dialogs, tables, tabs, selects and
+the rest) and the shared layout pieces (the section stream, the page
+container, the nav strip, panels) live in a components package of their own.
+Each is rendered alone, with ordinary and stress input (80-character labels,
+unbroken words, 50 rows, nothing at all), at every width and in both themes,
+and checked by the same fit rules as a page. A failure names the component and
+the input that broke it, not a page that happens to use it.
+
+**Why this priority**: Pages are built from these pieces, so a piece that
+overflows breaks every page using it. Testing the piece where it is defined
+finds the cause directly and runs faster than any page. It is the first step
+toward every reusable component living in the package, which is the eventual
+goal and a later spec.
+
+**Independent Test**: Give one primitive a fixed minimum width wider than a
+phone and run the component tests alone: they fail naming that component,
+the width and the input, with no page rendered and no app built.
+
+**Acceptance Scenarios**:
+
+1. **Given** the components package, **When** its tests run, **Then** every
+   component it exports is rendered with ordinary, stress and empty input at
+   every width in both themes and checked by the fit rules.
+2. **Given** a component exported without layout tests, **When** the tests
+   run, **Then** they fail naming the component.
+3. **Given** the web app, **When** it is built, **Then** it uses the
+   primitives and layout pieces from the package, and its pages look and
+   behave as before.
+4. **Given** the component tests, **When** they run, **Then** they need no
+   app, server or database, and finish in under 2 minutes.
 
 ### Edge Cases
 
@@ -278,7 +323,10 @@ measurements: none remain outside the shared check, and those specs still pass.
   ordinary, stress (names of 80+ characters including unbroken single words,
   lists of 50+ rows, long unbreakable strings in free text) and empty.
 - **FR-005**: The suite MUST check every page at widths 320, 390, 768, 1024,
-  1440 and 2560 px, in light and dark themes.
+  1440 and 2560 px, in light and dark themes, with every content set: the
+  full grid, with no combination skipped.
+- **FR-005a**: The suite MUST split the full grid into parallel shards that
+  share no state, so the shards together finish within SC-001 on one machine.
 - **FR-006**: The shared fit check MUST fail when the document scrolls
   sideways.
 - **FR-007**: The shared fit check MUST fail when a visible element extends
@@ -308,13 +356,36 @@ measurements: none remain outside the shared check, and those specs still pass.
   reason; a recorded problem MUST NOT fail the run, a record entry whose
   problem no longer occurs MUST fail the run, and an entry without a reason
   MUST fail the run.
+- **FR-016a**: Problems the first run finds in the components package's
+  primitives or layout pieces (the admin badges' contrast among them) MUST be
+  fixed in this feature, not recorded; only problems inside individual pages
+  may be recorded as known problems.
 - **FR-017**: The suite MUST run as its own standalone slice (constitution
   principle VI), selectable by page, width, theme or content set for a quick
   local check.
+- **FR-017a**: The suite MUST offer a quick tier: ordinary content at 390 and
+  1440 px in both themes, and empty content at 390 px in light.
+- **FR-017b**: The quick tier MUST run in the local CI command, blocking,
+  whenever a change touches web UI files (the web app, the demo app, shared UI
+  packages or styles), and MUST NOT run for changes that touch none of them.
+- **FR-017c**: The full grid (FR-005), stress content included, MUST be
+  runnable on demand as parallel shards, and MUST NOT be part of the quick tier
+  or of every CI run.
 - **FR-018**: Pages whose layout differs by role MUST be rendered as each such
   role (operator, Game Master, player, signed out).
 - **FR-019**: The end-to-end specs that measure layout themselves MUST use the
   shared fit check instead.
+- **FR-019a**: The shared UI primitives and the shared layout pieces (the
+  section stream, page container, nav strip and panels) MUST live in a
+  components package, and the web app MUST use them from there with no change
+  to how its pages look or behave.
+- **FR-019b**: Every component the package exports MUST be rendered alone
+  with ordinary, stress and empty input, at every width in both themes, and
+  checked by the same fit rules as pages; an exported component without such
+  tests MUST fail the run.
+- **FR-019c**: The component tests MUST run without the web app, a server or
+  a database, as their own slice, and MUST also run in the quick tier when the
+  components package changes.
 - **FR-020**: The suite MUST be deterministic: the same code and content give
   the same result on every run, with fonts loaded, motion reduced and time
   fixed.
@@ -331,6 +402,8 @@ measurements: none remain outside the shared check, and those specs still pass.
   overlap, tap size, accessibility, under pinned chrome).
 - **Finding**: a rule failing on a screen, with the element, its box and a
   screenshot.
+- **Component**: a primitive or layout piece exported by the components
+  package, with its ordinary, stress and empty inputs.
 - **Known problem**: a recorded finding accepted for now, with its reason.
 
 ## Success Criteria *(mandatory)*
@@ -338,8 +411,10 @@ measurements: none remain outside the shared check, and those specs still pass.
 ### Measurable Outcomes
 
 - **SC-001**: A full run (every page, six widths, two themes, three content
-  sets) finishes in under 10 minutes on one developer machine; a run of one
-  page finishes in under 1 minute.
+  sets, every role) finishes in under 10 minutes on one developer machine
+  using parallel shards; a run of one page finishes in under 1 minute.
+- **SC-001a**: The quick tier finishes in under 3 minutes on one developer
+  machine.
 - **SC-002**: 100% of routes in the app's route table are rendered or
   excluded with a reason.
 - **SC-003**: Each of the three layout defects found by hand on 2026-12-10
@@ -352,6 +427,8 @@ measurements: none remain outside the shared check, and those specs still pass.
   itself.
 - **SC-007**: The known-problems record never grows without a reviewed reason
   and reaches zero entries as the existing problems are fixed.
+- **SC-008**: 100% of the components package's exports have isolated layout
+  tests, and those tests finish in under 2 minutes.
 
 ## Assumptions
 
@@ -366,8 +443,13 @@ measurements: none remain outside the shared check, and those specs still pass.
   diffs. A few golden screenshots may follow in a later spec.
 - The game board's canvas content is out of scope; its surrounding chrome is
   in scope.
-- Existing problems found by the first run are recorded as known problems and
-  fixed in their own changes, not in this feature.
+- World feature components (the play dock, character sheets, compendium
+  parts and the like) stay in the web app for this spec and are covered by
+  page tests; moving every reusable component into the package is the
+  eventual goal and a later spec.
+- Existing problems found by the first run in shared primitives and layout
+  pieces are fixed in this feature; those inside individual pages are recorded
+  as known problems and fixed in their own changes.
 - Widths are chosen to cover a small phone (320), a common phone (390), a
   tablet (768), a small laptop (1024), a desktop (1440) and an ultrawide
   (2560); heights follow each device class.
