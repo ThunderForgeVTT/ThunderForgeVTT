@@ -91,12 +91,45 @@ describe("the draft survives a dismiss and a reopen", () => {
   });
 
   it("never uses localStorage — the draft must not outlive the tab", () => {
-    saveDraft(typed);
+    // FR-005 says "within the same session", and a draft on a shared machine
+    // tomorrow is a record nobody asked for.
+    //
+    // This used to assert that `localStorage` did not exist at all, which is
+    // a fact about the runtime, not this module: Node 25+ defines a global
+    // `localStorage`, so the test failed there with the module unchanged.
+    // Instead, a trap stands in for it and records every touch, whatever the
+    // runtime provides, and the whole draft lifecycle runs past it.
+    const touched: string[] = [];
+    const trap = new Proxy({} as Storage, {
+      get(_target, prop) {
+        touched.push(`localStorage.${String(prop)}`);
+        return () => null;
+      },
+    });
+    const original = Object.getOwnPropertyDescriptor(
+      globalThis,
+      "localStorage",
+    );
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      get() {
+        touched.push("localStorage");
+        return trap;
+      },
+    });
+    try {
+      saveDraft(typed);
+      expect(loadDraft()).toEqual(typed);
+      clearDraft();
+    } finally {
+      if (original) {
+        Object.defineProperty(globalThis, "localStorage", original);
+      } else {
+        Reflect.deleteProperty(globalThis, "localStorage");
+      }
+    }
 
-    // If this module ever reached for `localStorage`, the read above would
-    // have had to put something there. FR-005 says "within the same session",
-    // and a draft on a shared machine tomorrow is a record nobody asked for.
-    expect(Reflect.has(globalThis, "localStorage")).toBe(false);
+    expect(touched).toEqual([]);
   });
 });
 
