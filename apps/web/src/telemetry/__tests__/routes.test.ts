@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseRoutes } from "@thunderforge/layout-fit/routes";
 import { describe, expect, it } from "vitest";
 import { ROUTE_TEMPLATES, UNKNOWN_ROUTE, routeTemplate } from "../routes";
 
@@ -35,9 +36,12 @@ describe("routeTemplate", () => {
       path.resolve(here, "../../routes/AppRoutes.tsx"),
       "utf8",
     );
-    const declared = [...source.matchAll(/path="([^"]+)"/g)]
-      .map((m) => m[1])
-      .filter((p) => p !== "*");
+    // Joined with their parents: the world page's sections are child routes
+    // (`path="scenes"` under `/world/:id`), which a bare `path="…"` match
+    // would read as `scenes`. Catch-alls (`*`, `/admin/*`) name no page.
+    const declared = parseRoutes(source)
+      .map((route) => route.path)
+      .filter((p) => p !== "*" && !p.endsWith("/*"));
     const known = new Set<string>(ROUTE_TEMPLATES);
     expect(declared.filter((p) => !known.has(p))).toEqual([]);
   });

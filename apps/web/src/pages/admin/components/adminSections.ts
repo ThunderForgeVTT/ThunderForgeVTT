@@ -1,4 +1,4 @@
-import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
+import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 
 /**
  * Spec 031 (FR-032): the admin area's sections, in one list.

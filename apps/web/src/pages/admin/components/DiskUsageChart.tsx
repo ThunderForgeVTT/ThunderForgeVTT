@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type { DiskUsageBreakdown } from "@/types/admin";
 
 interface DiskUsageChartProps {

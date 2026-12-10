@@ -7,14 +7,14 @@ import {
   updateScene,
   updateSceneHidden,
 } from "@/api/scenes";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { MapImportTool } from "@/components/canvas-tools/MapImportTool/MapImportTool";
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
-import { EditorLoading } from "@/components/ui/lazy-boundary/EditorLoading";
-import { LazyBoundary } from "@/components/ui/lazy-boundary/LazyBoundary";
+import { EditorLoading } from "@thunderforge/ui/lazy-boundary/EditorLoading.tsx";
+import { LazyBoundary } from "@thunderforge/ui/lazy-boundary/LazyBoundary.tsx";
 import {
   bringPartyToScene,
   describeArrival,
@@ -22,7 +22,7 @@ import {
 import { preloadScene } from "@/services/scenePreload";
 import { FullMapCredit } from "@/components/world/MapCredit";
 import type { SceneRecord } from "@/types/scene";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 // Spec 068 FR-002: the summary editor is CodeMirror, and most visits to a
 // scene's page are to read it or to launch it.

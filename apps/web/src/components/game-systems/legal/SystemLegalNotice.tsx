@@ -1,5 +1,5 @@
-import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card/Card";
+import { Badge } from "@thunderforge/ui/badge.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import type { SystemManifestLegal } from "@/types/systemManifest";
 
 export interface SystemLegalNoticeProps {

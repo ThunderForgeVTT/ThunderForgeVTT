@@ -8,22 +8,22 @@ import {
 } from "@/api/actorConditions";
 import { changeHitPoints } from "@/api/combat";
 import { setTokenLink } from "@/api/tokens";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@thunderforge/ui/dialog.tsx";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+} from "@thunderforge/ui/dropdown-menu.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import { didApply, type TokenControlFacet } from "@/engine/world/facets";
 import type { WorldStore } from "@/engine/world/store";
 import { sceneTokensOf } from "@/engine/world/useSceneTokens";

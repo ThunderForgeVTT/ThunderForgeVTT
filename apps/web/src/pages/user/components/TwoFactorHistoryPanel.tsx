@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { readTwoFactorHistory } from "@/api/twoFactor";
 import type { TwoFactorHistoryEntry } from "@/types/twoFactor";
 

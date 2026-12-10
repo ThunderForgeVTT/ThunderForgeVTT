@@ -8,7 +8,7 @@ import {
   Signpost,
   Sparkles,
 } from "lucide-react";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type { EffectHelper } from "./effectHelpers";
 
 /**

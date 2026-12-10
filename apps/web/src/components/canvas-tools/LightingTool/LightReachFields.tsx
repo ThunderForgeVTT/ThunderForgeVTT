@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import type { SceneUnits } from "@/types/light";
 import {
   afterCommit,

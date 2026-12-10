@@ -16,6 +16,11 @@
  * how this was found. (The glob is described, not written out, because a
  * star followed by a slash would end this comment.) */
 @source "../../../../packs/systems";
+/* The primitives and layout pieces live in `packages/ui` (spec 104), outside
+ * this app's tree, so Tailwind is told to read their classes too. The demo
+ * imports this file, and a source resolves from the file that names it, so
+ * this covers the demo as well. */
+@source "../../../../packages/ui/src";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SEO } from "@/components/seo/SEO";
-import { Container } from "@/components/ui/container/Container";
-import { Button } from "@/components/ui/button/Button";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import {
   confirmRemoveCompendium,
   previewRemoveCompendium,

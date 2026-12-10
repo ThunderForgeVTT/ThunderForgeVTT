@@ -1,7 +1,7 @@
 import { lazy, type ComponentProps } from "react";
-import { LazyBoundary } from "@/components/ui/lazy-boundary/LazyBoundary";
+import { LazyBoundary } from "@thunderforge/ui/lazy-boundary/LazyBoundary.tsx";
 import type { FeedbackDialog } from "./FeedbackDialog";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 // Spec 068 FR-001: the form, its review step, the screenshot and redaction
 // code are needed by a press, not by a page load, and the launcher is in the

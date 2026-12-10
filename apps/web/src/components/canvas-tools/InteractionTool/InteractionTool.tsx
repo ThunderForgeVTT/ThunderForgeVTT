@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   createInteractive,
   deleteInteractive,

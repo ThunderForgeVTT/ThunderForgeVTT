@@ -3,9 +3,9 @@ import {
   interfacePackLabel,
   useInterfacePacks,
 } from "@/appearance/interface-pack-label";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { useWorldPlayState } from "@/hooks/useWorldPlayState";
 import { formatPauseMoment, pausedSince } from "@/pages/world/playPauseStatus";
 import type { WorldRecord } from "@/types/world";

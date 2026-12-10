@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { postGraphQL } from "@/api/graphqlClient";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 
 /** One ability a multiattack may name: the world's abilities, by name. */
 export interface MultiattackChoice {

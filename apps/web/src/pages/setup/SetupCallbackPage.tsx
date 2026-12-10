@@ -2,7 +2,7 @@ import { markSetupJustFinished } from "@/pages/admin/components/AfterSetupCard";
 import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { SEO } from "@/components/seo/SEO";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import type { SeoConfig } from "@/types/seo";
 
 export const setupCallbackPageSeo: SeoConfig = {

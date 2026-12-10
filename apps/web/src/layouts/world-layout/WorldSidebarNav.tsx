@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Button } from "@/components/ui/button/Button";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
-import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
+import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { cn } from "@/lib/utils";
 
 const COLLAPSE_STORAGE_KEY = "tf:world-sidebar-collapsed";

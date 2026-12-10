@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import { cn } from "@/lib/utils";
 import type { EngineStopReason } from "@/engine/bevy/engineStopped";
 

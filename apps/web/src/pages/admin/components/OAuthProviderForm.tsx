@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Switch } from "@thunderforge/ui/switch.tsx";
 import type {
   OAuthProviderConfig,
   UpdateOAuthProviderInput,

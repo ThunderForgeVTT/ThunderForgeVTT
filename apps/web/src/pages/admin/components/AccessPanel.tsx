@@ -9,9 +9,9 @@ import {
   type InstanceAccessSettings,
   type InstanceInvitation,
 } from "@/api/instanceAccess";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * Spec 035 / ADR-072: who may create an account on this instance, and the

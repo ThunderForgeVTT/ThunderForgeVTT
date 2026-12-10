@@ -9,8 +9,8 @@ import {
   type VersionedLegalDocument,
 } from "@/api/sharingTerms";
 import { LegalProse } from "@/components/legal/LegalProse";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 
 /**
  * Spec 039 T085 (FR-044): when an upgrade has changed the operator statement,

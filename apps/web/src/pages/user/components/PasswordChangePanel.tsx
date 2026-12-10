@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { changePassword } from "@/api/password";
-import { Button } from "@/components/ui/button/Button";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * Spec 036 FR-008: change the password, and end every other session with it.

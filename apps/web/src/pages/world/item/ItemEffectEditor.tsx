@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { addItemEffect, removeItemEffect, updateItemEffect } from "@/api/items";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type {
   ItemEffectRecord,
   ItemEffectTrigger,

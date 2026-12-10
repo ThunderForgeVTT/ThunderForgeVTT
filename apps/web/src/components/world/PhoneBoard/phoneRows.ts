@@ -1,4 +1,4 @@
-import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
+import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import {
   GM_TOOL_IDS,
   type GmTool,

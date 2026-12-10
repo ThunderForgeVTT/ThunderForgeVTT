@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Badge } from "@thunderforge/ui/badge.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { cn } from "@/lib/utils";
 import type { ContentEntry } from "@/engine/sdk/ContentEntry";
 import type { ReadValue } from "@/engine/sdk/ReadValue";

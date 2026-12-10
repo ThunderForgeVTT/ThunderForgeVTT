@@ -1,9 +1,9 @@
 import { useCallback, useRef, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Panel } from "@/components/ui/panel/Panel";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { withCsrf } from "@/api/http";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
 import { recordMapImported } from "@/telemetry/firstSession";
 
 export interface MapImportResult {

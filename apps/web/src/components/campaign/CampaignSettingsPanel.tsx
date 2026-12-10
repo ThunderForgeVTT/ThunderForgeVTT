@@ -6,8 +6,8 @@ import {
   updateWorldAllowPlayerActorArt,
   updateWorldAllowPlayerCreatedActors,
 } from "@/api/world";
-import { Card } from "@/components/ui/card/Card";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { IN_DEMO } from "@/lib/demoBuild";
 
 interface CampaignSettingsPanelProps {

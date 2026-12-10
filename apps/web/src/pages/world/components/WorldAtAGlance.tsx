@@ -3,8 +3,8 @@ import {
   getWorldStatistics,
   type WorldStatistics,
 } from "@/api/worldStatistics";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
-import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
+import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 
 interface Figure {
   key: string;

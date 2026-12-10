@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getMySubmissions, type MySubmission } from "@/api/feedback";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * Spec 037 US5: what this account has sent, and what became of it.

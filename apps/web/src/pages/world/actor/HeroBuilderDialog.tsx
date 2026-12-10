@@ -16,8 +16,8 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button/Button";
+} from "@thunderforge/ui/dialog.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { useActorSystemData } from "@/hooks/useActorSystemData";
 import {
   BUILT_ROLES,

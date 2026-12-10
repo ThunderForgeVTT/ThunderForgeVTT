@@ -7,9 +7,9 @@ import {
   TwoFactorRequestError,
   type TwoFactorEnrolmentCredentials,
 } from "@/api/twoFactor";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { TwoFactorEnrolmentSteps } from "@/components/security/TwoFactorEnrolmentSteps";
 import {
   initialTwoFactorEnrolmentState,

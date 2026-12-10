@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import type {
   RejectionReason,
   ReconcileOutcome,

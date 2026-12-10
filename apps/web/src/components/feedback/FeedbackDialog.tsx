@@ -27,7 +27,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import {
   Dialog,
   DialogContent,
@@ -35,10 +35,10 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+} from "@thunderforge/ui/dialog.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import {
   UNKNOWN_DESTINATION,
   containsSecret,

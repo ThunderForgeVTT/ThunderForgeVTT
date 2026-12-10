@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from "react";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { ReconcileReport } from "@/components/world/ReconcileReport";
 import { ConnectionStatus } from "@/components/world/ConnectionStatus";
 import { PeerIndicator } from "@/components/diagnostics/PeerIndicator";

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { makeAttack, previewAttack } from "@/api/attacks";
 import { getRollsWithAdvantage } from "@/api/systemChecks";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { queueEdit, shouldQueue } from "@/engine/world/sync/offlineQueue";
 import type {
   ActionCost,

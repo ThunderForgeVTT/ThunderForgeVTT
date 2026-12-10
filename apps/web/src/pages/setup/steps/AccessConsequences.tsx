@@ -1,4 +1,4 @@
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * What each access policy actually admits, and what saying "this publishes"

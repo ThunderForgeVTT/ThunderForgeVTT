@@ -1,4 +1,4 @@
-import { Badge } from "@/components/ui/badge";
+import { Badge } from "@thunderforge/ui/badge.tsx";
 
 export interface SelectionCountProps {
   /** The world store's `selectedTokenIds`, topmost first. */

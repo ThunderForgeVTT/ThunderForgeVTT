@@ -3,12 +3,12 @@ import { Link } from "react-router-dom";
 import { listGameSystems, type GameSystemSummary } from "@/api/gameSystems";
 import { getAllWorlds, getMyWorldsWithRole } from "@/api/world";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Container } from "@/components/ui/container/Container";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { useAuth } from "@/hooks/useAuth";
 import type { SeoConfig } from "@/types/seo";
 import {

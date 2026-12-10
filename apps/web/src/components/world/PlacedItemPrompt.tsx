@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { onPickUpItem, type PickUpItemEvent } from "@/engine/bevy";
 import { isAlreadyTaken, pickUpPlacedItem } from "@/api/inventory";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { appHref } from "@/lib/appHref";
 
 /**

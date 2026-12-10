@@ -1,5 +1,5 @@
 import { lazy } from "react";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 /**
  * Spec 044 FR-022: the builder's dialogs, loaded when one is opened.

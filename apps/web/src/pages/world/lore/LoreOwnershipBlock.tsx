@@ -5,9 +5,9 @@ import {
   setLorePermission,
 } from "@/api/lore";
 import { getWorldMembers, type WorldMemberRecord } from "@/api/worldMembers";
-import { Card } from "@/components/ui/card/Card";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { ActorPermissionLevel } from "@/types/actor";
 import type { LorePermissionRecord } from "@/types/lore";
 import type { WorldRecord } from "@/types/world";

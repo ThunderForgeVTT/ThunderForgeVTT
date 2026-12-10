@@ -5,11 +5,11 @@ import {
   getWorldLoreEntries,
   updateLoreEntry,
 } from "@/api/lore";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import {
   attachLoreEntry,
   createLoreEntryAbout,

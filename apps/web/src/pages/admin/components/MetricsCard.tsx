@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
-import type { FantasyIconName } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
+import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 
 interface MetricsCardProps {
   title: string;

@@ -1,4 +1,4 @@
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   Dialog,
   DialogContent,
@@ -6,9 +6,9 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+} from "@thunderforge/ui/dialog.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import type { PlayPausesState } from "./usePlayPauses";
 
 /** The page's three confirmations: pause a world, decide a request, lift a pause. */

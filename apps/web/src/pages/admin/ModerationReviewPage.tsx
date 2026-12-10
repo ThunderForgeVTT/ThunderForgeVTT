@@ -6,11 +6,11 @@ import {
   getRepeatInfringerFlags,
   resolveModerationCase,
 } from "@/api/moderation";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { ModerationCaseRecord } from "@/types/moderation";
 import { CaseAgreement } from "./components/CaseAgreement";
 import { TerminationPanel } from "./components/TerminationPanel";

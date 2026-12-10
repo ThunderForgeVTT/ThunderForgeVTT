@@ -7,8 +7,8 @@ import {
   uploadActorImage,
   type ActorImageRecord,
 } from "@/api/actors";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { imageForRole } from "@/pages/world/actor/actorImagery";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
 

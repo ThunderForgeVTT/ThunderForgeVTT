@@ -20,13 +20,13 @@ import {
 import {
   SectionStream,
   type StreamSection,
-} from "@/components/layout/section-stream/SectionStream";
+} from "@thunderforge/ui/section-stream/SectionStream.tsx";
 import { SEO } from "@/components/seo/SEO";
-import { Card } from "@/components/ui/card/Card";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
-import { lazyNamed } from "@/components/layout/section-stream/lazyNamed";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
+import { lazyNamed } from "@thunderforge/ui/section-stream/lazyNamed.ts";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type {
   AdminBootstrapSettings,
   AdminSettingsData,

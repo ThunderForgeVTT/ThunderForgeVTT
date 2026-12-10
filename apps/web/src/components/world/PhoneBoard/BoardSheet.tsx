@@ -4,7 +4,7 @@ import { X, ChevronUp, ChevronDown } from "lucide-react";
 import {
   FantasyIcon,
   type FantasyIconName,
-} from "@/components/ui/fantasy-icon/FantasyIcon";
+} from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { cn } from "@/lib/utils";
 
 export type SheetSize = "half" | "full";

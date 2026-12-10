@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getWorldChatMessages, sendChatMessage } from "@/api/chat";
 import { clearWorldRolls } from "@/api/roll";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   subscribeToWorldEvents,
   startPlayPanelEventSync,

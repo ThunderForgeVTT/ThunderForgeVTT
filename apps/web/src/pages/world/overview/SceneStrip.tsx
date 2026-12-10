@@ -2,9 +2,9 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { launchScene } from "@/api/scenes";
 import type { SceneHeadline } from "@/api/worldStatistics";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Badge } from "@thunderforge/ui/badge.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { FullMapCredit } from "@/components/world/MapCredit";
 import { pictureOf, scenesForStrip } from "@/pages/world/overview/sceneStrip";
 

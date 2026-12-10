@@ -9,9 +9,9 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
+} from "@thunderforge/ui/dialog.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { applyStatBlock } from "@/pages/world/actor/applyStatBlock";
 import { saveBuiltHero, savedImages } from "@/pages/world/actor/saveBuiltHero";
 import {

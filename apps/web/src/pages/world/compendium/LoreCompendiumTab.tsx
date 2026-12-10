@@ -3,8 +3,8 @@ import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
 import { createLoreEntry, getWorldLoreEntries } from "@/api/lore";
 import { COMPENDIUM_OVERVIEW_SLUG } from "@/api/compendiumOverview";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { cn } from "@/lib/utils";
 import type { LoreEntryRecord } from "@/types/lore";
 

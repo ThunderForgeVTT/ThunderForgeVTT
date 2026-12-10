@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog } from "@/components/ui/dialog/Dialog";
-import { Label } from "@/components/ui/label";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Dialog } from "@thunderforge/ui/dialog/Dialog.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import type { WorldStore } from "@/engine/world/store";
 import { useShapeCreators } from "@/hooks/useShapeCreators";
 

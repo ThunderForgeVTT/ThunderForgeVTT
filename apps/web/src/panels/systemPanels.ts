@@ -72,7 +72,7 @@
 
 import { useEffect, useState, type ComponentType } from "react";
 import type { PanelSlot, PanelSlotProps } from "@thunderforge/host";
-import { onDemand } from "@/components/ui/lazy-boundary/onDemand";
+import { onDemand } from "@thunderforge/ui/lazy-boundary/onDemand.ts";
 
 /**
  * Every bundled pack's panels, keyed by the pack directory name — which *is*

@@ -6,12 +6,12 @@ import {
 } from "@/api/sharingTerms";
 import { setupBasic, startSetupOAuth } from "@/services/auth";
 import { LegalProse } from "@/components/legal/LegalProse";
-import { Button } from "@/components/ui/button/Button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { SetupProvider } from "@/types/auth";
 import { cn } from "@/lib/utils";
 

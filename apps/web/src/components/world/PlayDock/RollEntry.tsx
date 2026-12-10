@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { revealRoll } from "@/api/roll";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type {
   DieOutcomeRecord,
   WorldRollEntry,

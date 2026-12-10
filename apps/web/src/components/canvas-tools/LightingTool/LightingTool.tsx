@@ -1,16 +1,16 @@
 import { useCallback, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Panel } from "@/components/ui/panel/Panel";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@thunderforge/ui/select.tsx";
 import type { WorldStore } from "@/engine/world/store";
 import {
   AMBIENT_LEVELS,

@@ -4,15 +4,15 @@ import {
   clearActorCondition,
   type WorldSystemCondition,
 } from "@/api/actorConditions";
-import { Button } from "@/components/ui/button/Button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+} from "@thunderforge/ui/dialog.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 
 /**
  * A Game Master puts a character under the conditions its world's system

@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { deleteUserData, exportUserData } from "@/api/userData";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Container } from "@/components/ui/container/Container";
-import { Dialog } from "@/components/ui/dialog/Dialog";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { Dialog } from "@thunderforge/ui/dialog/Dialog.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { useAuth } from "@/hooks/useAuth";
 import { IN_DEMO } from "@/lib/demoBuild";
 import type { SeoConfig } from "@/types/seo";

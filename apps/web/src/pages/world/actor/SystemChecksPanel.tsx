@@ -6,8 +6,8 @@ import {
   type SystemCheck,
 } from "@/api/systemChecks";
 import { GraphQLRequestError } from "@/api/graphqlClient";
-import { Button } from "@/components/ui/button/Button";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { AdvantagePicker } from "@/components/world/RollAdvantage/AdvantagePicker";
 import type { Advantage } from "@/types/roll";
 

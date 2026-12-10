@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getResumeSceneName } from "@/api/worldStatistics";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { WorldAppearance } from "@/appearance/WorldAppearance";
 import { PlayPausedBanner } from "@/components/world/PlayPausedBanner";
 import { useWorldChrome } from "@/hooks/world-chrome-context";

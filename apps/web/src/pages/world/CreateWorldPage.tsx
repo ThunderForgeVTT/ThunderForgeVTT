@@ -11,19 +11,19 @@ import { BaseMapPicker } from "@/pages/world/BaseMapPicker";
 import { myLibrary, type LibraryBook } from "@/pages/library/library";
 import { switchOn } from "@/pages/world/compendium/worldBooks";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Container } from "@/components/ui/container/Container";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Textarea } from "@/components/ui/textarea";
+} from "@thunderforge/ui/select.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import type { SeoConfig } from "@/types/seo";
 import { recordWorldCreated } from "@/telemetry/firstSession";
 

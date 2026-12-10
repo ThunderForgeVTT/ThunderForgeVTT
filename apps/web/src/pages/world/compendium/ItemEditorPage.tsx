@@ -12,13 +12,13 @@ import {
 } from "@/api/items";
 import { getWorld } from "@/api/world";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Container } from "@/components/ui/container/Container";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { Loader } from "@/components/ui/loader/Loader";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import { parsePriceAmount } from "@/pages/world/compendium/itemPrice";
 import type { WorldRecord } from "@/types/world";
 

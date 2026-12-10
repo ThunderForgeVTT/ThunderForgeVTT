@@ -1,8 +1,8 @@
 import { useState } from "react";
 import type { StatBlockPlan, StatBlockSlots } from "@thunderforge/host";
 import { fetchActorSystemData } from "@/api/actorSystemData";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { applyStatBlock } from "@/pages/world/actor/applyStatBlock";
 import { resolveStatBlocks } from "@/pages/world/actor/systemStatBlocks";
 import type { WorldActorRecord } from "@/types/actor";

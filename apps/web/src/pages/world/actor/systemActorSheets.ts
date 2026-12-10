@@ -37,8 +37,8 @@
 
 import { createElement, type ComponentType } from "react";
 import type { ActorSheetProps } from "@thunderforge/host";
-import { onDemand } from "@/components/ui/lazy-boundary/onDemand";
-import { Loader } from "@/components/ui/loader/Loader";
+import { onDemand } from "@thunderforge/ui/lazy-boundary/onDemand.ts";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 
 export type { ActorSheetProps };
 

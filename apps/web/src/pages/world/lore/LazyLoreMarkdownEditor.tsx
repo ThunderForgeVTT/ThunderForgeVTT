@@ -1,8 +1,8 @@
 import { lazy } from "react";
-import { EditorLoading } from "@/components/ui/lazy-boundary/EditorLoading";
-import { LazyBoundary } from "@/components/ui/lazy-boundary/LazyBoundary";
+import { EditorLoading } from "@thunderforge/ui/lazy-boundary/EditorLoading.tsx";
+import { LazyBoundary } from "@thunderforge/ui/lazy-boundary/LazyBoundary.tsx";
 import type { LoreMarkdownEditorProps } from "./LoreMarkdownEditor";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 // Spec 068 FR-002: CodeMirror is the largest thing this app ships after the
 // engine, and a lore entry is read far more often than it is edited.

@@ -12,7 +12,7 @@ import {
 } from "@/api/combat";
 import { getWorldActors } from "@/api/actors";
 import { setCombatAutoApply } from "@/api/attacks";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   subscribeToWorldEvents,
   startPlayPanelEventSync,

@@ -22,18 +22,18 @@ import {
   updateWorldDefaultSceneGridType,
   updateWorldGameSystem,
 } from "@/api/world";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Field } from "@/components/ui/field/Field";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+} from "@thunderforge/ui/select.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { SystemLegalNotice } from "@/components/game-systems/legal/SystemLegalNotice";
 import { SessionSetupInviteLink } from "@/components/world/SessionSetupInviteLink";
 import { IN_DEMO } from "@/lib/demoBuild";

@@ -1,10 +1,10 @@
 import { useState } from "react";
 import { generateInviteCode } from "@/api/world";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import type { WorldInviteDoc } from "@/db/collections/worldInvitesCollection";
 import { inviteStateLabel } from "@/db/collections/worldInvitesCollection";
 import { useWorldInvites } from "@/hooks/useWorldInvites";

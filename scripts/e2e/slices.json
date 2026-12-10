@@ -86,7 +86,7 @@
       "why": "how the web app every spec loads is built"
     },
     {
-      "glob": "apps/web/src/components/ui/**",
+      "glob": "{packages/ui/**,apps/web/src/components/ui/**}",
       "why": "shared UI primitives on every page"
     },
     {

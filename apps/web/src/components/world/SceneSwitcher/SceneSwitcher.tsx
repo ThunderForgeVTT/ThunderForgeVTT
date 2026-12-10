@@ -5,7 +5,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@thunderforge/ui/select.tsx";
 import {
   Dialog,
   DialogContent,
@@ -13,10 +13,10 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+} from "@thunderforge/ui/dialog.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import { createScene } from "@/api/scenes";
 import type { SceneRecord } from "@/types/scene";
 

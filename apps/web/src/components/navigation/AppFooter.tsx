@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Container } from "@/components/ui/container/Container";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import {
   DEMO_LINK,
   SITE_LINK_GROUPS,

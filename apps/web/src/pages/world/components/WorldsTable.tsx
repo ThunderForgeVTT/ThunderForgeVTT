@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { titleFor, type GameSystemSummary } from "@/api/gameSystems";
-import { DataTable } from "@/components/ui/data-table/DataTable";
+import { DataTable } from "@thunderforge/ui/data-table/DataTable.tsx";
 import { useWorldMemberCounts } from "@/hooks/useWorldMemberCounts";
 import { useWorldPlayState } from "@/hooks/useWorldPlayState";
 import { formatPauseMoment, pausedSince } from "@/pages/world/playPauseStatus";

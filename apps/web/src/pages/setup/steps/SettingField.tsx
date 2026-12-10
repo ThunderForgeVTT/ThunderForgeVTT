@@ -1,6 +1,6 @@
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import {
   requirementLabel,
   settingLabel,

@@ -3,7 +3,7 @@ import type {
   SheetKeptInPlay,
   SheetUnmapped,
 } from "@/api/sheetImport";
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { goesToText, shownValue } from "./rows";
 
 /** `derived.skill.perception` reads as "perception". */

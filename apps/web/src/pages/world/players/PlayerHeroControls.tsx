@@ -1,7 +1,7 @@
 import { Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 import { getWorldActorImages } from "@/api/actors";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { BringInSheetButton } from "@/pages/world/actor/import/BringInSheetButton";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
 import { heroControlsFor } from "@/pages/world/players/heroControls";

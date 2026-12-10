@@ -5,8 +5,8 @@ import {
   resumeFeedbackDelivery,
   type UndeliveredFeedback,
 } from "@/api/feedback";
-import { Button } from "@/components/ui/button/Button";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * Spec 037 FR-021: what this instance has not managed to send on.

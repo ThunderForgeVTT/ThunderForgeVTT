@@ -5,10 +5,10 @@ import {
   useInterfacePacks,
 } from "@/appearance/interface-pack-label";
 import { CampaignSettingsPanel } from "@/components/campaign/CampaignSettingsPanel";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Panel } from "@/components/ui/panel/Panel";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { AboutThisTable } from "@/components/world/AboutThisTable";
 import { SessionNotesPanel } from "@/components/world/SessionNotesPanel/SessionNotesPanel";
 import { SessionSetupInviteLink } from "@/components/world/SessionSetupInviteLink";

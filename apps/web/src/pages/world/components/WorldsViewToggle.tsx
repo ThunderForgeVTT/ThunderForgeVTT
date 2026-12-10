@@ -1,4 +1,4 @@
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { cn } from "@/lib/utils";
 import type { WorldsView } from "@/pages/world/worldsView";
 

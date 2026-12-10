@@ -4,8 +4,8 @@ import {
   coveredKindForCase,
   getAttestationsFor,
 } from "@/api/attestations";
-import { Button } from "@/components/ui/button/Button";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 
 interface CaseAgreementProps {
   entityType: string;

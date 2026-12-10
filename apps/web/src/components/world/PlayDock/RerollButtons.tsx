@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { rerollRoll } from "@/api/roll";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type { RollFacetRecord, WorldRollRecord } from "@/types/roll";
 
 import { msUntilClosed } from "./rerollWindow";

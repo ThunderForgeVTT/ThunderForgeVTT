@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { LegalProse } from "@/components/legal/LegalProse";
 import { SEO } from "@/components/seo/SEO";
-import { Card } from "@/components/ui/card/Card";
-import { Container } from "@/components/ui/container/Container";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { legalSections } from "@/legal/legalDocuments";
 import type { SeoConfig } from "@/types/seo";
 

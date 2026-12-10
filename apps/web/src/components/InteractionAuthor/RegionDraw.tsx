@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Panel } from "@/components/ui/panel/Panel";
-import { Label } from "@/components/ui/label";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 
 /**
  * Drawing the area a region covers.

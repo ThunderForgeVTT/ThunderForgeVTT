@@ -37,7 +37,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-} from "@/components/ui/popover";
+} from "@thunderforge/ui/popover.tsx";
 import type { RollResolutionRecord } from "@/types/roll";
 import { discrepancyFor } from "@/engine/world/sync/discrepancies";
 import { discrepancyToShow } from "./rollDiscrepancy";

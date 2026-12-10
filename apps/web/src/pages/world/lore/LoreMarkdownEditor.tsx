@@ -9,7 +9,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { EditorView } from "@codemirror/view";
 import CodeMirror from "@uiw/react-codemirror";
 import { getLoreLinkTargets, uploadLoreImage } from "@/api/lore";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { useTheme } from "@/hooks/theme-context";
 import type { LoreLinkTargetKind } from "@/types/lore";
 

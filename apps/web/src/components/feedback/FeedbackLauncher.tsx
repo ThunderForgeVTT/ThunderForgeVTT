@@ -29,7 +29,7 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { MessageSquarePlusIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import { useAuth } from "@/hooks/useAuth";
 import { setSubmitterEmail } from "@/services/feedbackRedaction";
 import { LazyFeedbackDialog } from "./LazyFeedbackDialog";

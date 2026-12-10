@@ -1,5 +1,5 @@
 import type { StagedPiece } from "@/api/stagedContent";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 
 export interface StagedRowProps {
   piece: StagedPiece;

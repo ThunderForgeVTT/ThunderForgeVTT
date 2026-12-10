@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { SheetFieldChange } from "@/api/sheetImport";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import {
   CERTAINTY_TEXT,
   CHANGE_TEXT,

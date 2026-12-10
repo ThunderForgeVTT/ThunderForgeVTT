@@ -1,5 +1,5 @@
-import { Button } from "@/components/ui/button";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { Button } from "@thunderforge/ui/button.tsx";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { useTheme } from "@/hooks/theme-context";
 
 export function ThemeToggle() {

@@ -1,13 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { legalStatement } from "@/legal/legalDocuments";
 import { submitCounterNotice } from "@/api/moderation";
-import { Button } from "@/components/ui/button/Button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import type { ModerationCaseRecord } from "@/types/moderation";
 
 export interface CounterNoticeFormProps {

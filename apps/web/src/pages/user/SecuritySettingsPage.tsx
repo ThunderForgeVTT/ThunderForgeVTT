@@ -1,5 +1,5 @@
 import { SEO } from "@/components/seo/SEO";
-import { Container } from "@/components/ui/container/Container";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { PasswordChangePanel } from "@/pages/user/components/PasswordChangePanel";
 import { TwoFactorEnrolmentPanel } from "@/pages/user/components/TwoFactorEnrolmentPanel";
 import { SessionListPanel } from "@/pages/user/components/SessionListPanel";

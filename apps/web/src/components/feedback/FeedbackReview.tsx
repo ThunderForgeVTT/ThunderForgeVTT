@@ -18,7 +18,7 @@
  */
 
 import { useMemo, type ReactNode } from "react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import type { FeedbackDestinationNotice } from "@/api/feedback";
 import {
   formatLogLine,

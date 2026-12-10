@@ -8,9 +8,9 @@ import {
 import { getWorldPlayState, type WorldPlayState } from "@/api/playPause";
 import { getWorld } from "@/api/world";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Container } from "@/components/ui/container/Container";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import type { SeoConfig } from "@/types/seo";
 
 export const playPausedPageSeo: SeoConfig = {

@@ -5,9 +5,9 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Panel } from "@/components/ui/panel/Panel";
-import { Label } from "@/components/ui/label";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import {
   Select,
   SelectContent,
@@ -16,7 +16,7 @@ import {
   SelectLabel,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@thunderforge/ui/select.tsx";
 import {
   getEffectRegistry,
   type ConfigField,

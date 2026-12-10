@@ -4,8 +4,8 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button/Button";
+} from "@thunderforge/ui/dialog.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type { ContentEntry } from "@/engine/sdk/ContentEntry";
 import type { ContentPatterns } from "@/engine/sdk/ContentPatterns";
 import {

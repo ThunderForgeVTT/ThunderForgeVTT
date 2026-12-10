@@ -1,5 +1,5 @@
 import { SEO } from "@/components/seo/SEO";
-import { Container } from "@/components/ui/container/Container";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { StoragePanel } from "@/components/diagnostics/StoragePanel";
 import { PeerPanel } from "@/components/diagnostics/PeerPanel";
 import type { SeoConfig } from "@/types/seo";

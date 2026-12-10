@@ -4,8 +4,8 @@ import {
   getInstanceAccessSettings,
   type InstanceAccessSettings,
 } from "@/api/instanceAccess";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 
 /**
  * What to do next, shown once, to the operator who has just finished setup.

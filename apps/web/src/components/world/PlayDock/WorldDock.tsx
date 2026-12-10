@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import {
   FantasyIcon,
   type FantasyIconName,
-} from "@/components/ui/fantasy-icon/FantasyIcon";
+} from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { cn } from "@/lib/utils";
 
 export type DockSectionId =

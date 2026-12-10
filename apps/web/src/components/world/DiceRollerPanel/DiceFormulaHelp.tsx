@@ -1,4 +1,4 @@
-import { Dialog } from "@/components/ui/dialog/Dialog";
+import { Dialog } from "@thunderforge/ui/dialog/Dialog.tsx";
 
 /** One line of the guide: what to type, and what it rolls. */
 const EXAMPLES: Array<{ formula: string; means: string }> = [

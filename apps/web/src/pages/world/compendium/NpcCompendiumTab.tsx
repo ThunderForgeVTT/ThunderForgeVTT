@@ -10,8 +10,8 @@ import {
   type ActorImageRecord,
 } from "@/api/actors";
 import { indexActors, searchActorIds } from "@/search/actorSearch";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { cn } from "@/lib/utils";
 import { imageForRole, portraitOf } from "@/pages/world/actor/actorImagery";
 import {

@@ -1,4 +1,4 @@
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 const loaders = {
   login: () => import("@/pages/auth/LoginPage"),

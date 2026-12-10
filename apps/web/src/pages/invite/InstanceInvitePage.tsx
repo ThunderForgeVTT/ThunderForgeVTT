@@ -3,9 +3,9 @@ import { useNavigate, useParams } from "react-router-dom";
 import { startOAuthLogin } from "@/api/auth";
 import { getSetupStatus } from "@/api/setup";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Container } from "@/components/ui/container/Container";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import type { SetupProvider } from "@/types/auth";
 
 /**

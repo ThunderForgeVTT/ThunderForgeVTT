@@ -1,4 +1,4 @@
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { useWorldPlayState } from "@/hooks/useWorldPlayState";
 import {
   formatPauseMoment,

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { MapImportTool } from "@/components/canvas-tools/MapImportTool";
 import { CachePanel } from "@/components/diagnostics/CachePanel";
-import { Switch } from "@/components/ui/switch";
+import { Switch } from "@thunderforge/ui/switch.tsx";
 import {
   setEngineMonitorVisible,
   subscribeToEngineMonitor,
 } from "@/services/engineMonitor";
 import { SceneSwitcher } from "@/components/world/SceneSwitcher";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import type { SceneRecord } from "@/types/scene";
 import { gridTypeLabel } from "@/utils/gridType";
 

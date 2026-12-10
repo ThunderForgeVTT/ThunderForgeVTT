@@ -9,10 +9,10 @@ import {
   updateMemberRole,
 } from "@/api/worldMembers";
 import type { WorldMemberRecord } from "@/api/worldMembers";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
+import { Badge } from "@thunderforge/ui/badge.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { NewCharacterCard } from "@/pages/world/players/NewCharacterCard";
 import { PlayerHeroControls } from "@/pages/world/players/PlayerHeroControls";
 import { WorldLinksPanel } from "@/pages/world/players/WorldLinksPanel";

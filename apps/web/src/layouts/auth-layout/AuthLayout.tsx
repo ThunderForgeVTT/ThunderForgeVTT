@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Container } from "@/components/ui/container/Container";
-import { RuneDivider } from "@/components/ui/rune-divider/RuneDivider";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
+import { RuneDivider } from "@thunderforge/ui/rune-divider/RuneDivider.tsx";
 
 interface AuthLayoutProps {
   eyebrow?: string;

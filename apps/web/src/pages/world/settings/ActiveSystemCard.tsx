@@ -1,5 +1,5 @@
 import { SystemLegalNotice } from "@/components/game-systems/legal/SystemLegalNotice";
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import type { SystemManifest } from "@/types/systemManifest";
 
 export interface ActiveSystemCardProps {

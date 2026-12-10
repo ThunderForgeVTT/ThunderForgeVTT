@@ -27,7 +27,7 @@
  * no marker and no stand-in here — a block with no text has no card, and an
  * operator who wrote none of the three adds nothing to the page.
  */
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import {
   usePublishedOperatorProse,
   type OperatorProse,

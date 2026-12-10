@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
 import { getWorldItems, type WorldItemWithPrice } from "@/api/items";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { cn } from "@/lib/utils";
 import { formatItemPrice } from "@/pages/world/compendium/itemPrice";
 

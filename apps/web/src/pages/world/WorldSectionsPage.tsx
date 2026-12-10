@@ -12,13 +12,13 @@ import { WorldAppearance } from "@/appearance/WorldAppearance";
 import {
   SectionStream,
   type StreamSection,
-} from "@/components/layout/section-stream/SectionStream";
-import { lazyNamed } from "@/components/layout/section-stream/lazyNamed";
+} from "@thunderforge/ui/section-stream/SectionStream.tsx";
+import { lazyNamed } from "@thunderforge/ui/section-stream/lazyNamed.ts";
 import { SEO } from "@/components/seo/SEO";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { PlayPausedBanner } from "@/components/world/PlayPausedBanner";
 import { useActorClaimGate } from "@/hooks/useActorClaimGate";
 import { useWorldRole } from "@/hooks/useWorldRole";

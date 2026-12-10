@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import {
   fetchInstanceReadiness,
   fetchInstanceSettings,

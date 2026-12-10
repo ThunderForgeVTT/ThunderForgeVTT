@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { getOAuthProviders, updateOAuthProvider } from "@/api/admin";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { OAuthProvidersTable } from "@/pages/admin/components/OAuthProvidersTable";
 import type {
   OAuthProviderConfig,

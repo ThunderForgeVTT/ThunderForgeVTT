@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import {
   submitLegalEnquiry,
   type LegalEnquiryKind,

@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { EngineLoader } from "@/components/engine/EngineLoader";
 import type { HeaderNavItem } from "@/components/navigation/AppHeader";
 import { useAuth } from "@/hooks/useAuth";
@@ -9,7 +9,7 @@ import { MainLayout } from "@/layouts/main-layout/MainLayout";
 import type { SetupStatus } from "@/types/auth";
 import { ADMIN_SECTIONS } from "@/pages/admin/components/adminSections";
 import { pageLoaders } from "./pageLoaders";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 const LoginPage = lazy(pageLoaders.login);
 const RegisterPage = lazy(pageLoaders.signup);

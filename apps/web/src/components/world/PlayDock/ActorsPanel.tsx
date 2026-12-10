@@ -12,7 +12,7 @@ import {
   setActorVisibleToPlayers,
   type ActorImageRecord,
 } from "@/api/actors";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { mayLookAt } from "@/engine/lookAt";
 import type { WorldStore } from "@/engine/world/store";
 import { useSceneTokens } from "@/engine/world/useSceneTokens";

@@ -6,7 +6,7 @@ import {
   type ActorImageRecord,
 } from "@/api/actors";
 import { getWorldMembers } from "@/api/worldMembers";
-import { Card } from "@/components/ui/card/Card";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { useWorldInvites } from "@/hooks/useWorldInvites";
 import { portraitOf } from "@/pages/world/actor/actorImagery";
 import { partySeats, type Seat } from "@/pages/world/overview/partySeats";

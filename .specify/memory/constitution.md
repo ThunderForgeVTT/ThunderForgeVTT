@@ -1,5 +1,18 @@
 <!--
 Sync Impact Report
+- Version change: 1.5.0 → 1.5.1 (PATCH: where a rule's subject lives)
+- Modified principles: n/a
+- Modified sections: Technology & Architecture Constraints, "Frontend
+  shell": the design system's primitives and layout pieces moved from
+  `apps/web/src/components/ui/` to `packages/ui/` (`@thunderforge/ui`, spec
+  104-layout-fit-validation, T030-T034), where each is proved alone by its
+  own layout suite. The rule is unchanged; it names the new place. The two
+  avatar components, which read the app's avatar hook, stay in the app.
+- Added sections: none
+- Removed sections: none
+- Deferred TODOs: none
+
+Prior report (v1.5.0):
 - Version change: 1.4.0 → 1.5.0
 - Modified principles: n/a
 - Added sections: Principle VII "Telemetry Is On, Anonymous, and the
@@ -249,8 +262,10 @@ switches are one variable each, and nobody can miss being told.
   as "nothing happened yet". The end-to-end suite runs Chromium alone, so any
   claim about another browser is currently untested by construction.
 - Frontend shell: React + the existing fantasy design system
-  (`apps/web/src/components/ui/`, `apps/web/src/styles/`) built on Radix
-  primitives. New UI chrome around the Bevy canvas (toolbars, tool panels,
+  (`packages/ui/` as `@thunderforge/ui`, and `apps/web/src/styles/`) built
+  on Radix primitives. A primitive or layout piece lives in `packages/ui/`
+  and is proved alone there (spec 104); only what reads app state (the
+  avatar components) stays in `apps/web/src/components/ui/`. New UI chrome around the Bevy canvas (toolbars, tool panels,
   property inspectors) belongs in this layer, not inside the engine crate.
 - Migrations: Diesel migrations under
   `crates/thunderforge-server/migrations/`, one directory per change, with
@@ -339,4 +354,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.5.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-10-07
+**Version**: 1.5.1 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-10

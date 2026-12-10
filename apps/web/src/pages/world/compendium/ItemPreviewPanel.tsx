@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import type { WorldItemWithPrice } from "@/api/items";
 import { formatItemPrice } from "@/pages/world/compendium/itemPrice";
 import { effectTypeLabel } from "@/utils/effectLabels";

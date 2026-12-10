@@ -34,8 +34,8 @@ import type {
   LayoutDeclaration,
   SheetDeclarations,
 } from "@/sheet-layout/types";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 interface PackActorSheetProps {
   actorId: string;

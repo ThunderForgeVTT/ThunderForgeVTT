@@ -79,19 +79,19 @@
  * ruled that only bundled packs may contribute behaviour.
  */
 
-export { Card } from "@/components/ui/card/Card";
-export type { CardProps } from "@/components/ui/card/Card";
+export { Card } from "@thunderforge/ui/card/Card.tsx";
+export type { CardProps } from "@thunderforge/ui/card/Card.tsx";
 
-export { Panel } from "@/components/ui/panel/Panel";
-export type { PanelProps } from "@/components/ui/panel/Panel";
+export { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+export type { PanelProps } from "@thunderforge/ui/panel/Panel.tsx";
 
-export { Button } from "@/components/ui/button/Button";
-export type { ButtonProps } from "@/components/ui/button/Button";
+export { Button } from "@thunderforge/ui/button/Button.tsx";
+export type { ButtonProps } from "@thunderforge/ui/button/Button.tsx";
 
-export { Input } from "@/components/ui/input";
+export { Input } from "@thunderforge/ui/input.tsx";
 
-export { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-export type { StatusBadgeProps } from "@/components/ui/status-badge/StatusBadge";
+export { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+export type { StatusBadgeProps } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 export { useActorSystemData } from "@/hooks/useActorSystemData";
 export type {

@@ -19,6 +19,7 @@
     "@thunderforge/heroes": "workspace:^",
     "@thunderforge/retry": "workspace:^",
     "@thunderforge/telemetry": "workspace:^",
+    "@thunderforge/ui": "workspace:^",
     "graphql": "^16.14.2",
     "marked": "^18.0.10",
     "react": "^19.2.5",

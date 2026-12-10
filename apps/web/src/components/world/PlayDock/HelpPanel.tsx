@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { MessageSquarePlusIcon } from "lucide-react";
 import { AboutLinks } from "@/components/navigation/AboutInstance";
 import { LazyFeedbackDialog } from "@/components/feedback/LazyFeedbackDialog";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import { useAuth } from "@/hooks/useAuth";
 
 /**

@@ -51,8 +51,8 @@
  */
 
 import { useId } from "react";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import { cn } from "@/lib/utils";
 import { declarationsFrom, valuesIn } from "./declarations";
 import {

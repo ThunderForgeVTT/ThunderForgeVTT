@@ -2,9 +2,9 @@ import DOMPurify from "dompurify";
 import { marked } from "marked";
 import { lazy, Suspense, useMemo, useState } from "react";
 import { updateWorldSessionNotes } from "@/api/world";
-import { Button } from "@/components/ui/button/Button";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { retryImport } from "@/components/ui/lazy-boundary/retryImport";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
 // Lazy: CodeMirror is only needed by a GM actually editing notes, not by
 // every visitor of Session Setup (see MarkdownCodeEditor.tsx's own docs).

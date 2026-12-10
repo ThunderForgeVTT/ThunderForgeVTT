@@ -1,6 +1,6 @@
 import { Navigate, useParams } from "react-router-dom";
 import { SEO } from "@/components/seo/SEO";
-import { Loader } from "@/components/ui/loader/Loader";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useKnownWorld } from "@/hooks/world-chrome-context";
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { WorldSectionShell } from "@/layouts/world-layout/WorldSectionShell";

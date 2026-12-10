@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Switch } from "@thunderforge/ui/switch.tsx";
 import { cn } from "@/lib/utils";
 import { UserTwoFactorControl } from "@/pages/admin/components/UserTwoFactorControl";
 import type {

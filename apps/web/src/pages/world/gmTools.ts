@@ -13,8 +13,8 @@
  */
 
 import { createElement } from "react";
-import { onDemand } from "@/components/ui/lazy-boundary/onDemand";
-import { Loader } from "@/components/ui/loader/Loader";
+import { onDemand } from "@thunderforge/ui/lazy-boundary/onDemand.ts";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import type { WallToolProps } from "@/components/canvas-tools/WallTool";
 import type { LightingToolProps } from "@/components/canvas-tools/LightingTool";
 import type { ShapeToolProps } from "@/components/canvas-tools/ShapeTool";

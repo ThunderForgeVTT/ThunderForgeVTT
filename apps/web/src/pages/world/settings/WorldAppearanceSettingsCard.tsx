@@ -20,15 +20,15 @@ import {
 } from "@/api/gameSystems";
 import { updateWorldInterfacePack } from "@/api/world";
 import { BASE_PACK_ID } from "@/appearance/appearance-context";
-import { Card } from "@/components/ui/card/Card";
-import { Field } from "@/components/ui/field/Field";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
+} from "@thunderforge/ui/select.tsx";
 
 interface WorldAppearanceSettingsCardProps {
   worldId: string;

@@ -1,20 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { legalStatement } from "@/legal/legalDocuments";
 import { submitTakedownNotice } from "@/api/moderation";
-import { Button } from "@/components/ui/button/Button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Textarea } from "@/components/ui/textarea";
+} from "@thunderforge/ui/select.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import type {
   ModerationCaseRecord,
   ModerationEntityType,

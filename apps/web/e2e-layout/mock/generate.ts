@@ -18,7 +18,6 @@ import {
 import { repoRoot } from "../repo.ts";
 import {
   hash,
-  LONG_TOKEN,
   stressName,
   stressText,
   UNBROKEN,

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { AdminTable } from "./AdminTable";
 import type { SystemManifest } from "@/types/admin";
 

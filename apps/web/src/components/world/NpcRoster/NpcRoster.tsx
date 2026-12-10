@@ -3,7 +3,7 @@ import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
 import { getWorldActors } from "@/api/actors";
 import type { WorldActorRecord } from "@/types/actor";
-import { FantasyIcon } from "@/components/ui/fantasy-icon/FantasyIcon";
+import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 
 export interface NpcRosterProps {
   worldId: string;

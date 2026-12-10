@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
-import { Button } from "@/components/ui/button/Button";
-import { Panel } from "@/components/ui/panel/Panel";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Panel } from "@thunderforge/ui/panel/Panel.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Label } from "@thunderforge/ui/label.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import { getCameraState, setActiveShapeTool } from "@/engine/bevy";
 import { screenToWorld } from "@/engine/bevy/screenToWorld";
 import type { WorldStore } from "@/engine/world/store";

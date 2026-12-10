@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
+import { Button } from "@thunderforge/ui/button.tsx";
+import { Switch } from "@thunderforge/ui/switch.tsx";
 import {
   Dialog,
   DialogContent,
@@ -8,7 +8,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
-} from "@/components/ui/dialog";
+} from "@thunderforge/ui/dialog.tsx";
 import { formatBytes } from "@/services/worldCacheStorage";
 import {
   setPeerTransferEnabled,

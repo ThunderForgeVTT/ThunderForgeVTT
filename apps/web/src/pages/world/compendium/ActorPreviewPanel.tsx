@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { getWorldActorImages, type ActorImageRecord } from "@/api/actors";
 import { portraitOf, tokenImageOf } from "@/pages/world/actor/actorImagery";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import type { WorldActorRecord } from "@/types/actor";
 
 export interface ActorPreviewPanelProps {

@@ -14,7 +14,7 @@
  */
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { telemetry } from "@thunderforge/telemetry";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 
 interface Props {
   children: ReactNode;

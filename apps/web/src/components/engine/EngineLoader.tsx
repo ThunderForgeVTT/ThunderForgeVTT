@@ -1,5 +1,5 @@
 import { AlertTriangle } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button } from "@thunderforge/ui/button.tsx";
 import { BoardLoading, type BoardStep } from "@/components/engine/BoardLoading";
 import { cn } from "@/lib/utils";
 import type { EngineLoadProgress } from "@/engine/bevy";

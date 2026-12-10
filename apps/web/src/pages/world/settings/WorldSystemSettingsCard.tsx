@@ -3,17 +3,17 @@ import type {
   WorldSystemSetting,
   WorldSystemSettingValue,
 } from "@/api/worldSystemSettings";
-import { Card } from "@/components/ui/card/Card";
-import { Input } from "@/components/ui/input";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
 import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
-} from "@/components/ui/select";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
-import { Switch } from "@/components/ui/switch";
+} from "@thunderforge/ui/select.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import { Switch } from "@thunderforge/ui/switch.tsx";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { useWorldSystemSettings } from "@/hooks/useWorldSystemSettings";
 

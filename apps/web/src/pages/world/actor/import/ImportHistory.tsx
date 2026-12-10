@@ -11,7 +11,7 @@ import {
   sheetFileUrl,
   type ActorImportRecord,
 } from "@/api/sheetImport";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { useSheetImport } from "@/hooks/useSheetImport";
 
 function when(iso: string): string {

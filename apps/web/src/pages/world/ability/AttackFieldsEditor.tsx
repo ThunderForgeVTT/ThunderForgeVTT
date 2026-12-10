@@ -5,8 +5,8 @@ import {
   setItemAttack,
 } from "@/api/attacks";
 import { postGraphQL } from "@/api/graphqlClient";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { ItemPropertyChecklist } from "@/pages/world/ability/ItemPropertyChecklist";
 import { MultiattackPicker } from "@/pages/world/ability/MultiattackPicker";
 import type { ActionCost, AttackFields } from "@/types/attack";

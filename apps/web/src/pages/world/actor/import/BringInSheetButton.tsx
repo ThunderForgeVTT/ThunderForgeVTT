@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getGameSystemManifest } from "@/api/gameSystems";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import type { WorldActorRecord } from "@/types/actor";

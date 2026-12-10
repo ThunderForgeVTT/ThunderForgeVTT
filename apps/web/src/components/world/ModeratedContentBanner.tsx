@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CounterNoticeForm } from "@/components/legal/CounterNoticeForm";
-import { Card } from "@/components/ui/card/Card";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 export interface ModeratedContentBannerProps {
   /** The disabling case's id (`moderationCaseId` on the placeholder response). */

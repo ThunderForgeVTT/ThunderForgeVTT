@@ -1,6 +1,6 @@
 import { SEO } from "@/components/seo/SEO";
 import { MySubmissions } from "@/components/feedback/MySubmissions";
-import { Container } from "@/components/ui/container/Container";
+import { Container } from "@thunderforge/ui/container/Container.tsx";
 import type { SeoConfig } from "@/types/seo";
 
 export const feedbackSettingsPageSeo: SeoConfig = {

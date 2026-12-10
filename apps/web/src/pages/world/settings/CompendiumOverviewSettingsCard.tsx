@@ -7,10 +7,10 @@ import {
   COMPENDIUM_OVERVIEW_SLUG,
   COMPENDIUM_OVERVIEW_TITLE,
 } from "@/api/compendiumOverview";
-import { Button } from "@/components/ui/button/Button";
-import { Card } from "@/components/ui/card/Card";
-import { Loader } from "@/components/ui/loader/Loader";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { LazyLoreMarkdownEditor } from "@/pages/world/lore/LazyLoreMarkdownEditor";
 import type { LoreEntryRecord } from "@/types/lore";
 

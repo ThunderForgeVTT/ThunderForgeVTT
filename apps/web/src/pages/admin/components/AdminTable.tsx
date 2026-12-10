@@ -1,7 +1,7 @@
 /**
  * The admin pages' table, which is now the product's table.
  *
- * The implementation moved to `@/components/ui/data-table/DataTable` the day
+ * The implementation moved to `@thunderforge/ui/data-table/DataTable` the day
  * the world archive needed the same thing — a wall of tiles that stops being
  * readable past six worlds is the same complaint the provider cards were, and
  * answering it with a second table would have given the product two tables
@@ -12,5 +12,5 @@
 export {
   DataTable as AdminTable,
   DataDetailRow as AdminDetailRow,
-} from "@/components/ui/data-table/DataTable";
-export type { DataTableProps as AdminTableProps } from "@/components/ui/data-table/DataTable";
+} from "@thunderforge/ui/data-table/DataTable.tsx";
+export type { DataTableProps as AdminTableProps } from "@thunderforge/ui/data-table/DataTable.tsx";

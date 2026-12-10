@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { disableTwoFactor } from "@/api/twoFactor";
-import { Button } from "@/components/ui/button/Button";
-import { Field } from "@/components/ui/field/Field";
-import { Input } from "@/components/ui/input";
-import { StatusBadge } from "@/components/ui/status-badge/StatusBadge";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 
 /**
  * Spec 041 US4 (FR-012, FR-014): the deliberate way off.

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getPendingOffers, resolveOffer } from "@/api/attacks";
-import { Button } from "@/components/ui/button/Button";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
 import {
   startPlayPanelEventSync,
   subscribeToWorldEvents,
