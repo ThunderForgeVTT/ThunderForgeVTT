@@ -20,6 +20,7 @@
   "include": [
     "src",
     "e2e",
+    "e2e-layout",
     "playtest",
     "../../packs/systems/*/web/src",
     "eslint.config.mjs",

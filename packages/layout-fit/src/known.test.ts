@@ -112,3 +112,30 @@ test("a row pattern does not match a different element", () => {
   );
   assert.equal(result.unknown.length, 1);
 });
+
+test("an entry may name several routes that render the same page", () => {
+  const f = (route: string) => ({
+    ...finding(390, '[data-testid="scene-row-1"] > td'),
+    screen: { ...screen(390), route },
+  });
+  const result = judgeKnown(
+    [f("/world/:id"), f("/world/:id/staging")],
+    [
+      entry({
+        route: ["/world/:id", "/world/:id/staging"],
+        selector: '[data-testid="scene-row-1"] > td',
+      }),
+    ],
+    [screen(390)],
+  );
+  assert.equal(result.unknown.length, 0);
+});
+
+test("nth-child(n) in an entry stands for any child position", () => {
+  const result = judgeKnown(
+    [finding(390, 'div[data-testid="lore-tree"] > ul > li:nth-child(4) > a')],
+    [entry({ selector: 'div[data-testid="lore-tree"] > ul > li:nth-child(n) > a' })],
+    [screen(390)],
+  );
+  assert.equal(result.unknown.length, 0);
+});

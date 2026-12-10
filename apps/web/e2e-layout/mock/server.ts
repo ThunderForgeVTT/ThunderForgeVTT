@@ -112,8 +112,8 @@ function rest(
   if (pathname === "/api/authentication/setup/status") {
     return {
       json: {
-        setup_required: false,
-        setup_completed: true,
+        setup_required: ctx.setup === true,
+        setup_completed: ctx.setup !== true,
         configured_oauth_providers:
           ctx.content === "empty"
             ? []
@@ -176,7 +176,11 @@ export async function installMock(
   page: Page,
   options: MockOptions,
 ): Promise<void> {
-  const ctx: MockContext = { content: options.content, role: options.role };
+  const ctx: MockContext = {
+    content: options.content,
+    role: options.role,
+    setup: options.setup,
+  };
   await page.route("**/*", async (route: Route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -184,8 +188,12 @@ export async function installMock(
     if (!local) {
       if (url.protocol === "data:" || url.protocol === "blob:")
         return route.continue();
-      // Generated avatars: a fixed local drawing, same size, no network.
-      if (url.hostname === "api.dicebear.com") {
+      // Generated avatars, and the generator's own URLs (example.com, a name
+      // reserved for exactly this): a fixed local drawing, no network.
+      if (
+        url.hostname === "api.dicebear.com" ||
+        url.hostname === "example.com"
+      ) {
         return route.fulfill({
           status: 200,
           contentType: "image/svg+xml",

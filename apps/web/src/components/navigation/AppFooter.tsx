@@ -52,12 +52,13 @@ function LinkColumn({
       <h2 className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
         {heading}
       </h2>
-      <ul className="grid gap-1.5">
+      {/* Each link is a 24px target (WCAG 2.5.8; spec 104 measured 18px). */}
+      <ul className="grid gap-1">
         {links.map((link) => (
           <li key={link.to}>
             <Link
               to={link.to}
-              className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              className="inline-flex min-h-6 items-center text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
             >
               {link.label}
             </Link>
@@ -67,7 +68,7 @@ function LinkColumn({
           <li>
             <a
               href={DEMO_LINK.to}
-              className="text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
+              className="inline-flex min-h-6 items-center text-sm text-muted-foreground transition-colors hover:text-foreground hover:underline"
             >
               {DEMO_LINK.label}
             </a>

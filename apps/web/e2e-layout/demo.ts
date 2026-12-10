@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WORLDS_DIR } from "./record";
+import { DEMO_WORLD } from "./routes";
 import type { Screen } from "./screens";
 
 /**
@@ -11,9 +12,6 @@ import type { Screen } from "./screens";
  * `apps/demo/scripts/layout-worlds.mjs` in this suite's global setup; an app
  * may not import another app's code (spec 065), so this reads the files.
  */
-
-/** The seeded world's id (`seedId(2, 1)` in `apps/demo/src/seed/world.ts`). */
-export const DEMO_WORLD = "d0000000-0000-4000-0002-000000000001";
 
 const STORAGE_KEY = "thunderforge-demo:v4";
 const worlds = new Map<string, string>();

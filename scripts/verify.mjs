@@ -39,7 +39,7 @@
  * to a widely-included header.
  *
  * So `.hooks/pre-commit` runs the flat-cost seven by id and `.hooks/pre-push`
- * runs all eighteen. The point of the split is not that the compiled checks
+ * runs all nineteen. The point of the split is not that the compiled checks
  * matter less; it is that a hook with an unbounded worst case teaches people
  * to pass `--no-verify`, and a gate that is routinely bypassed gates nothing.
  */
@@ -315,6 +315,25 @@ const steps = [
     name: "repository layout",
     cwd: ".",
     command: ["node", "./scripts/check-layout.mjs"],
+  },
+  {
+    // Spec 104 T049. The layout suite's measuring rules; its route table
+    // against `AppRoutes.tsx` (a page added without a layout entry, covered
+    // or excluded with a reason, fails here, naming the file and line); and
+    // its GraphQL mock against every operation the app sends (T012). Plain
+    // Node, no browser, about three seconds; the screens themselves are
+    // `pnpm e2e:layout`. Not affected by `--fix`: where a page renders from is
+    // a judgement.
+    id: "layout-fit",
+    name: "layout fit rules and routes",
+    cwd: ".",
+    command: [
+      "node",
+      "--test",
+      "packages/layout-fit/src/*.test.ts",
+      "apps/web/e2e-layout/routes.test.ts",
+      "apps/web/e2e-layout/mock/fixtures.test.ts",
+    ],
   },
   {
     // Spec 066, FR-005. A pack is `system.json` and at most a server crate, a

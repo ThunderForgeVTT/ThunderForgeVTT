@@ -139,6 +139,24 @@ test("overlap: two controls sharing space fail", () => {
   assert.deepEqual([found[0].el, found[0].other], [0, 1]);
 });
 
+test("overlap: a wrapped link is its lines, not the box around them", () => {
+  // A long link runs from the middle of line one to the start of line two;
+  // the next link follows it on line two. Their bounding boxes overlap,
+  // their lines do not.
+  const wrapped = box(0, 0, 300, 40);
+  const lines = [box(100, 0, 200, 20), box(0, 20, 120, 20)];
+  const m = measurement([
+    el(0, wrapped, { interactive: true, lines }),
+    el(1, box(130, 20, 40, 20), { interactive: true }),
+  ]);
+  assert.equal(overlap(m).length, 0);
+  const onTop = measurement([
+    el(0, wrapped, { interactive: true, lines }),
+    el(1, box(20, 20, 40, 20), { interactive: true }),
+  ]);
+  assert.equal(overlap(onTop).length, 1);
+});
+
 test("overlap: a sticky header over content is expected", () => {
   const m = measurement([
     el(0, box(0, 0, 390, 56)),

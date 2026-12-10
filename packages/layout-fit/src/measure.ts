@@ -114,6 +114,21 @@ export function measureInPage(args: MeasureArgs): Measurement {
       parentEl !== null &&
       ownText(parentEl) !== null;
 
+    let lines: Box[] | undefined;
+    if (interactive && style.display.startsWith("inline")) {
+      const rects = [...el.getClientRects()].filter(
+        (r) => r.width > 0 && r.height > 0,
+      );
+      if (rects.length > 1) {
+        lines = rects.map((r) => ({
+          x: r.left + scrollX,
+          y: r.top + scrollY,
+          width: r.width,
+          height: r.height,
+        }));
+      }
+    }
+
     let textInfo: Measurement["elements"][number]["text"];
     if (text !== null) {
       const he = el as HTMLElement;
@@ -154,6 +169,7 @@ export function measureInPage(args: MeasureArgs): Measurement {
       hiddenBy: fixed ? -1 : ctx.hiddenBy,
       pinnedRoot: ctx.pinnedRoot === -1 && pinned ? index : ctx.pinnedRoot,
       interactive,
+      ...(lines ? { lines } : {}),
       inlineLink,
       ignored,
       ...(textInfo ? { text: textInfo } : {}),

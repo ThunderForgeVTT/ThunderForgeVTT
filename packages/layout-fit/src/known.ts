@@ -14,6 +14,7 @@ import type { Finding, KnownProblem, ScreenLabel } from "./types.ts";
 export function selectorPattern(selector: string): string {
   return selector
     .replace(/:nth-of-type\(\d+\)/g, ":nth-of-type(n)")
+    .replace(/:nth-child\(\d+\)/g, ":nth-child(n)")
     .replace(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g,
       "*",
@@ -32,12 +33,16 @@ function selectorMatches(entry: string, selector: string): boolean {
       .map((part) =>
         part
           .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-          .replace(/nth-of-type\\\(n\\\)/g, "nth-of-type\\(\\d+\\)"),
+          .replace(/nth-of-type\\\(n\\\)/g, "nth-of-type\\(\\d+\\)")
+          .replace(/nth-child\\\(n\\\)/g, "nth-child\\(\\d+\\)"),
       )
       .join('[^"\\]]*')}$`,
   );
   return regex.test(selector);
 }
+
+const routes = (entry: KnownProblem) =>
+  Array.isArray(entry.route) ? entry.route : [entry.route];
 
 const narrows = (entry: KnownProblem, screen: ScreenLabel | undefined) =>
   screen !== undefined &&
@@ -52,7 +57,7 @@ export function knownMatch(
 ): KnownProblem | undefined {
   return known.find(
     (entry) =>
-      entry.route === finding.screen?.route &&
+      routes(entry).includes(finding.screen?.route ?? "") &&
       entry.rule === finding.rule &&
       selectorMatches(entry.selector, finding.selector) &&
       narrows(entry, finding.screen),
@@ -61,7 +66,7 @@ export function knownMatch(
 
 export const entryKey = (entry: KnownProblem) =>
   [
-    entry.route,
+    routes(entry).join(","),
     entry.rule,
     entry.selector,
     entry.width ?? "*",
@@ -102,7 +107,8 @@ export function judgeKnown(
     (entry) =>
       !used.has(entry) &&
       covered.some(
-        (screen) => screen.route === entry.route && narrows(entry, screen),
+        (screen) =>
+          routes(entry).includes(screen.route ?? "") && narrows(entry, screen),
       ),
   );
   const unreasoned = known.filter((entry) => !entry.reason?.trim());

@@ -167,6 +167,31 @@ function adornment(one: MeasuredElement, two: MeasuredElement): boolean {
  * position; a control nested in another is part of it, and so is a button
  * drawn inside a text field.
  */
+/** Where an element is: its line boxes if it wraps, else its box. */
+function areas(el: MeasuredElement): Box[] {
+  const vis = el.vis as Box;
+  if (!el.lines) return [vis];
+  return el.lines
+    .map((line) => intersection(line, vis))
+    .filter((box): box is Box => box !== null);
+}
+
+function largestShared(a: Box[], b: Box[]): Box | null {
+  let best: Box | null = null;
+  for (const one of a) {
+    for (const two of b) {
+      const shared = intersection(one, two);
+      if (
+        shared &&
+        (!best || shared.width * shared.height > best.width * best.height)
+      ) {
+        best = shared;
+      }
+    }
+  }
+  return best;
+}
+
 export function overlap(m: Measurement): RawFinding[] {
   const targets = interactiveTargets(m).filter((el) => !el.ignored);
   const found: RawFinding[] = [];
@@ -175,7 +200,7 @@ export function overlap(m: Measurement): RawFinding[] {
       const one = targets[a];
       const two = targets[b];
       if (one.pinnedRoot !== two.pinnedRoot) continue;
-      const shared = intersection(one.vis as Box, two.vis as Box);
+      const shared = largestShared(areas(one), areas(two));
       if (!shared || shared.width <= TOLERANCE || shared.height <= TOLERANCE) {
         continue;
       }

@@ -654,8 +654,13 @@
       "summary": "Every page and shared component measured to fit, on mocked data at six widths and both themes (specs/104-layout-fit-validation); its specs live in apps/web/e2e-layout and need no stack, so it has no integration half",
       "own": [],
       "neighbours": [],
-      "paths": ["packages/layout-fit/**", "apps/web/e2e-layout/**"],
-      "standalone": "pnpm -F @thunderforge/layout-fit test && pnpm -F @thunderforge/web run e2e:layout"
+      "paths": [
+        "packages/layout-fit/**",
+        "apps/web/e2e-layout/**",
+        "apps/demo/scripts/layout-worlds.*",
+        "scripts/layout-full.mjs"
+      ],
+      "standalone": "pnpm -F @thunderforge/layout-fit test && node --test apps/web/e2e-layout/routes.test.ts apps/web/e2e-layout/mock/fixtures.test.ts && pnpm -F @thunderforge/web run e2e:layout"
     },
     {
       "name": "lighting",

@@ -15,7 +15,7 @@ import {
   type GraphQLSchema,
   type GraphQLTypeResolver,
 } from "graphql";
-import { repoRoot } from "../repo";
+import { repoRoot } from "../repo.ts";
 import {
   hash,
   LONG_TOKEN,
@@ -51,6 +51,8 @@ export type Role = "signed-out" | "player" | "gm" | "operator";
 export interface MockContext {
   content: Content;
   role: Role;
+  /** An instance not yet set up: `/setup` renders rather than redirects. */
+  setup?: boolean;
 }
 
 /** A fixed value, or one computed from the request's context and args. */

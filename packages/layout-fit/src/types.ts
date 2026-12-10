@@ -77,6 +77,12 @@ export interface MeasuredElement {
   /** Index of the outermost fixed or sticky element it is in (or is); -1. */
   pinnedRoot: number;
   interactive: boolean;
+  /**
+   * The line boxes of an interactive element that wraps across lines (an
+   * inline link). Its bounding box spans every line, and would "overlap"
+   * whatever shares its first or last line; the lines themselves do not.
+   */
+  lines?: Box[];
   /** A link inside running text, exempt from target size (WCAG 2.5.8). */
   inlineLink: boolean;
   /** Excluded from overlap and past-edge by the caller (the board canvas). */
@@ -113,7 +119,8 @@ export interface RawFinding {
 
 /** A problem accepted for now, with the reason (FR-016). */
 export interface KnownProblem {
-  route: string;
+  /** One route, or several that render the same page (`/world/:id/staging`). */
+  route: string | string[];
   rule: FitRule;
   selector: string;
   width?: number;

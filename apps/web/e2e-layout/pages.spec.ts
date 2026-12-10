@@ -53,9 +53,23 @@ function urlFor(route: CoveredRoute, screen: Screen): string {
   void screen;
 }
 
+/**
+ * `LAYOUT_SHARD=i/n` (set by `scripts/layout-full.mjs`) keeps every n-th
+ * screen. Playwright's own `--shard` hands each shard a contiguous run of
+ * tests, which put every stress-content world page in one shard: 14 minutes
+ * against 3.5 for the others. Dealt round-robin, each shard gets a mix.
+ */
+const [shardIndex, shardCount] = (process.env.LAYOUT_SHARD ?? "1/1")
+  .split("/")
+  .map(Number);
+let dealt = 0;
+const mine = () => dealt++ % shardCount === shardIndex - 1;
+
 for (const route of covered().filter(routeSelected)) {
+  const screens = screensFor(route).filter(mine);
+  if (screens.length === 0) continue;
   test.describe(route.path, () => {
-    for (const screen of screensFor(route)) {
+    for (const screen of screens) {
       const name = `${screen.width} ${screen.theme} ${screen.content} ${screen.role}`;
       test(name, async ({ page }) => {
         const label: ScreenLabel = { route: route.path, ...screen };
@@ -77,6 +91,7 @@ for (const route of covered().filter(routeSelected)) {
           await installMock(page, {
             content: screen.content,
             role: screen.role,
+            setup: route.setup,
             onUnanswered: (what) => problems.push(what),
           });
         } else {

@@ -77,6 +77,15 @@ const SDL_PATH = "apps/thunderforge/schema.graphql";
 const args = process.argv.slice(2);
 const fix = args.includes("--fix");
 const schemaMode = args.includes("--schema");
+/**
+ * Spec 104 T012: `--emit-operations=<file>` also writes every operation that
+ * validated (name, site and text) as JSON, so the layout suite's mock can be
+ * proved to answer each one without re-collecting them.
+ */
+const emitTo = args
+  .find((arg) => arg.startsWith("--emit-operations="))
+  ?.slice("--emit-operations=".length);
+const emitted = [];
 
 const BASE_REF = process.env.GRAPHQL_BASE_REF || "origin/main";
 
@@ -430,7 +439,14 @@ function checkLiteral(file, node) {
     return;
   }
   if (rendered.unresolved.length > 0) return;
-  for (const error of validate(schema, document)) {
+  const errors = validate(schema, document);
+  if (
+    errors.length === 0 &&
+    document.definitions.some((d) => d.kind === "OperationDefinition")
+  ) {
+    emitted.push({ name, site: fmt(site), text: rendered.text });
+  }
+  for (const error of errors) {
     const at = error.locations?.[0];
     const where = at ? mapLocation(rendered, at.line, at.column) : site;
     failures.push({
@@ -530,4 +546,5 @@ if (failures.length > 0) {
 process.stdout.write(
   `${operationCount} operations across ${files.length} files are valid against ${SDL_PATH}.\n`,
 );
+if (emitTo) writeFileSync(emitTo, JSON.stringify(emitted));
 done(false);

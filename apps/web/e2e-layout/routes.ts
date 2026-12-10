@@ -1,4 +1,3 @@
-import { DEMO_WORLD } from "./demo";
 import type { Content, Role } from "./mock/generate";
 
 /**
@@ -23,6 +22,8 @@ export interface CoveredRoute {
   contents?: Content[];
   /** Selectors left out of every rule but a11y (the board canvas). */
   ignore?: string[];
+  /** Render as an instance not yet set up (the `/setup` pages). */
+  setup?: boolean;
 }
 
 export interface ExcludedRoute {
@@ -33,35 +34,78 @@ export interface ExcludedRoute {
 
 export type RouteEntry = CoveredRoute | ExcludedRoute;
 
+/**
+ * The demo's seeded world and rows in it (`apps/demo/src/seed/world.ts`,
+ * `seedId`); `demo.ts` checks the world id against the generated worlds.
+ */
+export const DEMO_WORLD = "d0000000-0000-4000-0002-000000000001";
+const W = `/world/${DEMO_WORLD}`;
+const HERO = "d0000000-0000-4000-0009-000000000001";
+const NPC = "d0000000-0000-4000-0009-000000000003";
+const SCENE = "d0000000-0000-4000-0003-000000000001";
+const LORE = "the-grassy-path";
+/** Any id: the web host's mock answers every query for it. */
+const ANY = "0190aaaa-0000-7000-8000-000000000001";
+
+/** Pages on the web host's mock, signed in as a player. */
+const player = (path: string, quick = false, url?: string): CoveredRoute => ({
+  path,
+  status: "covered",
+  host: "web",
+  roles: ["player"],
+  quick,
+  ...(url ? { url } : {}),
+});
+const signedOut = (path: string, quick = false, url?: string): CoveredRoute => ({
+  ...player(path, quick, url),
+  roles: ["signed-out"],
+});
+/** World pages on the demo's backend, as its GM; rows must exist. */
+const world = (path: string, url: string, quick = false): CoveredRoute => ({
+  path,
+  status: "covered",
+  host: "demo",
+  url,
+  roles: ["gm"],
+  quick,
+  // An empty world has no rows for these pages to show.
+  contents: ["ordinary", "stress"],
+});
+/** World pages on the web host's mock: any id is answered. */
+const worldOnMock = (path: string, url: string): CoveredRoute => ({
+  ...player(path, false, url),
+  roles: ["gm"],
+});
+
 export const ROUTES: RouteEntry[] = [
+  signedOut("/login", true),
+  signedOut("/register", true),
   {
-    path: "/login",
-    status: "covered",
-    host: "web",
-    roles: ["signed-out"],
-    quick: true,
+    ...signedOut("/setup"),
+    setup: true,
   },
   {
-    path: "/register",
-    status: "covered",
-    host: "web",
-    roles: ["signed-out"],
-    quick: true,
+    ...signedOut("/setup/:code", false, "/setup/layout-fit-code"),
+    setup: true,
   },
   {
-    path: "/worlds",
-    status: "covered",
-    host: "web",
-    roles: ["player"],
-    quick: true,
+    path: "/setup/callback",
+    status: "excluded",
+    reason:
+      "OAuth's return leg during setup: it exchanges the code and navigates on; there is no page to lay out.",
   },
   {
-    path: "/settings/account",
-    status: "covered",
-    host: "web",
-    roles: ["player"],
-    quick: true,
+    path: "/oauth/callback/:providerKey",
+    status: "excluded",
+    reason:
+      "OAuth's return leg: it exchanges the code and navigates on; there is no page to lay out.",
   },
+  signedOut("/invite/:code", false, "/invite/layout-fit-code"),
+  player("/collection/:shareCode", false, "/collection/layout-fit-code"),
+  signedOut("/legal/dmca"),
+  signedOut("/legal/terms"),
+  signedOut("/legal/privacy"),
+  signedOut("/legal/operator"),
   {
     path: "/admin",
     status: "covered",
@@ -70,15 +114,62 @@ export const ROUTES: RouteEntry[] = [
     stream: true,
     quick: true,
   },
+  player("/welcome", true),
+  player("/worlds", true),
+  player("/library", true),
+  player("/library/:compendiumId", false, `/library/${ANY}`),
+  player("/worlds/create"),
   {
     path: "/world/:id",
     status: "covered",
     host: "demo",
-    url: `/world/${DEMO_WORLD}`,
+    url: W,
     roles: ["gm", "player"],
     stream: true,
     quick: true,
   },
+  { ...world("/world/:id/paused", `${W}/paused`), contents: undefined },
+  { ...world("/world/:id/staging", `${W}/staging`), contents: undefined },
+  {
+    ...world("/world/:id/actor-select", `${W}/actor-select`),
+    roles: ["player"],
+    contents: undefined,
+  },
+  { ...world("/world/:id/collections", `${W}/collections`), contents: undefined },
+  world("/world/:id/compendium/npc/new", `${W}/compendium/npc/new`),
+  world("/world/:id/compendium/npc/:actorId/edit", `${W}/compendium/npc/${NPC}/edit`),
+  worldOnMock("/world/:id/compendium/item/new", `/world/${ANY}/compendium/item/new`),
+  worldOnMock(
+    "/world/:id/compendium/item/:itemId/edit",
+    `/world/${ANY}/compendium/item/${ANY}/edit`,
+  ),
+  world("/world/:id/scenes/:sceneId", `${W}/scenes/${SCENE}`),
+  world("/world/:id/actor/:actorId/view", `${W}/actor/${HERO}/view`, true),
+  world("/world/:id/actor/:actorId/edit", `${W}/actor/${HERO}/edit`),
+  world("/world/:id/actor/:actorId/import", `${W}/actor/${HERO}/import`),
+  world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
+  world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
+  world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),
+  worldOnMock("/world/:id/ability/:abilityId/view", `/world/${ANY}/ability/${ANY}/view`),
+  worldOnMock("/world/:id/ability/:abilityId/edit", `/world/${ANY}/ability/${ANY}/edit`),
+  worldOnMock("/world/:id/item/:itemId/view", `/world/${ANY}/item/${ANY}/view`),
+  worldOnMock("/world/:id/item/:itemId/edit", `/world/${ANY}/item/${ANY}/edit`),
+  player("/shared/actor/:code", false, "/shared/actor/layout-fit-code"),
+  player("/shared/ability/:code", false, "/shared/ability/layout-fit-code"),
+  player("/shared/item/:code", false, "/shared/item/layout-fit-code"),
+  player("/settings/storage"),
+  player("/settings/feedback"),
+  player("/settings/security"),
+  player("/settings/account", true),
+  player("/settings/standing"),
+  player("*", false, "/no-such-page"),
+  {
+    path: "/world/:id/play",
+    status: "excluded",
+    reason:
+      "The play screen is the engine's board with chrome over it; it waits on spec 104's engine phase (R7: full tier only, canvas ignored), not yet wired.",
+  },
+  player("/join/:code", false, "/join/layout-fit-code"),
 ];
 
 export const covered = (): CoveredRoute[] =>

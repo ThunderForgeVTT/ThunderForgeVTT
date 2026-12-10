@@ -311,6 +311,60 @@ equally, and a slice script in `package.json` that is missing or has
 drifted. Only the scripts are fixed for you. Which slice a spec belongs to
 is a judgement about the feature, so the check never guesses it.
 
+### Layout fit
+
+Whether a screen fits is measured, not eyeballed (spec 104). The layout
+suite renders every page the app routes, on mocked data with no server or
+database, and fails when something does not fit:
+
+- the page scrolls sideways, or an element reaches past the screen's edge
+  (the failure names the element that makes the page wide, not the boxes it
+  stretched);
+- text is cut short with no title or accessible name holding the rest;
+- two controls overlap, or one is under 24×24px without the spacing WCAG
+  2.5.8 allows;
+- a heading lands under the sticky header after a section jump;
+- axe finds a WCAG 2.2 AA problem, contrast included.
+
+```sh
+pnpm e2e:layout          # quick tier: ordinary content at 390 and 1440px, both
+                         #   themes, plus empty content at 390; under 2 minutes
+pnpm e2e:layout:full     # every width (320 to 2560), theme, content set and role,
+                         #   in shards (LAYOUT_SHARDS, default 4)
+```
+
+Narrow either with `LAYOUT_ROUTE=/admin`, `LAYOUT_WIDTH=320,390`,
+`LAYOUT_THEME=dark`, `LAYOUT_CONTENT=stress` or `LAYOUT_ROLE=gm`, and skip the
+builds with `LAYOUT_SKIP_BUILD=1` when the apps have not changed. A failure
+lists every problem on the screen with its selector and box, and attaches a
+full-page screenshot with each one outlined (`layout-fit.png` in the test's
+output).
+
+**Content sets.** `ordinary` is what a table usually holds. `stress` gives
+every name 80+ characters (every third one a single unbroken word), prose a
+200-character token, and lists 50 rows. `empty` has none. Pages outside a
+world render on the web app with every GraphQL query answered from the
+schema (`apps/web/e2e-layout/mock/`); a value the generator cannot guess
+goes in `fixtures/overrides.ts`, keyed `Type.field`. World pages render on
+the demo's in-browser backend from its own seed, which
+`apps/demo/scripts/layout-worlds.mjs` writes per content set.
+
+**Adding a page.** `routes.ts` lists every path in `AppRoutes.tsx`, covered
+(with the host, roles and address it renders at) or excluded with a reason.
+`node --test apps/web/e2e-layout/routes.test.ts` fails on a path it does not
+list, naming the file and line. Redirects and a section page's children need
+no entry; their parent does.
+
+**Known problems.** A problem in one page's own markup may be recorded,
+with a reason, in `apps/web/e2e-layout/known-problems.json` rather than
+fixed at once; a problem in a shared piece (layouts, `components/ui`,
+styles, the base interface pack) is fixed. An entry names the route, the
+rule and the selector, and may narrow to a width, theme, content set or
+role. `nth-of-type(n)` stands for any position in a list and `*` for a
+generated id, so one entry covers every row. The record only shrinks: an
+entry that matched nothing on screens it could have matched fails the run
+as stale, and the fix is to delete it.
+
 ### CI
 
 `make ci` is the CI pipeline, and GitHub Actions runs the same command

@@ -12,10 +12,13 @@ const webPort = Number(process.env.LAYOUT_WEB_PORT ?? 5280);
 const demoPort = Number(process.env.LAYOUT_DEMO_PORT ?? 5281);
 const build = process.env.LAYOUT_SKIP_BUILD === "1" ? "" : "pnpm run build && ";
 
+/** Each shard of `scripts/layout-full.mjs` writes to its own directory. */
+const out = `../test-results/${process.env.LAYOUT_OUT ?? "layout"}`;
+
 export default defineConfig({
   testDir: ".",
   testMatch: /.*\.spec\.ts$/,
-  outputDir: "../test-results/layout",
+  outputDir: out,
   fullyParallel: true,
   workers: process.env.LAYOUT_WORKERS
     ? Number(process.env.LAYOUT_WORKERS)
@@ -23,14 +26,15 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   reporter: [
     ["list"],
-    ["json", { outputFile: "../test-results/layout/report.json" }],
+    ["json", { outputFile: `${out}/report.json` }],
   ],
   timeout: process.env.LAYOUT_TIER === "full" ? 120_000 : 60_000,
   globalSetup: "./global-setup.ts",
+  globalTeardown: "./global-teardown.ts",
   use: {
     baseURL: `http://127.0.0.1:${webPort}`,
     actionTimeout: 15_000,
-    reducedMotion: "reduce",
+    contextOptions: { reducedMotion: "reduce" },
     locale: "en-US",
     timezoneId: "UTC",
     // The web app's asset cache would answer requests the mock never sees.

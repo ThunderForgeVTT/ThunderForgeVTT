@@ -5,13 +5,15 @@
 # ci.yaml` there.
 #
 # What it runs is what needs no cluster and no database: every check in
-# `scripts/verify.mjs` (the pre-push hook's eighteen), `make lint` (clippy
+# `scripts/verify.mjs` (the pre-push hook's nineteen), `make lint` (clippy
 # with -D warnings for the host and for wasm32), the web typecheck and the web
 # unit tests. Not here, and why:
 #
 # - `cargo test`: the server crate's tests need Postgres and RustFS, and
 #   `paws run` has no service containers. They stay `make test-rust`.
-# - e2e: proved per change with `pnpm e2e:<slice>`, locally.
+# - e2e: proved per change with `pnpm e2e:<slice>`, locally. The exception is
+#   the layout suite's quick tier (spec 104 FR-017a): it needs no stack, so
+#   it runs here whenever the change touches what a screen is drawn from.
 #
 # The image mirrors the Dockerfile's `toolchain` stage (same Rust, Node, pnpm
 # and wasm-pack versions), so a red check here is red in the image build too.
@@ -29,6 +31,32 @@ if ! command -v paws >/dev/null 2>&1; then
 fi
 
 cd "$(dirname "$0")/.."
+
+# Spec 104 FR-017a: the layout quick tier gates a change to the UI. Decided
+# here on the host, since the container has no history to diff. A diff that
+# cannot be taken (a shallow clone with no origin/main) counts as touched;
+# LAYOUT_CI=1 forces the tier, LAYOUT_CI=0 skips it.
+ui_paths='^(apps/web/(src|e2e-layout)/|apps/web/(index\.html|vite\.config\.mts|package\.json)$|apps/demo/(src|scripts)/|packages/(ui|layout-fit)/|packs/interface/)'
+layout_steps=()
+if [ "${LAYOUT_CI:-}" = 1 ]; then
+  ui_touched=1
+elif [ "${LAYOUT_CI:-}" = 0 ]; then
+  ui_touched=0
+elif changed=$(git diff --name-only origin/main...HEAD 2>/dev/null); then
+  changed=$(printf '%s\n%s\n%s\n' "$changed" "$(git diff --name-only HEAD)" "$(git ls-files --others --exclude-standard)")
+  if grep -Eq "$ui_paths" <<<"$changed"; then ui_touched=1; else ui_touched=0; fi
+else
+  ui_touched=1
+fi
+if [ "$ui_touched" = 1 ]; then
+  echo "ci: the change touches the UI; the layout quick tier runs"
+  layout_steps=(
+    --step 'pnpm -F @thunderforge/web exec playwright install --with-deps chromium'
+    --step 'pnpm e2e:layout'
+  )
+else
+  echo "ci: no UI path changed; the layout quick tier is skipped"
+fi
 
 # `paws run` leaves `.git` out of the upload. Several checks read
 # `git ls-files`, so the first step indexes what was sent: the tree filtered
@@ -52,4 +80,5 @@ exec paws run \
   --step 'node scripts/verify.mjs' \
   --step 'make lint' \
   --step 'pnpm -F @thunderforge/web run typecheck' \
-  --step 'pnpm -F @thunderforge/web run test'
+  --step 'pnpm -F @thunderforge/web run test' \
+  "${layout_steps[@]}"

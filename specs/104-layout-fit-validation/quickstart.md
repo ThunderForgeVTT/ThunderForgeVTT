@@ -51,3 +51,10 @@ pnpm -F @thunderforge/ui test:layout -- --component=data-table
    identical findings (SC-004).
 10. **Fast.** Quick tier under 3 minutes (SC-001a); full grid under 10
     minutes on one machine (SC-001); component suite under 2 minutes (SC-008).
+
+    Measured 2026-12-10 (4 shards × 4 workers, apps prebuilt): the full grid
+    is 1608 tests, 1584 screens, in **7m52s** (shards 7.0–7.8 min each).
+    Playwright's own `--shard` took 14 min, because it hands each shard a
+    contiguous run and every stress world page landed in one; screens are
+    now dealt round-robin (`LAYOUT_SHARD=i/n`). Unsharded at 8 workers:
+    14m37s.

@@ -12,18 +12,20 @@ import type { Finding, ScreenLabel } from "@thunderforge/layout-fit";
  */
 export const SCREENS_DIR = path.join(
   repoRoot(),
-  "apps/web/test-results/layout/screens",
+  // Outside every shard's output directory, which Playwright empties when
+  // the shard starts (`scripts/layout-full.mjs` runs several at once).
+  "apps/web/test-results/layout-screens",
 );
 
 /** The demo worlds `global-setup.ts` writes for world pages (`demo.ts`). */
 export const WORLDS_DIR = path.join(
   repoRoot(),
-  "apps/web/test-results/layout/worlds",
+  "apps/web/test-results/layout-worlds",
 );
 
 export function recordScreen(screen: ScreenLabel, findings: Finding[]): void {
   mkdirSync(SCREENS_DIR, { recursive: true });
-  const shard = process.env.LAYOUT_SHARD ?? "0";
+  const shard = (process.env.LAYOUT_SHARD ?? "0").replace("/", "of");
   const file = path.join(
     SCREENS_DIR,
     `${shard}-${test.info().parallelIndex}.jsonl`,
