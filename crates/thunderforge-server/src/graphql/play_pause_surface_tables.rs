@@ -67,6 +67,11 @@ pub const GATED: &[(&str, &str)] = &[
         "updateSceneAmbientLight",
         r#"mutation { updateSceneAmbientLight(sceneId: "{scene}", ambientLight: "dim") { __typename } }"#,
     ),
+    // Spec 099 US5: the table's clock, beside its light.
+    (
+        "setSceneTimeOfDay",
+        r#"mutation { setSceneTimeOfDay(sceneId: "{scene}", hour: 20) { __typename } }"#,
+    ),
     (
         "deleteScene",
         r#"mutation { deleteScene(sceneId: "{scene}") }"#,
