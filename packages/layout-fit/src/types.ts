@@ -83,6 +83,12 @@ export interface MeasuredElement {
    * whatever shares its first or last line; the lines themselves do not.
    */
   lines?: Box[];
+  /**
+   * How far it scrolls sideways when that is only because it scrolls down:
+   * `overflow-y` other than `visible` turns an authored `overflow-x:
+   * visible` into `auto`. Absent when it does not, or means to.
+   */
+  strayScrollX?: number;
   /** A link inside running text, exempt from target size (WCAG 2.5.8). */
   inlineLink: boolean;
   /** Excluded from overlap and past-edge by the caller (the board canvas). */

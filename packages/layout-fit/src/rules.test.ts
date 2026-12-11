@@ -59,6 +59,25 @@ test("sideways scroll: a page wider than the viewport fails, one pixel does not"
   assert.match(finding.detail, /1252px wide in a 390px viewport/);
 });
 
+test("sideways scroll: a box that scrolls sideways only because it scrolls down fails, named", () => {
+  // A rail with `overflow-y: auto` scrolls sideways too (CSS turns its
+  // `overflow-x: visible` into `auto`), so a label too long for it hides
+  // behind a sideways scroll nobody asked for (spec 104 SC-003).
+  const m = measurement([
+    el(0, box(32, 200, 224, 500), { strayScrollX: 24 }),
+    el(1, box(0, 0, 390, 40), { strayScrollX: 1 }),
+    el(2, box(0, 300, 390, 200)),
+    el(3, box(0, 600, 390, 200), { strayScrollX: 300, ignored: true }),
+  ]);
+  const found = sidewaysScroll(m);
+  assert.deepEqual(
+    found.map((f) => f.el),
+    [0],
+  );
+  assert.equal(found[0].rule, "sideways-scroll");
+  assert.match(found[0].detail, /scrolls sideways by 24px/);
+});
+
 test("past edge: the outermost offender is reported, its children are not", () => {
   const m = measurement([
     el(0, box(0, 0, 2000, 10)),

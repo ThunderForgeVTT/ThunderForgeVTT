@@ -34,17 +34,32 @@ function isAncestor(
   return false;
 }
 
-/** FR-006: the document never scrolls sideways. */
+/**
+ * FR-006: the document never scrolls sideways, and neither does a box that
+ * only scrolls sideways because it scrolls down (a rail whose label is too
+ * long for it). A box meant to scroll sideways, a wide table in
+ * `overflow-x: auto`, is not one of them.
+ */
 export function sidewaysScroll(m: Measurement): RawFinding[] {
+  const found: RawFinding[] = [];
   const excess = m.scrollWidth - m.viewport.width;
-  if (excess <= TOLERANCE) return [];
-  return [
-    {
+  if (excess > TOLERANCE) {
+    found.push({
       rule: "sideways-scroll",
       el: -1,
       detail: `the page is ${m.scrollWidth}px wide in a ${m.viewport.width}px viewport (${excess}px sideways scroll)`,
-    },
-  ];
+    });
+  }
+  for (const el of m.elements) {
+    const stray = el.strayScrollX ?? 0;
+    if (el.ignored || stray <= TOLERANCE) continue;
+    found.push({
+      rule: "sideways-scroll",
+      el: el.i,
+      detail: `scrolls sideways by ${stray}px, only because it scrolls down: its content is wider than it`,
+    });
+  }
+  return found;
 }
 
 /**

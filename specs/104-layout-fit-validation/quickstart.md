@@ -67,3 +67,41 @@ pnpm -F @thunderforge/ui test:layout -- --component=data-table
     and the component suite at `LAYOUT_SHARDS=2 LAYOUT_WORKERS=2` took
     27m46s, peaking near 5 GB; 4 shards × 3 workers peaked near 9 GB. Under
     10 minutes needs the box to itself.
+
+## Proven (2026-12-11)
+
+Each scenario planted, run and reverted; the diff was empty afterwards.
+
+- **2** (T050). Full tier on `/admin` (and `/world/:id` for the labels):
+  - `grid-cols-[auto]` for the stream's `minmax(0,1fr)` tracks: 18 of 42
+    fail, `past-edge` and `sideways-scroll` at 320, 390 and 768 px.
+  - `bg-emerald-600` for the success badge: 24 of 42 fail on contrast.
+  - Rail labels without `lg:whitespace-normal`: at first **not caught**
+    (42 and 78 passed). The rail scrolls down (`lg:overflow-y-auto`), so CSS
+    makes it scroll sideways too, and its content was exempt as being inside
+    a scroll container. `sideways-scroll` now also names a box that scrolls
+    sideways only because it scrolls down (probed by setting its
+    `overflow-y` back to `visible`: an authored `overflow-x: auto` stays
+    `auto`, an incidental one returns to `visible`). With it, `/world/:id`
+    at 1440 px fails in both themes: `[data-testid="world-sidebar-nav"] @
+    32,193 224×516 scrolls sideways by 24px, only because it scrolls down`.
+    Clean code: quick tier 59/59, components 171/171.
+- **5** (T051). An override naming `World.nam`: `pnpm layout:fixtures`
+  fails, `World.nam: the schema has no type World`; reverted, 5/5.
+- **6** (T044). A recorded problem passes as known: the full grid is green
+  with 18 entries. Fixed but still recorded fails as stale: the primitive
+  fixes left three entries matching nothing on 1584 screens, and the run
+  failed naming each (`c40c223e` removed them). A record without a reason
+  fails: `no reason: /admin | clipped-text | #telemetry`.
+- **7** (T040). Button given `min-w-[400px]`: the component suite fails
+  `past-edge · button.tsx#Button · 320px · light · ordinary` (the page 416px
+  in a 320px viewport), and the components built on Button with it; no app
+  is built.
+- **8** (T051). In a clone whose `origin/main` is HEAD, with `paws` stubbed
+  to print its steps: a `crates/`-only change gives "no UI path changed;
+  the layout quick tier is skipped" and no browser step; an `apps/web/`
+  change adds the browser install, the demo maps and `pnpm e2e:layout`.
+  It blocks: `make ci` exited 2 on a layout failure on 2026-12-10.
+- **US5's independent test** (T029). Sections' `scroll-mt` set to `1rem`:
+  `/admin` fails 5 of 11, each naming the section and how much of its
+  heading lands under the pinned chrome.

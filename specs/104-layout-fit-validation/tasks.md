@@ -93,7 +93,7 @@ description: "Tasks for spec 104: layout fit validation"
 
 - [x] T027 [US5] `mountStream` in `packages/layout-fit/src/index.ts` per contracts/layout-fit.md: click each `[data-section-link]`, wait for no `[aria-busy="true"]` inside `[data-section-id]`, after each landing run the `under-pinned-chrome` rule; also check at the top and at each section address's arrival
 - [x] T028 [US5] Theme dimension in `pages.spec.ts` through `colorScheme` with no stored theme (`apps/web/src/hooks/useTheme.tsx` reads `prefers-color-scheme`); confirm dark is applied (`html.dark`) before measuring
-- [ ] T029 [US5] Prove the independent test above, revert
+- [x] T029 [US5] Prove the independent test above, revert
 
 ---
 
@@ -112,7 +112,7 @@ description: "Tasks for spec 104: layout fit validation"
 - [x] T037 [P] [US8] Fixtures `packages/ui/src/<component>/<component>.fixtures.tsx` (`ordinary`, `stress`, `empty`, optional `container` width) for every export: one task per batch of ~8 components, split across agents
 - [x] T038 [US8] `packages/ui/playwright.config.ts` and `packages/ui/layout.spec.ts`: every fixture × width × theme × input through `expectFits` (no known-problems record, FR-016a); a test that fails naming any export without a fixture file (FR-019b); script `test:layout`, filter `LAYOUT_COMPONENT`
 - [x] T039 [US8] Run the component suite; fix every finding in `packages/ui` (the admin badges' emerald contrast among them, `packages/ui/src/status-badge` and `badge.tsx`); green
-- [ ] T040 [US8] Prove quickstart scenario 7 (a primitive given a fixed width > 320 fails naming it), revert
+- [x] T040 [US8] Prove quickstart scenario 7 (a primitive given a fixed width > 320 fails naming it), revert
 
 ---
 
@@ -124,7 +124,7 @@ description: "Tasks for spec 104: layout fit validation"
 - [x] T041 [US6] `packages/layout-fit/src/known.ts` `judgeKnown` per contracts/layout-fit.md and data-model "Known problem" (exact selector match; optional narrowing fields; stale only if a run covered the entry's screens; `reason` required), with node tests in `known.test.ts`
 - [x] T042 [US6] `apps/web/e2e-layout/known-problems.json` and its loading in `pages.spec.ts`; a teardown step reporting stale entries across the shard's screens (full tier merges shard results in `scripts/layout-full.mjs` before judging staleness)
 - [x] T043 [US6] Run the full tier; record every remaining page-level finding with a reason; green
-- [ ] T044 [US6] Prove quickstart scenario 6, revert
+- [x] T044 [US6] Prove quickstart scenario 6, revert
 
 ---
 
@@ -143,7 +143,7 @@ description: "Tasks for spec 104: layout fit validation"
 - [x] T047 `scripts/layout-full.mjs`: run page and component suites with `--shard=i/n` in parallel (`n` = cores/2, overridable `LAYOUT_SHARDS`), merge findings, judge known problems once, exit non-zero on any failure; time it against SC-001
 - [x] T048 `scripts/ci.sh`: on the host, decide UI-touched from `git diff --name-only origin/main...HEAD` plus the working tree against `apps/web/**`, `apps/demo/**`, `packages/ui/**`, `packages/layout-fit/**`; pass `LAYOUT=1` into `paws run`, which installs Chromium with deps and runs `pnpm layout:fixtures && pnpm e2e:layout` after the existing checks; comment the header with why
 - [x] T049 [P] `scripts/verify.mjs` gains `pnpm layout:fixtures` and the routes coverage node test (no browser)
-- [ ] T050 Prove quickstart scenario 2 (SC-003): reintroduce the `auto` grid track, `whitespace-nowrap` rail labels, and the emerald badge contrast, one at a time; each fails; revert
+- [x] T050 Prove quickstart scenario 2 (SC-003): reintroduce the `auto` grid track, `whitespace-nowrap` rail labels, and the emerald badge contrast, one at a time; each fails; revert
 - [ ] T051 Prove scenarios 5, 8 and 9 (drifting fixture fails `layout:fixtures`; `make ci` with a `crates/`-only change runs no browser and with an `apps/web/` change runs the quick tier; ten quick-tier runs give identical findings)
 - [ ] T052 Measure and record SC-001, SC-001a, SC-008 times in `specs/104-layout-fit-validation/quickstart.md`
 - [x] T053 `CONTRIBUTING.md` section on the layout slice (tiers, filters, known problems, adding a route or component fixture)

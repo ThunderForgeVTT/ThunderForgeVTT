@@ -157,8 +157,28 @@ export function measureInPage(args: MeasureArgs): Measurement {
       textInfo = { clips, overflows, full };
     }
 
+    // Scrolling sideways only because it scrolls down: with `overflow-y`
+    // back to `visible`, an authored `overflow-x: visible` computes as
+    // `visible` again, and an authored `auto` or `scroll` stays.
+    let strayScrollX: number | undefined;
+    const elRoot = el === document.body || el === document.documentElement;
+    if (
+      !elRoot &&
+      el instanceof HTMLElement &&
+      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      el.scrollWidth > el.clientWidth + 1
+    ) {
+      const saved = el.style.overflowY;
+      el.style.overflowY = "visible";
+      const authored = getComputedStyle(el).overflowX;
+      el.style.overflowY = saved;
+      if (authored === "visible")
+        strayScrollX = el.scrollWidth - el.clientWidth;
+    }
+
     kept.push(el);
     elements.push({
+      ...(strayScrollX !== undefined ? { strayScrollX } : {}),
       i: index,
       parent: ctx.parent,
       tag: el.tagName.toLowerCase(),
