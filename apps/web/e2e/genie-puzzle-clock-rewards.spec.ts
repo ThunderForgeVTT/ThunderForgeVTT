@@ -51,7 +51,9 @@ async function createPuzzleClockViaUi(
   await expect(async () => {
     await page.locator("#new-clock-label").fill(label);
     await page.locator("#new-clock-segments").fill(String(segmentsMax));
+    // The clocks card's own form: the world page has other "Create"s.
     await page
+      .getByTestId("session-clocks")
       .getByRole("button", { name: "Create" })
       .click({ timeout: 5_000 });
   }).toPass({ timeout: 20_000 });

@@ -671,7 +671,9 @@ test.describe("the instance-wide policy", () => {
       // Scoped to the section rather than the page: the admin shell has
       // other switches (the OAuth provider forms), and a bare role lookup would
       // be a strict-mode violation the day one of them shares a screen.
-      const enforcementSwitch = page.locator("#security").getByRole("switch");
+      const enforcementSwitch = page
+        .locator("#section-security")
+        .getByRole("switch");
       // Asserted rather than toggled blindly: the switch is a toggle, so a
       // run that inherited an already-enforcing instance would turn it *off*
       // here and then "prove" enforcement against a policy that is not on.

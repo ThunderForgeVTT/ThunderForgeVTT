@@ -184,8 +184,10 @@ test.describe("an operator and somebody else's second factor", () => {
       // whole page rather than one element, because the failure this guards
       // against is a credential appearing *somewhere* it was not designed to.
       const shown = await operator.locator("body").innerText();
+      // A code is three groups standing alone (XXXX-XXXX-XXXX); the bounds
+      // keep an id on the page, such as a play pause's UUID, from matching.
       expect(shown, "a reset must not show a recovery code").not.toMatch(
-        /[A-Z0-9]{4}-[A-Z0-9]{4}/,
+        /(?<![\w-])[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}(?![\w-])/,
       );
       expect(shown, "a reset must not show a shared secret").not.toMatch(
         /otpauth:\/\//,

@@ -70,9 +70,12 @@ test.describe("Spec 088 US7: the mail settings form", () => {
     await expect(admin.getByTestId("mail-form-unsaved")).toHaveText(
       "No unsaved changes",
     );
-    // No row has a Save of its own any more.
+    // No mail row has a Save of its own any more. Other settings sections,
+    // on the same page since /admin became one, still do.
     await expect(
-      admin.locator('[data-testid^="instance-setting-save-"]'),
+      admin
+        .getByTestId("mail-panel")
+        .locator('[data-testid^="instance-setting-save-"]'),
     ).toHaveCount(0);
 
     const host = `smtp-${Date.now()}.e2e.example.org`;

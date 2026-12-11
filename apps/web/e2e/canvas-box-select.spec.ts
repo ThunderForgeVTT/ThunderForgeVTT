@@ -234,16 +234,22 @@ test("the GM hides a plain wall: the table does not see it, and it still blocks"
       await dragBoard(player, onBoard, { x: 200, y: onBoard.y });
       // Long enough for a move that was going to be sent to have landed.
       await player.waitForTimeout(1_500);
+      // The wall stands at x = 0. A carried token stops at a wall and is
+      // dropped there (e52004fb, "walls hold a dragged hero"), so a move may
+      // be sent; what must hold is that it ends on its own side, on the
+      // server and on the board.
+      const after = await serverToken(gm, sceneId, tokenId);
+      expect(before.x, "the token starts left of the wall").toBeLessThan(0);
       expect(
-        await serverToken(gm, sceneId, tokenId),
-        "the drag across the hidden wall is not sent",
-      ).toEqual(before);
+        after.x,
+        "the drag does not take the token across the hidden wall",
+      ).toBeLessThan(0);
       await expect
         .poll(async () => (await boardToken(player, tokenId))?.x, {
           timeout: 10_000,
-          message: "the token ends where it began",
+          message: "the board shows the token on its own side of the wall",
         })
-        .toBeCloseTo(onBoard.x, 0);
+        .toBeLessThan(0);
     });
 
     await test.step("made a door, it stays hidden", async () => {

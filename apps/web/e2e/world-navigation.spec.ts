@@ -318,10 +318,24 @@ test.describe("Spec 101: smooth world navigation", () => {
     );
     expect(res.errors).toBeUndefined();
 
-    await goBySidebar(page, "Overview", new RegExp(`/world/${worldId}$`));
-    await expect(
-      page.getByRole("heading", { name: "This world could not be opened." }),
-    ).toBeVisible();
+    // The one-page world can notice on its own (a section refetching), and
+    // then the sidebar is already gone. Either way the world must not be
+    // shown from memory: if the sidebar is still up, going by it must fail.
+    const gone = page.getByRole("heading", {
+      name: "This world could not be opened.",
+    });
+    const overview = page
+      .getByTestId("world-sidebar-nav")
+      .getByRole("link", { name: "Overview", exact: true });
+    // Retried as a whole: the page can notice between the check and the
+    // click, and then the link the click is waiting on is gone.
+    await expect(async () => {
+      if (await gone.isVisible()) return;
+      await overview.click({ timeout: 2_000 });
+      await expect(gone).toBeVisible({ timeout: 2_000 });
+    }).toPass({ timeout: 30_000 });
+    await expect(page).toHaveURL(new RegExp(`/world/${worldId}`));
+    await expect(gone).toBeVisible();
   });
 
   test("a paused world says so on each page's first frame (US4)", async ({

@@ -37,10 +37,15 @@ test("player sees only non-hidden scenes, can preview one, and it disappears aga
   await gmPage.goto(`/world/${worldId}/scenes`);
   await gmPage.getByTestId("new-scene-name-input").fill(visibleName);
   await gmPage.getByTestId("add-scene-button").click();
-  await expect(gmPage.getByRole("link", { name: visibleName })).toBeVisible({
+  await expect(
+    gmPage.getByTestId("scenes-table").getByRole("link", { name: visibleName }),
+  ).toBeVisible({
     timeout: 10_000,
   });
-  await gmPage.getByRole("link", { name: visibleName }).click();
+  await gmPage
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: visibleName })
+    .click();
   await gmPage.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 10_000,
   });
@@ -65,22 +70,31 @@ test("player sees only non-hidden scenes, can preview one, and it disappears aga
   await gmPage.goto(`/world/${worldId}/scenes`);
   await gmPage.getByTestId("new-scene-name-input").fill(hiddenName);
   await gmPage.getByTestId("add-scene-button").click();
-  await expect(gmPage.getByRole("link", { name: hiddenName })).toBeVisible({
+  await expect(
+    gmPage.getByTestId("scenes-table").getByRole("link", { name: hiddenName }),
+  ).toBeVisible({
     timeout: 10_000,
   });
 
   // Player: only the visible scene appears.
   await playerPage.goto(`/world/${worldId}/scenes`);
-  await expect(playerPage.getByRole("link", { name: visibleName })).toBeVisible(
-    { timeout: 10_000 },
-  );
-  await expect(playerPage.getByRole("link", { name: hiddenName })).toHaveCount(
-    0,
-  );
+  await expect(
+    playerPage
+      .getByTestId("scenes-table")
+      .getByRole("link", { name: visibleName }),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(
+    playerPage
+      .getByTestId("scenes-table")
+      .getByRole("link", { name: hiddenName }),
+  ).toHaveCount(0);
 
   // Player opens the visible scene's detail gateway — read-only summary,
   // no GM controls (hidden toggle, Launch, import).
-  await playerPage.getByRole("link", { name: visibleName }).click();
+  await playerPage
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: visibleName })
+    .click();
   await playerPage.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 10_000,
   });
@@ -93,7 +107,10 @@ test("player sees only non-hidden scenes, can preview one, and it disappears aga
 
   // GM re-hides the visible scene.
   await gmPage.goto(`/world/${worldId}/scenes`);
-  await gmPage.getByRole("link", { name: visibleName }).click();
+  await gmPage
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: visibleName })
+    .click();
   await gmPage.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 10_000,
   });
@@ -104,7 +121,9 @@ test("player sees only non-hidden scenes, can preview one, and it disappears aga
 
   // Player's refreshed table no longer shows it.
   await playerPage.goto(`/world/${worldId}/scenes`);
-  await expect(playerPage.getByRole("link", { name: visibleName })).toHaveCount(
-    0,
-  );
+  await expect(
+    playerPage
+      .getByTestId("scenes-table")
+      .getByRole("link", { name: visibleName }),
+  ).toHaveCount(0);
 });

@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./fixtures/test";
-import { canvasBox, dragToken, serverTokenPosition } from "./fixtures/offline";
+import { clickBoard } from "./fixtures/boardPointer";
+import { dragToken, serverTokenPosition } from "./fixtures/offline";
 import {
   addCombatant,
   advanceTurn,
@@ -248,18 +249,29 @@ test("a Large ogre fills four squares, and reach is measured from them", async (
     });
 
     await test.step("a press on the ogre's far square picks it up, and a drag snaps it to a vertex", async () => {
-      const box = await canvasBox(table.gm);
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
       // Nothing selected, then a press three quarters of a square up and
       // right of the ogre's centre: inside its upper-right square, and outside
       // where a one-square token there would be.
-      await table.gm.keyboard.press("Escape");
+      // Escape only deselects when something is selected; on Select with
+      // nothing selected it opens the Settings section instead.
+      const selected = await table.gm.evaluate(
+        () => window.__worldProbe?.state().selectedTokenId ?? null,
+      );
+      if (selected) await table.gm.keyboard.press("Escape");
+      await expect
+        .poll(() =>
+          table.gm.evaluate(
+            () => window.__worldProbe?.state().selectedTokenId ?? null,
+          ),
+        )
+        .toBeNull();
       const far = {
         x: block(0, 0).x + 0.75 * GRID,
         y: block(0, 0).y + 0.75 * GRID,
       };
-      await table.gm.mouse.click(cx + far.x, cy - far.y);
+      // Held across a frame (`clickBoard`): a move, press and release in
+      // one Bevy frame is a press the engine has no cursor for yet.
+      await clickBoard(table.gm, far);
       await expect
         .poll(
           () =>

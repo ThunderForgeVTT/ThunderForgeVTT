@@ -90,7 +90,9 @@ test("a connected player observes nothing when the GM preloads another scene", a
   await gmPage.goto(`/world/${worldId}/scenes`);
   await gmPage.getByTestId("new-scene-name-input").fill(otherScene);
   await gmPage.getByTestId("add-scene-button").click();
-  await expect(gmPage.getByRole("link", { name: otherScene })).toBeVisible({
+  await expect(
+    gmPage.getByTestId("scenes-table").getByRole("link", { name: otherScene }),
+  ).toBeVisible({
     timeout: 15_000,
   });
 
@@ -138,7 +140,10 @@ test("a connected player observes nothing when the GM preloads another scene", a
 
   // The act under test.
   await gmPage.goto(`/world/${worldId}/scenes`);
-  await gmPage.getByRole("link", { name: otherScene }).click();
+  await gmPage
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: otherScene })
+    .click();
   await gmPage.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 15_000,
   });

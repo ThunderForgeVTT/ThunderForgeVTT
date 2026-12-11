@@ -106,7 +106,10 @@ async function launchScene(
   sceneName: string,
 ): Promise<string> {
   await page.goto(`/world/${worldId}/scenes`);
-  await page.getByRole("link", { name: sceneName }).click();
+  await page
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: sceneName })
+    .click();
   await page.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 15_000,
   });

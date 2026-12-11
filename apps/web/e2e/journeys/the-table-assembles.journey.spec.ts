@@ -83,13 +83,18 @@ async function buildTheWorld(
     await gm.waitForURL(`**/world/${worldId}/scenes`, { timeout: 15_000 });
     await gm.getByTestId("new-scene-name-input").fill(sceneName);
     await gm.getByTestId("add-scene-button").click();
-    await expect(gm.getByRole("link", { name: sceneName })).toBeVisible({
+    await expect(
+      gm.getByTestId("scenes-table").getByRole("link", { name: sceneName }),
+    ).toBeVisible({
       timeout: 15_000,
     });
   });
 
   await test.step("and imports a map into it", async () => {
-    await gm.getByRole("link", { name: sceneName }).click();
+    await gm
+      .getByTestId("scenes-table")
+      .getByRole("link", { name: sceneName })
+      .click();
     await gm.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
       timeout: 15_000,
     });
@@ -150,7 +155,10 @@ async function launchWithTheParty(
   sceneName: string,
 ): Promise<void> {
   await gm.goto(`/world/${worldId}/scenes`);
-  await gm.getByRole("link", { name: sceneName }).click();
+  await gm
+    .getByTestId("scenes-table")
+    .getByRole("link", { name: sceneName })
+    .click();
   await gm.waitForURL(new RegExp(`/world/${worldId}/scenes/[^/]+$`), {
     timeout: 15_000,
   });
