@@ -52,6 +52,10 @@ if [ "$ui_touched" = 1 ]; then
   echo "ci: the change touches the UI; the layout quick tier runs"
   layout_steps=(
     --step 'pnpm -F @thunderforge/web exec playwright install --with-deps chromium'
+    # The world pages run on the demo, and the demo will not start without
+    # its map catalog, which is generated and gitignored. Dev profile, as
+    # `make base-maps` builds it: the image codecs are optimised in dev.
+    --step 'cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps apps/demo/public/maps'
     --step 'pnpm e2e:layout'
   )
 else
