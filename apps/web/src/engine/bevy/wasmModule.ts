@@ -98,8 +98,30 @@ export type BevyWasmModule = {
 
 let loadPromise: Promise<BevyWasmModule> | null = null;
 
+/**
+ * Whoever is waiting on the load and wants its progress. The load is shared,
+ * and the first caller is often not the one with a progress bar (the world
+ * cache or peer transfer can ask for the module before the board mounts), so
+ * the download must not depend on who asked first: it always goes through
+ * the downloader (spec 080's parts, spec 086's `downloaded` stage), and
+ * progress goes to every listener attached at the time, a late one starting
+ * from the latest report.
+ */
+const progressListeners = new Set<EngineLoadListener>();
+let lastProgress: EngineLoadProgress | null = null;
+
+function reportProgress(progress: EngineLoadProgress): void {
+  lastProgress = progress;
+  for (const listener of progressListeners) listener(progress);
+}
+
 export async function getWasmModule(onProgress?: EngineLoadListener) {
+  if (onProgress) {
+    progressListeners.add(onProgress);
+    if (loadPromise && lastProgress) onProgress(lastProgress);
+  }
   if (!loadPromise) {
+    lastProgress = null;
     loadPromise = (async () => {
       const wasm =
         (await import("@thunderforge/engine/engine")) as BevyWasmModule;
@@ -113,14 +135,14 @@ export async function getWasmModule(onProgress?: EngineLoadListener) {
       const url = await resolveWasmUrl();
       installPageDownloader();
 
-      if (onProgress && url) {
-        const response = await fetchWasmWithProgress(url, onProgress);
+      if (url) {
+        const response = await fetchWasmWithProgress(url, reportProgress);
         await wasm.default({ module_or_path: response });
       } else {
-        // No listener, or the URL could not be resolved at build time: fall
-        // back to letting wasm-bindgen fetch it. Silent but correct, which is
-        // the right trade — a missing progress bar must never be a failed
-        // load (FR-004's spirit applied to the loader itself).
+        // The URL could not be resolved at build time: fall back to letting
+        // wasm-bindgen fetch it. Silent but correct, which is the right
+        // trade — a missing progress bar must never be a failed load
+        // (FR-004's spirit applied to the loader itself).
         await wasm.default();
       }
       setDiceTimingsSource(
@@ -141,7 +163,11 @@ export async function getWasmModule(onProgress?: EngineLoadListener) {
     });
   }
 
-  return loadPromise;
+  try {
+    return await loadPromise;
+  } finally {
+    if (onProgress) progressListeners.delete(onProgress);
+  }
 }
 
 // Spec 028 (US6, FR-030/FR-031). Spec 008 exposed these same two stages but
