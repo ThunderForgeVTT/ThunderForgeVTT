@@ -144,7 +144,7 @@ description: "Tasks for spec 104: layout fit validation"
 - [x] T048 `scripts/ci.sh`: on the host, decide UI-touched from `git diff --name-only origin/main...HEAD` plus the working tree against `apps/web/**`, `apps/demo/**`, `packages/ui/**`, `packages/layout-fit/**`; pass `LAYOUT=1` into `paws run`, which installs Chromium with deps and runs `pnpm layout:fixtures && pnpm e2e:layout` after the existing checks; comment the header with why
 - [x] T049 [P] `scripts/verify.mjs` gains `pnpm layout:fixtures` and the routes coverage node test (no browser)
 - [x] T050 Prove quickstart scenario 2 (SC-003): reintroduce the `auto` grid track, `whitespace-nowrap` rail labels, and the emerald badge contrast, one at a time; each fails; revert
-- [ ] T051 Prove scenarios 5, 8 and 9 (drifting fixture fails `layout:fixtures`; `make ci` with a `crates/`-only change runs no browser and with an `apps/web/` change runs the quick tier; ten quick-tier runs give identical findings)
+- [x] T051 Prove scenarios 5, 8 and 9 (drifting fixture fails `layout:fixtures`; `make ci` with a `crates/`-only change runs no browser and with an `apps/web/` change runs the quick tier; ten quick-tier runs give identical findings)
 - [ ] T052 Measure and record SC-001, SC-001a, SC-008 times in `specs/104-layout-fit-validation/quickstart.md`
 - [x] T053 `CONTRIBUTING.md` section on the layout slice (tiers, filters, known problems, adding a route or component fixture)
 - [ ] T054 Full e2e suite once on the combined branch (cross-cutting: shared UI primitives moved), per plan's Constitution Check VI; `make ci` green

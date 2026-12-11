@@ -105,3 +105,6 @@ Each scenario planted, run and reverted; the diff was empty afterwards.
 - **US5's independent test** (T029). Sections' `scroll-mt` set to `1rem`:
   `/admin` fails 5 of 11, each naming the section and how much of its
   heading lands under the pinned chrome.
+- **9** (T051). Ten consecutive quick-tier runs on unchanged code (3
+  workers, the box shared): each 59/59 passed with identical findings (the
+  findings and summary lines, timings stripped, hash the same ten times).
