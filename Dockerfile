@@ -268,8 +268,10 @@ RUN pnpm -F @thunderforge/landing run build \
 
 FROM nginx:stable-alpine AS landing
 # github-auth.sh signs the GitHub App's JWT with openssl. With no App and an
-# empty token the star chart shows contributors only.
-RUN apk add --no-cache openssl
+# empty token the star chart shows contributors only. `apk upgrade` takes the
+# alpine fixes released after the base image was cut (brotli, libxml2, expat).
+RUN apk upgrade --no-cache \
+  && apk add --no-cache openssl
 ENV GITHUB_TOKEN=""
 COPY --chmod=755 apps/landing/github-auth.sh /docker-entrypoint.d/40-github-auth.sh
 # Spec 086: browser telemetry to the project's endpoint, on by default.
@@ -303,10 +305,11 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
   && install -D target/release/thunderforge-telemetry-gateway /out/thunderforge-telemetry-gateway \
   && strip /out/thunderforge-telemetry-gateway
 
-FROM debian:bookworm-slim AS telemetry-gateway
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
-  && rm -rf /var/lib/apt/lists/*
+# Distroless Debian 13, not the bookworm the toolchain links on: the binary
+# needs only glibc, libgcc and CA certificates (glibc 2.41 runs what 2.36
+# linked), bookworm's zlib1g CVE-2023-45853 has no fix, and a full trixie-slim
+# carries unfixed HIGHs in packages the gateway never runs. `nonroot` is 65532.
+FROM gcr.io/distroless/cc-debian13:nonroot AS telemetry-gateway
 COPY --from=gateway-build /out/thunderforge-telemetry-gateway /usr/local/bin/
 USER 65532:65532
 EXPOSE 4318
