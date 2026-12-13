@@ -705,7 +705,6 @@
       "paths": [
         "apps/web/src/api/{lore,loreSync}.ts",
         "apps/web/src/pages/world/actor/ActorLorePanel.tsx",
-        "apps/web/src/pages/world/compendium/LoreCompendiumTab.tsx",
         "apps/web/src/pages/world/lore/**",
         "apps/web/src/pages/world/settings/LoreRepositoryCard.tsx",
         "apps/web/src/types/lore.ts",
@@ -1181,7 +1180,13 @@
         { "spec": "world-appearance.spec.ts", "seam": "the frame wraps the interface pack's look" },
         { "spec": "world-compendium.spec.ts", "seam": "the compendium's areas became destinations" }
       ],
-      "paths": ["apps/web/src/pages/world/WorldSectionsPage.tsx"],
+      "paths": [
+        "apps/web/src/pages/world/WorldSectionsPage.tsx",
+        "apps/web/src/layouts/world-frame/**",
+        "packages/ui/src/section-nav/**",
+        "crates/thunderforge-server/migrations/2026-12-12-10000*/**",
+        "crates/thunderforge-server/src/auth/{viewer,viewer_tests,lore_visibility,lore_visibility_tests,reveals}.rs"
+      ],
       "standalone": "pnpm -F @thunderforge/ui test:layout"
     },
     {
@@ -1232,7 +1237,7 @@
         "apps/web/src/engine/world/sync/{reconcile,heartbeat,discrepancies,appearance,playPanels}.ts",
         "apps/web/src/hooks/useTheme.tsx",
         "apps/web/src/hooks/{useWorldMemberCounts,useWorldMembers,useWorldRole,theme-context,useResetOnChange}.ts",
-        "apps/web/src/layouts/world-layout/{WorldLayout,WorldSectionShell,WorldSidebarNav}.tsx",
+        "apps/web/src/layouts/world-layout/WorldLayout.tsx",
         "apps/web/src/lib/utils.ts",
         "apps/web/src/pages/world/components/**",
         "apps/web/src/pages/world/settings/{WorldAppearanceSettingsCard,AuthoringToolGrantsCard}.tsx",

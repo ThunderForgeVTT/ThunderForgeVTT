@@ -91,6 +91,18 @@ pub mod actor_imagery;
 /// axis beside the permission ladder, as `gm_only` is for abilities.
 pub mod npc_visibility;
 
+/// Spec 105 (R6): who a read is answered for, including a Game Master
+/// seeing the world as one of its members (`viewer_for`, `ViewAsGuard`).
+pub mod viewer;
+
+/// Spec 105 (R4): whether a member may see a lore entry, which may now be
+/// hidden and shown to the party or to chosen characters.
+pub mod lore_visibility;
+
+/// Spec 105 (US4): what the Game Master has shown players, to the party or to
+/// chosen characters; read by `npc_visibility` and `lore_visibility`.
+pub mod reveals;
+
 /// Spec 012: lore entry ownership/permission enforcement
 /// (`require_lore_permission`, `effective_lore_permission`) — generalizes
 /// `actor_permissions` to `world_lore_entries`.

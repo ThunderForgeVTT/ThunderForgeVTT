@@ -559,7 +559,7 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
               {ability.linkedFromLore.map((entry) => (
                 <li key={entry.id}>
                   <Link
-                    to={`/world/${worldId}/lore/${entry.slug}/view`}
+                    to={`/world/${worldId}/lore/${entry.id}/view`}
                     className="text-primary hover:underline"
                   >
                     {entry.title}

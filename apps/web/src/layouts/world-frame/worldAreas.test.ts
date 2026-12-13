@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import { areaForPath, worldAreas } from "./worldAreas";
+
+const W = "w1";
+const ids = (input: Partial<Parameters<typeof worldAreas>[0]>) =>
+  worldAreas({
+    worldId: W,
+    isGm: false,
+    managesContent: false,
+    abilitiesLabel: "Spells",
+    ...input,
+  }).map((area) => area.id);
+
+describe("worldAreas", () => {
+  it("gives a Game Master every area, with the admin ones grouped", () => {
+    const areas = worldAreas({
+      worldId: W,
+      isGm: true,
+      managesContent: true,
+      abilitiesLabel: "Spells",
+    });
+    expect(areas.map((a) => a.id)).toEqual([
+      "overview",
+      "scenes",
+      "players",
+      "npcs",
+      "lore",
+      "items",
+      "books",
+      "abilities",
+      "brought",
+      "settings",
+    ]);
+    expect(areas.filter((a) => a.group === "admin").map((a) => a.id)).toEqual([
+      "brought",
+      "settings",
+    ]);
+  });
+
+  it("never offers a player the settings unless they asked for them", () => {
+    expect(ids({})).not.toContain("settings");
+    expect(ids({})).not.toContain("brought");
+    expect(ids({ playerAskedForSettings: true })).toContain("settings");
+  });
+
+  it("names abilities in the system's word", () => {
+    const abilities = worldAreas({
+      worldId: W,
+      isGm: false,
+      managesContent: false,
+      abilitiesLabel: "Powers",
+    }).find((a) => a.id === "abilities");
+    expect(abilities?.label).toBe("Powers");
+  });
+
+  it("keeps every area at the address it had", () => {
+    const hrefs = Object.fromEntries(
+      worldAreas({
+        worldId: W,
+        isGm: true,
+        managesContent: true,
+        abilitiesLabel: "Spells",
+      }).map((a) => [a.id, a.href]),
+    );
+    expect(hrefs.overview).toBe("/world/w1");
+    expect(hrefs.lore).toBe("/world/w1/compendium?tab=lore");
+    expect(hrefs.settings).toBe("/world/w1/settings/system");
+  });
+});
+
+describe("areaForPath", () => {
+  it.each([
+    ["/world/w1/lore/abc/view", "lore"],
+    ["/world/w1/lore/abc/edit", "lore"],
+    ["/world/w1/item/i/view", "items"],
+    ["/world/w1/ability/a/view", "abilities"],
+    ["/world/w1/scenes/s1", "scenes"],
+    ["/world/w1/compendium/npc/new", "npcs"],
+    ["/world/w1/compendium/item/i/edit", "items"],
+    ["/world/w1/actor-select", "players"],
+  ])("marks %s as %s", (path, area) => {
+    expect(areaForPath(W, path)).toBe(area);
+  });
+
+  it.each([
+    "/world/w1",
+    "/world/w1/scenes",
+    "/world/w1/actor/x/view",
+    "/world/w2/lore/abc/view",
+    "/worlds",
+  ])("leaves %s to the page or the stream", (path) => {
+    expect(areaForPath(W, path)).toBeNull();
+  });
+});

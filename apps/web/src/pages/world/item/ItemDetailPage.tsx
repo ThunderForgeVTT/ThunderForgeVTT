@@ -482,7 +482,7 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
               {item.linkedFromLore.map((source) => (
                 <li key={source.id}>
                   <Link
-                    to={`/world/${worldId}/lore/${source.slug}/view`}
+                    to={`/world/${worldId}/lore/${source.id}/view`}
                     className="text-sm text-primary hover:underline"
                   >
                     {source.title}

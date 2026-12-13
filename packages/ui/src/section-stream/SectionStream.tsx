@@ -1,16 +1,18 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Button } from "../button/Button";
+import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
 import { FantasyIcon, type FantasyIconName } from "../fantasy-icon/FantasyIcon";
 import { LazyBoundary } from "../lazy-boundary/LazyBoundary";
 import { Loader } from "../loader/Loader";
+import { SectionNav } from "../section-nav/SectionNav";
 import { cn } from "../utils";
 import {
   activeSectionIndex,
@@ -42,16 +44,49 @@ export interface StreamNavGroup {
   testId?: string;
 }
 
-export interface SectionStreamProps {
-  sections: readonly StreamSection[];
-  /** The page's own heading and anything that stands above every section. */
-  header: ReactNode;
+/** What a page that draws its own navigation can ask of the stream. */
+export interface SectionStreamHandle {
+  /** Scroll to a section, loading it first, and move focus to its heading. */
+  jumpTo: (id: string) => void;
+}
+
+interface StreamNavProps {
   navLabel: string;
   navTestId: string;
   toggleTestId: string;
   /** `localStorage` key remembering a collapsed rail. */
   collapseStorageKey: string;
   groups?: readonly StreamNavGroup[];
+  externalNav?: false;
+}
+
+/**
+ * Spec 105: a page whose navigation lives around it (a world's frame) draws
+ * none of its own. It hears which section is in view, and jumps through the
+ * handle.
+ */
+interface ExternalNavProps {
+  externalNav: true;
+  onActiveChange?: (id: string) => void;
+  handleRef?: Ref<SectionStreamHandle>;
+}
+
+export type SectionStreamProps = {
+  sections: readonly StreamSection[];
+  /** The page's own heading and anything that stands above every section. */
+  header?: ReactNode;
+  /**
+   * Spec 105 (FR-004): a `sessionStorage` prefix under which the stream
+   * remembers where the reader was in each history entry, so coming Back to
+   * the page returns to that place rather than to the top of the section.
+   */
+  rememberScroll?: string;
+} & (StreamNavProps | ExternalNavProps);
+
+/** Where the reader was: a section, and how far into it the window's top was. */
+interface StreamPlace {
+  id: string;
+  offset: number;
 }
 
 /** How far ahead of the screen a section starts loading. */
@@ -59,14 +94,6 @@ const LOAD_AHEAD = "150% 0px 150% 0px";
 
 /** The reading line sits this far below the section's scroll margin. */
 const READING_LINE_SLACK = 96;
-
-function readStoredCollapsed(key: string): boolean {
-  try {
-    return window.localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
 
 const sectionDomId = (id: string) => `section-${id}`;
 const headingDomId = (id: string) => `section-${id}-heading`;
@@ -105,20 +132,14 @@ const headingDomId = (id: string) => `section-${id}-heading`;
  * The rail becomes a strip that sticks under the app header and scrolls
  * sideways, keeping the current entry in view.
  */
-export function SectionStream({
-  sections,
-  header,
-  navLabel,
-  navTestId,
-  toggleTestId,
-  collapseStorageKey,
-  groups = [{ key: "main" }],
-}: SectionStreamProps) {
+export function SectionStream(props: SectionStreamProps) {
+  const { sections, header, rememberScroll } = props;
+  const external = props.externalNav === true ? props : null;
+  const own = props.externalNav === true ? null : props;
+  const onActiveChange = external?.onActiveChange;
   const location = useLocation();
+  const navigationType = useNavigationType();
   const navigate = useNavigate();
-  const [collapsed, setCollapsed] = useState(() =>
-    readStoredCollapsed(collapseStorageKey),
-  );
   const [mounted, setMounted] = useState<ReadonlySet<string>>(new Set());
   const [activeId, setActiveId] = useState<string>(
     () =>
@@ -131,23 +152,17 @@ export function SectionStream({
   // What a jump landed on, held in place while what is around it loads, until
   // the reader scrolls for themselves.
   const pinnedRef = useRef<(() => HTMLElement | null) | null>(null);
+  // How far into the pinned element the window's top is held: 0 for a jump,
+  // the remembered distance on the way Back.
+  const pinOffsetRef = useRef(0);
   const streamRef = useRef<HTMLDivElement>(null);
   const firstJumpRef = useRef(true);
-  const stripRef = useRef<HTMLDivElement>(null);
   const sectionsRef = useRef(sections);
   // Kept current before the effects below read it; declared first so it
   // runs first.
   useLayoutEffect(() => {
     sectionsRef.current = sections;
   }, [sections]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(collapseStorageKey, collapsed ? "1" : "0");
-    } catch {
-      // Blocked storage only means the rail forgets between visits.
-    }
-  }, [collapsed, collapseStorageKey]);
 
   const mount = useCallback((id: string) => {
     setMounted((current) => {
@@ -158,9 +173,15 @@ export function SectionStream({
     });
   }, []);
 
+  const onActiveChangeRef = useRef(onActiveChange);
+  useLayoutEffect(() => {
+    onActiveChangeRef.current = onActiveChange;
+  }, [onActiveChange]);
+
   const markActive = useCallback((id: string) => {
     activeRef.current = id;
     setActiveId(id);
+    onActiveChangeRef.current?.(id);
   }, []);
 
   /**
@@ -169,11 +190,12 @@ export function SectionStream({
    * the section if the URL names one.
    */
   const jumpTo = useCallback(
-    (id: string, behavior: ScrollBehavior, hash?: string) => {
+    (id: string, behavior: ScrollBehavior, hash?: string, offset = 0) => {
       mount(id);
       markActive(id);
       jumpingRef.current = true;
       pinnedRef.current = null;
+      pinOffsetRef.current = offset;
       const element = document.getElementById(sectionDomId(id));
       if (!element) {
         jumpingRef.current = false;
@@ -185,9 +207,9 @@ export function SectionStream({
         window.clearTimeout(fallback);
         jumpingRef.current = false;
         pinnedRef.current = () => element;
-        realign(element);
+        realign(element, offset);
         if (hash) {
-          pinAnchorWhenItAppears(hash.slice(1), pinnedRef);
+          pinAnchorWhenItAppears(hash.slice(1), pinnedRef, pinOffsetRef);
         }
       };
       // `scrollend` does not fire when nothing had to move, so a quiet
@@ -209,6 +231,20 @@ export function SectionStream({
     [mount, markActive],
   );
 
+  const jumpAndFocus = useCallback(
+    (id: string) => {
+      jumpTo(id, "smooth");
+      // Reading on from the nav starts in the section: focus moves to its
+      // heading, so the next Tab is the section's first control.
+      document.getElementById(headingDomId(id))?.focus({ preventScroll: true });
+    },
+    [jumpTo],
+  );
+
+  useImperativeHandle(external?.handleRef, () => ({ jumpTo: jumpAndFocus }), [
+    jumpAndFocus,
+  ]);
+
   // Arriving, Back and Forward, and links from elsewhere into the stream.
   // The stream's own rewrites name the section already active, so they fall
   // through here without moving anything.
@@ -223,7 +259,16 @@ export function SectionStream({
     firstJumpRef.current = false;
     if (first) {
       mount(target.id);
-      if (target.id !== sectionsRef.current[0]?.id || location.hash) {
+      const place =
+        navigationType === "POP" && rememberScroll
+          ? readPlace(rememberScroll, location.key)
+          : null;
+      if (
+        place &&
+        sectionsRef.current.some((section) => section.id === place.id)
+      ) {
+        jumpTo(place.id, "instant", undefined, place.offset);
+      } else if (target.id !== sectionsRef.current[0]?.id || location.hash) {
         jumpTo(target.id, "instant", location.hash || undefined);
       } else {
         // Landing on the first section starts at the top, page heading and
@@ -237,7 +282,42 @@ export function SectionStream({
     if (target.id !== activeRef.current) {
       jumpTo(target.id, "smooth", location.hash || undefined);
     }
+    // The rest of the location is read only on arrival, above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname, location.search, location.hash, jumpTo, mount]);
+
+  // Remember where the reader is, for this history entry, once the page is at
+  // rest. The stream's own rewrites replace the entry, so the key is read
+  // when the scroll ends, not when the page opened.
+  const locationKeyRef = useRef(location.key);
+  useLayoutEffect(() => {
+    locationKeyRef.current = location.key;
+  }, [location.key]);
+  useEffect(() => {
+    if (!rememberScroll) return;
+    let timer = 0;
+    const save = () => {
+      timer = 0;
+      if (jumpingRef.current) return;
+      const id = activeRef.current;
+      const element = document.getElementById(sectionDomId(id));
+      if (!element) return;
+      const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
+      writePlace(rememberScroll, locationKeyRef.current, {
+        id,
+        offset: margin - element.getBoundingClientRect().top,
+      });
+    };
+    const onScroll = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(save, 150);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.clearTimeout(timer);
+    };
+  }, [rememberScroll]);
 
   // Hold a jump's target in place while sections load around it. Scroll
   // anchoring would do this if it always chose the right anchor; it does
@@ -248,7 +328,9 @@ export function SectionStream({
     if (!stream || typeof ResizeObserver === "undefined") return;
     const hold = () => {
       const element = pinnedRef.current?.();
-      if (element && !jumpingRef.current) realign(element);
+      if (element && !jumpingRef.current) {
+        realign(element, pinOffsetRef.current);
+      }
     };
     const observer = new ResizeObserver(hold);
     observer.observe(stream);
@@ -353,71 +435,6 @@ export function SectionStream({
     };
   }, [navigate, markActive]);
 
-  // On a phone, keep the current entry visible in the strip. Scrolls the
-  // strip alone: `scrollIntoView` would scroll the page as well.
-  useEffect(() => {
-    const strip = stripRef.current;
-    if (!strip || strip.scrollWidth <= strip.clientWidth) return;
-    const entry = strip.querySelector<HTMLElement>(
-      `[data-section-link="${activeId}"]`,
-    );
-    if (!entry) return;
-    const left = entry.offsetLeft - (strip.clientWidth - entry.offsetWidth) / 2;
-    strip.scrollTo({ left, behavior: "smooth" });
-  }, [activeId]);
-
-  const renderLink = (section: StreamSection) => {
-    const active = section.id === activeId;
-    return (
-      <Link
-        key={section.id}
-        to={section.href}
-        data-testid={section.navTestId}
-        data-section-link={section.id}
-        title={collapsed ? section.label : undefined}
-        aria-current={active ? "page" : undefined}
-        onClick={(event) => {
-          if (
-            event.metaKey ||
-            event.ctrlKey ||
-            event.shiftKey ||
-            event.button !== 0
-          ) {
-            return;
-          }
-          jumpTo(section.id, "smooth");
-          // Reading on from the nav starts in the section: focus moves to
-          // its heading, so the next Tab is the section's first control.
-          document
-            .getElementById(headingDomId(section.id))
-            ?.focus({ preventScroll: true });
-        }}
-        className={cn(
-          "flex shrink-0 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors lg:shrink",
-          collapsed && "lg:justify-center lg:px-2",
-          active
-            ? "bg-primary/10 text-primary"
-            : "text-muted-foreground hover:bg-secondary hover:text-foreground",
-        )}
-      >
-        <FantasyIcon name={section.icon} size={18} />
-        {/* Collapsing hides labels in the rail only; the phone strip keeps
-            them, where an icon alone would be the whole navigation. */}
-        <span
-          className={cn(
-            "whitespace-nowrap lg:whitespace-normal",
-            collapsed && "lg:hidden",
-          )}
-        >
-          {section.label}
-        </span>
-      </Link>
-    );
-  };
-
-  const groupKey = (section: StreamSection) =>
-    section.group ?? groups[0]?.key ?? "main";
-
   return (
     // `minmax(0, 1fr)` columns throughout rather than the implicit `auto`:
     // an auto track is as wide as its widest child's content, so one wide
@@ -425,71 +442,18 @@ export function SectionStream({
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6">
       {header}
       <div className="flex flex-col items-stretch gap-6 lg:flex-row lg:items-start">
-        <nav
-          aria-label={navLabel}
-          data-testid={navTestId}
-          className={cn(
-            // Phone: a strip pinned under the app header, edge to edge.
-            "sticky top-[var(--app-header-h,5rem)] z-20 -mx-4 border-b border-border bg-background/95 px-4 py-2 backdrop-blur-sm sm:-mx-6 sm:px-6",
-            // Desktop: a rail pinned beside the sections.
-            "lg:top-[calc(var(--app-header-h,5rem)+1.5rem)] lg:mx-0 lg:grid lg:max-h-[calc(100dvh-var(--app-header-h,5rem)-3rem)] lg:shrink-0 lg:gap-4 lg:overflow-y-auto lg:rounded-xl lg:border lg:bg-card lg:p-3 lg:backdrop-blur-none lg:transition-[width]",
-            collapsed ? "lg:w-[3.75rem]" : "lg:w-56",
-          )}
-        >
-          {/* Collapsing makes room beside the sections, which only exists
-              from `lg` up. */}
-          <div
-            className={cn(
-              "hidden items-center lg:flex",
-              collapsed ? "justify-center" : "justify-end",
-            )}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              icon="arrow-left"
-              iconPosition={collapsed ? "start" : "end"}
-              className={collapsed ? "[&_svg]:rotate-180" : undefined}
-              data-testid={toggleTestId}
-              onClick={() => setCollapsed((current) => !current)}
-              aria-label={
-                collapsed ? "Expand navigation" : "Collapse navigation"
-              }
-            >
-              {collapsed ? "" : "Collapse"}
-            </Button>
-          </div>
-          <div
-            ref={stripRef}
-            className="flex gap-1 overflow-x-auto [scrollbar-width:none] lg:grid lg:gap-4 lg:overflow-visible"
-          >
-            {groups.map((group, index) => {
-              const entries = sections.filter(
-                (section) => groupKey(section) === group.key,
-              );
-              if (entries.length === 0) return null;
-              return (
-                <div
-                  key={group.key}
-                  data-testid={group.testId}
-                  className={cn(
-                    "flex gap-1 lg:grid",
-                    index > 0 &&
-                      "ml-1 border-l border-border pl-2 lg:ml-0 lg:border-t lg:border-l-0 lg:pt-3 lg:pl-0",
-                  )}
-                >
-                  {group.label && !collapsed ? (
-                    <p className="hidden px-3 pb-1 text-xs font-semibold text-muted-foreground lg:block">
-                      {group.label}
-                    </p>
-                  ) : null}
-                  {entries.map(renderLink)}
-                </div>
-              );
-            })}
-          </div>
-        </nav>
+        {own ? (
+          <SectionNav
+            items={sections}
+            groups={own.groups}
+            activeId={activeId}
+            onSelect={(id) => jumpAndFocus(id)}
+            navLabel={own.navLabel}
+            navTestId={own.navTestId}
+            toggleTestId={own.toggleTestId}
+            collapseStorageKey={own.collapseStorageKey}
+          />
+        ) : null}
 
         <div
           ref={streamRef}
@@ -581,12 +545,44 @@ function SectionPlaceholder({ label }: { label: string }) {
   );
 }
 
-/** Put an element back at the top, if something has moved it. */
-function realign(element: HTMLElement) {
+/**
+ * Put an element back where it was held, if something has moved it: its top
+ * at its scroll margin, or `offset` pixels above that.
+ */
+function realign(element: HTMLElement, offset = 0) {
   const top = element.getBoundingClientRect().top;
   const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-  if (Math.abs(top - margin) > 4) {
-    element.scrollIntoView({ block: "start", behavior: "instant" });
+  const drift = top - (margin - offset);
+  if (Math.abs(drift) > 4) {
+    window.scrollBy({ top: drift, behavior: "instant" });
+  }
+}
+
+function placeKey(prefix: string, locationKey: string) {
+  return `${prefix}:${locationKey}`;
+}
+
+function readPlace(prefix: string, locationKey: string): StreamPlace | null {
+  try {
+    const raw = window.sessionStorage.getItem(placeKey(prefix, locationKey));
+    if (!raw) return null;
+    const place = JSON.parse(raw) as Partial<StreamPlace>;
+    return typeof place.id === "string" && typeof place.offset === "number"
+      ? { id: place.id, offset: place.offset }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePlace(prefix: string, locationKey: string, place: StreamPlace) {
+  try {
+    window.sessionStorage.setItem(
+      placeKey(prefix, locationKey),
+      JSON.stringify(place),
+    );
+  } catch {
+    // Blocked storage only means Back opens at the section's top.
   }
 }
 
@@ -598,6 +594,7 @@ function realign(element: HTMLElement) {
 function pinAnchorWhenItAppears(
   id: string,
   pinned: { current: (() => HTMLElement | null) | null },
+  pinOffset: { current: number },
 ) {
   const held = pinned.current;
   const deadline = Date.now() + 4000;
@@ -606,6 +603,7 @@ function pinAnchorWhenItAppears(
     const element = document.getElementById(id);
     if (element) {
       pinned.current = () => element;
+      pinOffset.current = 0;
       realign(element);
       return;
     }

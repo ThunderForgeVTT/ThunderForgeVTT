@@ -147,6 +147,8 @@ export const ROUTES: RouteEntry[] = [
   world("/world/:id/actor/:actorId/view", `${W}/actor/${HERO}/view`, true),
   world("/world/:id/actor/:actorId/edit", `${W}/actor/${HERO}/edit`),
   world("/world/:id/actor/:actorId/import", `${W}/actor/${HERO}/import`),
+  // Spec 105 US2: the lore's own page, for the Game Master and a player.
+  world("/world/:id/lore", `${W}/lore`, true),
   world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
   world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
   world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),

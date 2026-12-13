@@ -50,6 +50,7 @@ impl From<User> for GraphQLUser {
 // ============================================================================
 
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct GraphQLWorld {
     pub id: uuid::Uuid,
     pub name: String,
@@ -66,7 +67,16 @@ pub struct GraphQLWorld {
     pub updated_by: uuid::Uuid,
     pub created_at: NaiveDateTime,
     pub updated_at: NaiveDateTime,
+    /// The Game Master's own notes, served only to whoever runs the world:
+    /// see the `session_notes` resolver below (spec 105, FR-018).
+    #[graphql(skip)]
     pub session_notes: Option<String>,
+    /// Spec 105 (FR-018): what the Game Master writes for players about last
+    /// time. Every member reads it.
+    pub players_recap: Option<String>,
+    pub players_recap_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Spec 105 (FR-035): whether a shared link unfurls as the world's card.
+    pub link_previews: bool,
     /// Spec 017 (FR-007): gates the Actor Selection screen's "create your
     /// own character" option. GM-controlled, defaults to false.
     pub allow_player_created_actors: bool,
@@ -107,6 +117,9 @@ impl From<World> for GraphQLWorld {
             created_at: world.created_at,
             updated_at: world.updated_at,
             session_notes: world.session_notes,
+            players_recap: world.players_recap,
+            players_recap_updated_at: world.players_recap_updated_at,
+            link_previews: world.link_previews,
             allow_player_created_actors: world.allow_player_created_actors,
             genie_resource_carryover_enabled: world.genie_resource_carryover_enabled,
             default_scene_grid_type: world.default_scene_grid_type,
@@ -114,6 +127,32 @@ impl From<World> for GraphQLWorld {
             auto_apply_npc_damage: world.auto_apply_npc_damage,
             allow_player_actor_art: world.allow_player_actor_art,
         }
+    }
+}
+
+#[async_graphql::ComplexObject]
+impl GraphQLWorld {
+    /// The Game Master's own session notes (spec 105, FR-018): `null` for
+    /// anyone who does not run the world, and for a Game Master seeing it as
+    /// a player. Players read `playersRecap`.
+    async fn session_notes(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        let state = crate::graphql::app_state(ctx)?;
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.id).await?;
+        let runs = crate::auth::world_membership::is_dm_of_world(
+            state,
+            viewer.user_id,
+            viewer.is_admin,
+            self.id,
+        )
+        .await?;
+        Ok(if runs {
+            self.session_notes.clone()
+        } else {
+            None
+        })
     }
 }
 

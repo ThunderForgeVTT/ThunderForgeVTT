@@ -173,6 +173,9 @@ impl From<CoreWorld> for DbWorld {
             // Spec 044 FR-030a: on, as the migration backfilled every old world.
             allow_player_actor_art: true,
             rolls_cleared_at: None,
+            players_recap: None,
+            players_recap_updated_at: None,
+            link_previews: false,
         }
     }
 }

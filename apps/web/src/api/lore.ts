@@ -5,6 +5,7 @@ import {
 } from "@/api/graphqlClient";
 import type {
   LoreEntryRecord,
+  LoreSearchHitRecord,
   LoreImageAssetRecord,
   LoreLinkTargetRecord,
   LorePermissionRecord,
@@ -27,6 +28,7 @@ const LORE_ENTRY_FIELDS = `
   createdAt
   updatedAt
   parentId
+  hidden
   tags
   linkedFrom {
     id
@@ -78,7 +80,54 @@ type CreateLoreEntryInput = {
   worldId: string;
   title: string;
   content?: string;
+  /** Spec 105 (R4): a draft only the Game Master sees. */
+  hidden?: boolean;
 };
+
+/**
+ * Spec 105 (FR-008): the lore whose title or body contains `query`, as this
+ * reader may see it, recently changed first, at most 50.
+ */
+export function searchLore(
+  worldId: string,
+  query: string,
+): Promise<LoreSearchHitRecord[]> {
+  return postGraphQL<{ searchLore: LoreSearchHitRecord[] }>(
+    `
+      query SearchLore($worldId: UUID!, $query: String!) {
+        searchLore(worldId: $worldId, query: $query) {
+          excerpt
+          entry {
+            id
+            title
+            tags
+            hidden
+            updatedAt
+          }
+        }
+      }
+    `,
+    { worldId, query },
+  ).then((data) => data.searchLore);
+}
+
+/** Spec 105 (R4): the Game Master hides an entry, or shows it again. */
+export function setLoreEntryHidden(
+  loreEntryId: string,
+  hidden: boolean,
+): Promise<{ id: string; hidden: boolean }> {
+  return postGraphQL<{ setLoreEntryHidden: { id: string; hidden: boolean } }>(
+    `
+      mutation SetLoreEntryHidden($loreEntryId: UUID!, $hidden: Boolean!) {
+        setLoreEntryHidden(loreEntryId: $loreEntryId, hidden: $hidden) {
+          id
+          hidden
+        }
+      }
+    `,
+    { loreEntryId, hidden },
+  ).then((data) => data.setLoreEntryHidden);
+}
 
 /** DM-only (FR-002). */
 export function createLoreEntry(

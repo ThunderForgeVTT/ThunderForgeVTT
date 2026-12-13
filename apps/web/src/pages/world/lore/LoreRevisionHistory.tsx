@@ -135,7 +135,7 @@ export default function LoreRevisionHistory() {
           size="sm"
           icon="arrow-left"
           className="justify-self-start"
-          onClick={() => navigate(`/world/${worldId}/lore/${entry.slug}/view`)}
+          onClick={() => navigate(`/world/${worldId}/lore/${entry.id}/view`)}
         >
           Back to entry
         </Button>

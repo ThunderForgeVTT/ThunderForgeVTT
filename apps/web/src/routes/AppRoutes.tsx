@@ -24,6 +24,8 @@ const SetupCallbackPage = lazy(pageLoaders.setupCallback);
 const WelcomePage = lazy(pageLoaders.welcome);
 const WorldListPage = lazy(pageLoaders.worldList);
 const CreateWorldPage = lazy(pageLoaders.createWorld);
+const WorldFrame = lazy(pageLoaders.worldFrame);
+const LoreDestinationPage = lazy(pageLoaders.loreDestination);
 const WorldSectionsPage = lazy(pageLoaders.worldSections);
 const WorldPage = lazy(pageLoaders.worldWorkspace);
 const WorldStagingRoutePage = lazy(pageLoaders.worldStaging);
@@ -517,202 +519,225 @@ export default function AppRoutes({
           }
         />
         {/*
-          One page for a world's sections (`WorldSectionsPage`): each child
-          is an address the page scrolls to, so moving between them keeps
-          the page mounted. Detail pages below stay pages of their own.
+          Spec 105 US1: one frame around every page of a world (`WorldFrame`).
+          Its home is one page of sections (`WorldSectionsPage`): each child
+          of the pathless route is an address the page scrolls to, so moving
+          between them keeps the page mounted. Play and join are outside the
+          frame: play is the whole screen.
         */}
         <Route
           path="/world/:id"
           element={
             <RequireAuthenticated>
-              {renderLazyPage(<WorldSectionsPage />, "Loading the world")}
+              {renderLazyPage(<WorldFrame />, "Opening the world")}
             </RequireAuthenticated>
           }
         >
-          <Route index element={null} />
-          <Route path="scenes" element={null} />
-          <Route path="players" element={null} />
-          <Route path="compendium" element={null} />
-          <Route path="settings/system" element={null} />
+          <Route
+            element={renderLazyPage(<WorldSectionsPage />, "Loading the world")}
+          >
+            <Route index element={null} />
+            <Route path="scenes" element={null} />
+            <Route path="players" element={null} />
+            <Route path="compendium" element={null} />
+            <Route path="settings/system" element={null} />
+          </Route>
+          {/* Spec 105 US2: the lore's own page. */}
+          <Route
+            path="lore"
+            element={renderLazyPage(<LoreDestinationPage />, "Loading lore")}
+          />
+          {/*
+            Spec 051 US1: outside the playfield, inside the ordinary layout. A
+            table sent here has left play; the header is how it goes elsewhere.
+          */}
+          <Route
+            path="paused"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<PlayPausedPage />, "Loading play status")}
+              </RequireAuthenticated>
+            }
+          />
+          {/* Spec 100 US2: staging is the overview now; the old address redirects. */}
+          <Route
+            path="staging"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<WorldStagingRoutePage />, "Loading the world")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="actor-select"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <ActorSelectionPage />,
+                  "Loading Actor Selection",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="collections"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <WorldCollectionsPage />,
+                  "Loading collections",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="compendium/npc/new"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<NpcEditorPage mode="create" />, "Loading NPC")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="compendium/npc/:actorId/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<NpcEditorPage mode="edit" />, "Loading NPC")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="compendium/item/new"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <ItemEditorPage mode="create" />,
+                  "Loading item",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="compendium/item/:itemId/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<ItemEditorPage mode="edit" />, "Loading item")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="scenes/:sceneId"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<SceneDetailRoutePage />, "Loading scene")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="actor/:actorId/view"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <ActorDetailPage mode="view" />,
+                  "Loading actor",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="actor/:actorId/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <ActorDetailPage mode="edit" />,
+                  "Loading actor",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="actor/:actorId/import"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<SheetImportPage />, "Loading actor")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="lore/:slug/view"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <LoreEntryDetailPage mode="view" />,
+                  "Loading lore entry",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="lore/:slug/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <LoreEntryDetailPage mode="edit" />,
+                  "Loading lore entry",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="lore/:slug/history"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <LoreRevisionHistory />,
+                  "Loading revision history",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="ability/:abilityId/view"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <AbilityDetailPage mode="view" />,
+                  "Loading ability",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="ability/:abilityId/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(
+                  <AbilityDetailPage mode="edit" />,
+                  "Loading ability",
+                )}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="item/:itemId/view"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<ItemDetailPage mode="view" />, "Loading item")}
+              </RequireAuthenticated>
+            }
+          />
+          <Route
+            path="item/:itemId/edit"
+            element={
+              <RequireAuthenticated>
+                {renderLazyPage(<ItemDetailPage mode="edit" />, "Loading item")}
+              </RequireAuthenticated>
+            }
+          />
         </Route>
-        {/*
-          Spec 051 US1: outside the playfield, inside the ordinary layout. A
-          table sent here has left play; the header is how it goes elsewhere.
-        */}
-        <Route
-          path="/world/:id/paused"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<PlayPausedPage />, "Loading play status")}
-            </RequireAuthenticated>
-          }
-        />
-        {/* Spec 100 US2: staging is the overview now; the old address redirects. */}
-        <Route
-          path="/world/:id/staging"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<WorldStagingRoutePage />, "Loading the world")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/actor-select"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <ActorSelectionPage />,
-                "Loading Actor Selection",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/collections"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<WorldCollectionsPage />, "Loading collections")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/compendium/npc/new"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<NpcEditorPage mode="create" />, "Loading NPC")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/compendium/npc/:actorId/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<NpcEditorPage mode="edit" />, "Loading NPC")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/compendium/item/new"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ItemEditorPage mode="create" />, "Loading item")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/compendium/item/:itemId/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ItemEditorPage mode="edit" />, "Loading item")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/scenes/:sceneId"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<SceneDetailRoutePage />, "Loading scene")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/actor/:actorId/view"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ActorDetailPage mode="view" />, "Loading actor")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/actor/:actorId/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ActorDetailPage mode="edit" />, "Loading actor")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/actor/:actorId/import"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<SheetImportPage />, "Loading actor")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/lore/:slug/view"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <LoreEntryDetailPage mode="view" />,
-                "Loading lore entry",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/lore/:slug/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <LoreEntryDetailPage mode="edit" />,
-                "Loading lore entry",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/lore/:slug/history"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <LoreRevisionHistory />,
-                "Loading revision history",
-              )}
-            </RequireAuthenticated>
-          }
-        />
         <Route
           path="/shared/actor/:code"
           element={renderLazyPage(<SharedActorPage />, "Loading shared actor")}
-        />
-        <Route
-          path="/world/:id/ability/:abilityId/view"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <AbilityDetailPage mode="view" />,
-                "Loading ability",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/ability/:abilityId/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(
-                <AbilityDetailPage mode="edit" />,
-                "Loading ability",
-              )}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/item/:itemId/view"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ItemDetailPage mode="view" />, "Loading item")}
-            </RequireAuthenticated>
-          }
-        />
-        <Route
-          path="/world/:id/item/:itemId/edit"
-          element={
-            <RequireAuthenticated>
-              {renderLazyPage(<ItemDetailPage mode="edit" />, "Loading item")}
-            </RequireAuthenticated>
-          }
         />
         <Route
           path="/shared/ability/:code"

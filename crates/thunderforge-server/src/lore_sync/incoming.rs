@@ -924,13 +924,17 @@ fn reindex_links(
         diesel::insert_into(world_lore_links::table)
             .values(NewLoreLink {
                 id: Uuid::now_v7(),
-                source_lore_entry_id: lore_entry_id,
+                source_lore_entry_id: Some(lore_entry_id),
+                source_actor_id: None,
+                source_item_id: None,
+                source_scene_id: None,
                 raw_title: link.raw_title.clone(),
                 target_kind: link.target_kind.to_string(),
                 target_lore_entry_id: link.target_lore_entry_id,
                 target_actor_id: link.target_actor_id,
                 target_item_id: link.target_item_id,
                 target_ability_id: link.target_ability_id,
+                target_scene_id: None,
             })
             .execute(conn)?;
     }

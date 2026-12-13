@@ -1450,6 +1450,21 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_images (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        #[max_length = 16]
+        role -> Varchar,
+        uploaded_by -> Uuid,
+        content_type -> Text,
+        byte_size -> Int8,
+        width -> Int4,
+        height -> Int4,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     world_invites (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -1579,6 +1594,7 @@ diesel::table! {
         created_at -> Timestamp,
         updated_at -> Timestamp,
         parent_id -> Nullable<Uuid>,
+        hidden -> Bool,
     }
 }
 
@@ -1597,7 +1613,7 @@ diesel::table! {
 diesel::table! {
     world_lore_links (id) {
         id -> Uuid,
-        source_lore_entry_id -> Uuid,
+        source_lore_entry_id -> Nullable<Uuid>,
         raw_title -> Text,
         #[max_length = 16]
         target_kind -> Varchar,
@@ -1606,6 +1622,10 @@ diesel::table! {
         created_at -> Timestamp,
         target_item_id -> Nullable<Uuid>,
         target_ability_id -> Nullable<Uuid>,
+        source_actor_id -> Nullable<Uuid>,
+        source_item_id -> Nullable<Uuid>,
+        source_scene_id -> Nullable<Uuid>,
+        target_scene_id -> Nullable<Uuid>,
     }
 }
 
@@ -1735,6 +1755,20 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_reveals (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        #[max_length = 16]
+        target_kind -> Varchar,
+        target_actor_id -> Nullable<Uuid>,
+        target_lore_entry_id -> Nullable<Uuid>,
+        to_actor_id -> Nullable<Uuid>,
+        created_by -> Uuid,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     world_roll_records (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -1856,6 +1890,9 @@ diesel::table! {
         auto_apply_npc_damage -> Bool,
         allow_player_actor_art -> Bool,
         rolls_cleared_at -> Nullable<Timestamptz>,
+        players_recap -> Nullable<Text>,
+        players_recap_updated_at -> Nullable<Timestamptz>,
+        link_previews -> Bool,
     }
 }
 
@@ -1978,6 +2015,8 @@ diesel::joinable!(world_entry_deltas -> compendiums (compendium_id));
 diesel::joinable!(world_entry_deltas -> users (changed_by));
 diesel::joinable!(world_entry_deltas -> worlds (world_id));
 diesel::joinable!(world_events -> worlds (world_id));
+diesel::joinable!(world_images -> users (uploaded_by));
+diesel::joinable!(world_images -> worlds (world_id));
 diesel::joinable!(world_invites -> users (created_by));
 diesel::joinable!(world_invites -> worlds (world_id));
 diesel::joinable!(world_item_abilities -> world_abilities (ability_id));
@@ -1996,8 +2035,6 @@ diesel::joinable!(world_lore_entries -> worlds (world_id));
 diesel::joinable!(world_lore_image_assets -> users (uploaded_by));
 diesel::joinable!(world_lore_image_assets -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
-diesel::joinable!(world_lore_links -> world_actors (target_actor_id));
-diesel::joinable!(world_lore_links -> world_items (target_item_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
 diesel::joinable!(world_lore_permissions -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_revisions -> users (author_id));
@@ -2012,6 +2049,9 @@ diesel::joinable!(world_offers -> worlds (world_id));
 diesel::joinable!(world_play_pause_triggers -> world_play_pause_requests (request_id));
 diesel::joinable!(world_play_pause_triggers -> world_play_pauses (pause_id));
 diesel::joinable!(world_play_pauses -> world_play_pause_requests (request_id));
+diesel::joinable!(world_reveals -> users (created_by));
+diesel::joinable!(world_reveals -> world_lore_entries (target_lore_entry_id));
+diesel::joinable!(world_reveals -> worlds (world_id));
 diesel::joinable!(world_roll_records -> tokens (speaker_token_id));
 diesel::joinable!(world_roll_records -> world_actors (actor_id));
 diesel::joinable!(world_roll_records -> worlds (world_id));
@@ -2118,6 +2158,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_combats,
     world_entry_deltas,
     world_events,
+    world_images,
     world_invites,
     world_item_abilities,
     world_item_effects,
@@ -2137,6 +2178,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_play_pause_requests,
     world_play_pause_triggers,
     world_play_pauses,
+    world_reveals,
     world_roll_records,
     world_staged_content,
     world_system_setting_changes,

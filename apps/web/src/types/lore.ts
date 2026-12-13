@@ -28,6 +28,15 @@ export type LoreEntryRecord = {
   tags: string[];
   /** FR-006: every lore entry whose body currently links to this one. */
   linkedFrom: LoreLinkSourceRecord[];
+  /** Spec 105 (R4): hidden from players unless shown to them. Only someone
+   * who may see a hidden entry ever receives one. */
+  hidden?: boolean;
+};
+
+/** Spec 105 (FR-008): one search result, with plain text around the match. */
+export type LoreSearchHitRecord = {
+  entry: LoreEntryRecord;
+  excerpt: string;
 };
 
 export type LoreRevisionRecord = {

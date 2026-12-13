@@ -1,0 +1,96 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { getWorldLoreEntries } from "@/api/lore";
+import { COMPENDIUM_OVERVIEW_SLUG } from "@/api/compendiumOverview";
+import { Badge } from "@thunderforge/ui/badge.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { useResetOnChange } from "@/hooks/useResetOnChange";
+import type { LoreEntryRecord } from "@/types/lore";
+
+/** How many entries the home shows before "All lore". */
+export const LORE_PREVIEW_COUNT = 6;
+
+/**
+ * Spec 105 (FR-010): the home's lore section, a preview of the lore's own
+ * page: the entries changed most recently, how many there are, and the way
+ * to all of them. What it lists is what the server shows this reader.
+ */
+export function LorePreview({ worldId }: { worldId: string }) {
+  const [entries, setEntries] = useState<LoreEntryRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useResetOnChange(worldId, () => {
+    setEntries(null);
+    setError(null);
+  });
+
+  useEffect(() => {
+    let active = true;
+    getWorldLoreEntries(worldId)
+      .then((result) => {
+        if (active) setEntries(result);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [worldId]);
+
+  const lore = useMemo(
+    () =>
+      (entries ?? [])
+        .filter((entry) => entry.slug !== COMPENDIUM_OVERVIEW_SLUG)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+    [entries],
+  );
+
+  if (error) {
+    return (
+      <p className="text-sm text-destructive">Failed to load lore: {error}</p>
+    );
+  }
+  if (entries === null) {
+    return <p className="text-sm text-muted-foreground">Loading lore…</p>;
+  }
+
+  return (
+    <div className="grid gap-3" data-testid="lore-preview">
+      {lore.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No lore entries yet.</p>
+      ) : (
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {lore.slice(0, LORE_PREVIEW_COUNT).map((entry) => (
+            <li key={entry.id}>
+              <Link
+                to={`/world/${worldId}/lore/${entry.id}/view`}
+                className="flex min-w-0 items-center gap-2 rounded-lg border border-border p-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+                data-testid={`lore-preview-entry-${entry.id}`}
+              >
+                <span className="min-w-0 font-medium break-words">
+                  {entry.title}
+                </span>
+                {entry.hidden ? (
+                  <Badge variant="outline" className="shrink-0">
+                    Hidden
+                  </Badge>
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button
+        asChild
+        variant="secondary"
+        icon="quill"
+        className="justify-self-start"
+        data-testid="lore-preview-all"
+      >
+        <Link to={`/world/${worldId}/lore`}>
+          {lore.length > 0 ? `All lore (${lore.length})` : "Open the lore"}
+        </Link>
+      </Button>
+    </div>
+  );
+}

@@ -65,8 +65,21 @@ async fn graphql_handler(
             .get(LAST_EVENT_HEADER)
             .and_then(|value| value.to_str().ok()),
     );
+    // Spec 105 (R6): a Game Master may read a world as one of its members.
+    // Whether it is honoured is decided per world, by `viewer_for`.
+    use thunderforge_server::auth::viewer::{VIEW_AS_HEADER, ViewAsRequest};
+    let view_as = ViewAsRequest::from_header(
+        headers
+            .get(VIEW_AS_HEADER)
+            .and_then(|value| value.to_str().ok()),
+    );
     schema
-        .execute(req.into_inner().data(auth_user).data(last_event))
+        .execute(
+            req.into_inner()
+                .data(auth_user)
+                .data(last_event)
+                .data(view_as),
+        )
         .await
         .into()
 }
@@ -624,6 +637,8 @@ async fn run() {
     )
     .data(app_state.clone())
     .extension(thunderforge_server::telemetry::graphql_extension::GraphQLTelemetry::installed())
+    // Spec 105 (R6): a request that sees the world as a player changes nothing.
+    .extension(thunderforge_server::auth::viewer::ViewAsGuard)
     .finish();
 
     thunderforge_server::auth::ensure_admin_bootstrap_code(&app_state)

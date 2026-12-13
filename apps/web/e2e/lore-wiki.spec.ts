@@ -3,6 +3,7 @@ import {
   createItemViaCompendium,
   createNpcViaCompendium,
 } from "./fixtures/content";
+import { graphql } from "./fixtures/helpers";
 
 /**
  * specs/012-lore-wiki: the world-scoped lore wiki — GFM authoring/render,
@@ -83,26 +84,25 @@ async function currentUserId(page: Page): Promise<string> {
   return id;
 }
 
-/** Creates a lore entry from the Compendium's Lore tab and follows "View". */
+/**
+ * Creates a lore entry from the lore's own page (spec 105 US2), which opens
+ * the new entry for editing, and returns its address: the entry's id
+ * (FR-011).
+ */
 async function createLoreEntry(
   page: Page,
   worldId: string,
   title: string,
 ): Promise<string> {
-  await page.goto(`/world/${worldId}/compendium?tab=lore`);
+  await page.goto(`/world/${worldId}/lore`);
   await page.getByTestId("new-lore-entry-title-input").fill(title);
   await page.getByTestId("add-lore-entry-button").click();
-  const row = page
-    .getByTestId("lore-catalog-table")
-    .locator("tr", { hasText: title });
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await row.getByRole("link", { name: "View" }).click();
-  await page.waitForURL(/\/world\/[^/]+\/lore\/[^/]+\/view$/, {
+  await page.waitForURL(/\/world\/[^/]+\/lore\/[^/]+\/edit$/, {
     timeout: 15_000,
   });
-  const match = /\/lore\/([^/]+)\/view$/.exec(new URL(page.url()).pathname);
+  const match = /\/lore\/([^/]+)\/edit$/.exec(new URL(page.url()).pathname);
   if (!match)
-    throw new Error(`Could not extract lore slug from URL: ${page.url()}`);
+    throw new Error(`Could not extract lore id from URL: ${page.url()}`);
   return match[1];
 }
 
@@ -306,11 +306,10 @@ test.describe("US2: correlate lore entries with each other and with actors", () 
     );
 
     // Backlink appears on Entry B's detail page.
-    await page.goto(`/world/${worldId}/compendium?tab=lore`);
+    await page.goto(`/world/${worldId}/lore`);
     await page
-      .getByTestId("lore-catalog-table")
-      .locator("tr", { hasText: entryBTitle })
-      .getByRole("link", { name: "View" })
+      .getByTestId("lore-destination-tree")
+      .getByRole("link", { name: entryBTitle })
       .click();
     await expect(page.getByTestId("lore-linked-from")).toContainText(
       entryATitle,
@@ -411,25 +410,39 @@ test.describe("US3: paste an image into the editor", () => {
   });
 });
 
-test.describe("US4: shareable urlified URL", () => {
-  test("URL uses a readable slug and updates when the title changes", async ({
+// Spec 105 (FR-011, owner decision 2026-09-04) replaces spec 012's readable
+// slugs: an entry's address is its id, which a rename does not change, and a
+// link written with the old title still arrives.
+test.describe("US4: shareable URL", () => {
+  test("the URL is the entry's id, kept through a rename; a title link still arrives", async ({
     page,
   }) => {
     const worldId = await registerAndCreateWorld(
       page,
-      `E2E Lore Slug ${uniqueSuffix()}`,
+      `E2E Lore Address ${uniqueSuffix()}`,
     );
-    const title = `The Sunken Spire ${uniqueSuffix()}`;
-    const slug = await createLoreEntry(page, worldId, title);
-    expect(slug).not.toMatch(/^[0-9a-f-]{36}$/); // not a raw UUID
-    expect(slug).toContain("sunken-spire");
+    const suffix = uniqueSuffix();
+    const title = `The Sunken Spire ${suffix}`;
+    const id = await createLoreEntry(page, worldId, title);
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
 
-    await page.goto(`/world/${worldId}/lore/${slug}/edit`);
     await page
       .locator("#lore-entry-title")
       .fill(`Renamed Spire ${uniqueSuffix()}`);
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page).toHaveURL(/\/lore\/renamed-spire[^/]*\/edit$/, {
+    await expect(page.getByText("Saved.")).toBeVisible({ timeout: 10_000 });
+    await expect(page).toHaveURL(new RegExp(`/lore/${id}/edit$`));
+
+    // The address an old link would carry: the renamed title's slug.
+    const read = await graphql<{ data: { loreEntry: { slug: string } } }>(
+      page,
+      "query ($w: UUID!, $s: String!) { loreEntry(worldId: $w, slug: $s) { slug } }",
+      { w: worldId, s: id },
+    );
+    const slug = read.data.loreEntry.slug;
+    expect(slug).toContain("renamed-spire");
+    await page.goto(`/world/${worldId}/lore/${slug}/view`);
+    await expect(page).toHaveURL(new RegExp(`/lore/${id}/view$`), {
       timeout: 10_000,
     });
   });

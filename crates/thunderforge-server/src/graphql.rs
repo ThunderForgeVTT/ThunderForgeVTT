@@ -164,6 +164,9 @@ pub use mutations_lore_images::LoreImageMutation;
 pub mod mutations_lore_sync;
 pub use mutations_lore_sync::LoreSyncMutation;
 
+// Spec 105 US2: the lore destination's search, and hiding an entry
+pub mod lore_destination;
+
 // Spec 013: item creation/field-editing/deletion and effect CRUD
 pub mod mutations_abilities;
 pub mod mutations_ability_permissions;
@@ -621,3 +624,9 @@ mod world_interface_pack_tests;
 #[cfg(test)]
 #[path = "graphql/two_factor_coverage_tests.rs"]
 mod two_factor_coverage_tests;
+
+/// Spec 105 (FR-018, T014): the Game Master's notes are theirs; players read
+/// the recap.
+#[cfg(test)]
+#[path = "graphql/world_notes_tests.rs"]
+mod world_notes_tests;

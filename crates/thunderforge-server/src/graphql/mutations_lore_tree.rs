@@ -445,6 +445,7 @@ mod tests {
                 world_id,
                 title: title.to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await

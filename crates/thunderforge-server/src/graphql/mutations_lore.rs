@@ -28,6 +28,9 @@ pub struct CreateLoreEntryInput {
     pub world_id: Uuid,
     pub title: String,
     pub content: Option<String>,
+    /// Spec 105 (R4): created hidden, a draft only the Game Master sees.
+    /// Defaults to false.
+    pub hidden: Option<bool>,
 }
 
 #[derive(InputObject, Debug, Clone)]
@@ -97,13 +100,17 @@ fn replace_lore_links(
         diesel::insert_into(world_lore_links::table)
             .values(NewLoreLink {
                 id: Uuid::now_v7(),
-                source_lore_entry_id,
+                source_lore_entry_id: Some(source_lore_entry_id),
+                source_actor_id: None,
+                source_item_id: None,
+                source_scene_id: None,
                 raw_title: link.raw_title.clone(),
                 target_kind: link.target_kind.to_string(),
                 target_lore_entry_id: link.target_lore_entry_id,
                 target_actor_id: link.target_actor_id,
                 target_item_id: link.target_item_id,
                 target_ability_id: link.target_ability_id,
+                target_scene_id: None,
             })
             .execute(conn)?;
     }
@@ -134,6 +141,7 @@ pub async fn create_lore_entry_impl(
 
     let world_id = input.world_id;
     let title = input.title.clone();
+    let hidden = input.hidden.unwrap_or(false);
     let mut conn = state
         .db_pool
         .get()
@@ -153,6 +161,7 @@ pub async fn create_lore_entry_impl(
                     world_lore_entries::title.eq(&title),
                     world_lore_entries::slug.eq(&slug),
                     world_lore_entries::content.eq(&content),
+                    world_lore_entries::hidden.eq(hidden),
                     world_lore_entries::created_by.eq(user_id),
                     world_lore_entries::created_at.eq(now),
                     world_lore_entries::updated_at.eq(now),
@@ -497,6 +506,27 @@ impl LoreMutation {
             .map_err(to_graphql_error)
     }
 
+    /// Spec 105 (R4): hide an entry from players, or show it again. The Game
+    /// Master's alone; to anyone else the entry reads as missing.
+    async fn set_lore_entry_hidden(
+        &self,
+        ctx: &Context<'_>,
+        lore_entry_id: Uuid,
+        hidden: bool,
+    ) -> GraphQLResult<GraphQLLoreEntry> {
+        let state = app_state(ctx)?;
+        let auth_user = authenticated_user(ctx)?;
+        crate::graphql::lore_destination::set_lore_entry_hidden_impl(
+            state,
+            auth_user.user_id,
+            auth_user.is_admin,
+            lore_entry_id,
+            hidden,
+        )
+        .await
+        .map(GraphQLLoreEntry::from)
+    }
+
     async fn update_lore_entry(
         &self,
         ctx: &Context<'_>,
@@ -561,6 +591,7 @@ mod tests {
                 world_id,
                 title: "Ancient Ruins of Veldrath".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await
@@ -593,6 +624,7 @@ mod tests {
                 world_id,
                 title: "Should not exist".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await;
@@ -620,6 +652,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await
@@ -662,6 +695,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: Some("v1".to_string()),
+                hidden: None,
             },
         )
         .await
@@ -729,6 +763,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await
@@ -779,6 +814,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: Some("v1".to_string()),
+                hidden: None,
             },
         )
         .await

@@ -59,6 +59,19 @@ async fn authorize_and_read(
         return (StatusCode::NOT_FOUND, "asset not found").into_response();
     };
 
+    // Spec 105 (R4): an image of a hidden entry is as missing as the entry,
+    // to whoever may not see it.
+    if crate::auth::lore_visibility::require_lore_visible(
+        state,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        lore_entry_id,
+    )
+    .await
+    .is_err()
+    {
+        return (StatusCode::NOT_FOUND, "asset not found").into_response();
+    }
+
     if require_lore_permission(
         state,
         user_id,

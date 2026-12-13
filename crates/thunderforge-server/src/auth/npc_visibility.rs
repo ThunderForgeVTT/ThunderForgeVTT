@@ -96,7 +96,7 @@ fn holding_levels() -> Vec<&'static str> {
 
 /// Every actor in `world_id` that `user_id` holds by a grant, a claim or a
 /// token, whatever the actor is. Three indexed reads, not one per actor.
-fn held_in_world(
+pub(crate) fn held_in_world(
     conn: &mut PgConnection,
     user_id: Uuid,
     world_id: Uuid,
@@ -183,11 +183,22 @@ pub fn retain_visible_sync<T>(
         return Ok(rows);
     }
     let held = held_in_world(conn, user_id, world_id)?;
+    // Spec 105 (US4): what the Game Master has shown the party, or a
+    // character this caller holds.
+    let shown = crate::auth::reveals::revealed_in_world(
+        conn,
+        world_id,
+        crate::auth::reveals::RevealTarget::Actor,
+        &held,
+    )?;
     Ok(rows
         .into_iter()
         .filter(|row| {
             let v = visibility(row);
-            v.seen_by_everyone() || v.owned_by == user_id || held.contains(&v.id)
+            v.seen_by_everyone()
+                || v.owned_by == user_id
+                || held.contains(&v.id)
+                || shown.contains(&v.id)
         })
         .collect())
 }
@@ -247,7 +258,17 @@ pub fn is_actor_visible_sync(
     if runs_the_world(conn, user_id, is_admin, world_id) {
         return Ok(true);
     }
-    holds(conn, user_id, actor_id)
+    if holds(conn, user_id, actor_id)? {
+        return Ok(true);
+    }
+    // Spec 105 (US4): shown to the party, or to a character this caller holds.
+    let held = held_in_world(conn, user_id, world_id)?;
+    crate::auth::reveals::is_revealed(
+        conn,
+        crate::auth::reveals::RevealTarget::Actor,
+        actor_id,
+        &held,
+    )
 }
 
 /// Refuses a by-id read of an actor this caller may not see, in the words a

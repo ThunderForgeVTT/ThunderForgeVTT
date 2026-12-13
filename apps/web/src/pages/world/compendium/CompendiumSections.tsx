@@ -14,7 +14,7 @@ import { ActorPreviewPanel } from "@/pages/world/compendium/ActorPreviewPanel";
 import { BookListTab } from "@/pages/world/compendium/BookListTab";
 import { ItemCompendiumTab } from "@/pages/world/compendium/ItemCompendiumTab";
 import { ItemPreviewPanel } from "@/pages/world/compendium/ItemPreviewPanel";
-import { LoreCompendiumTab } from "@/pages/world/compendium/LoreCompendiumTab";
+import { LorePreview } from "@/pages/world/lore/LorePreview";
 import { NpcCompendiumTab } from "@/pages/world/compendium/NpcCompendiumTab";
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
 import type { WorldAbilityRecord } from "@/types/ability";
@@ -101,8 +101,9 @@ export function NpcsSection({
   );
 }
 
-export function LoreSection({ worldId, isGm }: SectionProps) {
-  return <LoreCompendiumTab worldId={worldId} isGm={isGm} />;
+/** Spec 105 (FR-010): a preview; the lore has its own page now. */
+export function LoreSection({ worldId }: SectionProps) {
+  return <LorePreview worldId={worldId} />;
 }
 
 export function ItemsSection({ worldId, isGm }: SectionProps) {

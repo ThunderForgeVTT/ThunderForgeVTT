@@ -253,7 +253,14 @@ impl GraphQLWorldActor {
         ctx: &Context<'_>,
     ) -> GraphQLResult<Vec<crate::graphql::types::GraphQLLoreEntry>> {
         let state = app_state(ctx)?;
-        crate::graphql::queries::lore::lore_entries_linking_to_actor(state, self.id).await
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.world_id).await?;
+        crate::graphql::queries::lore::lore_entries_linking_to_actor(
+            state,
+            viewer,
+            self.world_id,
+            self.id,
+        )
+        .await
     }
 
     /// Spec 031 (FR-036): every image this actor has, keyed by role.

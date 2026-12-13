@@ -1,0 +1,187 @@
+import type { SectionNavItem } from "@thunderforge/ui/section-nav/SectionNav.tsx";
+
+/**
+ * Spec 105 (FR-001 to FR-005): the places a world's frame offers, in its
+ * navigation, on every page of the world.
+ *
+ * Each is a section of the world's home, at the address it has always had.
+ * On the home a click scrolls there; anywhere else it opens the home at it.
+ * The ids are the home's section ids, so the frame can mark the right one
+ * whichever page is showing.
+ */
+export type WorldAreaId =
+  | "overview"
+  | "scenes"
+  | "players"
+  | "npcs"
+  | "lore"
+  | "items"
+  | "books"
+  | "abilities"
+  | "brought"
+  | "settings";
+
+export interface WorldArea extends SectionNavItem {
+  id: WorldAreaId;
+  /** An area with a page of its own (spec 105 US2): the navigation goes
+   * there, while the home's section keeps `href`. */
+  destination?: string;
+  /** The section's heading, when it should say more than the label. */
+  title?: string;
+  description?: string;
+}
+
+export interface WorldAreasInput {
+  worldId: string;
+  isGm: boolean;
+  managesContent: boolean;
+  /** The system's word for abilities (spec 033 FR-003). */
+  abilitiesLabel: string;
+  /** A player who asked for the settings' address sees that section. */
+  playerAskedForSettings?: boolean;
+}
+
+export const WORLD_NAV_GROUPS = [
+  { key: "main" },
+  { key: "admin", label: "Admin", testId: "world-nav-admin" },
+] as const;
+
+export function worldAreas({
+  worldId,
+  isGm,
+  managesContent,
+  abilitiesLabel,
+  playerAskedForSettings = false,
+}: WorldAreasInput): WorldArea[] {
+  const base = `/world/${worldId}`;
+  const compendium = (tab: string) => `${base}/compendium?tab=${tab}`;
+  const list: (WorldArea | false)[] = [
+    {
+      id: "overview",
+      href: base,
+      label: "Overview",
+      icon: "compass",
+      navTestId: "world-nav-overview",
+      description:
+        "Where the session starts, who is coming, and where the story left off.",
+    },
+    {
+      id: "scenes",
+      href: `${base}/scenes`,
+      label: "Scenes",
+      icon: "map",
+      navTestId: "world-nav-scenes",
+      description: isGm
+        ? "Create scenes, import maps, write summaries, and control what players can see."
+        : "Browse the maps the GM has made visible.",
+    },
+    {
+      id: "players",
+      href: `${base}/players`,
+      label: "Players",
+      icon: "actors",
+      navTestId: "world-nav-players",
+      description: isGm
+        ? "See who's playing what character, invite players, and manage roles and membership."
+        : "See who's playing what character in this world.",
+    },
+    {
+      id: "npcs",
+      href: compendium("npcs"),
+      label: "NPCs",
+      icon: "skull",
+      navTestId: "world-nav-npcs",
+      description: "The characters this table meets along the way.",
+    },
+    {
+      id: "lore",
+      href: compendium("lore"),
+      destination: `${base}/lore`,
+      label: "Lore",
+      icon: "quill",
+      navTestId: "world-nav-lore",
+      description: "What is written about this world.",
+    },
+    {
+      id: "items",
+      href: compendium("items"),
+      label: "Items",
+      icon: "inventory",
+      navTestId: "world-nav-items",
+      description: "Equipment and treasure, and what each costs.",
+    },
+    {
+      id: "books",
+      href: compendium("books"),
+      label: "Books",
+      icon: "quill",
+      navTestId: "world-nav-books",
+      description: "The books this table is running, and what is in them.",
+    },
+    {
+      id: "abilities",
+      href: compendium("abilities"),
+      label: abilitiesLabel,
+      icon: "spells",
+      navTestId: "world-nav-abilities",
+    },
+    // Spec 048 US3: for whoever manages the world's content.
+    managesContent && {
+      id: "brought",
+      href: compendium("brought"),
+      label: "Brought by players",
+      icon: "actors",
+      navTestId: "world-nav-brought",
+      group: "admin",
+      description:
+        "What players brought in on their sheets, waiting to be adopted into this world.",
+    },
+    (isGm || playerAskedForSettings) && {
+      id: "settings",
+      href: `${base}/settings/system`,
+      label: "System settings & license",
+      title: "System settings",
+      icon: "settings",
+      group: isGm ? "admin" : "main",
+      navTestId: "world-nav-system-settings",
+      description: isGm
+        ? "What this world runs on, how it looks at the table, and who may add to it."
+        : undefined,
+    },
+  ];
+  return list.filter((area): area is WorldArea => !!area);
+}
+
+/**
+ * The area a page of the world belongs to, so the frame marks it in the
+ * navigation. `null` for the home, where the stream says which section is
+ * in view, and for pages that belong to no area. An actor's page reports
+ * NPCs or Players itself, since only the actor knows which it is.
+ */
+export function areaForPath(
+  worldId: string,
+  pathname: string,
+): WorldAreaId | null {
+  const base = `/world/${worldId}`;
+  if (!pathname.startsWith(`${base}/`)) return null;
+  const rest = pathname.slice(base.length + 1).replace(/\/$/, "");
+  const [first, second] = rest.split("/");
+  switch (first) {
+    case "lore":
+      return "lore";
+    case "item":
+      return "items";
+    case "ability":
+      return "abilities";
+    case "scenes":
+      return second ? "scenes" : null;
+    case "compendium":
+      if (second === "npc") return "npcs";
+      if (second === "item") return "items";
+      return null;
+    case "actor-select":
+      return "players";
+    default:
+      return null;
+  }
+}

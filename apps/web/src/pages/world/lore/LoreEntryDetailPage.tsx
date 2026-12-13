@@ -111,12 +111,18 @@ export default function LoreEntryDetailPage({
     );
   }
 
+  // Spec 105 (FR-011): an entry's address is its id. A link written with the
+  // old title slug still opens it, and moves to the address that lasts.
+  if (entry.id !== slug) {
+    return (
+      <Navigate to={`/world/${worldId}/lore/${entry.id}/${mode}`} replace />
+    );
+  }
+
   // A Viewer-only caller reaching /edit is redirected to /view — the
   // server independently rejects the mutation regardless (Principle III).
   if (mode === "edit" && entry.myPermissionLevel === "VIEWER") {
-    return (
-      <Navigate to={`/world/${worldId}/lore/${entry.slug}/view`} replace />
-    );
+    return <Navigate to={`/world/${worldId}/lore/${entry.id}/view`} replace />;
   }
 
   if (entry.moderated) {
@@ -153,8 +159,10 @@ export default function LoreEntryDetailPage({
       setTitle(updated.title);
       setContent(updated.content);
       setStatus("Saved.");
-      if (updated.slug !== slug) {
-        navigate(`/world/${worldId}/lore/${updated.slug}/edit`, {
+      // Spec 105 (FR-011): addresses are the entry's id, which a rename
+      // does not change; an entry still opened by an old slug moves to it.
+      if (updated.id !== slug) {
+        navigate(`/world/${worldId}/lore/${updated.id}/edit`, {
           replace: true,
         });
       }
@@ -182,7 +190,7 @@ export default function LoreEntryDetailPage({
   };
 
   const handleCopyLink = async () => {
-    const url = `${window.location.origin}/world/${worldId}/lore/${entry.slug}/view`;
+    const url = `${window.location.origin}/world/${worldId}/lore/${entry.id}/view`;
     try {
       await navigator.clipboard.writeText(url);
       setCopyStatus("Link copied.");
@@ -222,7 +230,7 @@ export default function LoreEntryDetailPage({
               <Button
                 variant="secondary"
                 onClick={() =>
-                  navigate(`/world/${worldId}/lore/${entry.slug}/edit`)
+                  navigate(`/world/${worldId}/lore/${entry.id}/edit`)
                 }
               >
                 Edit
@@ -241,7 +249,7 @@ export default function LoreEntryDetailPage({
               icon="rune"
               data-testid="lore-view-history-link"
             >
-              <Link to={`/world/${worldId}/lore/${entry.slug}/history`}>
+              <Link to={`/world/${worldId}/lore/${entry.id}/history`}>
                 History
               </Link>
             </Button>
@@ -288,7 +296,7 @@ export default function LoreEntryDetailPage({
                 <Button
                   variant="ghost"
                   onClick={() =>
-                    navigate(`/world/${worldId}/lore/${entry.slug}/view`)
+                    navigate(`/world/${worldId}/lore/${entry.id}/view`)
                   }
                 >
                   Cancel
@@ -332,7 +340,7 @@ export default function LoreEntryDetailPage({
               {entry.linkedFrom.map((source) => (
                 <li key={source.id}>
                   <Link
-                    to={`/world/${worldId}/lore/${source.slug}/view`}
+                    to={`/world/${worldId}/lore/${source.id}/view`}
                     className="text-sm text-primary hover:underline"
                   >
                     {source.title}

@@ -180,7 +180,7 @@ export function LoreOrganisationPanel({
           <span key={ancestor.id} className="flex items-center gap-1">
             <span className="text-muted-foreground">/</span>
             <Link
-              to={`/world/${worldId}/lore/${ancestor.slug}/view`}
+              to={`/world/${worldId}/lore/${ancestor.id}/view`}
               className="text-primary hover:underline"
             >
               {ancestor.title}
@@ -308,7 +308,7 @@ export function LoreOrganisationPanel({
                 style={{ paddingLeft: `${node.depth}rem` }}
               >
                 <Link
-                  to={`/world/${worldId}/lore/${node.entry.slug}/view`}
+                  to={`/world/${worldId}/lore/${node.entry.id}/view`}
                   className={
                     node.entry.id === entry.id
                       ? "text-sm font-semibold"

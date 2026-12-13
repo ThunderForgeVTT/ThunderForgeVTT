@@ -213,6 +213,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await
@@ -262,6 +263,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await
@@ -309,6 +311,7 @@ mod tests {
                 world_id,
                 title: "Entry".to_string(),
                 content: None,
+                hidden: None,
             },
         )
         .await

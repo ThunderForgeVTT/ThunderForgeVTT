@@ -38,7 +38,7 @@ import { ActorLorePanel } from "@/pages/world/actor/ActorLorePanel";
 import { ActorOwnershipBlock } from "@/pages/world/actor/ActorOwnershipBlock";
 import { ActorRollsPanel } from "@/pages/world/actor/ActorRollsPanel";
 import { ActorStatBlockPanel } from "@/pages/world/actor/ActorStatBlockPanel";
-import { WorldAppearance } from "@/appearance/WorldAppearance";
+import { useWorldPageArea } from "@/layouts/world-frame/WorldFrameContext";
 import { startActorAccessEventSync } from "@/engine/world/sync/actorAccess";
 import { startSheetImportEventSync } from "@/engine/world/sync/sheetImport";
 import { subscribeToWorldEvents } from "@/engine/world/sync/subscriptionClient";
@@ -204,6 +204,10 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
       stop();
     };
   }, [worldId, actorId]);
+
+  // Spec 105 US1: the frame marks NPCs or Players, which only the actor
+  // knows.
+  useWorldPageArea(actor ? (actor.isNpc ? "npcs" : "players") : null);
 
   if (isLoading) {
     return <Loader fullScreen label="Loading actor" />;
@@ -425,13 +429,9 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
   };
 
   return (
-    // Spec 032: the actor route sits outside `WorldSectionShell`, so nothing
-    // here was inside an `AppearanceProvider` — the world's chosen pack
-    // stopped at the door of the page showing its characters, and a
-    // pack-driven sheet would have resolved against an empty layout and drawn
-    // nothing. Mounted per world, as everywhere else, so two open worlds
-    // cannot leak one look into the other.
-    <WorldAppearance worldId={worldId}>
+    // Spec 105 US1: inside the world's frame, whose `WorldAppearance` gives
+    // the sheet the world's chosen pack (spec 032).
+    <>
       <SEO
         title={`${actor.label} — ${mode === "edit" ? "Edit" : "View"}`}
         description="Actor detail"
@@ -442,10 +442,7 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
           rail (who the character is) and the sheet takes the rest, with C
           (the rolls and the Game Master's switches) under it. Column B is a
           container, so the system sheet lays out by its own width. */}
-      <div
-        className="mx-auto grid w-full max-w-(--page-max) gap-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-10"
-        data-testid="actor-view"
-      >
+      <div className="grid w-full min-w-0 gap-6" data-testid="actor-view">
         <Button
           variant="ghost"
           size="sm"
@@ -940,6 +937,6 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
           </div>
         </div>
       </div>
-    </WorldAppearance>
+    </>
   );
 }

@@ -701,6 +701,11 @@ type AppMutationRoot {
 	uploadActorImage(actorId: UUID!, role: String!, file: Upload!, heroSpec: JSON): GraphQLActorImage!
 	removeActorImage(actorId: UUID!, role: String!): Boolean!
 	createLoreEntry(input: CreateLoreEntryInput!): GraphQLLoreEntry!
+	"""
+	Spec 105 (R4): hide an entry from players, or show it again. The Game
+	Master's alone; to anyone else the entry reads as missing.
+	"""
+	setLoreEntryHidden(loreEntryId: UUID!, hidden: Boolean!): GraphQLLoreEntry!
 	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry!
 	deleteLoreEntry(loreEntryId: UUID!): Boolean!
 	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry!
@@ -1650,6 +1655,11 @@ type AppQueryRoot {
 	a stale/nonexistent slug (FR-014).
 	"""
 	loreEntry(worldId: UUID!, slug: String!): GraphQLLoreEntry
+	"""
+	Spec 105 (FR-008): the lore whose title or body contains `query`, as
+	the viewer may see it, recently changed first, at most 50.
+	"""
+	searchLore(worldId: UUID!, query: String!): [LoreSearchHit!]!
 	"""
 	Autocomplete candidates for the editor's `[[`-trigger popover
 	(FR-007a).
@@ -2666,6 +2676,11 @@ input CreateLoreEntryInput {
 	worldId: UUID!
 	title: String!
 	content: String
+	"""
+	Spec 105 (R4): created hidden, a draft only the Game Master sees.
+	Defaults to false.
+	"""
+	hidden: Boolean
 }
 
 """
@@ -4350,6 +4365,11 @@ type GraphQLLoreEntry {
 	"""
 	parentId: UUID
 	"""
+	Spec 105 (R4): hidden from players unless the Game Master has shown
+	it to them. Only those who may see a hidden entry ever receive one.
+	"""
+	hidden: Boolean!
+	"""
 	Spec 015: true when this entry is currently disabled in response to
 	a DMCA takedown notice — `title`/`content` are a placeholder, not
 	the real content (contracts/graphql-moderation.md).
@@ -5628,7 +5648,16 @@ type GraphQLWorld {
 	updatedBy: UUID!
 	createdAt: NaiveDateTime!
 	updatedAt: NaiveDateTime!
-	sessionNotes: String
+	"""
+	Spec 105 (FR-018): what the Game Master writes for players about last
+	time. Every member reads it.
+	"""
+	playersRecap: String
+	playersRecapUpdatedAt: DateTime
+	"""
+	Spec 105 (FR-035): whether a shared link unfurls as the world's card.
+	"""
+	linkPreviews: Boolean!
 	"""
 	Spec 017 (FR-007): gates the Actor Selection screen's "create your
 	own character" option. GM-controlled, defaults to false.
@@ -5660,6 +5689,12 @@ type GraphQLWorld {
 	by default.
 	"""
 	allowPlayerActorArt: Boolean!
+	"""
+	The Game Master's own session notes (spec 105, FR-018): `null` for
+	anyone who does not run the world, and for a Game Master seeing it as
+	a player. Players read `playersRecap`.
+	"""
+	sessionNotes: String
 }
 
 type GraphQLWorldActor {
@@ -6084,6 +6119,15 @@ type LoreRepositoryConnection {
 	a note says what the mirror loses, not what the repository contains.
 	"""
 	fidelityNotes: [LoreFidelityNote!]!
+}
+
+type LoreSearchHit {
+	entry: GraphQLLoreEntry!
+	"""
+	Plain text from the body, around the first match; the opening of the
+	body when only the title matched.
+	"""
+	excerpt: String!
 }
 
 """

@@ -239,7 +239,14 @@ impl GraphQLAbility {
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<Vec<GraphQLLoreEntry>> {
         let state = crate::graphql::app_state(ctx)?;
-        crate::graphql::queries::lore::lore_entries_linking_to_ability(state, self.id).await
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.world_id).await?;
+        crate::graphql::queries::lore::lore_entries_linking_to_ability(
+            state,
+            viewer,
+            self.world_id,
+            self.id,
+        )
+        .await
     }
 }
 

@@ -18,8 +18,8 @@ test-first.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `world-views` slice to `scripts/e2e/slices.json`. It owns the prefix `world-views-`. Neighbours and their seams, per plan.md: lore-wiki, world-navigation, world-overview, players-section, actor-claim, session-notes, world-appearance, world-compendium. Paths: every file in plan.md's tree. Standalone: `pnpm -F @thunderforge/ui test:layout`. Move `apps/web/src/pages/world/WorldSectionsPage.tsx` out of the `compendium` slice's paths. Add `e2e:world-views`, `e2e:world-views:standalone` and `e2e:world-views:integration` to the root `package.json`. `node scripts/verify.mjs` e2e-slices must pass.
-- [ ] T002 [P] Create empty spec files `apps/web/e2e/world-views-{frame,lore,homes,reveals,links,compendium,look,previews}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story, so the slice resolves.
+- [x] T001 Add the `world-views` slice to `scripts/e2e/slices.json`. It owns the prefix `world-views-`. Neighbours and their seams, per plan.md: lore-wiki, world-navigation, world-overview, players-section, actor-claim, session-notes, world-appearance, world-compendium. Paths: every file in plan.md's tree. Standalone: `pnpm -F @thunderforge/ui test:layout`. Move `apps/web/src/pages/world/WorldSectionsPage.tsx` out of the `compendium` slice's paths. Add `e2e:world-views`, `e2e:world-views:standalone` and `e2e:world-views:integration` to the root `package.json`. `node scripts/verify.mjs` e2e-slices must pass.
+- [x] T002 [P] Create empty spec files `apps/web/e2e/world-views-{frame,lore,homes,reveals,links,compendium,look,previews}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story, so the slice resolves.
 
 ---
 
@@ -28,42 +28,42 @@ test-first.
 **Purpose**: the migrations, the `Viewer`, the visibility functions with
 reveals, and the notes guard.
 
-- [ ] T003 Migration `2026-12-12-100000-0000_world_views_worlds`:
+- [x] T003 Migration `2026-12-12-100000-0000_world_views_worlds`:
   - add `worlds.players_recap`, `players_recap_updated_at` and `link_previews`;
   - copy `session_notes` into `players_recap` where it is not null;
   - `down.sql` drops the three columns.
-- [ ] T004 Migration `2026-12-12-100001-0000_lore_hidden_and_reveals`: `world_lore_entries.hidden` and `world_reveals`, with the checks, the unique `NULLS NOT DISTINCT` constraint and the indexes in data-model.md.
-- [ ] T005 Migration `2026-12-12-100002-0000_link_sources`: `world_lore_links` gets a nullable `source_lore_entry_id`, the columns `source_actor_id`, `source_item_id`, `source_scene_id` and `target_scene_id`, `'scene'` added to the `target_kind` check, the exactly-one-source check, and indexes.
-- [ ] T006 Migration `2026-12-12-100003-0000_world_images`: the `world_images` table from data-model.md.
-- [ ] T007 Run `make migrate` and regenerate `schema.rs` with `diesel print-schema` using the pinned 2.3.13 CLI. Update the Diesel models in the server's `models` for the new and changed columns. Fix compile errors from the now-nullable `source_lore_entry_id` (`graphql/mutations_lore.rs` `replace_lore_links`, `queries/lore.rs` backlink queries).
-- [ ] T008 Write failing tests in `auth/viewer_tests.rs` for:
+- [x] T004 Migration `2026-12-12-100001-0000_lore_hidden_and_reveals`: `world_lore_entries.hidden` and `world_reveals`, with the checks, the unique `NULLS NOT DISTINCT` constraint and the indexes in data-model.md.
+- [x] T005 Migration `2026-12-12-100002-0000_link_sources`: `world_lore_links` gets a nullable `source_lore_entry_id`, the columns `source_actor_id`, `source_item_id`, `source_scene_id` and `target_scene_id`, `'scene'` added to the `target_kind` check, the exactly-one-source check, and indexes.
+- [x] T006 Migration `2026-12-12-100003-0000_world_images`: the `world_images` table from data-model.md.
+- [x] T007 Run `make migrate` and regenerate `schema.rs` with `diesel print-schema` using the pinned 2.3.13 CLI. Update the Diesel models in the server's `models` for the new and changed columns. Fix compile errors from the now-nullable `source_lore_entry_id` (`graphql/mutations_lore.rs` `replace_lore_links`, `queries/lore.rs` backlink queries).
+- [x] T008 Write failing tests in `auth/viewer_tests.rs` for:
   - a GM with `X-Tf-View-As: <member>` reads as that member;
   - a non-GM's header is ignored;
   - a header naming a non-member is ignored;
   - every mutation under view-as is refused.
-- [ ] T009 Implement `auth/viewer.rs`:
+- [x] T009 Implement `auth/viewer.rs`:
   - `Viewer { user_id, acting_user_id, runs_world, view_as: bool }`;
   - `viewer_for(ctx, conn, world_id)`, which reads the header from the request context;
   - `refuse_if_viewing_as(ctx)`, called from a mutation guard registered in the schema builder;
   - pass the header from the Axum GraphQL handler into the async-graphql request data.
-- [ ] T010 Write failing tests in `auth/lore_visibility_tests.rs`. A player sees:
+- [x] T010 Write failing tests in `auth/lore_visibility_tests.rs`. A player sees:
   - every non-hidden entry;
   - a hidden entry revealed to the party;
   - a hidden entry revealed to an actor they hold;
   - a hidden entry where they have a permission row.
 
   A player does not see a hidden entry revealed to another character. The GM sees all.
-- [ ] T011 Implement `auth/lore_visibility.rs` with `lore_visible_to(conn, viewer, entry)`, `retain_visible_lore(conn, viewer, world, entries)`, and `require_lore_visible`, which answers "not found".
-- [ ] T012 Write failing tests in `auth/npc_visibility.rs` tests: a hidden NPC revealed to the party, or to a held actor, becomes visible; once withdrawn it is not. Then extend `held_in_world`/`retain_visible_actors`/`require_actor_visible` to count reveals and take a `Viewer`.
-- [ ] T013 Make every existing lore read go through `retain_visible_lore`/`require_lore_visible` with the `Viewer`:
+- [x] T011 Implement `auth/lore_visibility.rs` with `lore_visible_to(conn, viewer, entry)`, `retain_visible_lore(conn, viewer, world, entries)`, and `require_lore_visible`, which answers "not found".
+- [x] T012 Write failing tests in `auth/npc_visibility.rs` tests: a hidden NPC revealed to the party, or to a held actor, becomes visible; once withdrawn it is not. Then extend `held_in_world`/`retain_visible_actors`/`require_actor_visible` to count reveals and take a `Viewer`.
+- [x] T013 Make every existing lore read go through `retain_visible_lore`/`require_lore_visible` with the `Viewer`:
   - `worldLoreEntries`, `loreEntry`, `loreLinkTargets` and `loreEntryRevisions` in `graphql/queries/lore.rs`;
   - `linkedFrom` in `graphql/types_lore.rs`;
   - `/lore-assets` in `assets_serve/lore.rs`.
 
   Hidden answers "not found".
-- [ ] T014 Notes guard: make `GraphQLWorld.session_notes` (`graphql/types.rs:69`) resolve to null unless the viewer runs the world. Add the fields `playersRecap`, `playersRecapUpdatedAt` and `linkPreviews`. Add a test in `graphql/` covering a player, a GM, and a GM viewing as a player.
-- [ ] T015 Regenerate `apps/thunderforge/schema.graphql` (`node scripts/check-graphql-contract.mjs --fix`) and run `cargo test -p thunderforge-server lore_visibility viewer npc_visibility`.
-- [ ] T016 [P] ADR `docs/adrs/20261212-1xx-viewer-and-view-as.md` (R6) and ADR `docs/adrs/20261212-1xx-lore-visibility-and-reveals.md` (R4), following the numbering in `docs/adrs/`.
+- [x] T014 Notes guard: make `GraphQLWorld.session_notes` (`graphql/types.rs:69`) resolve to null unless the viewer runs the world. Add the fields `playersRecap`, `playersRecapUpdatedAt` and `linkPreviews`. Add a test in `graphql/` covering a player, a GM, and a GM viewing as a player.
+- [x] T015 Regenerate `apps/thunderforge/schema.graphql` (`node scripts/check-graphql-contract.mjs --fix`) and run `cargo test -p thunderforge-server lore_visibility viewer npc_visibility`.
+- [x] T016 [P] ADR `docs/adrs/20261212-1xx-viewer-and-view-as.md` (R6) and ADR `docs/adrs/20261212-1xx-lore-visibility-and-reveals.md` (R4), following the numbering in `docs/adrs/`.
 
 **Checkpoint**: the server decides visibility for lore and NPCs through
 one `Viewer`. Commit, and ask the owner to push.
@@ -78,30 +78,30 @@ one `Viewer`. Commit, and ask the owner to push.
 actor → item. The nav node keeps its identity, the right area is marked,
 and Back restores the scroll position. Run at 1280 and 390 px.
 
-- [ ] T017 [P] [US1] Extract the rail and phone strip from `packages/ui/src/section-stream/SectionStream.tsx` (:428-492) into `packages/ui/src/section-nav/SectionNav.tsx`:
+- [x] T017 [P] [US1] Extract the rail and phone strip from `packages/ui/src/section-stream/SectionStream.tsx` (:428-492) into `packages/ui/src/section-nav/SectionNav.tsx`:
   - props `items`, `groups`, `activeKey`, `onSelect(key, event)`, `renderLink`, `navLabel`, `navTestId`, `toggleTestId`, `collapseStorageKey`, `header?`;
   - keep every test id and class name so existing specs still match.
-- [ ] T018 [US1] `SectionStream` uses `SectionNav` internally (no visible change) and gains `externalNav` mode: no nav, `onActiveChange(id)`, and a `handle` ref exposing `jumpTo(id)`. Run `pnpm -F @thunderforge/ui test:layout` and `section-stream.spec.ts`; both must stay green.
-- [ ] T019 [P] [US1] `packages/ui/src/section-nav/SectionNav.fixtures.tsx`: ordinary, stress (long labels, 14 items, two groups) and collapsed. Register it with the ui layout harness.
-- [ ] T020 [US1] `layouts/world-frame/worldAreas.ts`: `worldAreas({ role, isGm, managesContent, playerSections })` returns the nav entries, grouped:
+- [x] T018 [US1] `SectionStream` uses `SectionNav` internally (no visible change) and gains `externalNav` mode: no nav, `onActiveChange(id)`, and a `handle` ref exposing `jumpTo(id)`. Run `pnpm -F @thunderforge/ui test:layout` and `section-stream.spec.ts`; both must stay green.
+- [x] T019 [P] [US1] `packages/ui/src/section-nav/SectionNav.fixtures.tsx`: ordinary, stress (long labels, 14 items, two groups) and collapsed. Register it with the ui layout harness.
+- [x] T020 [US1] `layouts/world-frame/worldAreas.ts`: `worldAreas({ role, isGm, managesContent, playerSections })` returns the nav entries, grouped:
   - GM: Home sections, Lore, NPCs, Items, Abilities, Books, Scenes, Players; Admin: Brought, Settings.
   - Player: My character, Party, People I've met, What I know, What I carry, then Lore, NPCs, Items, Abilities, Books, Scenes.
 
   Write unit tests in `worldAreas.test.ts`, including "Settings never for a player".
-- [ ] T021 [US1] `layouts/world-frame/WorldNavContext.tsx`: the context `{ activeKey, setActiveFromStream, registerStream(handle) }`, and `areaForPath(pathname)`, which marks Lore for `/lore/*`, NPCs and Players for `/actor/*` depending on whether the actor is an NPC, Items for `/item/*`, and so on. Unit-test `areaForPath`.
-- [ ] T022 [US1] `layouts/world-frame/WorldFrameHeader.tsx`: the world icon (US7 slot, nothing when unset), the name, a short description, Play / "Resume in {scene}", and `PlayPausedBanner`. Move these from `WorldSectionsPage.tsx:364-425`.
-- [ ] T023 [US1] `layouts/world-frame/WorldFrame.tsx`:
+- [x] T021 [US1] `layouts/world-frame/WorldNavContext.tsx`: the context `{ activeKey, setActiveFromStream, registerStream(handle) }`, and `areaForPath(pathname)`, which marks Lore for `/lore/*`, NPCs and Players for `/actor/*` depending on whether the actor is an NPC, Items for `/item/*`, and so on. Unit-test `areaForPath`.
+- [x] T022 [US1] `layouts/world-frame/WorldFrameHeader.tsx`: the world icon (US7 slot, nothing when unset), the name, a short description, Play / "Resume in {scene}", and `PlayPausedBanner`. Move these from `WorldSectionsPage.tsx:364-425`.
+- [x] T023 [US1] `layouts/world-frame/WorldFrame.tsx`:
   - loads the world (`useKnownWorld`), the role (`useWorldRole`) and the claim gate;
   - renders `WorldAppearance` › `SectionNav` + `WorldFrameHeader` + `<Outlet/>`;
   - nav selection on the home calls the stream's `jumpTo`, and elsewhere navigates;
   - restores the home's scroll position on Back, using a `sessionStorage` key per world and the `SectionStream` address.
-- [ ] T024 [US1] Restructure `routes/AppRoutes.tsx` so that `/world/:id` is a layout route with element `<WorldFrame/>`:
+- [x] T024 [US1] Restructure `routes/AppRoutes.tsx` so that `/world/:id` is a layout route with element `<WorldFrame/>`:
   - **index:** `WorldHome`, keeping the stream addresses `scenes`, `players`, `compendium` and `settings/system` as children that render the home.
   - **Moved as children, paths unchanged:** `actor/*`, `lore/*`, `item/*`, `ability/*`, `scenes/:sceneId`, `actor-select`, `collections`, `compendium/npc|item/*`, `paused`.
   - **Left outside the frame:** `play` and `join`.
   - `apps/web/e2e-layout/routes.test.ts` must pass.
-- [ ] T025 [US1] Make `pages/world/WorldSectionsPage.tsx` the frame's home (`pages/world/home/WorldHome.tsx`): its header now lives in the frame and it uses `SectionStream externalNav`. Remove `layouts/world-layout/WorldSectionShell.tsx` and `WorldSidebarNav.tsx`; `SceneDetailRoutePage` now relies on the frame. Make `ActorDetailPage`, `LoreEntryDetailPage`, `ItemDetailPage`, `AbilityDetailPage` and `ActorSelectionPage` drop their own `Container`/`WorldAppearance` wrappers where the frame now gives them.
-- [ ] T026 [US1] Write `world-views-frame.spec.ts` covering US1 scenarios 1–4:
+- [x] T025 [US1] Make `pages/world/WorldSectionsPage.tsx` the frame's home (`pages/world/home/WorldHome.tsx`): its header now lives in the frame and it uses `SectionStream externalNav`. Remove `layouts/world-layout/WorldSectionShell.tsx` and `WorldSidebarNav.tsx`; `SceneDetailRoutePage` now relies on the frame. Make `ActorDetailPage`, `LoreEntryDetailPage`, `ItemDetailPage`, `AbilityDetailPage` and `ActorSelectionPage` drop their own `Container`/`WorldAppearance` wrappers where the frame now gives them.
+- [x] T026 [US1] Write `world-views-frame.spec.ts` covering US1 scenarios 1–4:
   - for the identity check, mark the nav element with `data-frame-mount` set from a `useRef` counter and assert it is unchanged after three navigations;
   - Back restores `scrollY` within 8 px.
 
@@ -118,23 +118,23 @@ and Back restores the scroll position. Run at 1280 and 390 px.
 
 **Independent test**: `world-views-lore.spec.ts`.
 
-- [ ] T028 [US2] Server: `searchLore(worldId, query)` in `graphql/queries/lore.rs`:
+- [x] T028 [US2] Server: `searchLore(worldId, query)` in `graphql/queries/lore.rs`:
   - case-insensitive match on title and content, limited to visible entries, 50 at most;
   - each hit carries a 160-character excerpt around the first match, with Markdown stripped.
 
   Tests: a player never gets a hidden entry's hit, and its excerpt never appears.
-- [ ] T029 [US2] Server: `loreEntry(worldId, slug)` accepts a UUID (lookup by id) or a slug. Make `markdown/links.rs` render hrefs as `/world/{w}/lore/{entryId}/view`. Add tests.
-- [ ] T030 [US2] Server: `setLoreEntryHidden` (GM), and `createLoreEntry` input `hidden`. Expose `hidden` on `LoreEntry`. Run the contract `--fix`.
-- [ ] T031 [P] [US2] `api/lore.ts` + `types/lore.ts`: `searchLore`, `setLoreEntryHidden`, the `hidden` field, and `getLoreEntry` by id.
-- [ ] T032 [US2] `pages/world/lore/LoreBrowser.tsx`:
+- [x] T029 [US2] Server: `loreEntry(worldId, slug)` accepts a UUID (lookup by id) or a slug. Make `markdown/links.rs` render hrefs as `/world/{w}/lore/{entryId}/view`. Add tests.
+- [x] T030 [US2] Server: `setLoreEntryHidden` (GM), and `createLoreEntry` input `hidden`. Expose `hidden` on `LoreEntry`. Run the contract `--fix`.
+- [x] T031 [P] [US2] `api/lore.ts` + `types/lore.ts`: `searchLore`, `setLoreEntryHidden`, the `hidden` field, and `getLoreEntry` by id.
+- [x] T032 [US2] `pages/world/lore/LoreBrowser.tsx`:
   - a tree from `loreTree.ts`, one level open at a time, with expand state in the URL `?open=`;
   - tag chips from the visible entries;
   - "Recently changed" (8).
   - Test ids `lore-destination-tree`, `lore-tag-filter`, `lore-recent`.
-- [ ] T033 [US2] `pages/world/lore/LoreSearch.tsx`: debounced at 250 ms, results with excerpts, test id `lore-search`.
-- [ ] T034 [US2] `pages/world/lore/LoreDestinationPage.tsx`: a map slot (filled by US7), the search, the browser, and a GM "New entry" with a "Hidden (draft)" checkbox. Route it at `/world/:id/lore` inside the frame.
-- [ ] T035 [US2] Opaque addresses: `LoreEntryDetailPage` opened by a slug calls `navigate(idUrl, { replace: true })`. Every in-app link to lore uses the id (grep `lore/${` in `apps/web/src`).
-- [ ] T036 [US2] Turn the home's lore section into a preview: up to six recent visible entries, the visible count, and "All lore →". Remove the old `LoreCompendiumTab` as a section; the destination replaces it.
+- [x] T033 [US2] `pages/world/lore/LoreSearch.tsx`: debounced at 250 ms, results with excerpts, test id `lore-search`.
+- [x] T034 [US2] `pages/world/lore/LoreDestinationPage.tsx`: a map slot (filled by US7), the search, the browser, and a GM "New entry" with a "Hidden (draft)" checkbox. Route it at `/world/:id/lore` inside the frame.
+- [x] T035 [US2] Opaque addresses: `LoreEntryDetailPage` opened by a slug calls `navigate(idUrl, { replace: true })`. Every in-app link to lore uses the id (grep `lore/${` in `apps/web/src`).
+- [x] T036 [US2] Turn the home's lore section into a preview: up to six recent visible entries, the visible count, and "All lore →". Remove the old `LoreCompendiumTab` as a section; the destination replaces it.
 - [ ] T037 [US2] Write `world-views-lore.spec.ts` covering US2 scenarios 1–6 and FR-011, seeding a player and a hidden entry with a tag of its own. Run it, then the neighbour `lore-wiki.spec.ts`. Add `/world/:id/lore` (GM and player) to `apps/web/e2e-layout/routes.ts` and run `pnpm e2e:layout`.
 
 **Checkpoint**: Phase 2 (the MVP: frame + lore). Commit, and ask the owner

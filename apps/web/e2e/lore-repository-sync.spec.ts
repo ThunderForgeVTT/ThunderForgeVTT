@@ -108,20 +108,16 @@ test.describe("Spec 034 User Story 2: a world is unharmed by its mirror", () => 
 
     // Then do the thing FR-028 protects: read and write lore.
     const title = `Unharmed ${uniqueSuffix()}`;
-    await page.goto(`/world/${worldId}/compendium?tab=lore`);
+    // Spec 105 US2: new lore starts from the lore's own page, which opens
+    // the entry for editing at an address that is its id.
+    await page.goto(`/world/${worldId}/lore`);
     await page.getByTestId("new-lore-entry-title-input").fill(title);
     await page.getByTestId("add-lore-entry-button").click();
-
-    const row = page
-      .getByTestId("lore-catalog-table")
-      .locator("tr", { hasText: title });
-    await expect(row).toBeVisible({ timeout: 15_000 });
-    await row.getByRole("link", { name: "View" }).click();
-    await page.waitForURL(/\/world\/[^/]+\/lore\/[^/]+\/view$/, {
+    await page.waitForURL(/\/world\/[^/]+\/lore\/[^/]+\/edit$/, {
       timeout: 15_000,
     });
 
-    const slug = /\/lore\/([^/]+)\/view$/.exec(
+    const slug = /\/lore\/([^/]+)\/edit$/.exec(
       new URL(page.url()).pathname,
     )?.[1];
     if (!slug) throw new Error("no slug");

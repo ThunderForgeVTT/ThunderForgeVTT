@@ -516,6 +516,13 @@ pub struct World {
     /// created at or before it is withheld from every path to a roll
     /// (`rolls::visibility::cleared`). `None` = never cleared.
     pub rolls_cleared_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Spec 105 (FR-018): what the Game Master writes for players about last
+    /// time, apart from `session_notes`, which only they read.
+    pub players_recap: Option<String>,
+    pub players_recap_updated_at: Option<chrono::DateTime<chrono::Utc>>,
+    /// Spec 105 (FR-035): a shared link to the world unfurls as its name,
+    /// image and short description. Off by default.
+    pub link_previews: bool,
 }
 
 // Policy struct disabled - table not implemented
@@ -1430,6 +1437,11 @@ pub struct LoreEntry {
     /// plain `load::<LoreEntry>` calls in `queries/lore.rs` read by
     /// position, so struct order and column order are the same statement.
     pub parent_id: Option<uuid::Uuid>,
+    /// Spec 105 (R4): a draft or a secret. Seen by whoever runs the world,
+    /// and by a player only once it is shown to them or the party, or when
+    /// they hold an explicit grant on it. Last, after `parent_id`, for the
+    /// same column-order reason.
+    pub hidden: bool,
 }
 
 /// New lore entry for insertion.
@@ -1509,7 +1521,7 @@ pub struct NewLorePermission {
 #[diesel(check_for_backend(diesel::pg::Pg))]
 pub struct LoreLink {
     pub id: uuid::Uuid,
-    pub source_lore_entry_id: uuid::Uuid,
+    pub source_lore_entry_id: Option<uuid::Uuid>,
     pub raw_title: String,
     pub target_kind: String,
     pub target_lore_entry_id: Option<uuid::Uuid>,
@@ -1520,6 +1532,12 @@ pub struct LoreLink {
     // appends them after created_at rather than beside their siblings.
     pub target_item_id: Option<uuid::Uuid>,
     pub target_ability_id: Option<uuid::Uuid>,
+    // Spec 105: links are written from more than lore, and may lead to a
+    // scene. Exactly one source column is set (a CHECK holds it).
+    pub source_actor_id: Option<uuid::Uuid>,
+    pub source_item_id: Option<uuid::Uuid>,
+    pub source_scene_id: Option<uuid::Uuid>,
+    pub target_scene_id: Option<uuid::Uuid>,
 }
 
 /// New lore link for insertion.
@@ -1527,13 +1545,17 @@ pub struct LoreLink {
 #[diesel(table_name = world_lore_links)]
 pub struct NewLoreLink {
     pub id: uuid::Uuid,
-    pub source_lore_entry_id: uuid::Uuid,
+    pub source_lore_entry_id: Option<uuid::Uuid>,
+    pub source_actor_id: Option<uuid::Uuid>,
+    pub source_item_id: Option<uuid::Uuid>,
+    pub source_scene_id: Option<uuid::Uuid>,
     pub raw_title: String,
     pub target_kind: String,
     pub target_lore_entry_id: Option<uuid::Uuid>,
     pub target_actor_id: Option<uuid::Uuid>,
     pub target_item_id: Option<uuid::Uuid>,
     pub target_ability_id: Option<uuid::Uuid>,
+    pub target_scene_id: Option<uuid::Uuid>,
 }
 
 /// An uploaded/pasted image attached to a lore entry (FR-008/009),

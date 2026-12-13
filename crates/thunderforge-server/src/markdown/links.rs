@@ -97,19 +97,26 @@ pub fn extract_and_resolve(
             let placeholder = format!("\u{E001}LORELINK{counter}\u{E002}");
             counter += 1;
 
-            let lore_match = world_lore_entries::table
+            let mut lore_query = world_lore_entries::table
                 .filter(world_lore_entries::world_id.eq(world_id))
                 .filter(world_lore_entries::title.ilike(&title))
+                .into_boxed();
+            // Spec 105 (R4): a hidden entry resolves for nobody but a Game
+            // Master, as a hidden NPC does below.
+            if !viewer_is_dm {
+                lore_query = lore_query.filter(world_lore_entries::hidden.eq(false));
+            }
+            let lore_match = lore_query
                 // FR-030a: deterministic — without an explicit order Postgres
                 // may return either of two same-titled rows, so the same link
                 // could resolve differently between reads.
                 .order(world_lore_entries::created_at.asc())
-                .select((world_lore_entries::id, world_lore_entries::slug))
-                .first::<(Uuid, String)>(conn)
+                .select(world_lore_entries::id)
+                .first::<Uuid>(conn)
                 .optional()
                 .unwrap_or(None);
 
-            let prepared = if let Some((entry_id, slug)) = lore_match {
+            let prepared = if let Some(entry_id) = lore_match {
                 PreparedLink {
                     placeholder: placeholder.clone(),
                     raw_title: title.clone(),
@@ -119,7 +126,8 @@ pub fn extract_and_resolve(
                     target_actor_id: None,
                     target_item_id: None,
                     target_ability_id: None,
-                    href: Some(format!("/world/{world_id}/lore/{slug}/view")),
+                    // Spec 105 (R9, FR-011): addressed by id, never by title.
+                    href: Some(format!("/world/{world_id}/lore/{entry_id}/view")),
                 }
             } else {
                 let mut actor_query = world_actors::table

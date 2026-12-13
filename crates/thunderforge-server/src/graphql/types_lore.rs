@@ -29,6 +29,9 @@ pub struct GraphQLLoreEntry {
     /// already loads the world's entries to draw the tree, and an object
     /// here would be the same rows fetched twice.
     pub parent_id: Option<uuid::Uuid>,
+    /// Spec 105 (R4): hidden from players unless the Game Master has shown
+    /// it to them. Only those who may see a hidden entry ever receive one.
+    pub hidden: bool,
     /// Spec 015: true when this entry is currently disabled in response to
     /// a DMCA takedown notice — `title`/`content` are a placeholder, not
     /// the real content (contracts/graphql-moderation.md).
@@ -74,7 +77,15 @@ impl GraphQLLoreEntry {
         &self,
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<Vec<GraphQLLoreEntry>> {
-        crate::graphql::queries::lore::lore_entries_linking_to(ctx, self.id).await
+        let state = crate::graphql::app_state(ctx)?;
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.world_id).await?;
+        crate::graphql::queries::lore::lore_entries_linking_to(
+            state,
+            viewer,
+            self.world_id,
+            self.id,
+        )
+        .await
     }
 
     /// Spec 031 (FR-038): this entry's tags, normalised and alphabetical.
@@ -115,6 +126,7 @@ impl From<LoreEntry> for GraphQLLoreEntry {
             created_at: row.created_at,
             updated_at: row.updated_at,
             parent_id: row.parent_id,
+            hidden: row.hidden,
             moderated: false,
             moderation_case_id: None,
         }

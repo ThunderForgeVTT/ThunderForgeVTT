@@ -1,0 +1,171 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { createLoreEntry, getWorldLoreEntries } from "@/api/lore";
+import { COMPENDIUM_OVERVIEW_SLUG } from "@/api/compendiumOverview";
+import { SEO } from "@/components/seo/SEO";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
+import { Input } from "@thunderforge/ui/input.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { useResetOnChange } from "@/hooks/useResetOnChange";
+import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
+import type { LoreEntryRecord } from "@/types/lore";
+import { LoreBrowser } from "./LoreBrowser";
+import { LoreSearch } from "./LoreSearch";
+
+/**
+ * Spec 105 US2: `/world/:id/lore`, the lore's own page inside the world's
+ * frame. A search over titles and text, the tree the Game Master filed the
+ * lore in with its tags, what changed lately, and for the Game Master, a new
+ * entry that may start hidden as a draft.
+ *
+ * Every read is the server's answer for this reader: a player sees only the
+ * lore they may see, here as on every other page.
+ */
+export default function LoreDestinationPage() {
+  const { world, isGm } = useWorldFrame();
+  const worldId = world.id;
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const query = params.get("q") ?? "";
+
+  const [entries, setEntries] = useState<LoreEntryRecord[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useResetOnChange(worldId, () => {
+    setEntries(null);
+    setError(null);
+  });
+
+  useEffect(() => {
+    let active = true;
+    getWorldLoreEntries(worldId)
+      .then((result) => {
+        if (active) setEntries(result);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(err instanceof Error ? err.message : String(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [worldId]);
+
+  // Spec 021: the compendium overview is written from System settings, not
+  // here.
+  const lore = useMemo(
+    () =>
+      (entries ?? []).filter(
+        (entry) => entry.slug !== COMPENDIUM_OVERVIEW_SLUG,
+      ),
+    [entries],
+  );
+
+  const setQuery = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set("q", value);
+    else next.delete("q");
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
+
+  const [newTitle, setNewTitle] = useState("");
+  const [newHidden, setNewHidden] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const create = async () => {
+    const title = newTitle.trim();
+    if (!title || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const entry = await createLoreEntry({
+        worldId,
+        title,
+        hidden: newHidden,
+      });
+      void navigate(`/world/${worldId}/lore/${entry.id}/edit`);
+    } catch (err) {
+      setCreateError(err instanceof Error ? err.message : String(err));
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="grid min-w-0 gap-8" data-testid="lore-destination">
+      <SEO
+        title={`${world.name} — Lore`}
+        description="What is written about this world."
+        canonicalPath={`/world/${worldId}/lore`}
+        noindex
+      />
+      <header className="grid gap-1">
+        <h2 className="text-2xl font-semibold">Lore</h2>
+        <p className="max-w-[70ch] text-sm text-muted-foreground">
+          {isGm
+            ? "Everything written about this world. Hidden entries are yours until you show them."
+            : "What your table knows about this world."}
+          {entries
+            ? ` ${lore.length} ${lore.length === 1 ? "entry" : "entries"}.`
+            : null}
+        </p>
+      </header>
+
+      {/* Spec 105 US7 fills this with the world's map, when it has one. */}
+
+      <LoreSearch worldId={worldId} query={query} onQueryChange={setQuery} />
+
+      {error ? (
+        <p className="text-sm text-destructive" role="alert">
+          The lore could not be loaded: {error}
+        </p>
+      ) : entries === null ? (
+        <Loader label="Loading lore" />
+      ) : query.trim() ? null : (
+        <LoreBrowser worldId={worldId} entries={lore} />
+      )}
+
+      {isGm ? (
+        <form
+          className="grid gap-3 rounded-xl border border-border p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+          data-testid="lore-new-entry"
+        >
+          <h3 className="font-semibold">New entry</h3>
+          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+            <Input
+              value={newTitle}
+              onChange={(event) => setNewTitle(event.target.value)}
+              placeholder="Title"
+              aria-label="New lore entry title"
+              disabled={creating}
+              data-testid="new-lore-entry-title-input"
+            />
+            <Button
+              type="submit"
+              icon="quill"
+              disabled={creating || !newTitle.trim()}
+              data-testid="add-lore-entry-button"
+            >
+              {creating ? "Creating…" : "Create"}
+            </Button>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={newHidden}
+              onCheckedChange={(checked) => setNewHidden(checked === true)}
+              data-testid="new-lore-entry-hidden"
+            />
+            Hidden from players (a draft)
+          </label>
+          {createError ? (
+            <p className="text-sm text-destructive" role="alert">
+              {createError}
+            </p>
+          ) : null}
+        </form>
+      ) : null}
+    </div>
+  );
+}
