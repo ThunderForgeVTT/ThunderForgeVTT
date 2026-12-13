@@ -288,9 +288,8 @@ pub async fn set_world_link_previews_impl(
     world_id: Uuid,
     enabled: bool,
 ) -> GraphQLResult<World> {
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
-        return Err(forbidden());
-    }
+    // A world setting, refused while play is paused like the others.
+    require_gm_unpaused(state, user_id, is_admin, world_id).await?;
     let mut conn = state
         .db_pool
         .get()

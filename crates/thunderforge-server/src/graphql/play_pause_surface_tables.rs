@@ -546,6 +546,32 @@ pub const GATED: &[(&str, &str)] = &[
         r#"mutation { removeLorePermission(loreEntryId: "{lore}", userId: "{player}") }"#,
     ),
     ("uploadLoreImage", r#"UPLOAD uploadLoreImage"#),
+    // --- spec 105: hidden lore, reveals, the world's look and recap -------
+    (
+        "setLoreEntryHidden",
+        r#"mutation { setLoreEntryHidden(loreEntryId: "{lore}", hidden: true) { __typename } }"#,
+    ),
+    (
+        "reveal",
+        r#"mutation { reveal(worldId: "{world}", target: LORE_ENTRY, targetId: "{lore}") { __typename } }"#,
+    ),
+    (
+        "withdrawReveal",
+        r#"mutation { withdrawReveal(revealId: "{reveal}") }"#,
+    ),
+    ("uploadWorldImage", r#"UPLOAD uploadWorldImage"#),
+    (
+        "removeWorldImage",
+        r#"mutation { removeWorldImage(worldId: "{world}", role: ICON) }"#,
+    ),
+    (
+        "setWorldLinkPreviews",
+        r#"mutation { setWorldLinkPreviews(worldId: "{world}", enabled: true) { __typename } }"#,
+    ),
+    (
+        "updateWorldPlayersRecap",
+        r#"mutation { updateWorldPlayersRecap(worldId: "{world}", recap: "x") { __typename } }"#,
+    ),
     (
         "moveLoreEntry",
         r#"mutation { moveLoreEntry(input: { loreEntryId: "{lore}" }) { __typename } }"#,

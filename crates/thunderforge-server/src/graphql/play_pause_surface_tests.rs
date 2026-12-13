@@ -436,6 +436,13 @@ async fn seed(
         r#"mutation { createLoreEntry(input: { worldId: "{world}", title: "Seeded", content: "x" }) { id } }"#,
         |v| &v["id"]
     );
+    // Spec 105: a reveal to withdraw.
+    make!(
+        "reveal",
+        "reveal",
+        r#"mutation { reveal(worldId: "{world}", target: LORE_ENTRY, targetId: "{lore}") { id } }"#,
+        |v| &v[0]["id"]
+    );
     make!(
         "loreRevision",
         "createLoreEntry",
@@ -643,6 +650,10 @@ fn upload_request(name: &str, ids: &BTreeMap<&'static str, String>) -> Request {
         "uploadLoreImage" => (
             "mutation($f: Upload!, $l: UUID!) { uploadLoreImage(loreEntryId: $l, file: $f) { __typename } }",
             serde_json::json!({ "f": null, "l": ids["lore"] }),
+        ),
+        "uploadWorldImage" => (
+            "mutation($f: Upload!, $w: UUID!) { uploadWorldImage(worldId: $w, role: ICON, file: $f) { __typename } }",
+            serde_json::json!({ "f": null, "w": ids["world"] }),
         ),
         "applySheetImport" => (
             r#"mutation($f: Upload!, $a: UUID!) { applySheetImport(actorId: $a, file: $f, planHash: "x") { __typename } }"#,
