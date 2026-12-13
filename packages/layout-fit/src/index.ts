@@ -62,6 +62,81 @@ async function waitForStillness(page: Page): Promise<void> {
   });
 }
 
+/** Where a jump left its section's heading, and the pinned bars over it. */
+interface Landing {
+  heading: Box;
+  bars: Box[];
+  vh: number;
+}
+
+/**
+ * Where a jump came to rest: measured once the section's heading and the
+ * scroll position have held still for several frames and a few hundred
+ * milliseconds. Scroll position alone is not enough. A section above the
+ * target that mounts or loads shifts the target without scrolling, and the
+ * stream puts it back on the next frame; measured in between, a sound
+ * landing reads as one far off. The measurement is taken in the same frame
+ * as the last stillness check, so nothing can move in between. Where the
+ * page rests is what is judged, so a landing that stays wrong still fails.
+ * After ten seconds without rest it measures wherever the page is.
+ */
+async function landing(page: Page, sectionId: string): Promise<Landing | null> {
+  return page.evaluate(async (id) => {
+    await document.fonts.ready;
+    const frame = () =>
+      new Promise((resolve) => requestAnimationFrame(resolve));
+    const headingOf = () => {
+      const section = document.querySelector(`[data-section-id="${id}"]`);
+      return section?.querySelector("h2") ?? section;
+    };
+    const place = () => {
+      const heading = headingOf();
+      const top = heading ? Math.round(heading.getBoundingClientRect().top) : 0;
+      return `${Math.round(window.scrollY)}:${top}`;
+    };
+    const start = performance.now();
+    let last = place();
+    let since = start;
+    let frames = 0;
+    for (;;) {
+      await frame();
+      const now = place();
+      if (now !== last) {
+        last = now;
+        since = performance.now();
+        frames = 0;
+        if (performance.now() - start < 10_000) continue;
+      } else if (
+        (++frames < 5 || performance.now() - since < 300) &&
+        performance.now() - start < 10_000
+      ) {
+        continue;
+      }
+      const heading = headingOf();
+      if (!heading) return null;
+      const r = heading.getBoundingClientRect();
+      const bars = [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((el) => {
+          const position = getComputedStyle(el).position;
+          return position === "fixed" || position === "sticky";
+        })
+        .map((el) => el.getBoundingClientRect())
+        .filter((b) => b.width > 0 && b.height > 0)
+        .map((b) => ({
+          x: b.left,
+          y: b.top,
+          width: b.width,
+          height: b.height,
+        }));
+      return {
+        heading: { x: r.left, y: r.top, width: r.width, height: r.height },
+        bars,
+        vh: window.innerHeight,
+      };
+    }
+  }, sectionId);
+}
+
 /** Measure without judging: every finding, known ones included. */
 export async function measureFit(
   page: Page,
@@ -249,33 +324,7 @@ export async function mountStream(
       .first()
       .waitFor({ state: "detached", timeout: 15_000 })
       .catch(() => undefined);
-    await waitForStillness(page);
-    const at = await page.evaluate((sectionId) => {
-      const sectionEl = document.querySelector(
-        `[data-section-id="${sectionId}"]`,
-      );
-      const heading = sectionEl?.querySelector("h2") ?? sectionEl;
-      if (!heading) return null;
-      const r = heading.getBoundingClientRect();
-      const bars = [...document.querySelectorAll<HTMLElement>("body *")]
-        .filter((el) => {
-          const position = getComputedStyle(el).position;
-          return position === "fixed" || position === "sticky";
-        })
-        .map((el) => el.getBoundingClientRect())
-        .filter((b) => b.width > 0 && b.height > 0)
-        .map((b) => ({
-          x: b.left,
-          y: b.top,
-          width: b.width,
-          height: b.height,
-        }));
-      return {
-        heading: { x: r.left, y: r.top, width: r.width, height: r.height },
-        bars,
-        vh: window.innerHeight,
-      };
-    }, id);
+    const at = await landing(page, id);
     if (!at) continue;
     const problem = underPinnedChrome(at.heading, at.bars, at.vh);
     if (problem) {

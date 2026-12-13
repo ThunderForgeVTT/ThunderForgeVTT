@@ -3,7 +3,16 @@
     "route": "/admin",
     "rule": "clipped-text",
     "selector": "#telemetry",
+    "width": 320,
     "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper."
+  },
+  {
+    "route": "/admin",
+    "rule": "clipped-text",
+    "selector": "#telemetry",
+    "width": 390,
+    "content": "stress",
+    "reason": "The telemetry panel (admin, Instance > Telemetry) lays its table, install id and summary out at a fixed width inside a card that hides overflow, so at phone widths they are cut at the card edge; needs wrapping or a scroll wrapper. At 390px only the stress content's long values are cut."
   },
   {
     "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
