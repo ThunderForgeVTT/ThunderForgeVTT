@@ -9,7 +9,7 @@ const port = Number(process.env.UI_HARNESS_PORT ?? 5390);
  */
 export default defineConfig({
   testDir: ".",
-  testMatch: /layout\.spec\.ts$/,
+  testMatch: /(layout|section-stream)\.spec\.ts$/,
   // Per port, so runs side by side do not empty each other's results.
   outputDir: `test-results/layout-${port}`,
   fullyParallel: true,

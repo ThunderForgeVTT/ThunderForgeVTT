@@ -108,3 +108,6 @@ Each scenario planted, run and reverted; the diff was empty afterwards.
 - **9** (T051). Ten consecutive quick-tier runs on unchanged code (3
   workers, the box shared): each 59/59 passed with identical findings (the
   findings and summary lines, timings stripped, hash the same ten times).
+  Correction, 2026-12-12: all ten also failed the end-of-run judgement,
+  identically, calling the `#telemetry` entry stale (it named no width;
+  `46239548` narrowed it). The comparison read test lines only.

@@ -191,13 +191,16 @@ export function SectionStream({
         }
       };
       // `scrollend` does not fire when nothing had to move, so a quiet
-      // spell settles too. It restarts on every scroll: a fixed timeout fired
-      // in the middle of a long smooth scroll (spec 104 measured one over
-      // 20,000px), settled early, and the landing was never corrected.
+      // spell settles too, but only before anything has moved. Once the
+      // scroll is under way it ends at `scrollend`: a smooth scroll can stall
+      // for longer than a quiet spell (spec 104 caught one pausing 300ms on a
+      // loaded machine), and settling then corrected the landing mid-flight,
+      // after which the scroll carried on past the section. The long quiet
+      // spell is only a backstop for a `scrollend` that never comes.
       let fallback = window.setTimeout(settle, 300);
       const moving = () => {
         window.clearTimeout(fallback);
-        fallback = window.setTimeout(settle, 300);
+        fallback = window.setTimeout(settle, 2000);
       };
       window.addEventListener("scrollend", settle);
       window.addEventListener("scroll", moving, { passive: true });
@@ -243,27 +246,32 @@ export function SectionStream({
   useEffect(() => {
     const stream = streamRef.current;
     if (!stream || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
+    const hold = () => {
       const element = pinnedRef.current?.();
       if (element && !jumpingRef.current) realign(element);
-    });
+    };
+    const observer = new ResizeObserver(hold);
     observer.observe(stream);
+    // Whatever moved the page, the reader did not (they would have ended the
+    // hold first): put the landing back once the page is at rest. A scroll
+    // still running when the jump settled ends here.
+    window.addEventListener("scrollend", hold);
     const release = () => {
       pinnedRef.current = null;
     };
-    const releaseOnScrollKey = (event: KeyboardEvent) => {
-      if (SCROLL_KEYS.has(event.key)) release();
-    };
+    // Any key: Tab moves focus, and the page with it, as surely as the
+    // arrow keys scroll it.
     window.addEventListener("wheel", release, { passive: true });
     window.addEventListener("touchstart", release, { passive: true });
     window.addEventListener("pointerdown", release);
-    window.addEventListener("keydown", releaseOnScrollKey);
+    window.addEventListener("keydown", release);
     return () => {
       observer.disconnect();
+      window.removeEventListener("scrollend", hold);
       window.removeEventListener("wheel", release);
       window.removeEventListener("touchstart", release);
       window.removeEventListener("pointerdown", release);
-      window.removeEventListener("keydown", releaseOnScrollKey);
+      window.removeEventListener("keydown", release);
     };
   }, []);
 
@@ -572,17 +580,6 @@ function SectionPlaceholder({ label }: { label: string }) {
     </div>
   );
 }
-
-/** Keys that scroll the page, and so end a jump's hold on it. */
-const SCROLL_KEYS = new Set([
-  "ArrowUp",
-  "ArrowDown",
-  "PageUp",
-  "PageDown",
-  "Home",
-  "End",
-  " ",
-]);
 
 /** Put an element back at the top, if something has moved it. */
 function realign(element: HTMLElement) {

@@ -337,6 +337,9 @@ export async function mountStream(
       });
     }
   }
+  // A key ends the stream's hold on its last landing, as it does for a
+  // reader; held, the page would be put back there.
+  await page.keyboard.press("Shift");
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
   return findings;
 }

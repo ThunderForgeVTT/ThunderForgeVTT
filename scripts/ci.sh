@@ -73,6 +73,7 @@ exec paws run \
   --setup "rustup target add wasm32-unknown-unknown && rustup component add clippy rustfmt" \
   --setup "cargo install wasm-pack --version ${WASM_PACK_VERSION} --locked" \
   --env CARGO_BUILD_JOBS \
+  --env LAYOUT_WORKERS \
   --env CARGO_TERM_COLOR=always \
   --cache tf-ci-target=target \
   --cache tf-ci-cargo-registry=/usr/local/cargo/registry \
