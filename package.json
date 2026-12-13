@@ -102,6 +102,8 @@
     "e2e:world-views": "pnpm run e2e:world-views:standalone && pnpm run e2e:world-views:integration",
     "e2e:world-views:standalone": "pnpm -F @thunderforge/ui test:layout",
     "e2e:world-views:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=world-views",
+    "e2e:objectives": "pnpm run e2e:objectives:integration",
+    "e2e:objectives:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=objectives",
     "e2e:slices": "node ./scripts/e2e-slice.mjs list",
     "e2e:which": "node ./scripts/e2e-slice.mjs which",
     "journeys": "node ./scripts/journeys.mjs",

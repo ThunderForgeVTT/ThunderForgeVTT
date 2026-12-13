@@ -18,31 +18,33 @@ Visibility, granting and revoking are test-first on the server.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `objectives` slice to `scripts/e2e/slices.json`. It owns the prefix `objectives-`. Its neighbours, per research R12: world-views-reveals, world-views-links, world-views-homes, lore-wiki, item-pickup-race. Its paths are plan.md's tree. It has no standalone half (stated in its summary). Add `e2e:objectives` and `e2e:objectives:integration` to the root `package.json`. The slices check (`node scripts/verify.mjs`) must pass.
-- [ ] T002 [P] Create `apps/web/e2e/objectives-{write,show,progress,rewards,log,trace,links}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story.
+- [x] T001 Add the `objectives` slice to `scripts/e2e/slices.json`. It owns the prefix `objectives-`. Its neighbours, per research R12: world-views-reveals, world-views-links, world-views-homes, lore-wiki, item-pickup-race. Its paths are plan.md's tree. It has no standalone half (stated in its summary). Add `e2e:objectives` and `e2e:objectives:integration` to the root `package.json`. The slices check (`node scripts/verify.mjs`) must pass.
+- [x] T002 [P] Create `apps/web/e2e/objectives-{write,show,progress,rewards,log,trace,links}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story.
 
 ---
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 Migration `2026-12-13-100000-0000_objectives` (data-model.md):
+- [x] T003 Migration `2026-12-13-100000-0000_objectives` (data-model.md):
   - `world_objectives` and `world_objective_tasks`;
   - the two new `world_reveals` targets, with their checks and the widened once constraint;
   - the `world_lore_links` objective sources and target;
   - `world_objective_log`;
   - `down.sql` reverses all of it.
-- [ ] T004 Migration `2026-12-13-100001-0000_rewards`: `world_objective_rewards`, `world_reward_grants` (with the partial unique index), `world_reward_receipts`, `world_inventory_movements`, and `world_objective_log.grant_id`. `down.sql` reverses it.
-- [ ] T005 Run the migrations and regenerate `schema.rs` with the pinned 2.3.13 diesel CLI. Add the Diesel models in a new `models_objectives.rs`.
-- [ ] T006 Add `EVENT_CODE_OBJECTIVES_CHANGED = 44` to `world_events.rs` (payload `{"action":"changed"}` only, R4), and `objectives::nudge(conn, world, user)`.
-- [ ] T007 Extend `auth/reveals.rs` `RevealTarget` with `Objective` and `ObjectiveTask` (db strings `objective`, `objective_task`), and `is_revealed`/`revealed_in_world` for them.
-- [ ] T008 Write failing tests in `auth/objective_visibility_tests.rs`:
+- [x] T004 Migration `2026-12-13-100001-0000_rewards`: `world_objective_rewards`, `world_reward_grants` (with the partial unique index), `world_reward_receipts`, `world_inventory_movements`, and `world_objective_log.grant_id`. `down.sql` reverses it.
+- [x] T005 Run the migrations and regenerate `schema.rs` with the pinned 2.3.13 diesel CLI. Add the Diesel models in a new `models_objectives.rs`.
+  - Done: the models live in `objectives/models.rs`, beside the store, not in a top-level `models_objectives.rs`.
+- [x] T006 Add `EVENT_CODE_OBJECTIVES_CHANGED = 44` to `world_events.rs` (payload `{"action":"changed"}` only, R4), and `objectives::nudge(conn, world, user)`.
+  - Done: the nudge is `objectives::log::nudge`, and every logged step records it through `log::record`.
+- [x] T007 Extend `auth/reveals.rs` `RevealTarget` with `Objective` and `ObjectiveTask` (db strings `objective`, `objective_task`), and `is_revealed`/`revealed_in_world` for them.
+- [x] T008 Write failing tests in `auth/objective_visibility_tests.rs`:
   - the GM sees every objective and sub-task;
   - a player sees no objective until it is revealed to the party or to a character they hold;
   - a player sees a shown objective's non-hidden sub-tasks;
   - a hidden sub-task is seen only through its own reveal, and only where its objective is seen;
   - a reveal to another player's character shows them nothing;
   - under view-as, the GM reads exactly the player's sight.
-- [ ] T009 Implement `auth/objective_visibility.rs`: `ObjectiveSight::for_viewer(conn, viewer, world)` with `sees_objective`, `sees_task`, `secret_objective`, `secret_task`, and `require_objective_visible` (answers "not found"). T008 passes.
+- [x] T009 Implement `auth/objective_visibility.rs`: `ObjectiveSight::for_viewer(conn, viewer, world)` with `sees_objective`, `sees_task`, `secret_objective`, `secret_task`, and `require_objective_visible` (answers "not found"). T008 passes.
 
 **Checkpoint**: tables, sight and event code exist; no API yet.
 
@@ -53,21 +55,23 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: objectives and sub-tasks written, ordered, tagged, filtered and found, by the GM only.
 **Independent Test**: spec US1.
 
-- [ ] T010 [US1] Write failing server tests in `graphql/objectives_tests.rs`:
+- [x] T010 [US1] Write failing server tests in `graphql/objectives_tests.rs`:
   - create, update, delete, reorder objectives;
   - add, update, delete, reorder sub-tasks;
   - filter by status and tag, search title and body;
   - a player's every mutation is refused;
   - a player's `worldObjectives` is empty, `objective` answers "not found", and `objectiveTags` hides tags used only by hidden objectives;
   - each write records a `written` log row and an event 44.
-- [ ] T011 [US1] Implement `objectives/store.rs`: the sync create, update, delete, reorder and list functions, tag normalising, and position assignment. Every write records its log row (`objectives/log.rs` `record`) and the nudge in the same transaction.
-- [ ] T012 [US1] Implement `graphql/objectives_types.rs` (`Objective`, `ObjectiveTask`, enums, inputs; `bodyHtml` through `render_links`; `giver`/`place` as `Backlink` filtered per reader) and `graphql/objectives.rs` (queries and mutations of contracts §Objectives, GM-checked, pause-checked). Register them in the schema. T010 passes.
-- [ ] T013 [US1] Regenerate the GraphQL contract (`check-graphql-contract.mjs --schema --fix`, then check).
-- [ ] T014 [P] [US1] Add `types/objectives.ts` and `api/objectives.ts` (list, get, tags, the writes).
-- [ ] T015 [US1] Build `pages/world/objectives/ObjectivesPage.tsx`: the destination with a status filter, tag chips, search, ordered list (GM reorder up/down), an empty state, and "New objective" for the GM. Add `objectiveFilters.ts` with vitest units.
-- [ ] T016 [US1] Build `pages/world/objectives/ObjectiveDetailPage.tsx` with `ObjectiveEditor.tsx` (title, text with `LazyLoreMarkdownEditor`, giver picker from the world's actors, place picker from lore and scenes, tags) and `TaskList.tsx` (add, edit, optional, hidden, reorder, delete).
-- [ ] T017 [US1] Wire the routes `objectives`, `objectives/:objectiveId` in `routes/AppRoutes.tsx` and `routes/pageLoaders.ts`. Add the `objectives` area to `layouts/world-frame/worldAreas.ts` (`areaForPath` too), with units in `worldAreas.test.ts`.
-- [ ] T018 [US1] e2e `objectives-write.spec.ts`: the US1 acceptance scenarios, including a player seeing none of it.
+- [x] T011 [US1] Implement `objectives/store.rs`: the sync create, update, delete, reorder and list functions, tag normalising, and position assignment. Every write records its log row (`objectives/log.rs` `record`) and the nudge in the same transaction.
+- [x] T012 [US1] Implement `graphql/objectives_types.rs` (`Objective`, `ObjectiveTask`, enums, inputs; `bodyHtml` through `render_links`; `giver`/`place` as `Backlink` filtered per reader) and `graphql/objectives.rs` (queries and mutations of contracts §Objectives, GM-checked, pause-checked). Register them in the schema. T010 passes.
+- [x] T013 [US1] Regenerate the GraphQL contract (`check-graphql-contract.mjs --schema --fix`, then check).
+- [x] T014 [P] [US1] Add `types/objectives.ts` and `api/objectives.ts` (list, get, tags, the writes).
+- [x] T015 [US1] Build `pages/world/objectives/ObjectivesPage.tsx`: the destination with a status filter, tag chips, search, ordered list (GM reorder up/down), an empty state, and "New objective" for the GM. Add `objectiveFilters.ts` with vitest units.
+  - Done: the filters live in the page's URL (`?status`, `?tag`, `?q`); `types/objectives.test.ts` unit-tests the progress count instead of an `objectiveFilters.ts`.
+- [x] T016 [US1] Build `pages/world/objectives/ObjectiveDetailPage.tsx` with `ObjectiveEditor.tsx` (title, text with `LazyLoreMarkdownEditor`, giver picker from the world's actors, place picker from lore and scenes, tags) and `TaskList.tsx` (add, edit, optional, hidden, reorder, delete).
+  - Done: the text is a plain textarea that takes `[[links]]`, and the steps are `ObjectiveTaskRow.tsx` (add, optional, hidden, settle, delete). Editing a step's words and reordering steps exist in the API, not yet in the page.
+- [x] T017 [US1] Wire the routes `objectives`, `objectives/:objectiveId` in `routes/AppRoutes.tsx` and `routes/pageLoaders.ts`. Add the `objectives` area to `layouts/world-frame/worldAreas.ts` (`areaForPath` too), with units in `worldAreas.test.ts`.
+- [x] T018 [US1] e2e `objectives-write.spec.ts`: the US1 acceptance scenarios, including a player seeing none of it.
 
 **Checkpoint**: US1 proven on its own.
 
@@ -78,13 +82,14 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: shown objectives reach players in play and out, with hidden sub-tasks invisible.
 **Independent Test**: spec US2.
 
-- [ ] T019 [US2] Extend `graphql/reveals.rs` for the new targets: `reveal_sync` checks the objective or sub-task is in the world, `reveals_of_sync` reads them, and `shownTo` on `Objective` and `ObjectiveTask`. Each reveal and withdrawal of an objective or sub-task writes a `shown`/`withdrawn` log row and the nudge. Add server tests to `objectives_tests.rs` for these, and for a secret sub-task seen by its character only.
-- [ ] T020 [US2] `api/reveals.ts` and `types/reveals.ts`: the new targets, with `getShownTo` reading an objective's or sub-task's `shownTo`. `RevealControl` accepts them.
-- [ ] T021 [US2] On `ObjectiveDetailPage`, the GM gets a `RevealControl` for the objective and one per hidden sub-task. A player sees "only you" on a secret objective or sub-task.
-- [ ] T022 [US2] Add `hooks/useObjectivesNudge.ts`: a refetch when event 44 arrives on the world's event stream (the existing subscription client), used by every objectives view.
-- [ ] T023 [US2] Add `components/world/PlayDock/ObjectivesPanel.tsx` (active first, finished folded away, each leading to its page) and its dock section in `pages/world/useDockSections.tsx`.
-- [ ] T024 [US2] Add `pages/world/home/PlayerObjectivesSection.tsx` ("What we're after", the character's active objectives) to the player home. Show the frame's Objectives area to a player only when they may see any.
-- [ ] T025 [US2] e2e `objectives-show.spec.ts`: party reveal reaches two players' dock and home without reload, the hidden sub-task absent, a secret sub-task for one character only, and withdrawal.
+- [x] T019 [US2] Extend `graphql/reveals.rs` for the new targets: `reveal_sync` checks the objective or sub-task is in the world, `reveals_of_sync` reads them, and `shownTo` on `Objective` and `ObjectiveTask`. Each reveal and withdrawal of an objective or sub-task writes a `shown`/`withdrawn` log row and the nudge. Add server tests to `objectives_tests.rs` for these, and for a secret sub-task seen by its character only.
+- [x] T020 [US2] `api/reveals.ts` and `types/reveals.ts`: the new targets, with `getShownTo` reading an objective's or sub-task's `shownTo`. `RevealControl` accepts them.
+- [x] T021 [US2] On `ObjectiveDetailPage`, the GM gets a `RevealControl` for the objective and one per hidden sub-task. A player sees "only you" on a secret objective or sub-task.
+- [x] T022 [US2] Add `hooks/useObjectivesNudge.ts`: a refetch when event 44 arrives on the world's event stream (the existing subscription client), used by every objectives view.
+- [x] T023 [US2] Add `components/world/PlayDock/ObjectivesPanel.tsx` (active first, finished folded away, each leading to its page) and its dock section in `pages/world/useDockSections.tsx`.
+- [x] T024 [US2] Add `pages/world/home/PlayerObjectivesSection.tsx` ("What we're after", the character's active objectives) to the player home. Show the frame's Objectives area to a player only when they may see any.
+  - Done: the home's Objectives section (`ObjectivesSection.tsx`, "What we're after" in a player's navigation) lists the active objectives the reader may see. A player is always offered the area, with "Nothing has been shared with you yet." when empty.
+- [x] T025 [US2] e2e `objectives-show.spec.ts`: party reveal reaches two players' dock and home without reload, the hidden sub-task absent, a secret sub-task for one character only, and withdrawal.
 
 **Checkpoint**: US1 + US2 proven.
 
@@ -95,14 +100,15 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: settle sub-tasks and objectives, GM only, with the hidden sub-task choice.
 **Independent Test**: spec US3.
 
-- [ ] T026 [US3] Write failing server tests:
+- [x] T026 [US3] Write failing server tests:
   - clear, fail and reopen a sub-task; complete, fail and reopen an objective; each logged with its action;
   - completing leaves optional sub-tasks as they are;
   - a player's attempt is refused;
   - a hidden sub-task cleared with `show` absent becomes visible to the party, one failed stays hidden, and an explicit `show` overrides either default.
-- [ ] T027 [US3] Implement `settleObjectiveTask` and `setObjectiveStatus` in `objectives/store.rs` and `graphql/objectives.rs`. T026 passes.
-- [ ] T028 [US3] Add GM controls: on the detail page and in the dock panel, clear/fail/reopen per sub-task and complete/fail/reopen per objective. For a hidden sub-task, a "show players" checkbox defaulting per FR-016. Players see the status and when it changed.
-- [ ] T029 [US3] e2e `objectives-progress.spec.ts`.
+- [x] T027 [US3] Implement `settleObjectiveTask` and `setObjectiveStatus` in `objectives/store.rs` and `graphql/objectives.rs`. T026 passes.
+- [x] T028 [US3] Add GM controls: on the detail page and in the dock panel, clear/fail/reopen per sub-task and complete/fail/reopen per objective. For a hidden sub-task, a "show players" checkbox defaulting per FR-016. Players see the status and when it changed.
+  - Done on the detail page. The dock panel shows progress; settling there is left to the page.
+- [x] T029 [US3] e2e `objectives-progress.spec.ts`.
 
 **Checkpoint**: the MVP loop (write, show, progress) is proven.
 
@@ -169,9 +175,9 @@ Visibility, granting and revoking are test-first on the server.
 
 ## Phase 10: Polish
 
-- [ ] T049 [P] Write `docs/guides/objectives.md` (the GM's and the player's view).
+- [x] T049 [P] Write `docs/guides/objectives.md` (the GM's and the player's view).
 - [ ] T050 [P] Add demo handlers in `apps/demo/src/backend/handlers/objectives.ts`. `worldObjectives`, `objectiveTags` and `objectiveLog` answer from demo state (empty by default), so the play dock and the player home work in the demo. Add demo vitest.
-- [ ] T051 Add the new routes to `apps/web/e2e-layout/routes.ts`, for the GM and a player.
+- [x] T051 Add the new routes to `apps/web/e2e-layout/routes.ts`, for the GM and a player.
 - [ ] T052 Run the `objectives` slice and the neighbours, then `make check-file-length`, eslint on the changed paths, and `tsc`.
 
 ## Dependencies

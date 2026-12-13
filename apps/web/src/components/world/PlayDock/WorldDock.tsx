@@ -9,6 +9,8 @@ export type DockSectionId =
   | "chat"
   | "actors"
   | "combat"
+  // Spec 106 US2: what the table is after.
+  | "objectives"
   // Whatever the world's game system puts in the dock; absent when it puts
   // nothing there (spec 067).
   | "system"

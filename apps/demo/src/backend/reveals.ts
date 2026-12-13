@@ -5,7 +5,11 @@
  */
 import type { DemoState, Row } from "./state";
 
-export type RevealKind = "ACTOR" | "LORE_ENTRY";
+export type RevealKind =
+  | "ACTOR"
+  | "LORE_ENTRY"
+  | "OBJECTIVE"
+  | "OBJECTIVE_TASK";
 
 export function reveals(state: DemoState): Row[] {
   return (state.reveals ??= []);

@@ -34,6 +34,10 @@ use crate::state::AppState;
 pub enum GraphQLRevealTarget {
     Actor,
     LoreEntry,
+    /// Spec 106: an objective.
+    Objective,
+    /// Spec 106: one sub-task of an objective.
+    ObjectiveTask,
 }
 
 impl From<GraphQLRevealTarget> for RevealTarget {
@@ -41,6 +45,8 @@ impl From<GraphQLRevealTarget> for RevealTarget {
         match target {
             GraphQLRevealTarget::Actor => RevealTarget::Actor,
             GraphQLRevealTarget::LoreEntry => RevealTarget::LoreEntry,
+            GraphQLRevealTarget::Objective => RevealTarget::Objective,
+            GraphQLRevealTarget::ObjectiveTask => RevealTarget::ObjectiveTask,
         }
     }
 }
@@ -88,14 +94,18 @@ type RevealRow = (
     Option<Uuid>,
     Option<Uuid>,
     Option<Uuid>,
+    Option<Uuid>,
+    Option<Uuid>,
     DateTime<Utc>,
 );
 
 fn reveal_from_row(row: RevealRow) -> Option<GraphQLReveal> {
-    let (id, kind, actor, lore, to_actor_id, created_at) = row;
+    let (id, kind, actor, lore, objective, task, to_actor_id, created_at) = row;
     let (target_kind, target_id) = match kind.as_str() {
         "actor" => (GraphQLRevealTarget::Actor, actor?),
         "lore_entry" => (GraphQLRevealTarget::LoreEntry, lore?),
+        "objective" => (GraphQLRevealTarget::Objective, objective?),
+        "objective_task" => (GraphQLRevealTarget::ObjectiveTask, task?),
         _ => return None,
     };
     Some(GraphQLReveal {
@@ -119,6 +129,8 @@ pub fn reveals_of_sync(
             world_reveals::target_kind,
             world_reveals::target_actor_id,
             world_reveals::target_lore_entry_id,
+            world_reveals::target_objective_id,
+            world_reveals::target_objective_task_id,
             world_reveals::to_actor_id,
             world_reveals::created_at,
         ))
@@ -130,6 +142,10 @@ pub fn reveals_of_sync(
     let query = match target {
         RevealTarget::Actor => query.filter(world_reveals::target_actor_id.eq(target_id)),
         RevealTarget::LoreEntry => query.filter(world_reveals::target_lore_entry_id.eq(target_id)),
+        RevealTarget::Objective => query.filter(world_reveals::target_objective_id.eq(target_id)),
+        RevealTarget::ObjectiveTask => {
+            query.filter(world_reveals::target_objective_task_id.eq(target_id))
+        }
     };
     Ok(query
         .load::<RevealRow>(conn)?
@@ -195,6 +211,13 @@ pub fn reveal_sync(
                 return Ok(Err(RevealRefusal::NoSuchTarget));
             }
         }
+        RevealTarget::Objective | RevealTarget::ObjectiveTask => {
+            if crate::objectives::store::target_in_world(conn, target, target_id, world_id)?
+                .is_none()
+            {
+                return Ok(Err(RevealRefusal::NoSuchTarget));
+            }
+        }
     }
 
     let recipients: HashSet<Uuid> = to_actor_ids.iter().copied().collect();
@@ -210,15 +233,18 @@ pub fn reveal_sync(
         }
     }
 
-    let (actor, lore) = match target {
-        RevealTarget::Actor => (Some(target_id), None),
-        RevealTarget::LoreEntry => (None, Some(target_id)),
+    let (actor, lore, objective, task) = match target {
+        RevealTarget::Actor => (Some(target_id), None, None, None),
+        RevealTarget::LoreEntry => (None, Some(target_id), None, None),
+        RevealTarget::Objective => (None, None, Some(target_id), None),
+        RevealTarget::ObjectiveTask => (None, None, None, Some(target_id)),
     };
     let to: Vec<Option<Uuid>> = if recipients.is_empty() {
         vec![None]
     } else {
         recipients.into_iter().map(Some).collect()
     };
+    let shown_to = to.clone();
     let rows: Vec<_> = to
         .into_iter()
         .map(|to_actor| {
@@ -228,15 +254,33 @@ pub fn reveal_sync(
                 world_reveals::target_kind.eq(target.as_db_str()),
                 world_reveals::target_actor_id.eq(actor),
                 world_reveals::target_lore_entry_id.eq(lore),
+                world_reveals::target_objective_id.eq(objective),
+                world_reveals::target_objective_task_id.eq(task),
                 world_reveals::to_actor_id.eq(to_actor),
                 world_reveals::created_by.eq(created_by),
             )
         })
         .collect();
-    diesel::insert_into(world_reveals::table)
+    let added = diesel::insert_into(world_reveals::table)
         .values(rows)
         .on_conflict_do_nothing()
         .execute(conn)?;
+    if added > 0
+        && matches!(
+            target,
+            RevealTarget::Objective | RevealTarget::ObjectiveTask
+        )
+    {
+        crate::objectives::log::record_reveal(
+            conn,
+            world_id,
+            created_by,
+            target,
+            target_id,
+            &shown_to,
+            crate::objectives::log::Action::Shown,
+        )?;
+    }
     Ok(Ok(reveals_of_sync(conn, target, target_id)?))
 }
 
@@ -450,15 +494,56 @@ impl RevealsMutation {
         if !is_dm_of_world(state, user.user_id, user.is_admin, world_id).await? {
             return Err(only_the_gm());
         }
+        let by = user.user_id;
         with_conn(state, move |conn| {
             refuse_if_paused(conn, world_id).map_err(Error::from)?;
-            diesel::delete(world_reveals::table.find(reveal_id))
-                .execute(conn)
-                .map(|n| n > 0)
+            withdraw_sync(conn, world_id, by, reveal_id)
                 .map_err(|e| Error::new(format!("Failed to withdraw it: {e}")))
         })
         .await
     }
+}
+
+/// Deletes one reveal; for an objective or a sub-task, logs the withdrawal
+/// (spec 106 FR-026). True when it was there.
+pub fn withdraw_sync(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    by: Uuid,
+    reveal_id: Uuid,
+) -> QueryResult<bool> {
+    conn.transaction(|conn| {
+        let row = world_reveals::table
+            .find(reveal_id)
+            .select((
+                world_reveals::target_objective_id,
+                world_reveals::target_objective_task_id,
+                world_reveals::to_actor_id,
+            ))
+            .first::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)
+            .optional()?;
+        let Some((objective, task, to)) = row else {
+            return Ok(false);
+        };
+        diesel::delete(world_reveals::table.find(reveal_id)).execute(conn)?;
+        let target = match (objective, task) {
+            (Some(id), _) => Some((RevealTarget::Objective, id)),
+            (_, Some(id)) => Some((RevealTarget::ObjectiveTask, id)),
+            _ => None,
+        };
+        if let Some((target, id)) = target {
+            crate::objectives::log::record_reveal(
+                conn,
+                world_id,
+                by,
+                target,
+                id,
+                &[to],
+                crate::objectives::log::Action::Withdrawn,
+            )?;
+        }
+        Ok(true)
+    })
 }
 
 #[cfg(test)]

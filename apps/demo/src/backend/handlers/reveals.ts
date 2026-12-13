@@ -6,6 +6,7 @@
 import { GraphQLError } from "graphql";
 import { actorRow, viewerIsGm } from "../actors";
 import { loreView } from "./lore";
+import { objectives } from "./objectives";
 import { reveals, revealsOf, type RevealKind } from "../reveals";
 import { demoState, markChanged } from "../state";
 
@@ -58,6 +59,15 @@ export const revealMutations: Record<string, Handler> = {
       if (!actor.isNpc) {
         throw new GraphQLError("Only a non-player character can be shown");
       }
+    } else if (kind === "OBJECTIVE") {
+      if (!objectives(state).some((o) => o.id === targetId)) {
+        throw new GraphQLError("That is not in this world");
+      }
+    } else if (kind === "OBJECTIVE_TASK") {
+      const known = objectives(state).some((o) =>
+        (o.tasks as { id: string }[]).some((t) => t.id === targetId),
+      );
+      if (!known) throw new GraphQLError("That is not in this world");
     } else if (!state.lore.some((e) => e.id === targetId)) {
       throw new GraphQLError("That is not in this world");
     }

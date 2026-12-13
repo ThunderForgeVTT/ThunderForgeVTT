@@ -584,6 +584,47 @@ pub const GATED: &[(&str, &str)] = &[
         "removeLoreTag",
         r#"mutation { removeLoreTag(input: { loreEntryId: "{lore}", tag: "x" }) }"#,
     ),
+    // --- spec 106: objectives ----------------------------------------------
+    (
+        "createObjective",
+        r#"mutation { createObjective(worldId: "{world}", input: { title: "x" }) { __typename } }"#,
+    ),
+    (
+        "updateObjective",
+        r#"mutation { updateObjective(id: "{objective}", input: { title: "y" }) { __typename } }"#,
+    ),
+    (
+        "deleteObjective",
+        r#"mutation { deleteObjective(id: "{objective}") }"#,
+    ),
+    (
+        "reorderObjectives",
+        r#"mutation { reorderObjectives(worldId: "{world}", ids: ["{objective}"]) { __typename } }"#,
+    ),
+    (
+        "addObjectiveTask",
+        r#"mutation { addObjectiveTask(objectiveId: "{objective}", input: { title: "x" }) { __typename } }"#,
+    ),
+    (
+        "updateObjectiveTask",
+        r#"mutation { updateObjectiveTask(taskId: "{objectiveTask}", input: { title: "y" }) { __typename } }"#,
+    ),
+    (
+        "deleteObjectiveTask",
+        r#"mutation { deleteObjectiveTask(taskId: "{objectiveTask}") { __typename } }"#,
+    ),
+    (
+        "reorderObjectiveTasks",
+        r#"mutation { reorderObjectiveTasks(objectiveId: "{objective}", ids: ["{objectiveTask}"]) { __typename } }"#,
+    ),
+    (
+        "setObjectiveStatus",
+        r#"mutation { setObjectiveStatus(objectiveId: "{objective}", status: COMPLETED) { __typename } }"#,
+    ),
+    (
+        "settleObjectiveTask",
+        r#"mutation { settleObjectiveTask(taskId: "{objectiveTask}", status: CLEARED) { __typename } }"#,
+    ),
     (
         "beginLoreRepositoryConnection",
         r#"mutation { beginLoreRepositoryConnection(worldId: "{world}") { __typename } }"#,

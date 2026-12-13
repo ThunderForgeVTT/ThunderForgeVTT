@@ -86,6 +86,8 @@ pub mod moderation;
 pub mod movement;
 pub mod network;
 pub mod notices;
+/// Spec 106: objectives, rewards, the activity log and item origins.
+pub mod objectives;
 pub mod peer_signaling;
 /// Spec 036: which client of an account is at the table.
 pub mod play_field;

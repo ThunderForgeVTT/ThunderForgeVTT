@@ -152,6 +152,12 @@ export const ROUTES: RouteEntry[] = [
   world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
   world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
   world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),
+  // Spec 106: the objectives' page, and one objective on the mock.
+  world("/world/:id/objectives", `${W}/objectives`, true),
+  worldOnMock(
+    "/world/:id/objectives/:objectiveId",
+    `/world/${ANY}/objectives/${ANY}`,
+  ),
   worldOnMock("/world/:id/ability/:abilityId/view", `/world/${ANY}/ability/${ANY}/view`),
   worldOnMock("/world/:id/ability/:abilityId/edit", `/world/${ANY}/ability/${ANY}/edit`),
   worldOnMock("/world/:id/item/:itemId/view", `/world/${ANY}/item/${ANY}/view`),

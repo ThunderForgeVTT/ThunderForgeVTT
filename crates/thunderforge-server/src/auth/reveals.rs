@@ -1,6 +1,7 @@
 //! What the Game Master has shown players (spec 105, US4).
 //!
-//! A reveal shows one NPC or one lore entry either to **the party** (every
+//! A reveal shows one NPC, one lore entry, one objective or one sub-task of
+//! an objective (spec 106) either to **the party** (every
 //! member of the world, including characters claimed later) or to **one
 //! character**, for a secret. A player sees what was shown to the party, and
 //! what was shown to a character they hold. Withdrawing a reveal deletes it.
@@ -22,6 +23,10 @@ use crate::schema::world_reveals;
 pub enum RevealTarget {
     Actor,
     LoreEntry,
+    /// Spec 106: an objective, hidden from players until shown.
+    Objective,
+    /// Spec 106: one sub-task, for a sub-task marked hidden.
+    ObjectiveTask,
 }
 
 impl RevealTarget {
@@ -29,6 +34,8 @@ impl RevealTarget {
         match self {
             RevealTarget::Actor => "actor",
             RevealTarget::LoreEntry => "lore_entry",
+            RevealTarget::Objective => "objective",
+            RevealTarget::ObjectiveTask => "objective_task",
         }
     }
 }
@@ -53,13 +60,17 @@ pub fn revealed_in_world(
         .select((
             world_reveals::target_actor_id,
             world_reveals::target_lore_entry_id,
+            world_reveals::target_objective_id,
+            world_reveals::target_objective_task_id,
         ))
-        .load::<(Option<Uuid>, Option<Uuid>)>(conn)?;
+        .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
     Ok(rows
         .into_iter()
-        .filter_map(|(actor, lore)| match target {
+        .filter_map(|(actor, lore, objective, task)| match target {
             RevealTarget::Actor => actor,
             RevealTarget::LoreEntry => lore,
+            RevealTarget::Objective => objective,
+            RevealTarget::ObjectiveTask => task,
         })
         .collect())
 }
@@ -85,6 +96,18 @@ pub fn is_revealed(
         RevealTarget::LoreEntry => diesel::select(diesel::dsl::exists(
             world_reveals::table
                 .filter(world_reveals::target_lore_entry_id.eq(target_id))
+                .filter(to_whom),
+        ))
+        .get_result(conn),
+        RevealTarget::Objective => diesel::select(diesel::dsl::exists(
+            world_reveals::table
+                .filter(world_reveals::target_objective_id.eq(target_id))
+                .filter(to_whom),
+        ))
+        .get_result(conn),
+        RevealTarget::ObjectiveTask => diesel::select(diesel::dsl::exists(
+            world_reveals::table
+                .filter(world_reveals::target_objective_task_id.eq(target_id))
                 .filter(to_whom),
         ))
         .get_result(conn),

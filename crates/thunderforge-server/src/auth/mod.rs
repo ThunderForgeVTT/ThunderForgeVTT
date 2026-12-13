@@ -103,6 +103,9 @@ pub mod lore_visibility;
 /// chosen characters; read by `npc_visibility` and `lore_visibility`.
 pub mod reveals;
 
+/// Spec 106 (R2): what of a world's objectives and sub-tasks a reader may see.
+pub mod objective_visibility;
+
 /// Spec 012: lore entry ownership/permission enforcement
 /// (`require_lore_permission`, `effective_lore_permission`) — generalizes
 /// `actor_permissions` to `world_lore_entries`.

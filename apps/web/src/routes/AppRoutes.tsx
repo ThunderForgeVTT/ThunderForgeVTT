@@ -26,6 +26,8 @@ const WorldListPage = lazy(pageLoaders.worldList);
 const CreateWorldPage = lazy(pageLoaders.createWorld);
 const WorldFrame = lazy(pageLoaders.worldFrame);
 const LoreDestinationPage = lazy(pageLoaders.loreDestination);
+const ObjectivesPage = lazy(pageLoaders.objectives);
+const ObjectiveDetailPage = lazy(pageLoaders.objectiveDetail);
 const WorldSectionsPage = lazy(pageLoaders.worldSections);
 const WorldPage = lazy(pageLoaders.worldWorkspace);
 const WorldStagingRoutePage = lazy(pageLoaders.worldStaging);
@@ -550,6 +552,18 @@ export default function AppRoutes({
           <Route
             path="lore"
             element={renderLazyPage(<LoreDestinationPage />, "Loading lore")}
+          />
+          {/* Spec 106: the world's objectives, and one objective. */}
+          <Route
+            path="objectives"
+            element={renderLazyPage(<ObjectivesPage />, "Loading objectives")}
+          />
+          <Route
+            path="objectives/:objectiveId"
+            element={renderLazyPage(
+              <ObjectiveDetailPage />,
+              "Loading objective",
+            )}
           />
           {/*
             Spec 051 US1: outside the playfield, inside the ordinary layout. A

@@ -25,6 +25,7 @@ describe("worldAreas", () => {
       "players",
       "npcs",
       "lore",
+      "objectives",
       "items",
       "books",
       "abilities",
@@ -78,6 +79,7 @@ describe("areaForPath", () => {
     ["/world/w1/compendium/npc/new", "npcs"],
     ["/world/w1/compendium/item/i/edit", "items"],
     ["/world/w1/actor-select", "players"],
+    ["/world/w1/objectives/o1", "objectives"],
   ])("marks %s as %s", (path, area) => {
     expect(areaForPath(W, path)).toBe(area);
   });
@@ -104,6 +106,7 @@ describe("areaForPath", () => {
       ["players", "Party"],
       ["npcs", "People you've met"],
       ["lore", "What you know"],
+      ["objectives", "What we're after"],
       ["carry", "What you carry"],
       ["overview", "The table"],
       ["scenes", "Scenes"],

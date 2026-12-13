@@ -108,7 +108,7 @@ export function phoneRows(
       groups: {
         board: [...orderedTools, LEVELS, TOKEN_TRAY],
         table: [
-          ...pick(["requests", "settings", "system", "help"]),
+          ...pick(["objectives", "requests", "settings", "system", "help"]),
           FULLSCREEN,
         ],
       },
@@ -121,7 +121,14 @@ export function phoneRows(
       // Select is where a player already is; only the granted extras count.
       board: orderedTools.filter((t) => t.id !== "select"),
       table: [
-        ...pick(["actors", "combat", "system", "settings", "help"]),
+        ...pick([
+          "actors",
+          "combat",
+          "objectives",
+          "system",
+          "settings",
+          "help",
+        ]),
         FULLSCREEN,
       ],
     },

@@ -16,6 +16,7 @@ const GM_SECTIONS = (
     "chat",
     "actors",
     "combat",
+    "objectives",
     "system",
     "requests",
     "settings",
@@ -23,7 +24,15 @@ const GM_SECTIONS = (
   ] as const
 ).map(section);
 const PLAYER_SECTIONS = (
-  ["chat", "actors", "combat", "system", "settings", "help"] as const
+  [
+    "chat",
+    "actors",
+    "combat",
+    "objectives",
+    "system",
+    "settings",
+    "help",
+  ] as const
 ).map(section);
 
 const ids = (items: { id: string }[]) => items.map((i) => i.id);
@@ -40,6 +49,7 @@ describe("phoneRows", () => {
     expect(ids(groups.table)).toEqual([
       "actors",
       "combat",
+      "objectives",
       "system",
       "settings",
       "help",
@@ -74,6 +84,7 @@ describe("phoneRows", () => {
       "token-tray",
     ]);
     expect(ids(groups.table)).toEqual([
+      "objectives",
       "requests",
       "settings",
       "system",

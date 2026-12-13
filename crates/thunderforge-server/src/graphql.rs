@@ -169,6 +169,9 @@ pub use mutations_lore_sync::LoreSyncMutation;
 pub mod backlinks;
 pub mod lore_destination;
 pub mod mutations_world_images;
+/// Spec 106: objectives, their sub-tasks and their progress.
+pub mod objectives;
+pub mod objectives_types;
 /// Spec 105 US4: what the Game Master shows players.
 pub mod reveals;
 /// Spec 105 US3: the player's characters and the players' recap.
@@ -373,6 +376,8 @@ pub struct QueryRoot(
     // Spec 105 US4: `actorKnowledge`.
     reveals::RevealsQuery,
     backlinks::BacklinksQuery,
+    // Spec 106: `worldObjectives`, `objective`, `objectiveTags`.
+    objectives::ObjectivesQuery,
     HealthcheckQuery,
     UserQuery,
     AdminQuery,
@@ -564,6 +569,8 @@ pub struct MutationRoot(
     mutations_world_images::WorldImageMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
+    // Spec 106: writing, organising and settling objectives.
+    objectives::ObjectivesMutation,
     mutations_lore_tree::LoreTreeMutation,
     LoreSyncMutation,
     AbilityMutation,

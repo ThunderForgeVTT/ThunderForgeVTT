@@ -1,5 +1,10 @@
 /** Spec 105 US4: what the Game Master has shown players. */
-export type RevealTarget = "ACTOR" | "LORE_ENTRY";
+export type RevealTarget =
+  | "ACTOR"
+  | "LORE_ENTRY"
+  // Spec 106: an objective, or one of its sub-tasks on its own.
+  | "OBJECTIVE"
+  | "OBJECTIVE_TASK";
 
 export interface RevealRecord {
   id: string;

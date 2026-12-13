@@ -1465,6 +1465,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_inventory_movements (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        actor_id -> Uuid,
+        item_id -> Nullable<Uuid>,
+        item_name -> Text,
+        quantity -> Int4,
+        #[max_length = 16]
+        reason -> Varchar,
+        grant_id -> Nullable<Uuid>,
+        created_by -> Uuid,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     world_invites (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -1626,6 +1642,9 @@ diesel::table! {
         source_item_id -> Nullable<Uuid>,
         source_scene_id -> Nullable<Uuid>,
         target_scene_id -> Nullable<Uuid>,
+        source_objective_id -> Nullable<Uuid>,
+        source_objective_task_id -> Nullable<Uuid>,
+        target_objective_id -> Nullable<Uuid>,
     }
 }
 
@@ -1672,6 +1691,92 @@ diesel::table! {
         joined_at -> Timestamp,
         created_at -> Timestamp,
         updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    world_objective_log (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        world_event_id -> Nullable<Int8>,
+        #[max_length = 24]
+        action -> Varchar,
+        objective_id -> Nullable<Uuid>,
+        task_id -> Nullable<Uuid>,
+        objective_title -> Text,
+        task_title -> Nullable<Text>,
+        detail -> Nullable<Text>,
+        actor_ids -> Array<Nullable<Uuid>>,
+        to_party -> Bool,
+        created_by -> Uuid,
+        created_at -> Timestamptz,
+        grant_id -> Nullable<Uuid>,
+    }
+}
+
+diesel::table! {
+    world_objective_rewards (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        objective_id -> Uuid,
+        task_id -> Nullable<Uuid>,
+        #[max_length = 16]
+        kind -> Varchar,
+        item_id -> Nullable<Uuid>,
+        item_name -> Nullable<Text>,
+        amount -> Nullable<Int4>,
+        #[max_length = 32]
+        unit -> Nullable<Varchar>,
+        title -> Nullable<Text>,
+        body -> Nullable<Text>,
+        known -> Bool,
+        position -> Int4,
+        created_by -> Uuid,
+        updated_by -> Uuid,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    world_objective_tasks (id) {
+        id -> Uuid,
+        objective_id -> Uuid,
+        title -> Text,
+        body -> Text,
+        optional -> Bool,
+        hidden -> Bool,
+        #[max_length = 16]
+        status -> Varchar,
+        status_changed_at -> Nullable<Timestamptz>,
+        status_changed_by -> Nullable<Uuid>,
+        position -> Int4,
+        created_by -> Uuid,
+        updated_by -> Uuid,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    world_objectives (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        title -> Text,
+        body -> Text,
+        giver_actor_id -> Nullable<Uuid>,
+        place_lore_entry_id -> Nullable<Uuid>,
+        place_scene_id -> Nullable<Uuid>,
+        #[max_length = 16]
+        status -> Varchar,
+        status_changed_at -> Nullable<Timestamptz>,
+        status_changed_by -> Nullable<Uuid>,
+        tags -> Array<Nullable<Text>>,
+        position -> Int4,
+        created_by -> Uuid,
+        updated_by -> Uuid,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
     }
 }
 
@@ -1765,6 +1870,48 @@ diesel::table! {
         to_actor_id -> Nullable<Uuid>,
         created_by -> Uuid,
         created_at -> Timestamptz,
+        target_objective_id -> Nullable<Uuid>,
+        target_objective_task_id -> Nullable<Uuid>,
+    }
+}
+
+diesel::table! {
+    world_reward_grants (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        objective_id -> Nullable<Uuid>,
+        task_id -> Nullable<Uuid>,
+        planned_reward_id -> Nullable<Uuid>,
+        objective_title -> Nullable<Text>,
+        #[max_length = 16]
+        kind -> Varchar,
+        item_id -> Nullable<Uuid>,
+        item_name -> Nullable<Text>,
+        amount -> Nullable<Int4>,
+        #[max_length = 32]
+        unit -> Nullable<Varchar>,
+        unit_label -> Nullable<Text>,
+        title -> Nullable<Text>,
+        body -> Nullable<Text>,
+        #[max_length = 8]
+        share -> Varchar,
+        granted_by -> Uuid,
+        granted_at -> Timestamptz,
+        revoked_by -> Nullable<Uuid>,
+        revoked_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    world_reward_receipts (id) {
+        id -> Uuid,
+        grant_id -> Uuid,
+        actor_id -> Uuid,
+        actor_label -> Text,
+        amount -> Int4,
+        taken_back -> Int4,
+        shortfall -> Int4,
+        position -> Int4,
     }
 }
 
@@ -2017,6 +2164,11 @@ diesel::joinable!(world_entry_deltas -> worlds (world_id));
 diesel::joinable!(world_events -> worlds (world_id));
 diesel::joinable!(world_images -> users (uploaded_by));
 diesel::joinable!(world_images -> worlds (world_id));
+diesel::joinable!(world_inventory_movements -> users (created_by));
+diesel::joinable!(world_inventory_movements -> world_actors (actor_id));
+diesel::joinable!(world_inventory_movements -> world_items (item_id));
+diesel::joinable!(world_inventory_movements -> world_reward_grants (grant_id));
+diesel::joinable!(world_inventory_movements -> worlds (world_id));
 diesel::joinable!(world_invites -> users (created_by));
 diesel::joinable!(world_invites -> worlds (world_id));
 diesel::joinable!(world_item_abilities -> world_abilities (ability_id));
@@ -2035,6 +2187,7 @@ diesel::joinable!(world_lore_entries -> worlds (world_id));
 diesel::joinable!(world_lore_image_assets -> users (uploaded_by));
 diesel::joinable!(world_lore_image_assets -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
+diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
 diesel::joinable!(world_lore_permissions -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_revisions -> users (author_id));
@@ -2042,6 +2195,21 @@ diesel::joinable!(world_lore_tags -> users (created_by));
 diesel::joinable!(world_lore_tags -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_members -> users (user_id));
 diesel::joinable!(world_members -> worlds (world_id));
+diesel::joinable!(world_objective_log -> users (created_by));
+diesel::joinable!(world_objective_log -> world_events (world_event_id));
+diesel::joinable!(world_objective_log -> world_objective_tasks (task_id));
+diesel::joinable!(world_objective_log -> world_objectives (objective_id));
+diesel::joinable!(world_objective_log -> world_reward_grants (grant_id));
+diesel::joinable!(world_objective_log -> worlds (world_id));
+diesel::joinable!(world_objective_rewards -> world_items (item_id));
+diesel::joinable!(world_objective_rewards -> world_objective_tasks (task_id));
+diesel::joinable!(world_objective_rewards -> world_objectives (objective_id));
+diesel::joinable!(world_objective_rewards -> worlds (world_id));
+diesel::joinable!(world_objective_tasks -> world_objectives (objective_id));
+diesel::joinable!(world_objectives -> scenes (place_scene_id));
+diesel::joinable!(world_objectives -> world_actors (giver_actor_id));
+diesel::joinable!(world_objectives -> world_lore_entries (place_lore_entry_id));
+diesel::joinable!(world_objectives -> worlds (world_id));
 diesel::joinable!(world_offers -> scenes (scene_id));
 diesel::joinable!(world_offers -> tokens (target_token_id));
 diesel::joinable!(world_offers -> world_attacks (attack_id));
@@ -2051,7 +2219,16 @@ diesel::joinable!(world_play_pause_triggers -> world_play_pauses (pause_id));
 diesel::joinable!(world_play_pauses -> world_play_pause_requests (request_id));
 diesel::joinable!(world_reveals -> users (created_by));
 diesel::joinable!(world_reveals -> world_lore_entries (target_lore_entry_id));
+diesel::joinable!(world_reveals -> world_objective_tasks (target_objective_task_id));
+diesel::joinable!(world_reveals -> world_objectives (target_objective_id));
 diesel::joinable!(world_reveals -> worlds (world_id));
+diesel::joinable!(world_reward_grants -> world_items (item_id));
+diesel::joinable!(world_reward_grants -> world_objective_rewards (planned_reward_id));
+diesel::joinable!(world_reward_grants -> world_objective_tasks (task_id));
+diesel::joinable!(world_reward_grants -> world_objectives (objective_id));
+diesel::joinable!(world_reward_grants -> worlds (world_id));
+diesel::joinable!(world_reward_receipts -> world_actors (actor_id));
+diesel::joinable!(world_reward_receipts -> world_reward_grants (grant_id));
 diesel::joinable!(world_roll_records -> tokens (speaker_token_id));
 diesel::joinable!(world_roll_records -> world_actors (actor_id));
 diesel::joinable!(world_roll_records -> worlds (world_id));
@@ -2159,6 +2336,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_entry_deltas,
     world_events,
     world_images,
+    world_inventory_movements,
     world_invites,
     world_item_abilities,
     world_item_effects,
@@ -2174,11 +2352,17 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_lore_revisions,
     world_lore_tags,
     world_members,
+    world_objective_log,
+    world_objective_rewards,
+    world_objective_tasks,
+    world_objectives,
     world_offers,
     world_play_pause_requests,
     world_play_pause_triggers,
     world_play_pauses,
     world_reveals,
+    world_reward_grants,
+    world_reward_receipts,
     world_roll_records,
     world_staged_content,
     world_system_setting_changes,

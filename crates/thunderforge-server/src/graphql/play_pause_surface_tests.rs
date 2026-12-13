@@ -444,6 +444,18 @@ async fn seed(
         |v| &v[0]["id"]
     );
     make!(
+        "objective",
+        "createObjective",
+        r#"mutation { createObjective(worldId: "{world}", input: { title: "Seeded" }) { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
+        "objectiveTask",
+        "addObjectiveTask",
+        r#"mutation { addObjectiveTask(objectiveId: "{objective}", input: { title: "Seeded" }) { tasks { id } } }"#,
+        |v| &v["tasks"][0]["id"]
+    );
+    make!(
         "loreRevision",
         "createLoreEntry",
         r#"mutation { createLoreEntry(input: { worldId: "{world}", title: "Revised", content: "x" }) { currentRevisionId } }"#,

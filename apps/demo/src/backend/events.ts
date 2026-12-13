@@ -31,6 +31,8 @@ export const EVENT = {
   rollMade: 36,
   rollRevealed: 37,
   rollsCleared: 39,
+  // Spec 106: a nudge to read the objectives again; carries nothing else.
+  objectives: 44,
 } as const;
 
 const subscribers = new Set<(event: WorldEvent) => void>();

@@ -15,6 +15,8 @@ export type WorldAreaId =
   | "players"
   | "npcs"
   | "lore"
+  // Spec 106: what the table is after.
+  | "objectives"
   | "items"
   | "books"
   | "abilities"
@@ -106,6 +108,15 @@ export function worldAreas({
       description: "What is written about this world.",
     },
     {
+      id: "objectives",
+      href: `${base}/objectives`,
+      destination: `${base}/objectives`,
+      label: "Objectives",
+      icon: "crown",
+      navTestId: "world-nav-objectives",
+      description: "What the table is after, and how far it has come.",
+    },
+    {
       id: "items",
       href: compendium("items"),
       label: "Items",
@@ -188,6 +199,11 @@ function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
       label: "What you know",
       description: "What your table knows about this world.",
     },
+    by("objectives") && {
+      ...by("objectives")!,
+      label: "What we're after",
+      description: "What your table is after, as it has been shared.",
+    },
     {
       id: "carry",
       href: `${base}/carry`,
@@ -231,6 +247,8 @@ export function areaForPath(
   switch (first) {
     case "lore":
       return "lore";
+    case "objectives":
+      return "objectives";
     case "item":
       return "items";
     case "ability":

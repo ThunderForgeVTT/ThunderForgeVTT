@@ -750,6 +750,46 @@
       ]
     },
     {
+      "name": "objectives",
+      "summary": "Objectives, rewards and where things came from: the GM's objectives and sub-tasks, what players are shown in and out of play, progress, rewards applied by the server, the activity log and item origins (specs/106-objectives-and-rewards). No standalone half: every story needs the server.",
+      "own": [
+        "objectives-"
+      ],
+      "neighbours": [
+        {
+          "spec": "world-views-reveals.spec.ts",
+          "seam": "objectives and sub-tasks are shown through the same reveals"
+        },
+        {
+          "spec": "world-views-links.spec.ts",
+          "seam": "objectives join the links and backlinks across kinds"
+        },
+        {
+          "spec": "world-views-homes.spec.ts",
+          "seam": "the player's home gains what the party is after"
+        },
+        {
+          "spec": "lore-wiki.spec.ts",
+          "seam": "lore text links objectives"
+        },
+        {
+          "spec": "item-pickup-race.spec.ts",
+          "seam": "every inventory arrival records where it came from"
+        }
+      ],
+      "paths": [
+        "crates/thunderforge-server/migrations/2026-12-13-10000*/**",
+        "crates/thunderforge-server/src/objectives/**",
+        "crates/thunderforge-server/src/auth/{objective_visibility,objective_visibility_tests}.rs",
+        "crates/thunderforge-server/src/graphql/{objectives,objectives_types,objectives_tests}.rs",
+        "apps/web/src/api/objectives.ts",
+        "apps/web/src/types/objectives.ts",
+        "apps/web/src/pages/world/objectives/**",
+        "apps/web/src/components/world/PlayDock/ObjectivesPanel.tsx",
+        "apps/demo/src/backend/handlers/objectives.ts"
+      ]
+    },
+    {
       "name": "phone",
       "summary": "The play board on a phone: bottom row, sheets, installable app (specs/102-mobile-play-board)",
       "own": [],

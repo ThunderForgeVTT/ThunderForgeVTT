@@ -753,6 +753,37 @@ type AppMutationRoot {
 	"""
 	withdrawReveal(revealId: UUID!): Boolean!
 	"""
+	Spec 106 (FR-001, FR-007): write an objective, hidden from players
+	until it is shown.
+	"""
+	createObjective(worldId: UUID!, input: ObjectiveInput!): Objective!
+	updateObjective(id: UUID!, input: ObjectiveInput!): Objective!
+	"""
+	Deletes an objective. What it granted stays granted, and its log
+	stays by its title. False when it was not there.
+	"""
+	deleteObjective(id: UUID!): Boolean!
+	"""
+	Puts the listed objectives first, in that order.
+	"""
+	reorderObjectives(worldId: UUID!, ids: [UUID!]!): [Objective!]!
+	addObjectiveTask(objectiveId: UUID!, input: ObjectiveTaskInput!): Objective!
+	updateObjectiveTask(taskId: UUID!, input: ObjectiveTaskInput!): Objective!
+	deleteObjectiveTask(taskId: UUID!): Objective!
+	reorderObjectiveTasks(objectiveId: UUID!, ids: [UUID!]!): Objective!
+	"""
+	Spec 106 (FR-014): complete, fail or reopen (`ACTIVE`) an objective.
+	The Game Master's alone; its sub-tasks stay as they are.
+	"""
+	setObjectiveStatus(objectiveId: UUID!, status: ObjectiveStatus!): Objective!
+	"""
+	Spec 106 (FR-014, FR-016): clear, fail or reopen (`OPEN`) a sub-task.
+	For a hidden one, `show` says whether players who see its objective
+	now see it; absent, it is shown when cleared and kept hidden when
+	failed.
+	"""
+	settleObjectiveTask(taskId: UUID!, status: ObjectiveTaskStatus!, show: Boolean): Objective!
+	"""
 	Move an entry under another, or to the top level with a null parent.
 	"""
 	moveLoreEntry(input: MoveLoreEntryInput!): GraphQLLoreEntry!
@@ -1254,6 +1285,19 @@ type AppQueryRoot {
 	from" panel. Empty when the reader may not see the thing itself.
 	"""
 	backlinks(worldId: UUID!, kind: LinkKind!, id: UUID!): [Backlink!]!
+	"""
+	Spec 106 (FR-004): the world's objectives the caller may see, in the
+	Game Master's order, narrowed by status, tag and words.
+	"""
+	worldObjectives(worldId: UUID!, status: ObjectiveStatus, tag: String, search: String): [Objective!]!
+	"""
+	One objective, or "not found" when the caller may not see it.
+	"""
+	objective(worldId: UUID!, id: UUID!): Objective
+	"""
+	Tags on the objectives the caller may see, in use order.
+	"""
+	objectiveTags(worldId: UUID!): [String!]!
 	healthcheck: Boolean!
 	me: GraphQLUser
 	myWorlds: [GraphQLWorld!]!
@@ -6411,6 +6455,86 @@ ISO 8601 combined date and time without timezone.
 """
 scalar NaiveDateTime
 
+type Objective {
+	id: UUID!
+	worldId: UUID!
+	title: String!
+	body: String!
+	bodyHtml: String!
+	"""
+	Null when unset, or when the reader may not see the giver.
+	"""
+	giver: Backlink
+	"""
+	A lore entry or a scene, by the same rule.
+	"""
+	place: Backlink
+	status: ObjectiveStatus!
+	statusChangedAt: DateTime
+	tags: [String!]!
+	position: Int!
+	"""
+	Only the sub-tasks the reader may see.
+	"""
+	tasks: [ObjectiveTask!]!
+	shownTo: [Reveal!]!
+	secret: Boolean!
+	createdAt: DateTime!
+	updatedAt: DateTime!
+}
+
+input ObjectiveInput {
+	title: String!
+	body: String
+	giverActorId: UUID
+	placeLoreEntryId: UUID
+	placeSceneId: UUID
+	tags: [String!]
+}
+
+enum ObjectiveStatus {
+	ACTIVE
+	COMPLETED
+	FAILED
+}
+
+type ObjectiveTask {
+	id: UUID!
+	objectiveId: UUID!
+	title: String!
+	body: String!
+	bodyHtml: String!
+	optional: Boolean!
+	"""
+	Always false for a player: what they see is not hidden from them.
+	"""
+	hidden: Boolean!
+	status: ObjectiveTaskStatus!
+	statusChangedAt: DateTime
+	position: Int!
+	"""
+	Its reveals, for whoever runs the world; empty for anyone else.
+	"""
+	shownTo: [Reveal!]!
+	"""
+	Shown to the reader's character alone.
+	"""
+	secret: Boolean!
+}
+
+input ObjectiveTaskInput {
+	title: String!
+	body: String
+	optional: Boolean
+	hidden: Boolean
+}
+
+enum ObjectiveTaskStatus {
+	OPEN
+	CLEARED
+	FAILED
+}
+
 type Offer {
 	id: UUID!
 	sceneId: UUID!
@@ -6969,6 +7093,14 @@ The kinds of thing that can be shown, as the API names them.
 enum RevealTarget {
 	ACTOR
 	LORE_ENTRY
+	"""
+	Spec 106: an objective.
+	"""
+	OBJECTIVE
+	"""
+	Spec 106: one sub-task of an objective.
+	"""
+	OBJECTIVE_TASK
 }
 
 """

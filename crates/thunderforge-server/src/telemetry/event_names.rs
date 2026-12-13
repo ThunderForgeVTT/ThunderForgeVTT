@@ -43,6 +43,7 @@ pub fn event_name(code: i32) -> &'static str {
         EVENT_CODE_STAGED_CONTENT_DECIDED => "staged_content_decided",
         EVENT_CODE_ACTOR_ROLLED_BACK => "actor_rolled_back",
         EVENT_CODE_SCENE_TIME_CHANGED => "scene_time_changed",
+        EVENT_CODE_OBJECTIVES_CHANGED => "objectives_changed",
         _ => "unknown",
     }
 }
@@ -73,7 +74,7 @@ mod tests {
     #[test]
     fn every_event_code_has_its_own_name() {
         let codes = declared();
-        assert_eq!(codes.len(), 34, "the contract covers 34 codes today");
+        assert_eq!(codes.len(), 35, "the contract covers 35 codes today");
         for (name, code) in codes {
             assert_eq!(event_name(code), name, "EVENT_CODE_{}", name.to_uppercase());
         }

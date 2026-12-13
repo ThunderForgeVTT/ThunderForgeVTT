@@ -4,6 +4,7 @@ import type { DockSection } from "@/components/world/PlayDock/WorldDock";
 import { ChatPanel } from "@/components/world/PlayDock/ChatPanel";
 import { ActorsPanel } from "@/components/world/PlayDock/ActorsPanel";
 import { CombatPanel } from "@/components/world/PlayDock/CombatPanel";
+import { ObjectivesPanel } from "@/components/world/PlayDock/ObjectivesPanel";
 import { SystemDockPanel } from "@/components/world/PlayDock/SystemDockPanel";
 import { useSystemDockTitle } from "@/panels/systemPanels";
 import { SettingsPanel } from "@/components/world/PlayDock/SettingsPanel";
@@ -91,6 +92,13 @@ export function useDockSections({
           isGm={isSceneOwner}
         />
       ),
+    },
+    // Spec 106 US2 (Q5 A): objectives in play live in this panel only.
+    {
+      id: "objectives",
+      label: "Objectives",
+      icon: "crown",
+      content: <ObjectivesPanel worldId={id} isGm={isSceneOwner} />,
     },
     // Spec 067: the tab is the pack's, titled by the pack, and absent for a
     // system that puts nothing in the dock.

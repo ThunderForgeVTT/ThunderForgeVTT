@@ -300,6 +300,12 @@ pub const EVENT_CODE_ACTOR_ROLLED_BACK: i32 = 42;
 /// showing the scene sets its engine's clock. Payload: `{"sceneId": <id>,
 /// "hour": <0..24 or null>, "overSecs": <seconds or null>}`.
 pub const EVENT_CODE_SCENE_TIME_CHANGED: i32 = 43;
+/// Spec 106 (research R4): something about the world's objectives changed.
+/// Payload: `{"action": "changed"}` and nothing else. Every member's
+/// subscription receives every payload, so this one names no objective, no
+/// sub-task and no character: each client refetches its own view, which the
+/// server filters.
+pub const EVENT_CODE_OBJECTIVES_CHANGED: i32 = 44;
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

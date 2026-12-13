@@ -33,6 +33,31 @@ export async function getShownTo(
     );
     return data.worldActors.find((a) => a.id === targetId)?.shownTo ?? [];
   }
+  if (target === "OBJECTIVE" || target === "OBJECTIVE_TASK") {
+    const data = await postGraphQL<{
+      worldObjectives: {
+        id: string;
+        shownTo: RevealRecord[];
+        tasks: { id: string; shownTo: RevealRecord[] }[];
+      }[];
+    }>(
+      `
+        query ObjectiveShownTo($worldId: UUID!) {
+          worldObjectives(worldId: $worldId) {
+            id
+            shownTo { ${REVEAL_FIELDS} }
+            tasks { id shownTo { ${REVEAL_FIELDS} } }
+          }
+        }
+      `,
+      { worldId },
+    );
+    const rows =
+      target === "OBJECTIVE"
+        ? data.worldObjectives
+        : data.worldObjectives.flatMap((o) => o.tasks);
+    return rows.find((row) => row.id === targetId)?.shownTo ?? [];
+  }
   const data = await postGraphQL<{
     loreEntry: { shownTo: RevealRecord[] } | null;
   }>(
