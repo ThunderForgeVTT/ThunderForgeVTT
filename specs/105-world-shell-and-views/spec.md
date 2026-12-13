@@ -372,8 +372,9 @@ lore page leads with the map, and removing them returns the plain look.
 
 **About their character (US4)**
 
-- **FR-019**: The Game Master MUST be able to show a player's character an
-  NPC or a lore entry, and to withdraw it.
+- **FR-019**: The Game Master MUST be able to keep a lore entry hidden from
+  players, and to show a hidden NPC or lore entry to players' characters,
+  and to withdraw it.
 - **FR-020**: Showing MUST default to the whole party (every player's
   character in the world, including characters claimed later), in one
   action. The Game Master MUST also be able to show something to chosen
@@ -486,10 +487,15 @@ lore page leads with the map, and removing them returns the plain look.
   the frame and the lore page), then US3, US4, US5, US6. All six are built
   in one run, each pushed as its proof goes green, with the owner's review
   at the end.
-- **Lore's access stays as it is.** Spec 012's per-entry access (Viewer,
-  Editor, Owner) decides what a player may see of lore; US4's "shown"
-  record decides it for NPCs. This feature reads both and adds none for
-  lore.
+- **Lore gains a hidden state.** Today every member reads every lore
+  entry; spec 012's levels (Viewer, Editor, Owner) only raise who may edit.
+  This feature lets the Game Master keep an entry hidden (a draft or a
+  secret), visible to players only once shown (US4). Existing entries stay
+  visible, so nothing a player reads today disappears.
+- **The Game Master's notes become theirs.** The world's session notes can
+  be read by any member today. Under FR-018 they become the Game Master's
+  alone; the text they hold now is copied once into the players' recap, so
+  players keep what they could already read.
 - **The NPC switch stays.** An NPC's existing "visible to players" switch
   keeps meaning visible to every player; "shown" adds a finer grant on top.
 - **The scrolling home stays.** The home page keeps the scroll-and-jump
