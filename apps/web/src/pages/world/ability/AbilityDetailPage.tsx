@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AttestationDialog } from "@/components/legal/AttestationDialog";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams } from "react-router-dom";
 import {
   deleteAbility,
   getAbility,
@@ -41,6 +41,7 @@ import {
   type AbilityVocabulary,
 } from "@/abilities/vocabulary";
 import { playRefusalText } from "@/api/notAdopted";
+import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 
 export interface AbilityDetailPageProps {
   mode: "view" | "edit";
@@ -547,28 +548,13 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
           />
         ) : null}
 
-        {ability.linkedFromLore.length > 0 ? (
-          <Card
-            className="grid gap-2 p-5"
-            data-testid="ability-lore-linked-from"
-          >
-            <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
-              Linked from (lore)
-            </p>
-            <ul className="grid gap-1 text-sm">
-              {ability.linkedFromLore.map((entry) => (
-                <li key={entry.id}>
-                  <Link
-                    to={`/world/${worldId}/lore/${entry.id}/view`}
-                    className="text-primary hover:underline"
-                  >
-                    {entry.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : null}
+        {/* Spec 105 (FR-022): what links to this ability. */}
+        <LinkedFromPanel
+          worldId={worldId}
+          kind="ABILITY"
+          id={abilityId}
+          testId="ability-lore-linked-from"
+        />
 
         <AbilityEffectEditor
           abilityId={abilityId}

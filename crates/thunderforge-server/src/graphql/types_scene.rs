@@ -78,6 +78,53 @@ pub struct GraphQLScene {
 
 #[async_graphql::ComplexObject]
 impl GraphQLScene {
+    /// Spec 105 (FR-022): every text linking to this scene that the reader
+    /// may see.
+    async fn backlinks(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        crate::graphql::backlinks::backlinks(
+            ctx,
+            self.world_id,
+            crate::markdown::links::LinkTarget::Scene(self.scene_id),
+        )
+        .await
+    }
+
+    /// Spec 105 (FR-023): the summary as HTML, its links resolved as its
+    /// writer saw them and shown as far as the reader may see.
+    async fn summary_html(&self, ctx: &Context<'_>) -> GraphQLResult<Option<String>> {
+        match &self.summary_markdown {
+            Some(text) if !text.trim().is_empty() => Ok(Some(
+                crate::graphql::queries::lore::render_lore_content(
+                    ctx,
+                    self.world_id,
+                    text,
+                    crate::graphql::queries::lore::LinksFrom::Stored(
+                        crate::markdown::links::LinkSource::Scene(self.scene_id),
+                    ),
+                    false,
+                )
+                .await?,
+            )),
+            _ => Ok(None),
+        }
+    }
+
+    /// Spec 105 (US5): the characters with a token here that the reader may
+    /// see.
+    async fn appearing(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        let (world_id, scene_id) = (self.world_id, self.scene_id);
+        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, reader| {
+            crate::graphql::backlinks::appearing_sync(conn, world_id, scene_id, reader)
+        })
+        .await
+    }
+
     /// Spec 088 (FR-029): whose the background is, when it is one of the
     /// base maps; `null` for any other background, or none.
     async fn background_credit(
@@ -224,6 +271,67 @@ impl GraphQLWorldActor {
         )
         .await?
         .is_ok())
+    }
+
+    /// Spec 105 (FR-022): every text linking to this character that the
+    /// reader may see.
+    async fn backlinks(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        crate::graphql::backlinks::backlinks(
+            ctx,
+            self.world_id,
+            crate::markdown::links::LinkTarget::Actor(self.id),
+        )
+        .await
+    }
+
+    /// Spec 105 (FR-023): the description as HTML, its links resolved as
+    /// its writer saw them and shown as far as the reader may see.
+    async fn description_html(&self, ctx: &Context<'_>) -> GraphQLResult<Option<String>> {
+        match &self.description {
+            Some(text) if !text.trim().is_empty() => Ok(Some(
+                crate::graphql::queries::lore::render_lore_content(
+                    ctx,
+                    self.world_id,
+                    text,
+                    crate::graphql::queries::lore::LinksFrom::Stored(
+                        crate::markdown::links::LinkSource::Actor(self.id),
+                    ),
+                    false,
+                )
+                .await?,
+            )),
+            _ => Ok(None),
+        }
+    }
+
+    /// Spec 105 (US5): what this character carries.
+    async fn carries(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        let (world_id, actor_id) = (self.world_id, self.id);
+        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, _| {
+            crate::graphql::backlinks::carries_sync(conn, world_id, actor_id)
+        })
+        .await
+    }
+
+    /// Spec 105 (FR-019): to whom the Game Master has shown this NPC.
+    /// Empty for anyone who does not run the world.
+    async fn shown_to(
+        &self,
+        ctx: &Context<'_>,
+    ) -> GraphQLResult<Vec<crate::graphql::reveals::GraphQLReveal>> {
+        crate::graphql::reveals::shown_to(
+            ctx,
+            self.world_id,
+            crate::auth::reveals::RevealTarget::Actor,
+            self.id,
+        )
+        .await
     }
 
     /// Effective Viewer/Editor/Owner level the calling user holds on this

@@ -19,3 +19,5 @@ pub mod lore;
 /// Spec 080: whole or ranged answers for the routes above.
 pub mod ranged;
 pub mod scene;
+/// Spec 105: a world's icon, header, background and map.
+pub mod world;

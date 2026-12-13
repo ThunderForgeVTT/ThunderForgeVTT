@@ -124,6 +124,12 @@ type ActorImportRecord {
 	versionId: UUID
 }
 
+type ActorKnowledge {
+	met: [GraphQLWorldActor!]!
+	knows: [GraphQLLoreEntry!]!
+	secretIds: [UUID!]!
+}
+
 """
 Effective permission level a caller holds on one actor. `Owner` is
 always implicit for the world's DM (Owner/GM role) regardless of any
@@ -719,6 +725,34 @@ type AppMutationRoot {
 	removeLorePermission(loreEntryId: UUID!, userId: UUID!): Boolean!
 	uploadLoreImage(loreEntryId: UUID!, file: Upload!): GraphQLLoreImageAsset!
 	"""
+	Spec 105 (FR-030): set one of the world's images, replacing any it had.
+	"""
+	uploadWorldImage(worldId: UUID!, role: WorldImageRole!, file: Upload!): WorldImage!
+	"""
+	Spec 105 (FR-030): clear one of the world's images. `false` if it
+	had none.
+	"""
+	removeWorldImage(worldId: UUID!, role: WorldImageRole!): Boolean!
+	"""
+	Spec 105 (FR-035): whether a shared link to this world unfurls as a
+	card with its name, description, icon and header.
+	"""
+	setWorldLinkPreviews(worldId: UUID!, enabled: Boolean!): GraphQLWorld!
+	"""
+	Spec 105 (FR-018): what the Game Master tells the players about last
+	time. Every member reads it; an empty recap clears it.
+	"""
+	updateWorldPlayersRecap(worldId: UUID!, recap: String!): GraphQLWorld!
+	"""
+	Spec 105 (FR-019, FR-020): show an NPC or a lore entry to the party,
+	or, with `toActorIds`, to those characters only.
+	"""
+	reveal(worldId: UUID!, target: RevealTarget!, targetId: UUID!, toActorIds: [UUID!]): [Reveal!]!
+	"""
+	Spec 105 (FR-019): take back one thing shown. True when it was there.
+	"""
+	withdrawReveal(revealId: UUID!): Boolean!
+	"""
 	Move an entry under another, or to the top level with a null parent.
 	"""
 	moveLoreEntry(input: MoveLoreEntryInput!): GraphQLLoreEntry!
@@ -1205,6 +1239,21 @@ type AppQueryRoot {
 	here and stopped" is the whole thing worth reporting.
 	"""
 	worldPresence(worldId: UUID!): [GraphQLPresence!]!
+	"""
+	Spec 105 (FR-016): the characters the reader holds in this world, the
+	claimed one first.
+	"""
+	myCharacters(worldId: UUID!): [GraphQLWorldActor!]!
+	"""
+	Spec 105 (FR-021): what one character has been shown. For the player
+	who holds it, or whoever runs the world.
+	"""
+	actorKnowledge(worldId: UUID!, actorId: UUID!): ActorKnowledge!
+	"""
+	Spec 105 (FR-022): what links to one thing, for a page's "Linked
+	from" panel. Empty when the reader may not see the thing itself.
+	"""
+	backlinks(worldId: UUID!, kind: LinkKind!, id: UUID!): [Backlink!]!
 	healthcheck: Boolean!
 	me: GraphQLUser
 	myWorlds: [GraphQLWorld!]!
@@ -2269,6 +2318,16 @@ input AttestationInput {
 }
 
 """
+One thing that links here, or touches it.
+"""
+type Backlink {
+	kind: LinkKind!
+	id: UUID!
+	title: String!
+	href: String!
+}
+
+"""
 One map a new world can open on.
 """
 type BaseMap {
@@ -3111,6 +3170,11 @@ type GraphQLAbility {
 	with (`two_handed`). Always empty for an ability.
 	"""
 	properties: [String!]!
+	"""
+	Spec 105 (FR-022): every text linking to this ability that the
+	reader may see.
+	"""
+	backlinks: [Backlink!]!
 	"""
 	Spec 025 (FR-029): every lore entry whose body currently contains a
 	resolved in-text link to this ability. Named `linkedFromLore` to match
@@ -4235,6 +4299,21 @@ type GraphQLItem {
 	"""
 	properties: [String!]!
 	"""
+	Spec 105 (FR-022): every text linking to this item that the reader
+	may see.
+	"""
+	backlinks: [Backlink!]!
+	"""
+	Spec 105 (FR-023): the description as HTML, its links resolved as
+	its writer saw them and shown as far as the reader may see.
+	"""
+	descriptionHtml: String
+	"""
+	Spec 105 (US5): the characters carrying this item that the reader may
+	see.
+	"""
+	carriedBy: [Backlink!]!
+	"""
 	Spec 013 (US3, FR-016): every lore entry whose body currently
 	contains a resolved in-text link to this item — mirrors
 	`GraphQLWorldActor::lore_linked_from` (`crates/thunderforge-server/src/graphql.rs`)
@@ -4387,6 +4466,11 @@ type GraphQLLoreEntry {
 	"""
 	myPermissionLevel: ActorPermissionLevel!
 	"""
+	Spec 105 (FR-019): to whom the Game Master has shown this entry.
+	Empty for anyone who does not run the world.
+	"""
+	shownTo: [Reveal!]!
+	"""
 	Server-rendered, sanitized GFM HTML for `content`, with resolved
 	in-text links substituted in as real anchors/broken-link spans
 	(FR-004, FR-005, FR-007).
@@ -4397,6 +4481,11 @@ type GraphQLLoreEntry {
 	link to this entry (FR-006).
 	"""
 	linkedFrom: [GraphQLLoreEntry!]!
+	"""
+	Spec 105 (FR-022): every text linking here that the reader may see,
+	of any kind.
+	"""
+	backlinks: [Backlink!]!
 	"""
 	Spec 031 (FR-038): this entry's tags, normalised and alphabetical.
 	
@@ -4435,6 +4524,10 @@ enum GraphQLLoreLinkTargetKind {
 	ACTOR
 	ITEM
 	ABILITY
+	"""
+	Spec 105 (T064).
+	"""
+	SCENE
 }
 
 """
@@ -5049,6 +5142,21 @@ type GraphQLScene {
 	for no clock.
 	"""
 	timeOfDay: Float
+	"""
+	Spec 105 (FR-022): every text linking to this scene that the reader
+	may see.
+	"""
+	backlinks: [Backlink!]!
+	"""
+	Spec 105 (FR-023): the summary as HTML, its links resolved as its
+	writer saw them and shown as far as the reader may see.
+	"""
+	summaryHtml: String
+	"""
+	Spec 105 (US5): the characters with a token here that the reader may
+	see.
+	"""
+	appearing: [Backlink!]!
 	"""
 	Spec 088 (FR-029): whose the background is, when it is one of the
 	base maps; `null` for any other background, or none.
@@ -5695,6 +5803,15 @@ type GraphQLWorld {
 	a player. Players read `playersRecap`.
 	"""
 	sessionNotes: String
+	"""
+	Spec 105 (FR-018): the players' recap as HTML, its links resolved for
+	this reader, so a link to something they may not see reads as text.
+	"""
+	playersRecapHtml: String
+	"""
+	Spec 105 (FR-030): the world's icon, header, background and map.
+	"""
+	images: WorldImages!
 }
 
 type GraphQLWorldActor {
@@ -5738,6 +5855,25 @@ type GraphQLWorldActor {
 	shows "Build look" on this and on nothing else.
 	"""
 	myMayChangeImagery: Boolean!
+	"""
+	Spec 105 (FR-022): every text linking to this character that the
+	reader may see.
+	"""
+	backlinks: [Backlink!]!
+	"""
+	Spec 105 (FR-023): the description as HTML, its links resolved as
+	its writer saw them and shown as far as the reader may see.
+	"""
+	descriptionHtml: String
+	"""
+	Spec 105 (US5): what this character carries.
+	"""
+	carries: [Backlink!]!
+	"""
+	Spec 105 (FR-019): to whom the Game Master has shown this NPC.
+	Empty for anyone who does not run the world.
+	"""
+	shownTo: [Reveal!]!
 	"""
 	Effective Viewer/Editor/Owner level the calling user holds on this
 	actor (data-model.md's "effective actor permission") — DM of the
@@ -6032,6 +6168,14 @@ the first one.
 type LegalSection {
 	heading: String
 	body: String!
+}
+
+enum LinkKind {
+	LORE_ENTRY
+	ACTOR
+	ITEM
+	ABILITY
+	SCENE
 }
 
 """
@@ -6799,6 +6943,32 @@ type ResolvedSetting {
 	was rotated. The setting resolves as unset, and this says why.
 	"""
 	undecryptable: Boolean!
+}
+
+"""
+One thing shown to the party (`to_actor` absent) or to one character.
+"""
+type Reveal {
+	id: UUID!
+	targetKind: RevealTarget!
+	targetId: UUID!
+	"""
+	The character it was shown to, or none for the whole party.
+	"""
+	toActorId: UUID
+	createdAt: DateTime!
+	"""
+	The character's name, for the chips the Game Master withdraws from.
+	"""
+	toActorLabel: String
+}
+
+"""
+The kinds of thing that can be shown, as the API names them.
+"""
+enum RevealTarget {
+	ACTOR
+	LORE_ENTRY
 }
 
 """
@@ -8183,6 +8353,34 @@ type WorldEventCatchUp {
 	Zero for a world that has never recorded an event.
 	"""
 	latestId: Int!
+}
+
+"""
+One of a world's images, as a member's browser fetches it.
+"""
+type WorldImage {
+	id: UUID!
+	url: String!
+	thumbUrl: String!
+	width: Int!
+	height: Int!
+}
+
+enum WorldImageRole {
+	ICON
+	HEADER
+	BACKGROUND
+	MAP
+}
+
+"""
+A world's four images; each is `null` until the Game Master sets it.
+"""
+type WorldImages {
+	icon: WorldImage
+	header: WorldImage
+	background: WorldImage
+	map: WorldImage
 }
 
 type WorldInvitePayload {

@@ -258,3 +258,48 @@ describe("a player", () => {
     expect(refused).toEqual([]);
   });
 });
+
+// Spec 105: an entry's address is its id, and a hidden entry is the Game
+// Master's until shown.
+describe("addresses and hidden entries", () => {
+  const HIDE = `mutation ($id: UUID!, $hidden: Boolean!) { setLoreEntryHidden(loreEntryId: $id, hidden: $hidden) { id hidden } }`;
+  const SEARCH = `query ($worldId: UUID!, $query: String!) { searchLore(worldId: $worldId, query: $query) { entry { id title } excerpt } }`;
+
+  it("finds an entry by its id or its slug, and links point at the id", async () => {
+    const entry = await create("Old Roads", "Past [[The Grassy Path]].");
+    for (const slug of [entry.id, entry.slug]) {
+      const { loreEntry } = await must(ONE, { worldId: worldId(), slug });
+      expect(loreEntry.id).toBe(entry.id);
+    }
+    const path = demoState().lore.find((e) => e.slug === "the-grassy-path")!;
+    expect(entry.renderedHtml).toContain(`/lore/${String(path.id)}/view`);
+  });
+
+  it("a player never reaches a hidden entry, by list, address, search or link", async () => {
+    const secret = await create("The Duke's Pact", "The duke serves the cult.");
+    const open = await create("Tavern", "See [[The Duke's Pact]].");
+    await must(HIDE, { id: secret.id, hidden: true });
+
+    viewAs("player");
+    const { worldLoreEntries } = await must(LIST, { worldId: worldId() });
+    expect(worldLoreEntries.map((e: { id: string }) => e.id)).not.toContain(
+      secret.id,
+    );
+    expect(
+      (await must(ONE, { worldId: worldId(), slug: secret.id })).loreEntry,
+    ).toBeNull();
+    expect(
+      (await must(SEARCH, { worldId: worldId(), query: "cult" })).searchLore,
+    ).toEqual([]);
+    const tavern = (await must(ONE, { worldId: worldId(), slug: open.id }))
+      .loreEntry;
+    expect(tavern.renderedHtml).not.toContain(String(secret.id));
+
+    viewAs("gm");
+    const hits = (await must(SEARCH, { worldId: worldId(), query: "cult" }))
+      .searchLore;
+    expect(hits.map((h: { entry: { id: string } }) => h.entry.id)).toContain(
+      secret.id,
+    );
+  });
+});

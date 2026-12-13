@@ -158,14 +158,19 @@ test("a Player is shown no administration and the server refuses it", async ({
 
   await test.step("typed in, the settings page shows a Player a GIF, not the settings", async () => {
     await player.goto(`/world/${worldId}/settings/system`);
-    await expect(player.getByTestId("settings-not-for-players")).toBeVisible({
+    // The settings section itself: the home's other sections (the table's
+    // overview shows the system, as a fact) may be drawn beside it.
+    const settings = player.getByTestId("stream-section-settings");
+    await expect(settings.getByTestId("settings-not-for-players")).toBeVisible({
       timeout: 15_000,
     });
-    await expect(player.getByTestId("active-system-card")).toHaveCount(0);
-    await expect(player.getByTestId("system-picker-card")).toHaveCount(0);
-    await expect(player.getByTestId("default-scene-grid-card")).toHaveCount(0);
+    await expect(settings.getByTestId("active-system-card")).toHaveCount(0);
+    await expect(settings.getByTestId("system-picker-card")).toHaveCount(0);
+    await expect(settings.getByTestId("default-scene-grid-card")).toHaveCount(
+      0,
+    );
     await expect(
-      player.getByTestId("settings-invite-players-card"),
+      settings.getByTestId("settings-invite-players-card"),
     ).toHaveCount(0);
   });
 

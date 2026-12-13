@@ -14,7 +14,8 @@ import { GraphQLError } from "graphql";
 import { DEMO_PLAYER, DEMO_USER } from "../../seed/world";
 import { viewerIsGm, viewerUser, visibleActors } from "../actors";
 import { now } from "../events";
-import { entriesLinkingTo, renderLore, slugFor } from "../lore";
+import { entriesLinkingTo, renderLore, slugFor, type LinkKind } from "../lore";
+import { revealsOf, shownToPlayer } from "../reveals";
 import { demoState, markChanged, type DemoState, type Row } from "../state";
 
 type Args = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -84,10 +85,13 @@ export function loreView(state: DemoState, entry: Row): Row {
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     parentId: entry.parentId ?? null,
+    hidden: Boolean(entry.hidden),
     moderated: false,
     moderationCaseId: null,
     tags: [...((entry.tags as string[] | undefined) ?? [])].sort(),
     myPermissionLevel: loreLevel(state, entry),
+    shownTo: () =>
+      gm ? revealsOf(state, "LORE_ENTRY", entry.id as string) : [],
     renderedHtml: () => renderLore(state, String(entry.content ?? ""), gm),
     linkedFrom: () =>
       entriesLinkingTo(state, "LORE_ENTRY", entry.id as string, gm).map((e) =>
@@ -172,10 +176,34 @@ function members(): string[] {
   return [DEMO_USER.id, DEMO_PLAYER.id];
 }
 
+/** Spec 105 (R4): a hidden entry is the Game Master's until shown. */
+function visibleLore(state: DemoState): Row[] {
+  const gm = viewerIsGm(state);
+  return state.lore.filter(
+    (e) =>
+      gm || !e.hidden || shownToPlayer(state, "LORE_ENTRY", e.id as string),
+  );
+}
+
 export const loreQueries: Record<string, Handler> = {
+  // Spec 105 (FR-022): what links to a thing. The demo's only linking
+  // texts are lore entries, read in this viewer's view.
+  backlinks: ({ worldId, kind, id }) => {
+    const state = demoState();
+    const gm = viewerIsGm(state);
+    const visible = new Set(visibleLore(state).map((e) => e.id));
+    return entriesLinkingTo(state, kind as LinkKind, String(id), gm)
+      .filter((entry) => visible.has(entry.id) && entry.id !== id)
+      .map((entry) => ({
+        kind: "LORE_ENTRY",
+        id: entry.id,
+        title: entry.title,
+        href: `/world/${String(worldId)}/lore/${String(entry.id)}/view`,
+      }));
+  },
   worldLoreEntries: () => {
     const state = demoState();
-    return [...state.lore]
+    return [...visibleLore(state)]
       .sort((a, b) =>
         String(a.title).localeCompare(String(b.title), undefined, {
           sensitivity: "base",
@@ -183,10 +211,44 @@ export const loreQueries: Record<string, Handler> = {
       )
       .map((entry) => loreView(state, entry));
   },
+  // Spec 105 (FR-011): an entry's address is its id; an old link may still
+  // carry its slug.
   loreEntry: ({ slug }) => {
     const state = demoState();
-    const entry = state.lore.find((e) => e.slug === slug);
+    const lore = visibleLore(state);
+    const entry =
+      lore.find((e) => e.id === slug) ?? lore.find((e) => e.slug === slug);
     return entry ? loreView(state, entry) : null;
+  },
+  // Spec 105 (FR-008): titles and text, recently changed first.
+  searchLore: ({ query }) => {
+    const state = demoState();
+    const wanted = String(query ?? "")
+      .trim()
+      .toLowerCase();
+    if (wanted === "") return [];
+    return visibleLore(state)
+      .filter((e) =>
+        `${String(e.title)}\n${String(e.content ?? "")}`
+          .toLowerCase()
+          .includes(wanted),
+      )
+      .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+      .slice(0, 50)
+      .map((entry) => {
+        const text = String(entry.content ?? "")
+          .replace(/\[\[([^\]|]*)(?:\|([^\]]*))?\]\]/g, (_, t, l) => l ?? t)
+          .replace(/[#*_>`]/g, "")
+          .replace(/\s+/g, " ")
+          .trim();
+        const at = text.toLowerCase().indexOf(wanted);
+        const start = Math.max(0, at - 60);
+        const excerpt =
+          (start > 0 ? "…" : "") +
+          text.slice(start, start + 160) +
+          (start + 160 < text.length ? "…" : "");
+        return { entry: loreView(state, entry), excerpt };
+      });
   },
   loreEntryRevisions: ({ loreEntryId }) => {
     const state = demoState();
@@ -232,6 +294,17 @@ export const loreMutations: Record<string, Handler> = {
       (input.content as string | null | undefined) ?? "",
       viewerUser(state).id,
     );
+    entry.hidden = Boolean(input.hidden);
+    markChanged();
+    return loreView(state, entry);
+  },
+
+  // Spec 105 (R4): the Game Master's alone.
+  setLoreEntryHidden: ({ loreEntryId, hidden }) => {
+    const state = demoState();
+    needDm(state, "hide or show lore entries");
+    const entry = findEntry(state, loreEntryId);
+    entry.hidden = Boolean(hidden);
     markChanged();
     return loreView(state, entry);
   },

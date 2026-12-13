@@ -72,6 +72,8 @@ export interface DemoState {
    * it with everything else.
    */
   fight?: Fight;
+  /** Spec 105 US4: what the Game Master has shown players (`reveals.ts`). */
+  reveals?: Row[];
 }
 
 /** Spec 079 FR-006: everything a fight is, kept so a reload keeps it. */

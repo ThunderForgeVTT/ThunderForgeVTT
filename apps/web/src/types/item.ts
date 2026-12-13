@@ -20,6 +20,10 @@ export type WorldItemRecord = {
   worldId: string;
   name: string;
   description: string | null;
+  /** Spec 105: rendered for this reader; only the single-item read asks. */
+  descriptionHtml?: string | null;
+  /** Spec 105: characters the reader may see who carry it. */
+  carriedBy?: { kind: string; id: string; title: string; href: string }[];
   iconAssetId: string | null;
   effects: ItemEffectRecord[];
   myPermissionLevel: ActorPermissionLevel;

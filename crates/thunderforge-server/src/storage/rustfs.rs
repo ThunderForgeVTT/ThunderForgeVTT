@@ -508,8 +508,13 @@ pub const FEEDBACK_PREFIX: &str = "feedback/";
 /// same way.
 pub const SHEETS_PREFIX: &str = "sheets/";
 
+/// A world's icon, header, background and map (spec 105). Each upload has
+/// keys of its own, so a replaced or removed image is deleted without
+/// touching anything else. Duplicated from `assets_serve::world` and pinned.
+pub const WORLD_IMAGES_PREFIX: &str = "world-images/";
+
 /// Every prefix `delete_object` will touch, and no other.
-pub const DELETABLE_PREFIXES: &[&str] = &[FEEDBACK_PREFIX, SHEETS_PREFIX];
+pub const DELETABLE_PREFIXES: &[&str] = &[FEEDBACK_PREFIX, SHEETS_PREFIX, WORLD_IMAGES_PREFIX];
 
 #[cfg(test)]
 mod tests {
@@ -583,6 +588,14 @@ mod tests {
     #[test]
     fn the_deletable_prefix_is_the_one_feedback_writes_under() {
         assert_eq!(FEEDBACK_PREFIX, crate::feedback::STORAGE_PREFIX);
+    }
+
+    #[test]
+    fn the_world_images_prefix_is_the_one_world_images_are_written_under() {
+        let key = crate::assets_serve::world::full_key(Uuid::nil());
+        assert!(key.starts_with(WORLD_IMAGES_PREFIX), "{key}");
+        let thumb = crate::assets_serve::world::thumb_key(Uuid::nil());
+        assert!(thumb.starts_with(WORLD_IMAGES_PREFIX), "{thumb}");
     }
 
     #[test]

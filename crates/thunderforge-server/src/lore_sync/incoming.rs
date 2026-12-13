@@ -905,15 +905,20 @@ fn write_revision(
 /// surface for one caller; the resolution itself, which is the part with rules
 /// in it, is `markdown::links::extract_and_resolve` and is shared.
 ///
-/// `viewer_is_dm` is `true` for the same reason the app's own save path passes
-/// `true`: this is a canonical index, not a per-viewer view.
+/// Resolved in the Game Master's view: the repository is the Game Master's,
+/// and what it links is what they may see (spec 105 FR-023a).
 fn reindex_links(
     conn: &mut PgConnection,
     world_id: Uuid,
     lore_entry_id: Uuid,
     body: &str,
 ) -> Result<(), diesel::result::Error> {
-    let (_, links) = crate::markdown::links::extract_and_resolve(conn, world_id, body, true)?;
+    let (_, links) = crate::markdown::links::extract_and_resolve(
+        conn,
+        world_id,
+        body,
+        &crate::markdown::links::LinkReader::game_master(),
+    )?;
 
     diesel::delete(
         world_lore_links::table.filter(world_lore_links::source_lore_entry_id.eq(lore_entry_id)),

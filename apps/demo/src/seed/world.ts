@@ -155,6 +155,11 @@ export function buildSeed(maps: MapListing[], base: string): DemoState {
       activeSceneId: null,
       autoApplyNpcDamage: false,
       allowPlayerActorArt: true,
+      // Spec 105: no look of its own, and no link card.
+      playersRecap: null,
+      playersRecapUpdatedAt: null,
+      linkPreviews: false,
+      images: { icon: null, header: null, background: null, map: null },
     },
     scenes: [],
     levels: [],

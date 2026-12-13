@@ -191,6 +191,56 @@ impl GraphQLItem {
 
 #[async_graphql::ComplexObject]
 impl GraphQLItem {
+    /// Spec 105 (FR-022): every text linking to this item that the reader
+    /// may see.
+    async fn backlinks(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        crate::graphql::backlinks::backlinks(
+            ctx,
+            self.world_id,
+            crate::markdown::links::LinkTarget::Item(self.id),
+        )
+        .await
+    }
+
+    /// Spec 105 (FR-023): the description as HTML, its links resolved as
+    /// its writer saw them and shown as far as the reader may see.
+    async fn description_html(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        match &self.description {
+            Some(text) if !text.trim().is_empty() => Ok(Some(
+                crate::graphql::queries::lore::render_lore_content(
+                    ctx,
+                    self.world_id,
+                    text,
+                    crate::graphql::queries::lore::LinksFrom::Stored(
+                        crate::markdown::links::LinkSource::Item(self.id),
+                    ),
+                    false,
+                )
+                .await?,
+            )),
+            _ => Ok(None),
+        }
+    }
+
+    /// Spec 105 (US5): the characters carrying this item that the reader may
+    /// see.
+    async fn carried_by(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        let (world_id, item_id) = (self.world_id, self.id);
+        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, reader| {
+            crate::graphql::backlinks::carried_by_sync(conn, world_id, item_id, reader)
+        })
+        .await
+    }
+
     /// Spec 013 (US3, FR-016): every lore entry whose body currently
     /// contains a resolved in-text link to this item — mirrors
     /// `GraphQLWorldActor::lore_linked_from` (`crates/thunderforge-server/src/graphql.rs`)

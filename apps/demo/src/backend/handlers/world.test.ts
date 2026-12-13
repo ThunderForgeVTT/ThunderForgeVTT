@@ -1,6 +1,6 @@
 /**
- * Session notes are the Game Master's to write and every member's to read,
- * and the demo keeps them in this browser instead of refusing the save.
+ * Session notes are the Game Master's alone (spec 105 FR-018); players read
+ * the recap written for them. The demo keeps both in this browser.
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { ask, freshWorld, must, refused, viewAs } from "../testing/world";
@@ -16,7 +16,7 @@ beforeEach(async () => {
 });
 
 describe("session notes", () => {
-  it("are saved by the Game Master and read back by a player", async () => {
+  it("are saved by the Game Master and kept from a player", async () => {
     const worldId = demoState().world.id;
     const saved = await must(SAVE, {
       input: { worldId, notes: "Goblins owe the party a cart." },
@@ -27,7 +27,7 @@ describe("session notes", () => {
 
     viewAs("player");
     const read = await must(READ, { id: worldId });
-    expect(read.world.sessionNotes).toBe("Goblins owe the party a cart.");
+    expect(read.world.sessionNotes).toBeNull();
     expect(refused).toEqual([]);
   });
 
@@ -48,5 +48,55 @@ describe("session notes", () => {
     );
     expect(demoState().world.sessionNotes).toBeNull();
     expect(refused).toEqual([]);
+  });
+});
+
+const RECAP = `mutation ($worldId: UUID!, $recap: String!) {
+  updateWorldPlayersRecap(worldId: $worldId, recap: $recap) {
+    playersRecap playersRecapHtml playersRecapUpdatedAt
+  }
+}`;
+const READ_RECAP = `query ($id: UUID!) {
+  world(id: $id) { playersRecap playersRecapHtml }
+}`;
+
+describe("the players' recap", () => {
+  it("is written by the Game Master, read by a player, and cleared empty", async () => {
+    const worldId = demoState().world.id;
+    const saved = await must(RECAP, {
+      worldId,
+      recap: "You reached **Ravenhold**.",
+    });
+    expect(saved.updateWorldPlayersRecap.playersRecapHtml).toContain(
+      "<strong>Ravenhold</strong>",
+    );
+    expect(saved.updateWorldPlayersRecap.playersRecapUpdatedAt).toBeTruthy();
+
+    viewAs("player");
+    const read = await must(READ_RECAP, { id: worldId });
+    expect(read.world.playersRecap).toBe("You reached **Ravenhold**.");
+    const refusal = await ask(RECAP, { worldId, recap: "Mine" });
+    expect(refusal.errors?.[0]?.message).toBe(
+      "Only the Game Master writes the players' recap",
+    );
+
+    viewAs("gm");
+    const cleared = await must(RECAP, { worldId, recap: "  " });
+    expect(cleared.updateWorldPlayersRecap.playersRecap).toBeNull();
+    expect(refused).toEqual([]);
+  });
+
+  it("lists the player's claimed character as theirs", async () => {
+    viewAs("player");
+    const mine = await must(
+      `query ($id: UUID!) { myCharacters(worldId: $id) { id } }`,
+      {
+        id: demoState().world.id,
+      },
+    );
+    const claimed = demoState().claimedActorId;
+    expect(mine.myCharacters.map((a: { id: string }) => a.id)).toEqual(
+      claimed ? [claimed] : [],
+    );
   });
 });

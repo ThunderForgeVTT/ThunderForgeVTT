@@ -44,6 +44,9 @@ export function LorePreview({ worldId }: { worldId: string }) {
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
     [entries],
   );
+  // Spec 105 (T049): what the Game Master has not shown yet. Only someone
+  // who may see a hidden entry ever receives one, so players never get this.
+  const drafts = useMemo(() => lore.filter((entry) => entry.hidden), [lore]);
 
   if (error) {
     return (
@@ -80,6 +83,28 @@ export function LorePreview({ worldId }: { worldId: string }) {
           ))}
         </ul>
       )}
+      {drafts.length > 0 ? (
+        <div className="grid gap-1" data-testid="lore-preview-drafts">
+          <h4 className="text-sm font-semibold">
+            Drafts{" "}
+            <span className="font-normal text-muted-foreground">
+              ({drafts.length} hidden from players)
+            </span>
+          </h4>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+            {drafts.slice(0, LORE_PREVIEW_COUNT).map((entry) => (
+              <li key={entry.id}>
+                <Link
+                  to={`/world/${worldId}/lore/${entry.id}/view`}
+                  className="underline-offset-2 hover:underline"
+                >
+                  {entry.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <Button
         asChild
         variant="secondary"

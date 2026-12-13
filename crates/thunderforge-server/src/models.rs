@@ -13,7 +13,7 @@ use crate::schema::{
     world_actor_shares, world_actor_system_data, world_actors, world_authoring_tool_grants,
     world_authoring_tool_revocations, world_chat_messages, world_collection_members,
     world_collection_shares, world_collections, world_combatants, world_combats, world_events,
-    world_invites, world_item_abilities, world_item_effects, world_item_permissions,
+    world_images, world_invites, world_item_abilities, world_item_effects, world_item_permissions,
     world_item_prices, world_item_shares, world_items, world_lore_entries, world_lore_image_assets,
     world_lore_links, world_lore_permissions, world_lore_revisions, world_lore_tags, world_members,
     world_roll_records, worlds,
@@ -1570,6 +1570,22 @@ pub struct LoreImageAsset {
     pub original_filename: Option<String>,
     pub content_type: String,
     pub byte_size: i64,
+    pub created_at: chrono::NaiveDateTime,
+}
+
+/// Spec 105 (FR-030): one of a world's four images, one per role.
+#[derive(Queryable, Selectable, Insertable, Debug, Clone, Serialize, Deserialize)]
+#[diesel(table_name = world_images)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct WorldImage {
+    pub id: uuid::Uuid,
+    pub world_id: uuid::Uuid,
+    pub role: String,
+    pub uploaded_by: uuid::Uuid,
+    pub content_type: String,
+    pub byte_size: i64,
+    pub width: i32,
+    pub height: i32,
     pub created_at: chrono::NaiveDateTime,
 }
 

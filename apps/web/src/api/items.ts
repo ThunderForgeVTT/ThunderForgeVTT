@@ -102,6 +102,13 @@ export function getItem(itemId: string): Promise<WorldItemWithPrice> {
       query Item($itemId: UUID!) {
         item(itemId: $itemId) {
           ${WORLD_ITEM_FIELDS}
+          descriptionHtml
+          carriedBy {
+            kind
+            id
+            title
+            href
+          }
         }
       }
     `,

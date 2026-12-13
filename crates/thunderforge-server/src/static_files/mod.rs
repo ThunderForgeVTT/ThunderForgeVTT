@@ -48,6 +48,9 @@ use std::path::Path;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::set_header::SetResponseHeaderLayer;
 
+/// Spec 105: a world link's card, and noindex on every world page.
+pub mod world_preview;
+
 pub fn router<S>(directories: &Directories) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,

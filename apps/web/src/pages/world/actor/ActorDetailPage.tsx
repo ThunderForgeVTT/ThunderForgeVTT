@@ -1,4 +1,5 @@
 import { createElement, useEffect, useState } from "react";
+import { RevealControl } from "@/pages/world/reveals/RevealControl";
 import { AttestationDialog } from "@/components/legal/AttestationDialog";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import {
@@ -34,6 +35,8 @@ import { useWorldRole } from "@/hooks/useWorldRole";
 import { ActorAbilitiesPanel } from "@/pages/world/actor/ActorAbilitiesPanel";
 import { ActorImageryPanel } from "@/pages/world/actor/ActorImageryPanel";
 import { ActorInventoryPanel } from "@/pages/world/actor/ActorInventoryPanel";
+import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
+import { ActorDescriptionText } from "@/pages/world/links/DescriptionText";
 import { ActorLorePanel } from "@/pages/world/actor/ActorLorePanel";
 import { ActorOwnershipBlock } from "@/pages/world/actor/ActorOwnershipBlock";
 import { ActorRollsPanel } from "@/pages/world/actor/ActorRollsPanel";
@@ -643,13 +646,12 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                       Game system: {actor.gameSystemId}
                     </p>
                   ) : null}
-                  <p className="max-w-prose text-sm whitespace-pre-wrap">
-                    {actor.description || (
-                      <span className="text-muted-foreground italic">
-                        No description.
-                      </span>
-                    )}
-                  </p>
+                  <ActorDescriptionText
+                    worldId={worldId}
+                    actorId={actor.id}
+                    text={actor.description}
+                    className="max-w-prose"
+                  />
                 </div>
               )}
             </Card>
@@ -794,6 +796,14 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
               canManage={canEdit}
               onChanged={refreshActor}
             />
+            {/* Spec 105 (FR-022): other kinds that link here; lore is above. */}
+            <LinkedFromPanel
+              worldId={worldId}
+              kind="ACTOR"
+              id={actor.id}
+              exclude={["LORE_ENTRY"]}
+              emptyText="No characters, items or scenes link here yet."
+            />
 
             {/* Owner decision 2026-09-15: GM-only, NPC-only. Whether players see
             this NPC at all. The server withholds a hidden NPC from every
@@ -825,6 +835,16 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                   A token's name follows its own setting either way.
                 </p>
               </Card>
+            ) : null}
+
+            {/* Spec 105 (FR-019): who the Game Master has shown this NPC. */}
+            {isDm && actor.isNpc ? (
+              <RevealControl
+                worldId={worldId}
+                target="ACTOR"
+                targetId={actor.id}
+                note="Shown, a hidden NPC opens for those players and is listed among who their character has met."
+              />
             ) : null}
 
             {/* Spec 046 FR-016: GM-only, NPC-only. A unique NPC is one creature

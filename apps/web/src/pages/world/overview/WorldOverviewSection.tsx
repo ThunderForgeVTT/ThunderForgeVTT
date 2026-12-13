@@ -12,6 +12,8 @@ import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { AboutThisTable } from "@/components/world/AboutThisTable";
 import { SessionNotesPanel } from "@/components/world/SessionNotesPanel/SessionNotesPanel";
 import { SessionSetupInviteLink } from "@/components/world/SessionSetupInviteLink";
+import { PlayersRecapPanel } from "@/pages/world/home/PlayersRecapPanel";
+import { ViewAsControl } from "@/pages/world/home/ViewAsControl";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorldRole } from "@/hooks/useWorldRole";
 import {
@@ -112,23 +114,49 @@ export function WorldOverviewSection({
               <SessionSetupInviteLink worldId={world.id} />
             </Panel>
           ) : null}
+          {isGm && !IN_DEMO ? (
+            <Panel variant="stone" className="rounded-xl border border-border">
+              <ViewAsControl worldId={world.id} />
+            </Panel>
+          ) : null}
         </div>
 
         {/* Beside the party from `xl`, under it below: catching up on
-                where things left off is read next to who is coming. */}
-        <Panel
-          variant="parchment"
-          className="rounded-xl border border-border"
-          data-testid="session-notes-panel"
-        >
-          <h3 className="mb-3 text-lg font-semibold">Last session notes</h3>
-          <SessionNotesPanel
-            worldId={world.id}
-            notes={world.sessionNotes ?? null}
-            isGm={isGm}
-            onSaved={setNotes}
-          />
-        </Panel>
+                where things left off is read next to who is coming. Spec 105
+                (FR-018): players read the recap the Game Master writes for
+                them; the Game Master's own notes are theirs alone. */}
+        <div className="grid min-w-0 content-start gap-6">
+          {/* A player reads the recap at the top of their own home. */}
+          {isGm ? (
+            <PlayersRecapPanel
+              world={world}
+              isGm={isGm}
+              onSaved={(patch) =>
+                remember(world.id, { world: { ...world, ...patch } })
+              }
+            />
+          ) : null}
+          {isGm ? (
+            <Panel
+              variant="parchment"
+              className="rounded-xl border border-border"
+              data-testid="session-notes-panel"
+            >
+              <h3 className="mb-3 text-lg font-semibold">
+                Your notes{" "}
+                <span className="text-sm font-normal text-muted-foreground">
+                  (only you see these)
+                </span>
+              </h3>
+              <SessionNotesPanel
+                worldId={world.id}
+                notes={world.sessionNotes ?? null}
+                isGm={isGm}
+                onSaved={setNotes}
+              />
+            </Panel>
+          ) : null}
+        </div>
 
         {/* The world by its figures (spec 088), and its settings. */}
         <div className="grid min-w-0 content-start gap-6">

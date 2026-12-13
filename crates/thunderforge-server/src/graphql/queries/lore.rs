@@ -20,49 +20,52 @@ use crate::schema::{
 };
 use crate::state::AppState;
 
-/// Shared by `GraphQLLoreEntry::rendered_html` and
-/// `GraphQLLoreRevision::rendered_html` — takes a `Context` directly
-/// since both call sites are `#[ComplexObject]` field resolvers.
-/// Spec 025 (FR-030b): rendering re-resolves links on **every read**, and does
-/// so against the *current viewer*. A lore entry referencing a GM-only ability
-/// therefore renders a working link for a DM and an unresolved span for a
-/// player, from the same stored Markdown.
+/// Where the links in a text were resolved, for [`render_lore_content`].
+#[derive(Clone, Copy, Debug)]
+pub enum LinksFrom {
+    /// The text's own stored links, as its last save resolved them.
+    Stored(crate::markdown::links::LinkSource),
+    /// Resolved now in the Game Master's view: text only the Game Master
+    /// writes and nothing stores links for (the players' recap).
+    GameMaster,
+}
+
+/// Renders a world's Markdown for the reader asking (spec 105, FR-023a to
+/// FR-025): links resolved as their writer saw them, shown only where this
+/// reader may see the target, and marked as leading nowhere only when
+/// `show_broken` (the reader may edit the text).
 pub async fn render_lore_content(
     ctx: &Context<'_>,
     world_id: Uuid,
     content: &str,
+    links: LinksFrom,
+    show_broken: bool,
 ) -> GraphQLResult<String> {
     let state = app_state(ctx)?;
-    let auth_user = authenticated_user(ctx)?;
-    let viewer_is_dm = crate::auth::world_membership::is_dm_of_world(
-        state,
-        auth_user.user_id,
-        auth_user.is_admin,
-        world_id,
-    )
-    .await?;
-
+    let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
     let mut conn = state
         .db_pool
         .get()
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     let content = content.to_string();
     tokio::task::spawn_blocking(move || {
-        let (rewritten, links) = crate::markdown::links::extract_and_resolve(
-            &mut conn,
-            world_id,
-            &content,
-            viewer_is_dm,
-        )
-        .map_err(|_| Error::new("Failed to resolve lore links"))?;
-        let html = crate::markdown::render_to_safe_html(&rewritten);
-        Ok::<_, Error>(crate::markdown::links::substitute_placeholders_into_html(
-            &html, &links,
-        ))
+        use crate::markdown::links::{LinkReader, Written, render_links, stored_links};
+        let reader = LinkReader::for_viewer(&mut conn, viewer, world_id)?;
+        let game_master = LinkReader::game_master();
+        let stored;
+        let written = match links {
+            LinksFrom::Stored(source) => {
+                stored = stored_links(&mut conn, source)?;
+                Written::Stored(&stored)
+            }
+            LinksFrom::GameMaster => Written::By(&game_master),
+        };
+        let show_broken = show_broken || reader.runs_world();
+        render_links(&mut conn, world_id, &content, written, &reader, show_broken)
     })
     .await
     .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("Failed to resolve lore links"))
 }
 
 /// The world a lore entry belongs to — used by
@@ -352,6 +355,8 @@ pub enum GraphQLLoreLinkTargetKind {
     Actor,
     Item,
     Ability,
+    /// Spec 105 (T064).
+    Scene,
 }
 
 /// One autocomplete candidate for the editor's `[[`-trigger popover
@@ -503,6 +508,28 @@ pub async fn lore_link_targets_impl(
                     id,
                     title,
                     kind: GraphQLLoreLinkTargetKind::Ability,
+                }),
+        );
+
+        // Spec 105 (T064): scenes too; one hidden from players is offered
+        // only to those who run the world.
+        let mut scene_query = crate::schema::scenes::table
+            .filter(crate::schema::scenes::world_id.eq(world_id))
+            .filter(crate::schema::scenes::name.ilike(&pattern))
+            .into_boxed();
+        if !caller_is_dm {
+            scene_query = scene_query.filter(crate::schema::scenes::hidden.eq(false));
+        }
+        let scene_matches = scene_query
+            .select((crate::schema::scenes::scene_id, crate::schema::scenes::name))
+            .load::<(Uuid, String)>(&mut conn)?;
+        results.extend(
+            scene_matches
+                .into_iter()
+                .map(|(id, title)| GraphQLLoreLinkTarget {
+                    id,
+                    title,
+                    kind: GraphQLLoreLinkTargetKind::Scene,
                 }),
         );
 

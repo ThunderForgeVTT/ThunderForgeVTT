@@ -193,6 +193,17 @@ pub async fn update_actor_impl(
             .first::<WorldActor>(&mut conn)
             .map_err(|_| "Actor not found".to_string())?;
 
+        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+        if let Some(text) = description.as_deref() {
+            crate::markdown::links::save_links(
+                &mut conn,
+                existing.world_id,
+                crate::markdown::links::LinkSource::Actor(actor_id),
+                text,
+                crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            )
+            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
+        }
         diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
             .set((
                 world_actors::label.eq(label.unwrap_or(existing.label)),

@@ -32,6 +32,8 @@ import { ItemOwnershipBlock } from "@/pages/world/item/ItemOwnershipBlock";
 import type { WorldItemRecord } from "@/types/item";
 import type { WorldRecord } from "@/types/world";
 import { playRefusalText } from "@/api/notAdopted";
+import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
+import { DescriptionText } from "@/pages/world/links/DescriptionText";
 
 export interface ItemDetailPageProps {
   mode: "view" | "edit";
@@ -383,13 +385,11 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
             </>
           ) : (
             <div className="grid gap-2">
-              <p className="text-sm whitespace-pre-wrap">
-                {item.description || (
-                  <span className="text-muted-foreground italic">
-                    No description.
-                  </span>
-                )}
-              </p>
+              <DescriptionText
+                text={item.description}
+                html={item.descriptionHtml}
+                testId="item-description-text"
+              />
             </div>
           )}
         </Card>
@@ -468,30 +468,34 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
           <ItemOwnershipBlock itemId={itemId} worldId={worldId} world={world} />
         ) : null}
 
-        {/* Spec 013 (T041, US3, FR-016): lore entries that reference this item. */}
-        <Card className="grid gap-2 p-4" data-testid="item-lore-linked-from">
-          <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            Linked from (lore)
-          </h2>
-          {item.linkedFromLore.length === 0 ? (
-            <p className="text-sm text-muted-foreground italic">
-              No lore entries link here yet.
-            </p>
-          ) : (
+        {/* Spec 105 (US5): who carries it, as far as the reader may see. */}
+        {item.carriedBy && item.carriedBy.length > 0 ? (
+          <Card className="grid gap-2 p-4" data-testid="item-carried-by">
+            <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+              Carried by
+            </h2>
             <ul className="grid gap-1">
-              {item.linkedFromLore.map((source) => (
-                <li key={source.id}>
+              {item.carriedBy.map((holder) => (
+                <li key={holder.id}>
                   <Link
-                    to={`/world/${worldId}/lore/${source.id}/view`}
+                    to={holder.href}
                     className="text-sm text-primary hover:underline"
                   >
-                    {source.title}
+                    {holder.title}
                   </Link>
                 </li>
               ))}
             </ul>
-          )}
-        </Card>
+          </Card>
+        ) : null}
+
+        {/* Spec 013 (FR-016), spec 105 (FR-022): what links to this item. */}
+        <LinkedFromPanel
+          worldId={worldId}
+          kind="ITEM"
+          id={itemId}
+          testId="item-lore-linked-from"
+        />
       </Container>
     </>
   );

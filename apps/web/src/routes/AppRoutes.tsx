@@ -541,6 +541,10 @@ export default function AppRoutes({
             <Route path="players" element={null} />
             <Route path="compendium" element={null} />
             <Route path="settings/system" element={null} />
+            {/* Spec 105 US3: a player's home leads with their character;
+                the table's overview and what they carry have their own. */}
+            <Route path="overview" element={null} />
+            <Route path="carry" element={null} />
           </Route>
           {/* Spec 105 US2: the lore's own page. */}
           <Route

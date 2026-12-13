@@ -32,8 +32,9 @@ import {
   actorAccessQueries,
 } from "./handlers/actorAccess";
 import { loreMutations, loreQueries } from "./handlers/lore";
+import { revealMutations, revealQueries } from "./handlers/reveals";
 import { catchUpQueries } from "./handlers/catchUp";
-import { worldMutations } from "./handlers/world";
+import { worldMutations, worldView } from "./handlers/world";
 import { areaMutations, areaQueries } from "./handlers/index";
 import { levelFor, onLevel, refuse } from "./handlers/common";
 import { combatMutations, combatQueries } from "./handlers/combat";
@@ -77,12 +78,7 @@ function withLevelCounts(state: DemoState, level: Row): Row {
 }
 
 function worldRow(state: DemoState): Row {
-  if (viewerIsGm(state)) return state.world;
-  return {
-    ...state.world,
-    description:
-      "A table of your own, seen as one of its players. What you build here stays in this browser.",
-  };
+  return worldView(state);
 }
 
 /** The two members: the Game Master who made the world, and one player. */
@@ -297,6 +293,13 @@ export const queries: Record<string, Handler> = {
     const state = demoState();
     return viewerIsGm(state) ? null : claimRow(state);
   },
+  // Spec 105 (FR-016): the player's own characters, the claimed one first.
+  myCharacters: () => {
+    const state = demoState();
+    if (viewerIsGm(state)) return [];
+    const claimed = state.actors.find((a) => a.id === state.claimedActorId);
+    return claimed ? [actorRow(state, claimed)] : [];
+  },
   actorSystemData: ({ actorId }) => {
     const state = demoState();
     findActor(state, actorId);
@@ -419,6 +422,7 @@ export const queries: Record<string, Handler> = {
 
   // Areas with files of their own, under `handlers/`.
   ...loreQueries,
+  ...revealQueries,
   ...actorAccessQueries,
   ...catchUpQueries,
   ...combatQueries,
@@ -629,6 +633,7 @@ export const mutations: Record<string, Handler> = {
   rollCheck: (args) => rollCheck(args),
 
   ...loreMutations,
+  ...revealMutations,
   ...worldMutations,
   ...actorAccessMutations,
   ...combatMutations,

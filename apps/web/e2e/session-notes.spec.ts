@@ -111,7 +111,7 @@ test("Session Setup shows exactly Play, Players, and Last Session Notes", async 
   ).toHaveCount(0);
 });
 
-test("DM edits and saves Last Session Notes; a Player sees it read-only", async ({
+test("DM edits and saves Last Session Notes; a Player does not see them", async ({
   page,
   browser,
 }) => {
@@ -131,7 +131,7 @@ test("DM edits and saves Last Session Notes; a Player sees it read-only", async 
   await expect(page.getByTestId("session-notes-editor")).toHaveCount(0);
   await expect.poll(() => readSessionNotes(page)).toBe(notesText);
 
-  // A Player sees the same text, read-only (no textarea/save control).
+  // A Player does not see it (spec 105 FR-018).
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto(`/world/${worldId}/players`);
   await page.getByRole("button", { name: "Generate Join Link" }).click();
@@ -152,14 +152,15 @@ test("DM edits and saves Last Session Notes; a Player sees it read-only", async 
     );
 
     await seatPlayer(page, playerPage, worldId);
-    await playerPage.goto(`/world/${worldId}`);
-    await expect(
-      playerPage.getByTestId("session-notes-readonly"),
-    ).toContainText(notesText);
+    // Spec 105 (FR-018): the Game Master's notes are theirs alone. Players
+    // read the recap written for them, on the table's overview too.
+    await playerPage.goto(`/world/${worldId}/overview`);
+    await expect(playerPage.getByTestId("players-recap-panel")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(playerPage.getByTestId("session-notes-panel")).toHaveCount(0);
+    await expect(playerPage.getByText(notesText)).toHaveCount(0);
     await expect(playerPage.getByTestId("session-notes-editor")).toHaveCount(0);
-    await expect(
-      playerPage.getByTestId("session-notes-save-button"),
-    ).toHaveCount(0);
   } finally {
     await playerContext.close();
   }

@@ -29,6 +29,16 @@ const WORLD_FIELDS = `
   activeSceneId
   autoApplyNpcDamage
   allowPlayerActorArt
+  playersRecap
+  playersRecapHtml
+  playersRecapUpdatedAt
+  linkPreviews
+  images {
+    icon { id url thumbUrl width height }
+    header { id url thumbUrl width height }
+    background { id url thumbUrl width height }
+    map { id url thumbUrl width height }
+  }
 `;
 
 type MyWorldsQuery = {

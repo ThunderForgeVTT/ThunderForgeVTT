@@ -1,6 +1,7 @@
 import { retry, type Backoff } from "@thunderforge/retry";
 import { withCsrf } from "@/api/http";
 import { withLastEvent } from "@/api/lastEvent";
+import { withViewAs } from "@/api/viewAs";
 import { traceRequest } from "@/api/requestTracing";
 import { reportPlayPausedIn } from "@/api/playPauseSignal";
 import { reportSessionRefused } from "@/api/sessionExpiry";
@@ -388,11 +389,13 @@ export async function postGraphQL<TData>(
       {
         method: "POST",
         credentials: "same-origin",
-        headers: withLastEvent(
-          withCsrf({
-            "Content-Type": "application/json",
-            ...(trace ? { traceparent: trace.traceparent } : {}),
-          }),
+        headers: withViewAs(
+          withLastEvent(
+            withCsrf({
+              "Content-Type": "application/json",
+              ...(trace ? { traceparent: trace.traceparent } : {}),
+            }),
+          ),
         ),
         body: JSON.stringify({ query, variables }),
       },
@@ -442,7 +445,9 @@ export async function postGraphQLTolerating<TData>(
     {
       method: "POST",
       credentials: "same-origin",
-      headers: withLastEvent(withCsrf({ "Content-Type": "application/json" })),
+      headers: withViewAs(
+        withLastEvent(withCsrf({ "Content-Type": "application/json" })),
+      ),
       body: JSON.stringify({ query, variables }),
     },
     operation,
@@ -504,7 +509,7 @@ export async function postGraphQLMultipart<TData>(
   const response = options.onUploadProgress
     ? await sendWithProgress(
         url,
-        { headers: withLastEvent(withCsrf()), body: formData },
+        { headers: withViewAs(withLastEvent(withCsrf())), body: formData },
         operation,
         options.onUploadProgress,
       )
@@ -515,7 +520,7 @@ export async function postGraphQLMultipart<TData>(
           credentials: "same-origin",
           // Deliberately no Content-Type: the browser sets the multipart
           // boundary itself when the body is a FormData instance.
-          headers: withLastEvent(withCsrf()),
+          headers: withViewAs(withLastEvent(withCsrf())),
           body: formData,
         },
         operation,

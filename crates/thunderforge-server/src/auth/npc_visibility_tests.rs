@@ -342,13 +342,22 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
     let t = table(&mut conn);
     let body = format!("Beware [[{OGRE_NAME}]].");
 
-    let (_, dm) = crate::markdown::links::extract_and_resolve(&mut conn, t.world_id, &body, true)
-        .expect("resolves");
+    let (_, dm) = crate::markdown::links::extract_and_resolve(
+        &mut conn,
+        t.world_id,
+        &body,
+        &crate::markdown::links::LinkReader::game_master(),
+    )
+    .expect("resolves");
     assert_eq!(dm[0].target_actor_id, Some(t.ogre_actor));
 
-    let (_, player) =
-        crate::markdown::links::extract_and_resolve(&mut conn, t.world_id, &body, false)
-            .expect("resolves");
+    let (_, player) = crate::markdown::links::extract_and_resolve(
+        &mut conn,
+        t.world_id,
+        &body,
+        &crate::markdown::links::LinkReader::public(),
+    )
+    .expect("resolves");
     assert_eq!(player[0].target_kind, "unresolved");
     assert_eq!(player[0].target_actor_id, None);
     assert!(player[0].href.is_none());
@@ -358,9 +367,13 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
         .await
         .expect("shown");
     let mut conn = state.db_pool.get().expect("conn");
-    let (_, player) =
-        crate::markdown::links::extract_and_resolve(&mut conn, t.world_id, &body, false)
-            .expect("resolves");
+    let (_, player) = crate::markdown::links::extract_and_resolve(
+        &mut conn,
+        t.world_id,
+        &body,
+        &crate::markdown::links::LinkReader::public(),
+    )
+    .expect("resolves");
     assert_eq!(player[0].target_actor_id, Some(t.ogre_actor));
 }
 

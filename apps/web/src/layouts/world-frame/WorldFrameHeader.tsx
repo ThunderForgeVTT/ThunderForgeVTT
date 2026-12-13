@@ -47,26 +47,70 @@ export function WorldFrameHeader({
     }
   };
 
+  const icon = world.images?.icon ?? null;
+  const banner = world.images?.header ?? null;
+
+  // Spec 105 (FR-031): the icon beside the name; on a header image, the
+  // name sits in a scrim at the image's foot, and on a phone the banner is
+  // the name strip alone.
+  const title = (
+    <div className="flex min-w-0 items-center gap-3">
+      {icon ? (
+        <img
+          src={icon.thumbUrl}
+          alt=""
+          className="size-12 shrink-0 rounded-lg border border-border object-cover sm:size-14"
+          data-testid="world-frame-icon"
+        />
+      ) : null}
+      <div className="min-w-0">
+        {/* Spec 105: the world's name leads home from every page. */}
+        <h1
+          className={`text-3xl font-semibold ${banner ? "text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.6)]" : ""}`}
+        >
+          <Link
+            to={`/world/${world.id}`}
+            className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+            data-testid="world-frame-home"
+          >
+            {world.name}
+          </Link>
+        </h1>
+        {world.description ? (
+          <p
+            className={`mt-1 line-clamp-2 max-w-[75ch] ${banner ? "hidden text-white/85 sm:block" : "text-muted-foreground"}`}
+          >
+            {world.description}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          {/* Spec 105: the world's name leads home from every page. */}
-          <h1 className="text-3xl font-semibold">
-            <Link
-              to={`/world/${world.id}`}
-              className="rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
-              data-testid="world-frame-home"
-            >
-              {world.name}
-            </Link>
-          </h1>
-          {world.description ? (
-            <p className="mt-1 line-clamp-2 max-w-[75ch] text-muted-foreground">
-              {world.description}
-            </p>
-          ) : null}
+      {banner ? (
+        <div
+          className="relative isolate flex min-h-24 items-end overflow-hidden rounded-xl border border-border p-4 sm:min-h-44 sm:p-6"
+          data-testid="world-frame-banner"
+        >
+          <img
+            src={banner.url}
+            alt=""
+            className="absolute inset-0 -z-10 size-full object-cover"
+            data-testid="world-frame-banner-image"
+          />
+          <div
+            aria-hidden
+            className="absolute inset-0 -z-10 bg-gradient-to-t from-black/80 via-black/35 to-black/5"
+          />
+          {title}
         </div>
+      ) : null}
+      <div
+        className={`flex flex-wrap items-start gap-4 ${banner ? "justify-end" : "justify-between"}`}
+      >
+        {banner ? null : title}
         <div className="flex flex-wrap items-center gap-2">
           {/* Spec 074 FR-013: the demo has the one world, kept in this
               browser; deleting worlds is an instance's business. */}

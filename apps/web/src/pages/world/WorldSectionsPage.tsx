@@ -33,6 +33,14 @@ const ItemsSection = lazyNamed(loadCompendium, "ItemsSection");
 const BooksSection = lazyNamed(loadCompendium, "BooksSection");
 const AbilitiesSection = lazyNamed(loadCompendium, "AbilitiesSection");
 const BroughtSection = lazyNamed(loadCompendium, "BroughtSection");
+const PlayerHome = lazyNamed(
+  () => import("@/pages/world/home/PlayerHome"),
+  "PlayerCharacterSection",
+);
+const PlayerCarry = lazyNamed(
+  () => import("@/pages/world/home/PlayerHome"),
+  "PlayerCarryArea",
+);
 const WorldSystemSettingsSection = lazyNamed(
   () => import("@/pages/world/settings/WorldSystemSettingsSection"),
   "WorldSystemSettingsSection",
@@ -138,6 +146,8 @@ function WorldSections({ landedOn }: { landedOn: string }) {
       ),
       brought: () => <BroughtSection worldId={id} />,
       settings: () => <WorldSystemSettingsSection worldId={id} />,
+      character: () => <PlayerHome world={world} />,
+      carry: () => <PlayerCarry worldId={id} />,
     };
     return areas.map((area) => ({ ...area, render: render[area.id] }));
   }, [

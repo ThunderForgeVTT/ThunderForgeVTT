@@ -154,6 +154,36 @@ impl GraphQLWorld {
             None
         })
     }
+
+    /// Spec 105 (FR-018): the players' recap as HTML, its links resolved for
+    /// this reader, so a link to something they may not see reads as text.
+    async fn players_recap_html(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<String>> {
+        match &self.players_recap {
+            Some(recap) => Ok(Some(
+                crate::graphql::queries::lore::render_lore_content(
+                    ctx,
+                    self.id,
+                    recap,
+                    crate::graphql::queries::lore::LinksFrom::GameMaster,
+                    false,
+                )
+                .await?,
+            )),
+            None => Ok(None),
+        }
+    }
+
+    /// Spec 105 (FR-030): the world's icon, header, background and map.
+    async fn images(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<crate::graphql::mutations_world_images::GraphQLWorldImages> {
+        let state = crate::graphql::app_state(ctx)?;
+        crate::graphql::mutations_world_images::world_images_of(state, self.id).await
+    }
 }
 
 /// One entry in `myWorldsWithRole` (Welcome page hub): a world the caller

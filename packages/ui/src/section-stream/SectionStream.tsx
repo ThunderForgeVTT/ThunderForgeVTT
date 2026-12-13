@@ -18,6 +18,7 @@ import {
   activeSectionIndex,
   sectionForLocation,
   type SectionAddress,
+  historyKey,
 } from "./sectionStream";
 
 export interface StreamSection extends SectionAddress {
@@ -261,7 +262,10 @@ export function SectionStream(props: SectionStreamProps) {
       mount(target.id);
       const place =
         navigationType === "POP" && rememberScroll
-          ? readPlace(rememberScroll, location.key)
+          ? readPlace(
+              rememberScroll,
+              historyKey(location.key, location.pathname + location.search),
+            )
           : null;
       if (
         place &&
@@ -303,10 +307,17 @@ export function SectionStream(props: SectionStreamProps) {
       const element = document.getElementById(sectionDomId(id));
       if (!element) return;
       const margin = parseFloat(getComputedStyle(element).scrollMarginTop) || 0;
-      writePlace(rememberScroll, locationKeyRef.current, {
-        id,
-        offset: margin - element.getBoundingClientRect().top,
-      });
+      writePlace(
+        rememberScroll,
+        historyKey(
+          locationKeyRef.current,
+          window.location.pathname + window.location.search,
+        ),
+        {
+          id,
+          offset: margin - element.getBoundingClientRect().top,
+        },
+      );
     };
     const onScroll = () => {
       window.clearTimeout(timer);

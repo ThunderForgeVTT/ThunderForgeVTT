@@ -414,6 +414,20 @@ impl SceneMutation {
                 .summary_markdown
                 .as_deref()
                 .map(crate::markdown::render_to_safe_html);
+            // Spec 105 (T062): the summary's `[[links]]`, as its writer sees.
+            if let Some(text) = input.summary_markdown.as_deref() {
+                let world_id: uuid::Uuid = scenes::table
+                    .find(scene_id)
+                    .select(scenes::world_id)
+                    .first(&mut conn)?;
+                crate::markdown::links::save_links(
+                    &mut conn,
+                    world_id,
+                    crate::markdown::links::LinkSource::Scene(scene_id),
+                    text,
+                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
+                )?;
+            }
 
             let update_data = crate::models::SceneUpdate {
                 name: input.name,

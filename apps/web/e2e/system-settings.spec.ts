@@ -251,6 +251,9 @@ test.describe("Spec 016: GM assigns a game system and its legal notice is persis
       await expect(
         playerPage.getByTestId("world-system-settings-page"),
       ).toHaveCount(0);
+      // Spec 105: the player's stream also holds "The table", which shows
+      // the system read-only; what matters is the settings section itself.
+      const section = playerPage.getByTestId("stream-section-settings");
       for (const card of [
         "active-system-card",
         "system-picker-card",
@@ -259,7 +262,7 @@ test.describe("Spec 016: GM assigns a game system and its legal notice is persis
         "settings-invite-players-card",
         "world-system-settings-card",
       ]) {
-        await expect(playerPage.getByTestId(card)).toHaveCount(0);
+        await expect(section.getByTestId(card)).toHaveCount(0);
       }
       await expectNoAxeViolations(
         playerPage,

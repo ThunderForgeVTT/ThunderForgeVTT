@@ -349,6 +349,16 @@ pub fn transcode_scene_preview(bytes: &[u8]) -> Result<TranscodedImage, Transcod
 /// decode work, per FR-010) and produces both a normalized full-size
 /// WebP rendition and a WebP thumbnail (FR-009).
 pub fn transcode_to_lore_renditions(bytes: &[u8]) -> Result<LoreImageRenditions, TranscodeError> {
+    transcode_to_renditions_within(bytes, LORE_IMAGE_MAX_DIMENSION)
+}
+
+/// The lore renditions with a longest edge of `max_dimension` instead of
+/// 2048: spec 105's world images, where an icon wants 512 and a map 4096.
+/// The thumbnail, quality and upload cap are the lore image's own.
+pub fn transcode_to_renditions_within(
+    bytes: &[u8],
+    max_dimension: u32,
+) -> Result<LoreImageRenditions, TranscodeError> {
     if bytes.len() > MAX_LORE_IMAGE_UPLOAD_BYTES {
         return Err(TranscodeError::TooLarge {
             max: MAX_LORE_IMAGE_UPLOAD_BYTES,
@@ -358,7 +368,7 @@ pub fn transcode_to_lore_renditions(bytes: &[u8]) -> Result<LoreImageRenditions,
 
     let (img, original_format) = decode_upload(bytes)?;
 
-    let full = resize_to_max_dimension(&img, LORE_IMAGE_MAX_DIMENSION);
+    let full = resize_to_max_dimension(&img, max_dimension);
     let full_webp_bytes = encode_webp_at(&full, LORE_WEBP_QUALITY)?;
 
     let thumbnail = resize_to_max_dimension(&img, LORE_IMAGE_THUMBNAIL_DIMENSION);

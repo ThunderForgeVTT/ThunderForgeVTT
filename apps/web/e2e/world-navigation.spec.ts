@@ -116,6 +116,8 @@ test.describe("Spec 101: smooth world navigation", () => {
     }
   });
 
+  // Spec 105 (FR-016): a player's navigation names their own places: their
+  // character, the party, the people they have met.
   test("a player never sees the Game Master's controls, even for a moment (FR-006)", async ({
     page,
     browser,
@@ -130,8 +132,8 @@ test.describe("Spec 101: smooth world navigation", () => {
     await watchPaints(player);
 
     await goBySidebar(player, "Scenes", /\/scenes$/);
-    await goBySidebar(player, "NPCs", /\/compendium\?tab=npcs$/);
-    await goBySidebar(player, "Players", /\/players$/);
+    await goBySidebar(player, "People you've met", /\/compendium\?tab=npcs$/);
+    await goBySidebar(player, "Party", /\/players$/);
     await expect(player.getByTestId("players-search-input")).toBeVisible();
     const now = await seen(player);
     expect(now.admin).toBe(0);
@@ -217,17 +219,17 @@ test.describe("Spec 101: smooth world navigation", () => {
     expect(claimed.errors).toBeUndefined();
 
     await player.goto(`/world/${worldId}`);
-    await expect(player.getByTestId("world-staging-page")).toBeVisible();
+    await expect(player.getByTestId("player-home")).toBeVisible();
     await watchPaints(player);
-    await goBySidebar(player, "Players", /\/players$/);
-    await goBySidebar(player, "Overview", new RegExp(`/world/${worldId}$`));
-    await expect(player.getByTestId("world-staging-page")).toBeVisible();
+    await goBySidebar(player, "Party", /\/players$/);
+    await goBySidebar(player, "My character", new RegExp(`/world/${worldId}$`));
+    await expect(player.getByTestId("player-home")).toBeVisible();
     expect((await seen(player)).loader).toBe(0);
 
     // The check still runs behind the page: a claim lost while the player
     // is elsewhere sends them back to choose on their next visit, even
     // though the overview starts from the remembered clearance.
-    await goBySidebar(player, "Players", /\/players$/);
+    await goBySidebar(player, "Party", /\/players$/);
     const released = await graphql<{ errors?: unknown }>(
       page,
       `
@@ -240,7 +242,7 @@ test.describe("Spec 101: smooth world navigation", () => {
       { actorId },
     );
     expect(released.errors).toBeUndefined();
-    await goBySidebar(player, "Overview", new RegExp(`/world/${worldId}$`));
+    await goBySidebar(player, "My character", new RegExp(`/world/${worldId}$`));
     await player.waitForURL(new RegExp(`/world/${worldId}/actor-select$`));
     await player.context().close();
   });

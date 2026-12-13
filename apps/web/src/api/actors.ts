@@ -10,7 +10,7 @@ import type {
   WorldActorRecord,
 } from "@/types/actor";
 
-const WORLD_ACTOR_FIELDS = `
+export const WORLD_ACTOR_FIELDS = `
   id
   worldId
   sceneId
@@ -77,6 +77,32 @@ export async function getActor(
 ): Promise<WorldActorRecord | null> {
   const actors = await getWorldActors(worldId);
   return actors.find((actor) => actor.id === actorId) ?? null;
+}
+
+/**
+ * Spec 105 (FR-023): one actor's description as HTML for this reader. There
+ * is no single-actor read, so this asks the roster for that field alone.
+ */
+export async function getActorDescriptionHtml(
+  worldId: string,
+  actorId: string,
+): Promise<string | null> {
+  const data = await postGraphQL<{
+    worldActors: { id: string; descriptionHtml: string | null }[];
+  }>(
+    `
+      query ActorDescriptionHtml($worldId: UUID!) {
+        worldActors(worldId: $worldId) {
+          id
+          descriptionHtml
+        }
+      }
+    `,
+    { worldId },
+  );
+  return (
+    data.worldActors.find((a) => a.id === actorId)?.descriptionHtml ?? null
+  );
 }
 
 type SearchActorsQuery = {

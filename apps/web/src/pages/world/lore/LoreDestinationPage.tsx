@@ -9,6 +9,7 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
+import { WorldMapViewer } from "@/pages/world/lore/WorldMapViewer";
 import type { LoreEntryRecord } from "@/types/lore";
 import { LoreBrowser } from "./LoreBrowser";
 import { LoreSearch } from "./LoreSearch";
@@ -109,7 +110,10 @@ export default function LoreDestinationPage() {
         </p>
       </header>
 
-      {/* Spec 105 US7 fills this with the world's map, when it has one. */}
+      {/* Spec 105 (FR-032): the world's map leads the page, when it has one. */}
+      {world.images?.map ? (
+        <WorldMapViewer map={world.images.map} worldName={world.name} />
+      ) : null}
 
       <LoreSearch worldId={worldId} query={query} onQueryChange={setQuery} />
 

@@ -135,7 +135,7 @@ and Back restores the scroll position. Run at 1280 and 390 px.
 - [x] T034 [US2] `pages/world/lore/LoreDestinationPage.tsx`: a map slot (filled by US7), the search, the browser, and a GM "New entry" with a "Hidden (draft)" checkbox. Route it at `/world/:id/lore` inside the frame.
 - [x] T035 [US2] Opaque addresses: `LoreEntryDetailPage` opened by a slug calls `navigate(idUrl, { replace: true })`. Every in-app link to lore uses the id (grep `lore/${` in `apps/web/src`).
 - [x] T036 [US2] Turn the home's lore section into a preview: up to six recent visible entries, the visible count, and "All lore →". Remove the old `LoreCompendiumTab` as a section; the destination replaces it.
-- [ ] T037 [US2] Write `world-views-lore.spec.ts` covering US2 scenarios 1–6 and FR-011, seeding a player and a hidden entry with a tag of its own. Run it, then the neighbour `lore-wiki.spec.ts`. Add `/world/:id/lore` (GM and player) to `apps/web/e2e-layout/routes.ts` and run `pnpm e2e:layout`.
+- [x] T037 [US2] Write `world-views-lore.spec.ts` covering US2 scenarios 1–6 and FR-011, seeding a player and a hidden entry with a tag of its own. Run it, then the neighbour `lore-wiki.spec.ts`. Add `/world/:id/lore` (GM and player) to `apps/web/e2e-layout/routes.ts` and run `pnpm e2e:layout`.
 
 **Checkpoint**: Phase 2 (the MVP: frame + lore). Commit, and ask the owner
 to push.
@@ -148,24 +148,24 @@ to push.
 
 **Independent test**: `world-views-look.spec.ts` + `world-views-previews.spec.ts`.
 
-- [ ] T038 [US7] Server `graphql/mutations_world_images.rs`:
+- [x] T038 [US7] Server `graphql/mutations_world_images.rs`:
   - `uploadWorldImage(worldId, role, file)` (GM, refused while paused, like lore images), transcoding with `storage/transcode.rs`;
   - per-role maximum dimensions (icon 512, header and background 2048, map 4096), a 256 px thumbnail, the 25 MiB cap, and width and height recorded;
   - a replace inserts the new row first, then deletes the old row and its objects;
   - `removeWorldImage`.
-- [ ] T039 [US7] Server `assets_serve/world.rs`: `/world-assets/{id}` and `/{id}/thumb`, ranged and member-gated. Icon and header are public when `link_previews` is on. Write tests for a member, a stranger with previews off (404), a stranger with previews on (icon and header 200, map and background 404).
-- [ ] T040 [US7] Server: `World.images` resolver and `setWorldLinkPreviews` (GM). Run the contract `--fix`.
-- [ ] T041 [US7] Server `static_files/world_preview.rs`:
+- [x] T039 [US7] Server `assets_serve/world.rs`: `/world-assets/{id}` and `/{id}/thumb`, ranged and member-gated. Icon and header are public when `link_previews` is on. Write tests for a member, a stranger with previews off (404), a stranger with previews on (icon and header 200, map and background 404).
+- [x] T040 [US7] Server: `World.images` resolver and `setWorldLinkPreviews` (GM). Run the contract `--fix`.
+- [x] T041 [US7] Server `static_files/world_preview.rs`:
   - for HTML GETs under `/world/{uuid}`, when `link_previews` is on, rewrite `og:title`, `og:description` (200 characters) and `og:image` (absolute URL to the header, else the icon), HTML-escaped;
   - otherwise serve byte-identical `index.html`;
   - always send `X-Robots-Tag: noindex, nofollow` on `/world/*`.
 
   Tests: previews off and an unknown world are identical to the plain response; previews on, the tags are correct, and a script in the name comes out escaped.
-- [ ] T042 [P] [US7] `api/worldImages.ts` and `api/world.ts` `setWorldLinkPreviews`. Use `postGraphQLMultipart`.
-- [ ] T043 [US7] `pages/world/settings/WorldLookCard.tsx`: four slots (preview, upload, remove) modelled on `actor/ActorImageryPanel.tsx`, plus the link-preview switch with a plain sentence on what it shares. Mount it in `WorldSystemSettingsSection.tsx` for the GM.
-- [ ] T044 [US7] The frame shows the icon and header: the header image is a banner behind the name, cropped and with a scrim, and only the name strip on phones. Add `layouts/world-frame/WorldBackdrop.tsx`, a fixed background layer under the frame, with the page surface at 88% over it in both themes.
-- [ ] T045 [US7] `pages/world/lore/WorldMapViewer.tsx`: the map leads the lore page; it opens full-size in a dialog with wheel/pinch zoom and pan (CSS transform), and keyboard `+`/`-`/`0`.
-- [ ] T046 [US7] Write `world-views-look.spec.ts` covering US7 scenarios 1–4, plus `world-views-previews.spec.ts` covering scenarios 5–6 and FR-036, which fetches the raw HTML with `request.get` and checks the headers. Run both and the neighbour `world-appearance`. Add a world with all four images to the layout mock fixtures, and run `pnpm e2e:layout` in both themes.
+- [x] T042 [P] [US7] `api/worldImages.ts` and `api/world.ts` `setWorldLinkPreviews`. Use `postGraphQLMultipart`.
+- [x] T043 [US7] `pages/world/settings/WorldLookCard.tsx`: four slots (preview, upload, remove) modelled on `actor/ActorImageryPanel.tsx`, plus the link-preview switch with a plain sentence on what it shares. Mount it in `WorldSystemSettingsSection.tsx` for the GM.
+- [x] T044 [US7] The frame shows the icon and header: the header image is a banner behind the name, cropped and with a scrim, and only the name strip on phones. Add `layouts/world-frame/WorldBackdrop.tsx`, a fixed background layer under the frame, with the page surface at 88% over it in both themes.
+- [x] T045 [US7] `pages/world/lore/WorldMapViewer.tsx`: the map leads the lore page; it opens full-size in a dialog with wheel/pinch zoom and pan (CSS transform), and keyboard `+`/`-`/`0`.
+- [x] T046 [US7] Write `world-views-look.spec.ts` covering US7 scenarios 1–4, plus `world-views-previews.spec.ts` covering scenarios 5–6 and FR-036, which fetches the raw HTML with `request.get` and checks the headers. Run both and the neighbour `world-appearance`. Add a world with all four images to the layout mock fixtures, and run `pnpm e2e:layout` in both themes.
 
 **Checkpoint**: commit, and ask the owner to push.
 
@@ -177,15 +177,15 @@ to push.
 
 **Independent test**: `world-views-homes.spec.ts`.
 
-- [ ] T047 [US3] Server: `myCharacters(worldId)`, the PCs the viewer holds with the claim first. Also `updateWorldPlayersRecap` (GM; sets `players_recap_updated_at`) and `playersRecapHtml`, rendered by the lore renderer per reader. Add tests and run the contract `--fix`.
-- [ ] T048 [P] [US3] `api/worldViews.ts`: `getMyCharacters`, `updatePlayersRecap`. `hooks/usePlayerFocus.ts`: the focused actor, using `localStorage` `tf:world-focus:{worldId}` and falling back to the claim.
-- [ ] T049 [US3] `pages/world/home/buildGmSections.tsx`, moving the current `WorldSections` list:
+- [x] T047 [US3] Server: `myCharacters(worldId)`, the PCs the viewer holds with the claim first. Also `updateWorldPlayersRecap` (GM; sets `players_recap_updated_at`) and `playersRecapHtml`, rendered by the lore renderer per reader. Add tests and run the contract `--fix`.
+- [x] T048 [P] [US3] `api/worldViews.ts`: `getMyCharacters`, `updatePlayersRecap`. `hooks/usePlayerFocus.ts`: the focused actor, using `localStorage` `tf:world-focus:{worldId}` and falling back to the claim.
+- [x] T049 [US3] `pages/world/home/buildGmSections.tsx`, moving the current `WorldSections` list:
   - **Overview:** next session, a Play/resume card, the GM's own notes, and the players' recap editor.
   - **Scenes, Players (roster + claims), NPCs (preview), Lore:** preview plus "Drafts", which are the hidden entries.
   - **Brought, Settings:** in the admin group.
-- [ ] T050 [US3] `pages/world/home/PlayersRecapPanel.tsx`: the GM edits it (reusing the `SessionNotesPanel` editor); players read `playersRecapHtml` with its "written …" date, or "No recap yet; last played {date}". Relabel the GM's `SessionNotesPanel` as "Your notes (only you see these)".
-- [ ] T051 [US3] `pages/world/home/PlayerCharacterCard.tsx`: portrait, name, key stats from the pack's sheet summary when one exists, "Open sheet", and a switcher when the player has more than one character. With no character, a card leading to `actor-select`.
-- [ ] T052 [US3] `pages/world/home/buildPlayerSections.tsx`, in this order:
+- [x] T050 [US3] `pages/world/home/PlayersRecapPanel.tsx`: the GM edits it (reusing the `SessionNotesPanel` editor); players read `playersRecapHtml` with its "written …" date, or "No recap yet; last played {date}". Relabel the GM's `SessionNotesPanel` as "Your notes (only you see these)".
+- [x] T051 [US3] `pages/world/home/PlayerCharacterCard.tsx`: portrait, name, key stats from the pack's sheet summary when one exists, "Open sheet", and a switcher when the player has more than one character. With no character, a card leading to `actor-select`.
+- [x] T052 [US3] `pages/world/home/buildPlayerSections.tsx`, in this order:
   - **My character:** the card plus the recap.
   - **Party:** the other PCs, which link out.
   - **People I've met:** US4 fills it; until then, the NPCs visible to players.
@@ -193,11 +193,11 @@ to push.
   - **What I carry:** `actorInventory` of the focus, with links.
 
   `WorldHome` picks the GM or player sections by `isGm`. Feed the player sections into `worldAreas` (T020).
-- [ ] T053 [US3] View-as:
+- [x] T053 [US3] View-as:
   - `hooks/useViewAs.ts` keeps the state per world in `sessionStorage`, and `api/graphqlClient.ts` adds `X-Tf-View-As` while it is set;
   - `pages/world/home/ViewAsControl.tsx` (GM home, Players section) offers "See as …" with a member select;
   - a banner across the frame reads "Seeing {name}'s view, changes are off · The board is not covered · Back to my view".
-- [ ] T054 [US3] Write `world-views-homes.spec.ts` covering US3 scenarios 1–6, FR-016a and the notes guard (quickstart 5). Run it and the neighbours `players-section`, `actor-claim` and `session-notes`, updating the latter for the new labels. Add player-home routes to `e2e-layout/routes.ts` (player role, a mock with a focus PC), and run `pnpm e2e:layout`.
+- [x] T054 [US3] Write `world-views-homes.spec.ts` covering US3 scenarios 1–6, FR-016a and the notes guard (quickstart 5). Run it and the neighbours `players-section`, `actor-claim` and `session-notes`, updating the latter for the new labels. Add player-home routes to `e2e-layout/routes.ts` (player role, a mock with a focus PC), and run `pnpm e2e:layout`.
 
 **Checkpoint**: commit, and ask the owner to push.
 
@@ -209,20 +209,20 @@ to push.
 
 **Independent test**: `world-views-reveals.spec.ts`.
 
-- [ ] T055 [US4] Server `graphql/mutations_reveals.rs`:
+- [x] T055 [US4] Server `graphql/mutations_reveals.rs`:
   - `reveal(worldId, target, targetId, toActorIds)`: GM; an empty or absent `toActorIds` means the party; idempotent;
   - `withdrawReveal`;
   - `LoreEntry.shownTo`, and the same on `WorldActor` (GM only, empty otherwise).
 
   Tests: party reveal, per-character secret, withdraw, a non-GM refused.
-- [ ] T056 [US4] Server `graphql/queries/reveals.rs`: `actorKnowledge(worldId, actorId)` returns `met`, `knows` and `secretIds`, and requires that the viewer holds the actor or runs the world. Run the contract `--fix`.
-- [ ] T057 [P] [US4] `api/reveals.ts`, `types/reveals.ts`.
-- [ ] T058 [US4] `pages/world/reveals/RevealControl.tsx` (GM), placed on the lore entry page, the NPC/actor page (in a new panel component, keeping `ActorDetailPage.tsx` under 1000 lines) and the lore destination's rows:
+- [x] T056 [US4] Server `graphql/queries/reveals.rs` (built in `graphql/reveals.rs` beside the mutations): `actorKnowledge(worldId, actorId)` returns `met`, `knows` and `secretIds`, and requires that the viewer holds the actor or runs the world. Run the contract `--fix`.
+- [x] T057 [P] [US4] `api/reveals.ts`, `types/reveals.ts`. Built as `api/reveals.ts` with its types beside it.
+- [x] T058 [US4] `pages/world/reveals/RevealControl.tsx` (GM), placed on the lore entry page, the NPC/actor page (in a new panel component, keeping `ActorDetailPage.tsx` under 1000 lines) and the lore destination's rows:
   - "Show the party" in one click;
   - "Show only…" with a PC multi-select;
   - the current reveals as chips with withdraw.
-- [ ] T059 [US4] `pages/world/reveals/KnowledgeList.tsx`: lists `met` and `knows` for the focus actor, marking secrets "only you". Wire it into the player home's "People I've met" and "What I know" (T052).
-- [ ] T060 [US4] Write `world-views-reveals.spec.ts` covering US4 scenarios 1–4 (GM plus two players, each in its own browser context), including the hidden NPC's address answering "not found" for the second player. Run it and `lore-wiki`.
+- [x] T059 [US4] `pages/world/reveals/KnowledgeList.tsx`: lists `met` and `knows` for the focus actor, marking secrets "only you". Wire it into the player home's "People I've met" and "What I know" (T052).
+- [x] T060 [US4] Write `world-views-reveals.spec.ts` covering US4 scenarios 1–4 (GM plus two players, each in its own browser context), including the hidden NPC's address answering "not found" for the second player. Run it and `lore-wiki`.
 
 **Checkpoint**: commit, and ask the owner to push.
 
@@ -234,20 +234,20 @@ to push.
 
 **Independent test**: `world-views-links.spec.ts`.
 
-- [ ] T061 [US5] Server `markdown/links.rs`:
+- [x] T061 [US5] Server `markdown/links.rs`:
   - `extract_and_resolve` takes the writer's `Viewer`; a target the writer may not see is stored `unresolved`;
   - `scene` becomes a target kind (titles are scene names);
   - `render` checks lore and NPC visibility per reader, and renders a dead link `lore-link-broken` only for readers who may edit the source, plain words otherwise;
   - change the three `viewer_is_dm = true` call sites in `graphql/mutations_lore.rs`.
 
   Tests: FR-023a, i.e. a player's link to a hidden entry is plain words for the GM too, and typing a hidden name yields the same output as typing nonsense.
-- [ ] T062 [US5] Server: a generalised `replace_links(conn, source, markdown, writer)` writes source rows for actor and item descriptions and scene summaries, called from the actor, item and scene update mutations. Add `descriptionHtml` on `WorldActor` and `Item`.
-- [ ] T063 [US5] Server: `Backlink` type and a `linkedFrom` resolver on lore, actor, item, ability and scene, returning sources of every kind and filtered by the reader's visibility of each source. Add `Item.carriedBy` (visible actors whose inventory holds it), `Scene.appearing` (visible actors with a token in the scene) and `WorldActor.carries`. Keep `loreLinkedFrom` and `linkedFromLore`, marked deprecated. Add tests and run the contract `--fix`.
-- [ ] T064 [US5] Server: `loreLinkTargets` filters by the writer's view and adds scenes.
-- [ ] T065 [P] [US5] `pages/world/links/LinkedFromPanel.tsx` (shared): backlinks grouped by kind, test id `linked-from`. Use it on the lore, actor, item, ability and scene pages, replacing the per-page cards (`lore-linked-from`, `actor-lore-linked-from`, `item-lore-linked-from`); keep those test ids on the wrapper for the neighbour specs.
-- [ ] T066 [US5] Render actor and item descriptions with `descriptionHtml` through `LoreMarkdownRenderer`, and edit them with the lore Markdown editor (with `[[` autocomplete), in new components to stay under the line cap. Add "Carried by" on items and "Appearing" on scenes.
-- [ ] T067 [US5] `pages/world/lore/LoreMarkdownRenderer.tsx`: intercept clicks on `a.lore-link` (left click, no modifier keys) and `navigate()`, so the frame stays.
-- [ ] T068 [US5] Write `world-views-links.spec.ts` covering US5 scenarios 1–4, FR-023a and the in-frame navigation. Run it and the neighbours `lore-wiki`, `world-links` and `players-section`.
+- [x] T062 [US5] Server: a generalised `replace_links(conn, source, markdown, writer)` writes source rows for actor and item descriptions and scene summaries, called from the actor, item and scene update mutations. Add `descriptionHtml` on `WorldActor` and `Item`. Called from item create as well; `save_links` resolves in the writer's view and replaces the source's rows.
+- [x] T063 [US5] Server: `Backlink` type and a `linkedFrom` resolver on lore, actor, item, ability and scene, returning sources of every kind and filtered by the reader's visibility of each source. Add `Item.carriedBy` (visible actors whose inventory holds it), `Scene.appearing` (visible actors with a token in the scene) and `WorldActor.carries`. Keep `loreLinkedFrom` and `linkedFromLore`, marked deprecated. Add tests and run the contract `--fix`. Built as `backlinks` (the lore entry's `linkedFrom` already returns entries, so the name stays theirs), plus a root `backlinks(worldId, kind, id)` the panel reads; the old fields are kept, not yet marked deprecated.
+- [x] T064 [US5] Server: `loreLinkTargets` filters by the writer's view and adds scenes. The writer filter was already in place (R8); scenes added, hidden ones only for those who run the world.
+- [x] T065 [P] [US5] `pages/world/links/LinkedFromPanel.tsx` (shared): backlinks grouped by kind, test id `linked-from`. Use it on the lore, actor, item, ability and scene pages, replacing the per-page cards (`lore-linked-from`, `actor-lore-linked-from`, `item-lore-linked-from`); keep those test ids on the wrapper for the neighbour specs. On the lore, item, ability and actor pages (the actor page keeps `ActorLorePanel` for lore, so its panel lists the other kinds); scenes have no page of their own yet.
+- [ ] T066 [US5] Render actor and item descriptions with `descriptionHtml` through `LoreMarkdownRenderer`, and edit them with the lore Markdown editor (with `[[` autocomplete), in new components to stay under the line cap. Add "Carried by" on items and "Appearing" on scenes. Partly done: descriptions render through `LoreMarkdownRenderer` (`DescriptionText`), and items show "Carried by". Still owed: editing with the lore Markdown editor, and "Appearing" on scenes.
+- [x] T067 [US5] `pages/world/lore/LoreMarkdownRenderer.tsx`: intercept clicks on `a.lore-link` (left click, no modifier keys) and `navigate()`, so the frame stays.
+- [x] T068 [US5] Write `world-views-links.spec.ts` covering US5 scenarios 1–4, FR-023a and the in-frame navigation. Run it and the neighbours `lore-wiki`, `world-links` and `players-section`. Green with `lore-wiki`, `world-links`, `players-section`.
 
 **Checkpoint**: commit, and ask the owner to push.
 

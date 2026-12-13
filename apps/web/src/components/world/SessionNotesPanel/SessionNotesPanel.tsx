@@ -18,6 +18,17 @@ export interface SessionNotesPanelProps {
   /** Only a DM/GM may edit (FR-012); everyone else sees read-only text. */
   isGm: boolean;
   onSaved: (notes: string) => void;
+  /**
+   * Spec 105 (FR-018): what saving writes. The Game Master's own notes by
+   * default; the players' recap passes its own.
+   */
+  save?: (worldId: string, text: string) => Promise<string>;
+  /** The test ids' stem, so two panels on one page stay apart. */
+  testIdPrefix?: string;
+  /** What the Game Master sees before anything is written. */
+  emptyText?: string;
+  /** What everyone else sees before anything is written. */
+  emptyReadOnlyText?: string;
 }
 
 /** Renders `source` (Markdown) to sanitized HTML — `marked` doesn't
@@ -42,7 +53,15 @@ export function SessionNotesPanel({
   notes,
   isGm,
   onSaved,
+  save = async (id, text) =>
+    (await updateWorldSessionNotes(id, text)).sessionNotes ?? "",
+  testIdPrefix = "session-notes",
+  emptyText = "Nothing written yet. Only you see these notes: what you planned, what the players did, what to remember.",
+  emptyReadOnlyText = "No notes yet.",
 }: SessionNotesPanelProps) {
+  const tid = (suffix: string) => `${testIdPrefix}-${suffix}`;
+  const emptyId =
+    testIdPrefix === "session-notes" ? "notes-empty" : tid("empty");
   const [draft, setDraft] = useState(notes ?? "");
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -55,8 +74,7 @@ export function SessionNotesPanel({
     setIsSaving(true);
     setStatus(null);
     try {
-      const updated = await updateWorldSessionNotes(worldId, draft);
-      onSaved(updated.sessionNotes ?? "");
+      onSaved(await save(worldId, draft));
       setStatus("Saved.");
     } catch (err) {
       setStatus(err instanceof Error ? err.message : "Failed to save notes");
@@ -73,7 +91,7 @@ export function SessionNotesPanel({
 
   if (!isGm) {
     return (
-      <div data-testid="session-notes-readonly">
+      <div data-testid={tid("readonly")}>
         {notes ? (
           <div
             className="prose prose-sm max-w-[75ch] text-sm dark:prose-invert"
@@ -82,9 +100,9 @@ export function SessionNotesPanel({
         ) : (
           <p
             className="text-sm text-muted-foreground italic"
-            data-testid="notes-empty"
+            data-testid={emptyId}
           >
-            No notes yet.
+            {emptyReadOnlyText}
           </p>
         )}
       </div>
@@ -97,16 +115,12 @@ export function SessionNotesPanel({
         {notes ? (
           <div
             className="prose prose-sm max-w-[75ch] text-sm dark:prose-invert"
-            data-testid="session-notes-rendered"
+            data-testid={tid("rendered")}
             dangerouslySetInnerHTML={{ __html: renderedNotes }}
           />
         ) : (
-          <p
-            className="text-sm text-muted-foreground"
-            data-testid="notes-empty"
-          >
-            No recap yet. A few lines on what happened help everyone pick up
-            where they left off.
+          <p className="text-sm text-muted-foreground" data-testid={emptyId}>
+            {emptyText}
           </p>
         )}
         <Button
@@ -118,7 +132,7 @@ export function SessionNotesPanel({
             setDraft(notes ?? "");
             setEditing(true);
           }}
-          data-testid="session-notes-edit"
+          data-testid={tid("edit")}
         >
           {notes ? "Edit" : "Write the first recap"}
         </Button>
@@ -137,7 +151,7 @@ export function SessionNotesPanel({
           size="sm"
           variant="ghost"
           onClick={() => setShowPreview((v) => !v)}
-          data-testid="session-notes-preview-toggle"
+          data-testid={tid("preview-toggle")}
         >
           {showPreview ? "Edit" : "Preview"}
         </Button>
@@ -146,13 +160,13 @@ export function SessionNotesPanel({
       {showPreview ? (
         <div
           className="prose prose-sm min-h-[10rem] max-w-none rounded-md border border-border bg-background p-3 text-sm dark:prose-invert"
-          data-testid="session-notes-preview"
+          data-testid={tid("preview")}
           dangerouslySetInnerHTML={{ __html: renderedDraft }}
         />
       ) : (
         <div
           className="overflow-hidden rounded-md border border-border"
-          data-testid="session-notes-editor"
+          data-testid={tid("editor")}
         >
           <Suspense
             fallback={<div className="h-[200px] animate-pulse bg-muted" />}
@@ -172,7 +186,7 @@ export function SessionNotesPanel({
           size="sm"
           onClick={() => void handleSave()}
           disabled={isSaving}
-          data-testid="session-notes-save-button"
+          data-testid={tid("save-button")}
         >
           {isSaving ? "Saving..." : "Save"}
         </Button>
@@ -185,7 +199,7 @@ export function SessionNotesPanel({
             setShowPreview(false);
             setStatus(null);
           }}
-          data-testid="session-notes-done"
+          data-testid={tid("done")}
         >
           Done
         </Button>

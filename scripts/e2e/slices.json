@@ -1185,7 +1185,20 @@
         "apps/web/src/layouts/world-frame/**",
         "packages/ui/src/section-nav/**",
         "crates/thunderforge-server/migrations/2026-12-12-10000*/**",
-        "crates/thunderforge-server/src/auth/{viewer,viewer_tests,lore_visibility,lore_visibility_tests,reveals}.rs"
+        "crates/thunderforge-server/src/auth/{viewer,viewer_tests,lore_visibility,lore_visibility_tests,reveals}.rs",
+        "crates/thunderforge-server/src/assets_serve/{world,world_tests}.rs",
+        "crates/thunderforge-server/src/static_files/{world_preview,world_preview_tests}.rs",
+        "crates/thunderforge-server/src/graphql/{mutations_world_images,mutations_world_images_tests,lore_destination,lore_destination_tests}.rs",
+        "apps/web/src/api/worldImages.ts",
+        "apps/web/src/pages/world/settings/WorldLookCard.tsx",
+        "apps/web/src/pages/world/lore/{LoreDestinationPage,LoreBrowser,LoreSearch,LorePreview,WorldMapViewer}.tsx",
+        "crates/thunderforge-server/src/graphql/{world_views,world_views_tests}.rs",
+        "apps/web/src/api/{worldViews,viewAs}.ts",
+        "apps/web/src/hooks/{usePlayerFocus,useViewAs}.ts",
+        "apps/web/src/pages/world/home/**",
+        "crates/thunderforge-server/src/graphql/{reveals,reveals_tests}.rs",
+        "apps/web/src/api/reveals.ts",
+        "apps/web/src/pages/world/reveals/**"
       ],
       "standalone": "pnpm -F @thunderforge/ui test:layout"
     },

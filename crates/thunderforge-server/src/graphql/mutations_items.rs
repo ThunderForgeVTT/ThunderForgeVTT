@@ -97,11 +97,23 @@ pub async fn create_item_impl(
     };
 
     tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_items::table)
+        let item = diesel::insert_into(world_items::table)
             .values(&new_item)
             .returning(WorldItem::as_returning())
             .get_result::<WorldItem>(&mut conn)
-            .map_err(|e| format!("Failed to create item: {e}"))
+            .map_err(|e| format!("Failed to create item: {e}"))?;
+        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+        if let Some(text) = item.description.as_deref() {
+            crate::markdown::links::save_links(
+                &mut conn,
+                item.world_id,
+                crate::markdown::links::LinkSource::Item(item.id),
+                text,
+                crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            )
+            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
+        }
+        Ok::<_, String>(item)
     })
     .await
     .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -141,6 +153,17 @@ pub async fn update_item_impl(
             .first::<WorldItem>(&mut conn)
             .map_err(|_| "Item not found".to_string())?;
 
+        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+        if let Some(text) = description.as_deref() {
+            crate::markdown::links::save_links(
+                &mut conn,
+                existing.world_id,
+                crate::markdown::links::LinkSource::Item(item_id),
+                text,
+                crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            )
+            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
+        }
         diesel::update(world_items::table.filter(world_items::id.eq(item_id)))
             .set((
                 world_items::name.eq(name.unwrap_or(existing.name)),

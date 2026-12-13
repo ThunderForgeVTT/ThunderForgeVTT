@@ -38,6 +38,33 @@ export interface WorldRecord {
   /** Spec 022 (FR-002a/FR-002b, ADR-046): the world's server-authoritative
    * currently-launched scene for Play. Null = nothing launched yet. */
   activeSceneId: string | null;
+  /** Spec 105 (FR-018): the Game Master's "last time", for players. */
+  playersRecap?: string | null;
+  /** The recap rendered for this reader, its links resolved. */
+  playersRecapHtml?: string | null;
+  playersRecapUpdatedAt?: string | null;
+  /** Spec 105 (FR-035): whether a shared link unfurls as the world's card. */
+  linkPreviews?: boolean;
+  /** Spec 105 (FR-030): the world's look, each image optional. */
+  images?: WorldImages;
+}
+
+/** Spec 105 (FR-030): one of a world's images, as a member fetches it. */
+export interface WorldImage {
+  id: string;
+  url: string;
+  thumbUrl: string;
+  width: number;
+  height: number;
+}
+
+export type WorldImageRole = "ICON" | "HEADER" | "BACKGROUND" | "MAP";
+
+export interface WorldImages {
+  icon: WorldImage | null;
+  header: WorldImage | null;
+  background: WorldImage | null;
+  map: WorldImage | null;
 }
 
 /**

@@ -51,6 +51,7 @@ import { GameMastersSideOfTheTable } from "@/pages/world/settings/GameMastersSid
 import { LoreRepositoryCard } from "@/pages/world/settings/LoreRepositoryCard";
 import { PlayPauseHistoryCard } from "@/pages/world/settings/PlayPauseHistoryCard";
 import { WorldAppearanceSettingsCard } from "@/pages/world/settings/WorldAppearanceSettingsCard";
+import { WorldLookCard } from "@/pages/world/settings/WorldLookCard";
 import { WorldSystemSettingsCard } from "@/pages/world/settings/WorldSystemSettingsCard";
 import type { WorldRecord } from "@/types/world";
 import { GRID_TYPE_OPTIONS, gridTypeLabel } from "@/utils/gridType";
@@ -528,6 +529,28 @@ export function WorldSystemSettingsSection({ worldId }: { worldId: string }) {
             world && setWorld({ ...world, interfacePackId })
           }
         />
+
+        {/* Spec 105 US7: the world's icon, header, background and map, and
+                whether a shared link shows them. Past `!isGm` above, so only
+                the Game Master reaches it. */}
+        {world ? (
+          <WorldLookCard
+            worldId={worldId}
+            images={
+              world.images ?? {
+                icon: null,
+                header: null,
+                background: null,
+                map: null,
+              }
+            }
+            linkPreviews={world.linkPreviews ?? false}
+            onImagesChange={(images) => setWorld({ ...world, images })}
+            onLinkPreviewsChange={(linkPreviews) =>
+              setWorld({ ...world, linkPreviews })
+            }
+          />
+        ) : null}
 
         {/* Its own card rather than a field at the bottom of the system
                 picker, where it was: the grid a new scene starts with is a

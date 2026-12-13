@@ -61,6 +61,21 @@ impl GraphQLLoreEntry {
         .await
     }
 
+    /// Spec 105 (FR-019): to whom the Game Master has shown this entry.
+    /// Empty for anyone who does not run the world.
+    async fn shown_to(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::reveals::GraphQLReveal>> {
+        crate::graphql::reveals::shown_to(
+            ctx,
+            self.world_id,
+            crate::auth::reveals::RevealTarget::LoreEntry,
+            self.id,
+        )
+        .await
+    }
+
     /// Server-rendered, sanitized GFM HTML for `content`, with resolved
     /// in-text links substituted in as real anchors/broken-link spans
     /// (FR-004, FR-005, FR-007).
@@ -68,7 +83,17 @@ impl GraphQLLoreEntry {
         &self,
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<String> {
-        crate::graphql::queries::lore::render_lore_content(ctx, self.world_id, &self.content).await
+        let may_edit = self.may_edit(ctx).await?;
+        crate::graphql::queries::lore::render_lore_content(
+            ctx,
+            self.world_id,
+            &self.content,
+            crate::graphql::queries::lore::LinksFrom::Stored(
+                crate::markdown::links::LinkSource::LoreEntry(self.id),
+            ),
+            may_edit,
+        )
+        .await
     }
 
     /// Every lore entry whose body currently contains a resolved in-text
@@ -84,6 +109,20 @@ impl GraphQLLoreEntry {
             viewer,
             self.world_id,
             self.id,
+        )
+        .await
+    }
+
+    /// Spec 105 (FR-022): every text linking here that the reader may see,
+    /// of any kind.
+    async fn backlinks(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        crate::graphql::backlinks::backlinks(
+            ctx,
+            self.world_id,
+            crate::markdown::links::LinkTarget::LoreEntry(self.id),
         )
         .await
     }
@@ -110,6 +149,26 @@ impl GraphQLLoreEntry {
         .await
         .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
         .map_err(|_| async_graphql::Error::new("Failed to load lore tags"))
+    }
+}
+
+impl GraphQLLoreEntry {
+    /// Whether the caller may edit this entry, so a dead link is marked for
+    /// them (FR-025). Never while a Game Master sees the world as a player.
+    async fn may_edit(&self, ctx: &async_graphql::Context<'_>) -> async_graphql::Result<bool> {
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.world_id).await?;
+        if viewer.viewing_as {
+            return Ok(false);
+        }
+        let state = crate::graphql::app_state(ctx)?;
+        let level = crate::auth::lore_permissions::effective_lore_permission(
+            state,
+            viewer.user_id,
+            viewer.is_admin,
+            self.id,
+        )
+        .await?;
+        Ok(level != ActorPermissionLevel::Viewer)
     }
 }
 
@@ -158,8 +217,18 @@ impl GraphQLLoreRevision {
     ) -> async_graphql::Result<String> {
         let world_id =
             crate::graphql::queries::lore::world_id_for_lore_entry(ctx, self.lore_entry_id).await?;
-        crate::graphql::queries::lore::render_lore_content(ctx, world_id, &self.content_markdown)
-            .await
+        // A past revision's links are not stored; its entry's are the
+        // nearest the writer's view is known.
+        crate::graphql::queries::lore::render_lore_content(
+            ctx,
+            world_id,
+            &self.content_markdown,
+            crate::graphql::queries::lore::LinksFrom::Stored(
+                crate::markdown::links::LinkSource::LoreEntry(self.lore_entry_id),
+            ),
+            false,
+        )
+        .await
     }
 }
 

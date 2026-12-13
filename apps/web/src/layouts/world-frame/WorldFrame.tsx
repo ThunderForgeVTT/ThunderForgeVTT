@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Link,
   Outlet,
@@ -12,10 +12,13 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { WorldAppearance } from "@/appearance/WorldAppearance";
+import { useViewAs } from "@/hooks/useViewAs";
 import { useWorldRole } from "@/hooks/useWorldRole";
+import { ViewAsBanner } from "@/pages/world/home/ViewAsControl";
 import { useKnownWorld, WorldVisitContext } from "@/hooks/world-chrome-context";
 import { useAbilityVocabulary } from "@/pages/world/compendium/CompendiumSections";
 import { WorldFrameContext, type WorldFrameValue } from "./WorldFrameContext";
+import { WorldBackdrop } from "./WorldBackdrop";
 import { WorldFrameHeader } from "./WorldFrameHeader";
 import {
   WORLD_NAV_GROUPS,
@@ -31,6 +34,8 @@ const HOME_PATHS = [
   "/players",
   "/compendium",
   "/settings/system",
+  "/overview",
+  "/carry",
 ];
 
 let frameMounts = 0;
@@ -72,10 +77,14 @@ function WorldFrameBody() {
   const { world, known } = useKnownWorld(id);
   const {
     role,
-    isGm,
-    managesContent,
+    isGm: runsWorld,
+    managesContent: mayManage,
     loading: roleLoading,
   } = useWorldRole(id, world);
+  // Spec 105 (FR-016a): seeing as a player, the frame is the player's.
+  const viewAs = useViewAs(id);
+  const isGm = runsWorld && !viewAs;
+  const managesContent = mayManage && !viewAs;
   const vocabulary = useAbilityVocabulary(id, world?.gameSystemId);
   const [mountId] = useState(() => ++frameMounts);
 
@@ -114,6 +123,21 @@ function WorldFrameBody() {
       ),
     [areas],
   );
+
+  // A link elsewhere on the page (the header's "Manage settings") that
+  // leads to one of the home's sections, while the home shows: the stream
+  // follows only its own scroll and the navigation, so take it there.
+  const navigationType = useNavigationType();
+  const sectionAddress = `${path}${location.search}`;
+  // Only for arrivals while the stream is up: a fresh home lands itself,
+  // and going back restores the scroll it had.
+  useEffect(() => {
+    if (!onHome || !stream || navigationType !== "PUSH") return;
+    const area = areas.find((a) => a.href === sectionAddress);
+    if (area) stream.jumpTo(area.id);
+    // Once per arrival, not when the stream or the areas change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key]);
 
   const activeId = onHome
     ? streamActive
@@ -178,35 +202,40 @@ function WorldFrameBody() {
   return (
     <WorldFrameContext.Provider value={value}>
       <WorldAppearance worldId={world.id}>
-        <div
-          className="mx-auto grid w-full max-w-(--page-max) grid-cols-[minmax(0,1fr)] gap-6 px-4 pb-10 sm:px-6 lg:px-8"
-          data-testid="world-section-shell"
-          data-frame-mount={mountId}
-        >
-          <WorldFrameHeader
-            world={world}
-            isGm={isGm}
-            ownsWorld={value.ownsWorld}
-          />
-          <div className="flex flex-col items-stretch gap-6 lg:flex-row lg:items-start">
-            <SectionNav
-              items={navItems}
-              groups={WORLD_NAV_GROUPS}
-              activeId={activeId}
-              onSelect={(areaId) => {
-                const area = areas.find((a) => a.id === areaId);
-                if (onHome && !area?.destination) stream?.jumpTo(areaId);
-              }}
-              navLabel="World navigation"
-              navTestId="world-sidebar-nav"
-              toggleTestId="world-sidebar-toggle"
-              collapseStorageKey="tf:world-sidebar-collapsed"
+        <WorldBackdrop image={world.images?.background}>
+          <div
+            className="mx-auto grid w-full max-w-(--page-max) grid-cols-[minmax(0,1fr)] gap-6 px-4 pb-10 sm:px-6 lg:px-8"
+            data-testid="world-section-shell"
+            data-frame-mount={mountId}
+          >
+            {viewAs ? (
+              <ViewAsBanner worldId={id} username={viewAs.username} />
+            ) : null}
+            <WorldFrameHeader
+              world={world}
+              isGm={isGm}
+              ownsWorld={value.ownsWorld}
             />
-            <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
-              <Outlet />
+            <div className="flex flex-col items-stretch gap-6 lg:flex-row lg:items-start">
+              <SectionNav
+                items={navItems}
+                groups={WORLD_NAV_GROUPS}
+                activeId={activeId}
+                onSelect={(areaId) => {
+                  const area = areas.find((a) => a.id === areaId);
+                  if (onHome && !area?.destination) stream?.jumpTo(areaId);
+                }}
+                navLabel="World navigation"
+                navTestId="world-sidebar-nav"
+                toggleTestId="world-sidebar-toggle"
+                collapseStorageKey="tf:world-sidebar-collapsed"
+              />
+              <div className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)]">
+                <Outlet />
+              </div>
             </div>
           </div>
-        </div>
+        </WorldBackdrop>
       </WorldAppearance>
     </WorldFrameContext.Provider>
   );

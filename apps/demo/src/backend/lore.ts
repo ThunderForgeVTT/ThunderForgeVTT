@@ -11,6 +11,7 @@
  * Nothing here knows who is looking except through `gm`, so `actors.ts` can
  * ask which entries link to an actor without the two importing each other.
  */
+import { shownToPlayer } from "./reveals";
 import { Marked, type Tokens } from "marked";
 import type { DemoState, Row } from "./state";
 
@@ -81,13 +82,17 @@ export function resolveLink(
   const worldId = state.world.id;
   const entry = [...state.lore]
     .sort(byAge)
-    .find((e) => String(e.title).toLowerCase() === wanted);
+    .find(
+      (e) =>
+        String(e.title).toLowerCase() === wanted &&
+        (gm || !e.hidden || shownToPlayer(state, "LORE_ENTRY", e.id as string)),
+    );
   if (entry) {
     return {
       kind: "LORE_ENTRY",
       id: entry.id as string,
       title: entry.title as string,
-      href: `/world/${worldId}/lore/${entry.slug}/view`,
+      href: `/world/${worldId}/lore/${entry.id}/view`,
     };
   }
   const actor = [...state.actors]

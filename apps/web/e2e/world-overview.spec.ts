@@ -117,8 +117,10 @@ test.describe("Spec 100 US3: the overview gets the session ready", () => {
     );
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/world/${worldId}`);
+    // Spec 105: the column beside the party leads with the players' recap,
+    // the Game Master's own notes under it.
     const party = await page.getByTestId("world-players-card").boundingBox();
-    const notes = await page.getByTestId("session-notes-panel").boundingBox();
+    const notes = await page.getByTestId("players-recap-panel").boundingBox();
     expect(party && notes, "both sections are drawn").toBeTruthy();
     // Beside, not under: their tops line up within a row.
     expect(Math.abs(party!.y - notes!.y)).toBeLessThan(8);
@@ -128,7 +130,7 @@ test.describe("Spec 100 US3: the overview gets the session ready", () => {
       .getByTestId("world-players-card")
       .boundingBox();
     const narrowNotes = await page
-      .getByTestId("session-notes-panel")
+      .getByTestId("players-recap-panel")
       .boundingBox();
     expect(narrowNotes!.y).toBeGreaterThan(
       narrowParty!.y + narrowParty!.height - 1,

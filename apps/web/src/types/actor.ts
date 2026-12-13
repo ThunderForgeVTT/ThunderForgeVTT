@@ -14,6 +14,8 @@ export type WorldActorRecord = {
   gameSystemId: string | null;
   label: string;
   description: string | null;
+  /** Spec 105: rendered for this reader; only the detail page asks. */
+  descriptionHtml?: string | null;
   isPublic: boolean;
   isNpc: boolean;
   createdBy: string;

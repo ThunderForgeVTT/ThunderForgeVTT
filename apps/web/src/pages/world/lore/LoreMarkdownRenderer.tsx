@@ -1,4 +1,6 @@
 import "@/pages/world/lore/LoreMarkdownRenderer.scss";
+import type { MouseEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
 /**
@@ -27,14 +29,45 @@ export interface LoreMarkdownRendererProps {
   className?: string;
 }
 
+/**
+ * Spec 105 (T067): an in-text link opens inside the app, so the world's
+ * frame stays and nothing reloads. A modified or middle click keeps the
+ * browser's own behaviour (a new tab, a download).
+ */
+export function inAppLinkTarget(event: MouseEvent<HTMLElement>): string | null {
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey
+  ) {
+    return null;
+  }
+  const anchor = (event.target as Element).closest?.("a.lore-link");
+  const href = anchor?.getAttribute("href");
+  return href && href.startsWith("/") ? href : null;
+}
+
 export function LoreMarkdownRenderer({
   html,
   className,
 }: LoreMarkdownRendererProps) {
+  const navigate = useNavigate();
   return (
+    // The links inside are real anchors, reachable and followed by keyboard
+    // as anchors are; the click only changes how the page gets there.
     <div
       className={cn("lore-markdown break-words", className)}
       data-testid="lore-markdown-rendered"
+      onClick={(event) => {
+        const href = inAppLinkTarget(event);
+        if (href) {
+          event.preventDefault();
+          navigate(href);
+        }
+      }}
       // Safe: `html` is server-rendered via comrak with `unsafe_` off, piped
       // through `ammonia` for allowlist sanitization (research.md §1) — this
       // is not raw, unsanitized user input.

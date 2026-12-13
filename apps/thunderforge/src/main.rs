@@ -727,6 +727,10 @@ async fn run() {
             app_state.clone(),
             thunderforge_server::auth_middleware::require_authenticated_user,
         ));
+    // Spec 105 (FR-034, FR-035): a world's images. No signed-in layer: a
+    // link card is fetched without a session, and the route resolves its
+    // caller itself.
+    let world_assets_router = thunderforge_server::assets_serve::world::router();
     let scene_assets_router =
         thunderforge_server::assets_serve::scene::router().route_layer(from_fn_with_state(
             app_state.clone(),
@@ -807,6 +811,7 @@ async fn run() {
         .merge(feedback_assets_router)
         .merge(sheet_file_router)
         .merge(scene_assets_router)
+        .merge(world_assets_router)
         .merge(base_maps_router);
 
     let systems_admin_router =
@@ -845,6 +850,11 @@ async fn run() {
         // Spec 086: the browser's runtime switch, before the clients' fallbacks.
         .merge(thunderforge_server::telemetry::served_config::router(
             &telemetry_status.browser,
+        ))
+        // Spec 105: a world page's card and noindex, before the client's
+        // fallback answers for `/world/*` with the plain page.
+        .merge(thunderforge_server::static_files::world_preview::router(
+            &directories,
         ))
         .merge(thunderforge_server::static_files::router(&directories))
         .with_state(app_state.clone())

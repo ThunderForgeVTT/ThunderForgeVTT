@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoreHiddenAndShown } from "@/pages/world/reveals/LoreHiddenAndShown";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import { deleteLoreEntry, getLoreEntry, updateLoreEntry } from "@/api/lore";
@@ -19,6 +20,7 @@ import { LoreOrganisationPanel } from "@/pages/world/lore/LoreOrganisationPanel"
 import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
 import type { LoreEntryRecord } from "@/types/lore";
 import type { WorldRecord } from "@/types/world";
+import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 
 export interface LoreEntryDetailPageProps {
   mode: "view" | "edit";
@@ -326,30 +328,23 @@ export default function LoreEntryDetailPage({
           onEntryChanged={setEntry}
         />
 
-        {/* T036: automatically-maintained "linked from" backlink list (FR-006). */}
-        <Card className="grid gap-2 p-4" data-testid="lore-linked-from">
-          <h2 className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">
-            Linked from
-          </h2>
-          {entry.linkedFrom.length === 0 ? (
-            <p className="text-sm text-muted-foreground italic">
-              No other lore entries link here yet.
-            </p>
-          ) : (
-            <ul className="grid gap-1">
-              {entry.linkedFrom.map((source) => (
-                <li key={source.id}>
-                  <Link
-                    to={`/world/${worldId}/lore/${source.id}/view`}
-                    className="text-sm text-primary hover:underline"
-                  >
-                    {source.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+        {/* T036 (FR-006), spec 105 (FR-022): everything linking here, of any
+            kind, as far as the reader may see. */}
+        <LinkedFromPanel
+          worldId={worldId}
+          kind="LORE_ENTRY"
+          id={entry.id}
+          testId="lore-linked-from"
+        />
+
+        {/* Spec 105 (FR-019): hidden from players, and who has been shown. */}
+        {isDm && mode !== "edit" ? (
+          <LoreHiddenAndShown
+            worldId={worldId}
+            entry={entry}
+            onHiddenChanged={(hidden) => setEntry({ ...entry, hidden })}
+          />
+        ) : null}
 
         {isDm && mode === "edit" ? (
           <LoreOwnershipBlock

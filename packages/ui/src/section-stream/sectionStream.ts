@@ -97,3 +97,14 @@ export function activeSectionIndex(
   }
   return active;
 }
+
+/**
+ * The history entry a place belongs to. Every full page load starts on an
+ * entry keyed "default", so a place saved on one page's load would be read
+ * on the next page's load (a Game Master who opened the Players page, then
+ * the Overview, was put back on Players and stuck there). Those entries are
+ * told apart by their address.
+ */
+export function historyKey(locationKey: string, address: string): string {
+  return locationKey === "default" ? `default:${address}` : locationKey;
+}

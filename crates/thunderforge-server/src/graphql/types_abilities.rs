@@ -230,6 +230,20 @@ impl GraphQLAbility {
 
 #[async_graphql::ComplexObject]
 impl GraphQLAbility {
+    /// Spec 105 (FR-022): every text linking to this ability that the
+    /// reader may see.
+    async fn backlinks(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
+        crate::graphql::backlinks::backlinks(
+            ctx,
+            self.world_id,
+            crate::markdown::links::LinkTarget::Ability(self.id),
+        )
+        .await
+    }
+
     /// Spec 025 (FR-029): every lore entry whose body currently contains a
     /// resolved in-text link to this ability. Named `linkedFromLore` to match
     /// `GraphQLItem` (the newer convention; actors use the older

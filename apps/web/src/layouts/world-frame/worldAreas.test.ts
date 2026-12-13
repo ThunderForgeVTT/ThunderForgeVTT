@@ -91,4 +91,30 @@ describe("areaForPath", () => {
   ])("leaves %s to the page or the stream", (path) => {
     expect(areaForPath(W, path)).toBeNull();
   });
+
+  it("leads a player with their own sections, then the world's", () => {
+    const areas = worldAreas({
+      worldId: W,
+      isGm: false,
+      managesContent: false,
+      abilitiesLabel: "Spells",
+    });
+    expect(areas.map((a) => [a.id, a.label])).toEqual([
+      ["character", "My character"],
+      ["players", "Party"],
+      ["npcs", "People you've met"],
+      ["lore", "What you know"],
+      ["carry", "What you carry"],
+      ["overview", "The table"],
+      ["scenes", "Scenes"],
+      ["items", "Items"],
+      ["books", "Books"],
+      ["abilities", "Spells"],
+    ]);
+    const href = (id: string) => areas.find((a) => a.id === id)?.href;
+    expect(href("character")).toBe(`/world/${W}`);
+    expect(href("overview")).toBe(`/world/${W}/overview`);
+    expect(href("carry")).toBe(`/world/${W}/carry`);
+    expect(href("players")).toBe(`/world/${W}/players`);
+  });
 });

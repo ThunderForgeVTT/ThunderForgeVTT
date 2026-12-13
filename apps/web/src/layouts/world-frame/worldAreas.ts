@@ -19,7 +19,10 @@ export type WorldAreaId =
   | "books"
   | "abilities"
   | "brought"
-  | "settings";
+  | "settings"
+  // Spec 105 US3: the player's own.
+  | "character"
+  | "carry";
 
 export interface WorldArea extends SectionNavItem {
   id: WorldAreaId;
@@ -149,7 +152,66 @@ export function worldAreas({
         : undefined,
     },
   ];
-  return list.filter((area): area is WorldArea => !!area);
+  const areas = list.filter((area): area is WorldArea => !!area);
+  return isGm ? areas : forPlayer(base, areas);
+}
+
+/**
+ * Spec 105 (FR-016, Q4 c): a player's navigation leads with their own
+ * sections, then the world's areas they may see. The ids, test ids and
+ * addresses of the shared areas are the ones above; only their words
+ * change to say whose they are. The home's address is their character.
+ */
+function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
+  const by = (id: WorldAreaId) => areas.find((area) => area.id === id);
+  const own: (WorldArea | undefined)[] = [
+    {
+      id: "character",
+      href: base,
+      label: "My character",
+      icon: "actors",
+      navTestId: "world-nav-character",
+      description: "Who you are playing, and what happened last time.",
+    },
+    by("players") && {
+      ...by("players")!,
+      label: "Party",
+      description: "Who you travel with.",
+    },
+    by("npcs") && {
+      ...by("npcs")!,
+      label: "People you've met",
+      description: "The characters your party has met.",
+    },
+    by("lore") && {
+      ...by("lore")!,
+      label: "What you know",
+      description: "What your table knows about this world.",
+    },
+    {
+      id: "carry",
+      href: `${base}/carry`,
+      label: "What you carry",
+      icon: "inventory",
+      navTestId: "world-nav-carry",
+      description: "What your character holds.",
+    },
+  ];
+  const overview = by("overview");
+  const rest: (WorldArea | undefined)[] = [
+    overview && {
+      ...overview,
+      href: `${base}/overview`,
+      label: "The table",
+      description: "Who is coming, the world at a glance, and its rules.",
+    },
+    by("scenes"),
+    by("items"),
+    by("books"),
+    by("abilities"),
+    by("settings"),
+  ];
+  return [...own, ...rest].filter((area): area is WorldArea => !!area);
 }
 
 /**

@@ -165,7 +165,14 @@ pub mod mutations_lore_sync;
 pub use mutations_lore_sync::LoreSyncMutation;
 
 // Spec 105 US2: the lore destination's search, and hiding an entry
+/// Spec 105 US5: what links to a thing, from every kind.
+pub mod backlinks;
 pub mod lore_destination;
+pub mod mutations_world_images;
+/// Spec 105 US4: what the Game Master shows players.
+pub mod reveals;
+/// Spec 105 US3: the player's characters and the players' recap.
+pub mod world_views;
 
 // Spec 013: item creation/field-editing/deletion and effect CRUD
 pub mod mutations_abilities;
@@ -361,6 +368,11 @@ pub struct CollaboratorMutation;
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
     PresenceQuery,
+    // Spec 105 US3: `myCharacters`.
+    world_views::WorldViewsQuery,
+    // Spec 105 US4: `actorKnowledge`.
+    reveals::RevealsQuery,
+    backlinks::BacklinksQuery,
     HealthcheckQuery,
     UserQuery,
     AdminQuery,
@@ -548,6 +560,10 @@ pub struct MutationRoot(
     LoreMutation,
     LorePermissionMutation,
     LoreImageMutation,
+    // Spec 105 US7: a world's icon, header, background and map.
+    mutations_world_images::WorldImageMutation,
+    world_views::WorldViewsMutation,
+    reveals::RevealsMutation,
     mutations_lore_tree::LoreTreeMutation,
     LoreSyncMutation,
     AbilityMutation,

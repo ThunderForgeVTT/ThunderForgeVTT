@@ -110,7 +110,7 @@ fn replace_lore_links(
                 target_actor_id: link.target_actor_id,
                 target_item_id: link.target_item_id,
                 target_ability_id: link.target_ability_id,
-                target_scene_id: None,
+                target_scene_id: link.target_scene_id,
             })
             .execute(conn)?;
     }
@@ -187,8 +187,14 @@ pub async fn create_lore_entry_impl(
                 .set(world_lore_entries::current_revision_id.eq(revision_id))
                 .execute(conn)?;
 
+                // Spec 105 (FR-023a): resolved in the writer's view.
+                let writer = crate::markdown::links::LinkReader::for_viewer(
+                    conn,
+                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
+                    world_id,
+                )?;
                 let (_, links) =
-                    crate::markdown::links::extract_and_resolve(conn, world_id, &content, true)?;
+                    crate::markdown::links::extract_and_resolve(conn, world_id, &content, &writer)?;
                 replace_lore_links(conn, entry_id, &links)?;
             }
 
@@ -283,11 +289,16 @@ pub async fn update_lore_entry_impl(
                     })
                     .execute(conn)?;
 
+                let writer = crate::markdown::links::LinkReader::for_viewer(
+                    conn,
+                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
+                    existing.world_id,
+                )?;
                 let (_, links) = crate::markdown::links::extract_and_resolve(
                     conn,
                     existing.world_id,
                     content,
-                    true,
+                    &writer,
                 )?;
                 replace_lore_links(conn, entry_id, &links)?;
 
@@ -459,11 +470,16 @@ pub async fn restore_lore_revision_impl(
                 })
                 .execute(conn)?;
 
+            let writer = crate::markdown::links::LinkReader::for_viewer(
+                conn,
+                crate::auth::viewer::Viewer::caller(user_id, is_admin),
+                entry.world_id,
+            )?;
             let (_, links) = crate::markdown::links::extract_and_resolve(
                 conn,
                 entry.world_id,
                 &target.content_markdown,
-                true,
+                &writer,
             )?;
             replace_lore_links(conn, lore_entry_id, &links)?;
 

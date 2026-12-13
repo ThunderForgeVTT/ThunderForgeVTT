@@ -6,6 +6,7 @@
  * the in-page backend is that party, so the dice are thrown here and never in
  * a component; the sheet asks and is told, as it would be of a server.
  */
+import { revealsOf, shownToPlayer } from "./reveals";
 import { GraphQLError } from "graphql";
 import system from "../../../../packs/systems/dnd5e/system.json";
 import {
@@ -37,7 +38,12 @@ export function viewerIsGm(state: DemoState): boolean {
  * all (owner decision 2026-09-15), nor its tokens.
  */
 export function actorVisible(state: DemoState, actor: Row): boolean {
-  return viewerIsGm(state) || !actor.isNpc || actor.visibleToPlayers === true;
+  return (
+    viewerIsGm(state) ||
+    !actor.isNpc ||
+    actor.visibleToPlayers === true ||
+    shownToPlayer(state, "ACTOR", actor.id as string)
+  );
 }
 
 export function visibleActors(state: DemoState): Row[] {
@@ -97,6 +103,8 @@ export function actorRow(state: DemoState, actor: Row): Row {
     loreLinkedFrom: () => loreLinkingToActor(state, actor.id as string),
     myPermissionLevel: mine,
     myMayChangeImagery: mine !== "VIEWER",
+    shownTo: () =>
+      viewerIsGm(state) ? revealsOf(state, "ACTOR", actor.id as string) : [],
     claimedBy:
       actor.id === state.claimedActorId
         ? {
