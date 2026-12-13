@@ -111,3 +111,20 @@ Each scenario planted, run and reverted; the diff was empty afterwards.
   Correction, 2026-12-12: all ten also failed the end-of-run judgement,
   identically, calling the `#telemetry` entry stale (it named no width;
   `46239548` narrowed it). The comparison read test lines only.
+
+## Timing (T052), 2026-12-12
+
+Measured after `16f57f31` (the landing wait adds up to ~300ms per stream
+section), at 4 workers on a shared box (~8 GB free), times as Playwright
+reports them:
+
+- **SC-001, one page**: `/settings/account` across the full grid (42
+  screens) in **42.6s** (target: under 1 minute).
+- **SC-001a, quick tier**: 59 tests in **2.4 min** locally; 2.5–2.6 min in
+  the CI container at `LAYOUT_WORKERS=4` (target: under 3 minutes).
+- **SC-008, component suite**: 173 tests (171 layout, 2 stream behaviour)
+  in **1.8 min** (target: under 2 minutes); 47s at the default workers on
+  2026-12-10.
+- **SC-001, full grid**: 7m52s on 2026-12-10 (4 shards × 4 workers, the box
+  to itself). Not re-measured since the landing wait: it needs the box free,
+  and another session's router job held 12 GB of it.
