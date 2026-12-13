@@ -413,7 +413,6 @@
       "paths": [
         "apps/web/src/abilities/**",
         "apps/web/src/api/{abilities,compendium,compendiumOverview,items,itemAbilities,inventory}.ts",
-        "apps/web/src/pages/world/WorldSectionsPage.tsx",
         "apps/web/src/pages/world/actor/{ActorAbilitiesPanel,ActorInventoryPanel}.tsx",
         "apps/web/src/pages/world/settings/CompendiumOverviewSettingsCard.tsx",
         "apps/web/src/pages/world/{compendium,ability,item}/**",
@@ -1167,6 +1166,23 @@
         "crates/thunderforge-server/src/graphql/queries/world_sync_plan.rs",
         "crates/thunderforge-server/src/peer_signaling/**"
       ]
+    },
+    {
+      "name": "world-views",
+      "summary": "A world you can find your way around: the world frame, lore and compendium destinations, the GM's and the player's homes, what the GM has shown, cross-kind links and the world's look (specs/105-world-shell-and-views)",
+      "own": ["world-views-"],
+      "neighbours": [
+        { "spec": "lore-wiki.spec.ts", "seam": "lore pages, their addresses and their links live in the frame" },
+        { "spec": "world-navigation.spec.ts", "seam": "the world's navigation moved into the frame" },
+        { "spec": "world-overview.spec.ts", "seam": "the home's sections are the overview's" },
+        { "spec": "players-section.spec.ts", "seam": "the roster sits on the GM's home" },
+        { "spec": "actor-claim.spec.ts", "seam": "a player with no character is led to claim one from their home" },
+        { "spec": "session-notes.spec.ts", "seam": "the GM's notes are theirs alone; players read the recap" },
+        { "spec": "world-appearance.spec.ts", "seam": "the frame wraps the interface pack's look" },
+        { "spec": "world-compendium.spec.ts", "seam": "the compendium's areas became destinations" }
+      ],
+      "paths": ["apps/web/src/pages/world/WorldSectionsPage.tsx"],
+      "standalone": "pnpm -F @thunderforge/ui test:layout"
     },
     {
       "name": "worlds",
