@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,8 +31,11 @@
 
 ## Notes
 
-- Two clarifications remain (FR-018 players' recap, FR-020 shown per
-  character or party); both are put to the owner in /speckit-clarify.
+- Clarified 2026-12-12 (five questions): shown is party-wide with
+  per-character secrets; the players' recap is separate from the GM's
+  notes; all six stories in one run; player navigation leads with their
+  own sections; links resolve only to what the writer may see. The owner
+  added User Story 7 (the world's look, with opt-in link previews).
 - FR-004 and FR-029 name the spec 104 layout suite and FR-011 names spec
   012: references to the project's own validation and decisions, not
   implementation choices.

@@ -43,6 +43,17 @@ This feature gives a world:
 
 Each of the four ships alone, in that order.
 
+## Clarifications
+
+### Session 2026-12-12
+
+- Q: Is "shown" recorded per character or for the whole party? → A: Both: showing the party is the default, and the Game Master can show only chosen characters for a secret; a character's home lists what the party knows and what it alone knows.
+- Q: Where does the players' recap of last time come from? → A: A new recap the Game Master writes for players, separate from their own session notes; players see only the recap.
+- Q: Build all six stories in one run, or pause after phase 1? → A: All six straight through, in order, each pushed as its proof goes green; one review at the end.
+- Q: What does a player's world navigation hold? → A: Both: their own sections first (My character, Party, People I've met, What I know, What I carry), then the world's areas filtered to what they may see, with empty areas and Settings hidden.
+- Q: Who may write links, and to what? → A: Anyone who may edit a text may link from it, to what they themselves may see; a link typed to something hidden stays plain words for every reader until the Game Master relinks it.
+- Owner, with that answer: the Game Master may also give the world a map, shown front and centre on the lore page, and a background, a header image and an icon for the world's look. All optional. → Added as User Story 7. Worlds are private to their members today, so "helps SEO" is met by link previews the Game Master opts into per world (off by default), never by indexing a private world.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The world stays around you (Priority: P1)
@@ -163,9 +174,11 @@ entry; that player's home lists both, another player's does not.
 
 **Acceptance Scenarios**:
 
-1. **Given** the Game Master shows a player's character an NPC, **When**
-   that player opens their home, **Then** the NPC is listed under who they
-   have met.
+1. **Given** the Game Master shows the party an NPC, **When** any player
+   opens their home, **Then** the NPC is listed under who they have met.
+1. **Given** the Game Master shows one character a lore entry as a secret,
+   **When** that character's player and another player open their homes,
+   **Then** only the first lists it.
 2. **Given** an NPC no one has been shown, **When** any player looks,
    **Then** it appears nowhere for them.
 3. **Given** a character carrying three items, **When** its player opens
@@ -229,6 +242,48 @@ its page inside the world's frame.
 
 ---
 
+### User Story 7 - A world that looks like itself (Priority: P2)
+
+The Game Master gives the world its look: an icon, a header image, a
+background, and a map of the world. The icon and header sit in the world's
+frame; the background lies behind its pages; the map leads the lore page,
+where a member can open it full-size and zoom in. None of it is required:
+a world without them looks as worlds do today.
+
+If the Game Master chooses, a link to the world shared in a chat shows a
+card with the world's name, icon or header, and its short description.
+
+**Why this priority**: The owner asked for it with the new structure: it
+is what makes the frame and the lore page feel like this world rather
+than any world. It needs the frame (US1) and the lore page (US2) to have
+somewhere to sit, and is independent of the two homes.
+
+**Independent Test**: As the Game Master, upload an icon, a header, a
+background and a map; every world page shows the icon and header, the
+lore page leads with the map, and removing them returns the plain look.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Game Master on the world's settings, **When** they upload
+   an icon, a header, a background and a map, **Then** each appears where
+   described for every member, at every width.
+2. **Given** a world with a map, **When** a member opens the lore page,
+   **Then** the map is the first thing on it, and opens full-size and
+   zoomable.
+3. **Given** a world with none of these, **When** anyone opens it, **Then**
+   it looks as it does today, with no empty frames or broken images.
+4. **Given** an image too large or of a kind not accepted, **When** the
+   Game Master uploads it, **Then** they are told why, and the world keeps
+   what it had.
+5. **Given** a Game Master who turned link previews on, **When** a link to
+   the world is pasted into a chat, **Then** the chat shows the world's
+   name, image and short description.
+6. **Given** link previews left off (the default), **When** a link to the
+   world is pasted anywhere, **Then** the preview shows ThunderForge's own
+   card and nothing of the world.
+
+---
+
 ### Edge Cases
 
 - **A Game Master who also plays a character.** They get the Game Master's
@@ -247,6 +302,11 @@ its page inside the world's frame.
   exists.
 - **Mapless play.** A world with no maps still has both homes; nothing here
   requires a scene to have a map.
+- **Branding and readability.** A busy or bright background MUST NOT make
+  a page's text hard to read, in either theme; the background is laid
+  under the page, never behind text without a surface between.
+- **A replaced image.** Uploading a new header, icon, background or map
+  replaces the old one for everyone on their next page load.
 
 ## Requirements *(mandatory)*
 
@@ -297,20 +357,28 @@ its page inside the world's frame.
 - **FR-016**: A player with no character MUST be led to choose or claim
   one; a player with several MUST be able to switch which one their home
   is about.
+- **FR-016a**: A player's navigation MUST lead with their own sections (My
+  character, Party, People I've met, What I know, What I carry), followed
+  by the world's areas (Lore, NPCs, Items, Scenes, and the rest) filtered
+  to what that player may see. An area with nothing the player may see,
+  and the Settings, MUST NOT appear for them.
 - **FR-017**: A Game Master MUST be able to see the world as a chosen
   player sees it, without gaining or losing anything themselves.
-- **FR-018**: The recap of last time for players MUST be written by the
-  Game Master for players, separate from the Game Master's own notes,
-  [NEEDS CLARIFICATION: is the players' recap a new piece the Game Master
-  writes, or a shared part of the existing session notes?]
+- **FR-018**: The recap of last time for players MUST be a piece the Game
+  Master writes for players, separate from the Game Master's own session
+  notes, which no player ever sees. The latest recap leads the player's
+  home; with none written yet, the home says so and shows when the party
+  last played.
 
 **About their character (US4)**
 
 - **FR-019**: The Game Master MUST be able to show a player's character an
   NPC or a lore entry, and to withdraw it.
-- **FR-020**: [NEEDS CLARIFICATION: is "shown" per character, or for the
-  whole party at once? A per-character record is finer but asks more of the
-  Game Master at the table.]
+- **FR-020**: Showing MUST default to the whole party (every player's
+  character in the world, including characters claimed later), in one
+  action. The Game Master MUST also be able to show something to chosen
+  characters only, for a secret. A character's home MUST list both, and
+  MAY mark which it alone was shown.
 - **FR-021**: The player's home MUST list what their character has been
   shown and what it carries, each leading to its page.
 
@@ -319,7 +387,13 @@ its page inside the world's frame.
 - **FR-022**: Every character, item, scene and ability page MUST list what
   links to it, as a lore entry's does.
 - **FR-023**: A link MUST be writable from lore text and from the
-  descriptions of characters, items and scenes, to any of those kinds.
+  descriptions of characters, items and scenes, to any of those kinds, by
+  anyone who may edit that text. Suggestions offered while writing MUST
+  list only what the writer may see.
+- **FR-023a**: A link written to something its writer may not see MUST NOT
+  resolve: it stays plain words for every reader, the Game Master
+  included, until someone who may see the target links it. Typing a name
+  MUST NOT reveal whether a hidden thing by that name exists.
 - **FR-024**: A link to something the reader may not see MUST read as the
   words the author wrote, with no link and no title of the target.
 - **FR-025**: A link whose target is gone MUST keep its words, and show
@@ -330,6 +404,28 @@ its page inside the world's frame.
 - **FR-026**: NPCs, items, abilities and books MUST each have a destination
   page that lists, narrows and searches what the member may see, previewed
   on the home page.
+
+**The world's look (US7)**
+
+- **FR-030**: A Game Master MUST be able to give a world an icon, a header
+  image, a background image and a world map, each optional, and to
+  replace or remove each.
+- **FR-031**: The icon and header MUST appear in the world's frame on
+  every world page; the background MUST lie behind the world's pages
+  without lowering the readability of their text in either theme.
+- **FR-032**: The world map MUST lead the lore page when set, and open
+  full-size and zoomable.
+- **FR-033**: Uploads MUST be limited by kind and size, with a plain reason
+  on refusal, using the limits the app applies to other images.
+- **FR-034**: A world's images MUST be seen only by its members, except
+  as FR-035 allows.
+- **FR-035**: A Game Master MAY turn on link previews for a world, off by
+  default. When on, a link to any of the world's pages MUST unfurl as the
+  world's name, its header or icon, and its short description, and
+  nothing else of the world (no entry, character or player names). When
+  off, a link MUST unfurl as ThunderForge's own card.
+- **FR-036**: A world MUST NOT be indexed by search engines whatever its
+  previews setting; previews are for links people share.
 
 **Throughout**
 
@@ -350,11 +446,15 @@ its page inside the world's frame.
   abilities, books) with its preview on the home page.
 - **Home**: the page a member lands on in a world; a Game Master's or a
   player's.
-- **Players' recap**: what the Game Master tells players about last time.
-- **Shown record**: that the Game Master has shown a character (or the
-  party) an NPC or a lore entry; withdrawable.
+- **Players' recap**: what the Game Master writes for players about last
+  time; separate from the Game Master's own notes, and the only part of
+  them a player sees.
+- **Shown record**: that the Game Master has shown an NPC or a lore entry
+  to the whole party, or to chosen characters only; withdrawable.
 - **Link**: a written reference from one thing's text to another thing in
   the world, of any kind, with the words the author used.
+- **World look**: a world's optional icon, header, background and map,
+  and whether its links unfurl as a preview.
 
 ## Success Criteria *(mandatory)*
 
@@ -373,11 +473,19 @@ its page inside the world's frame.
   screen, at every width.
 - **SC-006**: Every new page passes the spec 104 layout suite with no new
   known problems recorded.
+- **SC-007**: A Game Master gives a world its icon, header, background and
+  map in under 2 minutes, and every world page shows them on next load.
+- **SC-008**: With previews off, a shared world link reveals nothing of
+  the world; with them on, it reveals only the name, image and short
+  description. Both checked by automated tests.
 
 ## Assumptions
 
-- **Phasing.** The stories ship in order, each on its own: US1+US2 first
-  (the frame and lore), then US3, US4, US5, US6.
+- **Phasing.** The stories are built in order, each on its own: US1+US2
+  first (the frame and lore), then US7 (the world's look, which dresses
+  the frame and the lore page), then US3, US4, US5, US6. All six are built
+  in one run, each pushed as its proof goes green, with the owner's review
+  at the end.
 - **Lore's access stays as it is.** Spec 012's per-entry access (Viewer,
   Editor, Owner) decides what a player may see of lore; US4's "shown"
   record decides it for NPCs. This feature reads both and adds none for
