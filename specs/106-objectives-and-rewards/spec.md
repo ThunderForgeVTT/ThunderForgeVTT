@@ -55,6 +55,16 @@ This feature gives a world:
 
 Each story ships alone, in order.
 
+## Clarifications
+
+### Session 2026-12-13
+
+- Q: May players mark their own progress, or only the Game Master? → A: Only the Game Master settles progress; players see it but cannot change it.
+- Q: When the Game Master settles a hidden sub-task, what do players then see? → A: The Game Master chooses at settling time whether it is shown; the default is to show it when cleared and keep it hidden when failed.
+- Q: Is a granted reward applied to the character by the server, or recorded only? → A: The server applies items, currency and system resources to the character in the same adjudicated step that records the grant; written rewards are recorded only.
+- Q: May a bonus change a character's numbers directly (such as +1 to a stat)? → A: No. Bonuses are system resources (XP and the like) or written boons; anything mechanical is granted as an item or ability carrying the effect.
+- Q: Should objectives appear on the board itself? → A: No; the Objectives panel beside the board is this spec's place in play. Board markers are a later spec.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The Game Master writes and organises objectives (Priority: P1)
@@ -219,8 +229,9 @@ before it is granted to them.
    or the 200 gp is shared among them, and the split is shown before they
    confirm.
 4. **Given** a granted reward, **When** it reaches a character, **Then**
-   the character holds it as FR-022 decides, and its page lists it among
-   what it received.
+   the item is in its inventory, the currency and resource amounts are on
+   its sheet, a written reward is in its record, and its page lists each
+   among what it received.
 5. **Given** a game system that declares no currency (Roll for Shoes),
    **When** the Game Master adds a reward, **Then** currency is not
    offered, and the system's own advancement (XP) and written rewards are.
@@ -435,13 +446,16 @@ player it is hidden from.
 
 **Progress (US3)**
 
-- **FR-014**: Only the Game Master MUST settle progress: clear or fail a
-  sub-task, complete, fail or reopen an objective
-  [NEEDS CLARIFICATION: may players mark their own progress, or propose it for the Game Master to confirm?].
+- **FR-014**: Only the world's Owner and Game Masters MUST settle
+  progress: clear or fail a sub-task, complete, fail or reopen an
+  objective. Players see progress and MUST NOT be able to change it; the
+  server refuses any attempt.
 - **FR-015**: Completing an objective MUST NOT require its optional
   sub-tasks to be settled, and MUST NOT settle them on its own.
-- **FR-016**: Settling a hidden sub-task MUST
-  [NEEDS CLARIFICATION: reveal it, keep it hidden, or let the Game Master choose each time?].
+- **FR-016**: Settling a hidden sub-task MUST let the Game Master choose,
+  at that moment, whether it is shown to everyone who may see its
+  objective. The choice MUST default to shown when it is cleared and kept
+  hidden when it is failed. A sub-task kept hidden stays showable later.
 - **FR-017**: Nothing in the app MUST settle progress on its own: no
   objective completes because a combat ended, a token entered a place or
   a roll succeeded. The Game Master decides.
@@ -456,7 +470,9 @@ player it is hidden from.
     coin), offered only where the system declares any;
   - **a bonus to a character**: an amount of a resource the game system
     declares as earned (5e experience points, Roll for Shoes XP), or a
-    written boon with a name and text;
+    written boon with a name and text. A bonus MUST NOT change a
+    character's other numbers directly (no +1 to a stat); anything
+    mechanical is granted as an item or ability that carries the effect;
   - **written text**, for anything else.
 - **FR-019**: A Game Master MUST be able to grant a planned reward, or an
   unplanned one written at the moment, to characters they choose,
@@ -468,8 +484,11 @@ player it is hidden from.
   granter may grant, the recipients are characters of the world, and the
   item and currency exist for the system; it records the grant, and only
   then is it shown. A reward MUST never exist only in a page.
-- **FR-022**: A granted reward MUST
-  [NEEDS CLARIFICATION: be applied by the server to the character's inventory and sheet in the same step, or be recorded only, for someone to apply by hand?].
+- **FR-022**: A granted item, currency or resource amount MUST be applied
+  by the server to each recipient (the item into the inventory, the amount
+  onto the sheet) in the same step that records the grant: both happen or
+  neither does. A written reward (a boon or written text) MUST be recorded
+  against each recipient and applied to nothing.
 - **FR-023**: A planned reward MUST be granted once; granting it again
   MUST be refused with whom it was granted to. Unplanned rewards MAY be
   granted any number of times.
@@ -602,5 +621,6 @@ player it is hidden from.
   follow-on.
 - **Out of scope**: deadlines and timers on objectives (a Game Master can
   write them in the text), objectives that span worlds, players writing
-  their own objectives or journal, markers for objectives on the board,
+  their own objectives or journal, markers for objectives on the board
+  (a later spec; the play panel is this spec's place in play),
   and anything that writes, suggests or decides for the Game Master.

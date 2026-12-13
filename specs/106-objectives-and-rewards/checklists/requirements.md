@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,13 +31,14 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain, each awaiting the owner's
-  answer to a clarify question: who may mark progress (FR-014), what
-  settling a hidden sub-task shows players (FR-016), and whether a granted
-  reward is applied to the character by the server or recorded only
-  (FR-022). Two further clarify questions (bonus kinds, FR-018; objectives
-  on the board, Out of scope) ask whether to widen settled decisions.
-  Resolve all of them before `/speckit-plan`.
+- Clarified 2026-12-13 (five questions, each answered with the
+  recommendation): only the Game Master settles progress (FR-014); the
+  GM chooses whether a settled hidden sub-task is shown, default shown
+  when cleared and hidden when failed (FR-016); the server applies item,
+  currency and resource rewards in the step that records the grant,
+  written rewards are recorded only (FR-022); no direct stat modifiers
+  (FR-018); the play panel only, board markers a later spec (Out of
+  scope).
 - FR-004, FR-008, FR-012 and FR-036 name spec 105, FR-040 the spec 104
   layout suite, and the Assumptions specs 013, 020 and 051: references to
   the project's own decisions and validation, not implementation choices.
