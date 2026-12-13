@@ -1842,5 +1842,53 @@
     ],
     "ignore": ["identity.player_name"],
     "notes": "trait_data.notes"
+  },
+  "rewards": {
+    "currency": [
+      {
+        "id": "cp",
+        "label": "Copper pieces",
+        "short": "cp",
+        "slot": "resourceData",
+        "path": "coins.cp"
+      },
+      {
+        "id": "sp",
+        "label": "Silver pieces",
+        "short": "sp",
+        "slot": "resourceData",
+        "path": "coins.sp"
+      },
+      {
+        "id": "ep",
+        "label": "Electrum pieces",
+        "short": "ep",
+        "slot": "resourceData",
+        "path": "coins.ep"
+      },
+      {
+        "id": "gp",
+        "label": "Gold pieces",
+        "short": "gp",
+        "slot": "resourceData",
+        "path": "coins.gp"
+      },
+      {
+        "id": "pp",
+        "label": "Platinum pieces",
+        "short": "pp",
+        "slot": "resourceData",
+        "path": "coins.pp"
+      }
+    ],
+    "advancement": [
+      {
+        "id": "xp",
+        "label": "Experience points",
+        "short": "XP",
+        "slot": "traitData",
+        "path": "experience"
+      }
+    ]
   }
 }

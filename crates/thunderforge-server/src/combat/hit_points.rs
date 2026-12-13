@@ -87,7 +87,7 @@ pub(crate) fn slot_column(
     }
 }
 
-fn write_slot_column(
+pub(crate) fn write_slot_column(
     conn: &mut PgConnection,
     row_id: Uuid,
     key: &str,

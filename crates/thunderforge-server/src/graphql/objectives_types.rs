@@ -4,10 +4,18 @@
 //! world's objectives and of its other hidden things, and [`objective_view`]
 //! leaves out what they may not see before anything reaches the response.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
 use async_graphql::{Enum, InputObject, SimpleObject};
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use uuid::Uuid;
+
+use crate::graphql::rewards_types::{
+    GraphQLPlannedReward, GraphQLRewardGrant, grants_view, planned_view,
+};
+use crate::objectives::manifest::{SystemRewards, rewards_for_system};
 
 use crate::auth::objective_visibility::ObjectiveSight;
 use crate::auth::reveals::RevealTarget;
@@ -111,6 +119,12 @@ pub struct GraphQLObjective {
     pub tasks: Vec<GraphQLObjectiveTask>,
     pub shown_to: Vec<GraphQLReveal>,
     pub secret: bool,
+    /// The Game Master: all. A player: those marked known and not yet
+    /// granted, on what they can see (FR-025).
+    pub rewards: Vec<GraphQLPlannedReward>,
+    /// The Game Master: all. A player: those their characters received,
+    /// with only their characters' receipts.
+    pub grants: Vec<GraphQLRewardGrant>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -163,15 +177,36 @@ pub struct View {
     pub viewer: Viewer,
     pub sight: ObjectiveSight,
     pub reader: LinkReader,
+    /// The characters a player holds; empty for whoever runs the world.
+    pub held: HashSet<Uuid>,
+    /// What the world's game system lets a Game Master grant as a number.
+    pub units: Arc<SystemRewards>,
 }
 
 impl View {
-    pub fn new(conn: &mut PgConnection, viewer: Viewer, world_id: Uuid) -> QueryResult<Self> {
+    pub fn new(
+        conn: &mut PgConnection,
+        viewer: Viewer,
+        world_id: Uuid,
+        systems_dir: &str,
+    ) -> QueryResult<Self> {
+        let sight = ObjectiveSight::for_viewer(conn, viewer, world_id)?;
+        let held = if sight.runs_world() {
+            HashSet::new()
+        } else {
+            crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)?
+        };
+        let units = match crate::world_system_settings::system_of_world(conn, world_id)? {
+            Some(system) => rewards_for_system(systems_dir, &system),
+            None => Arc::new(SystemRewards::default()),
+        };
         Ok(View {
             world_id,
             viewer,
-            sight: ObjectiveSight::for_viewer(conn, viewer, world_id)?,
+            sight,
             reader: LinkReader::for_viewer(conn, viewer, world_id)?,
+            held,
+            units,
         })
     }
 
@@ -297,7 +332,12 @@ pub fn objective_view(
         Vec::new()
     };
     let tags = objective.tag_list();
+    let task_ids: Vec<Uuid> = visible_tasks.iter().map(|t| t.id).collect();
+    let rewards = planned_view(conn, view, objective.id, &task_ids)?;
+    let grants = grants_view(conn, view, objective.id)?;
     Ok(GraphQLObjective {
+        rewards,
+        grants,
         id: objective.id,
         world_id: objective.world_id,
         body_html: render(conn, view, &objective.body)?,

@@ -167,13 +167,20 @@ pub use mutations_lore_sync::LoreSyncMutation;
 // Spec 105 US2: the lore destination's search, and hiding an entry
 /// Spec 105 US5: what links to a thing, from every kind.
 pub mod backlinks;
+/// Spec 106 US6: where an item came from.
+pub mod inventory_origins;
 pub mod lore_destination;
 pub mod mutations_world_images;
+/// Spec 106 US5: the objectives' activity log.
+pub mod objective_log;
 /// Spec 106: objectives, their sub-tasks and their progress.
 pub mod objectives;
 pub mod objectives_types;
 /// Spec 105 US4: what the Game Master shows players.
 pub mod reveals;
+/// Spec 106 US4: planned rewards, grants and revocations.
+pub mod rewards;
+pub mod rewards_types;
 /// Spec 105 US3: the player's characters and the players' recap.
 pub mod world_views;
 
@@ -378,6 +385,9 @@ pub struct QueryRoot(
     backlinks::BacklinksQuery,
     // Spec 106: `worldObjectives`, `objective`, `objectiveTags`.
     objectives::ObjectivesQuery,
+    rewards::RewardsQuery,
+    objective_log::ObjectiveLogQuery,
+    inventory_origins::TracingQuery,
     HealthcheckQuery,
     UserQuery,
     AdminQuery,
@@ -571,6 +581,7 @@ pub struct MutationRoot(
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.
     objectives::ObjectivesMutation,
+    rewards::RewardsMutation,
     mutations_lore_tree::LoreTreeMutation,
     LoreSyncMutation,
     AbilityMutation,

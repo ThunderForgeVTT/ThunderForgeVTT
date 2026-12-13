@@ -1,4 +1,5 @@
 import type { RevealRecord } from "@/types/reveals";
+import type { PlannedRewardRecord, RewardGrantRecord } from "@/types/rewards";
 
 /** Spec 106: an objective's state, as the Game Master settles it. */
 export type ObjectiveStatus = "ACTIVE" | "COMPLETED" | "FAILED";
@@ -44,6 +45,10 @@ export interface ObjectiveRecord {
   tasks: ObjectiveTaskRecord[];
   shownTo: RevealRecord[];
   secret: boolean;
+  /** The Game Master: all. A player: known and not yet granted. */
+  rewards: PlannedRewardRecord[];
+  /** The Game Master: all. A player: those their characters received. */
+  grants: RewardGrantRecord[];
   createdAt: string;
   updatedAt: string;
 }

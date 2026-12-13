@@ -65,7 +65,15 @@ pub async fn add_item_to_inventory_impl(
     let quantity = input.quantity;
 
     tokio::task::spawn_blocking(move || {
-        upsert_inventory_entry(&mut conn, actor_id, item_id, quantity, user_id)
+        upsert_inventory_entry(
+            &mut conn,
+            actor_id,
+            item_id,
+            quantity,
+            user_id,
+            crate::objectives::tracing::Reason::Added,
+            None,
+        )
     })
     .await
     .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -86,7 +94,42 @@ pub async fn add_item_to_inventory_impl(
 /// `created_by` on a fresh row and in `updated_by` on every write, including
 /// the top-up, so "who put this here" stays distinguishable from "who last
 /// touched it".
+///
+/// Spec 106 US6: every arrival records where it came from (`reason`, and the
+/// grant for a reward) in the same transaction as the row it adds to.
 pub(crate) fn upsert_inventory_entry(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    item_id: Uuid,
+    quantity: i32,
+    acting_user_id: Uuid,
+    reason: crate::objectives::tracing::Reason,
+    grant_id: Option<Uuid>,
+) -> Result<ActorInventoryEntry, String> {
+    struct Failed(String);
+    impl From<diesel::result::Error> for Failed {
+        fn from(e: diesel::result::Error) -> Self {
+            Failed(format!("Failed to record where the item came from: {e}"))
+        }
+    }
+    conn.transaction(|conn| {
+        let entry =
+            upsert_row(conn, actor_id, item_id, quantity, acting_user_id).map_err(Failed)?;
+        crate::objectives::tracing::record(
+            conn,
+            actor_id,
+            item_id,
+            quantity,
+            reason,
+            grant_id,
+            acting_user_id,
+        )?;
+        Ok(entry)
+    })
+    .map_err(|Failed(message)| message)
+}
+
+fn upsert_row(
     conn: &mut PgConnection,
     actor_id: Uuid,
     item_id: Uuid,

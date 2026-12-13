@@ -9,6 +9,7 @@ import { GraphQLError } from "graphql";
 import { viewerIsGm } from "../actors";
 import { EVENT, record } from "../events";
 import { revealsOf, shownToPlayer } from "../reveals";
+import { rewardsView, setObjectiveView } from "./rewards";
 import { demoState, markChanged, type DemoState, type Row } from "../state";
 
 type Args = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -124,8 +125,17 @@ export function objectiveView(state: DemoState, objective: Row): Row {
     tasks,
     shownTo: gm ? revealsOf(state, "OBJECTIVE", objective.id as string) : [],
     secret: secret(state, "OBJECTIVE", objective.id as string),
+    ...rewardsView(
+      state,
+      objective,
+      tasks.map((t) => (t as Row).id as string),
+    ),
+    plannedRewards: undefined,
+    rewardGrants: undefined,
   };
 }
+
+setObjectiveView(objectiveView);
 
 function escape(text: string): string {
   return text

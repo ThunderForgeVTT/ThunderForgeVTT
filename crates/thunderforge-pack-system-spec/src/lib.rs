@@ -5,6 +5,7 @@ pub mod content_patterns;
 pub mod contrast;
 pub mod interface;
 pub mod layout;
+pub mod rewards;
 pub mod settings;
 
 use schemars::{JsonSchema, schema_for};
@@ -136,6 +137,12 @@ pub struct SystemManifest {
     /// Story 4); see `conditions.rs`.
     #[serde(default)]
     pub conditions: Option<Vec<conditions::SystemCondition>>,
+
+    /// What a Game Master may grant as a number: currencies and
+    /// advancement, each with where the system keeps it (spec 106 R6).
+    /// Absent means items, boons and written rewards only; see `rewards.rs`.
+    #[serde(default)]
+    pub rewards: Option<rewards::SystemRewards>,
 }
 
 /// A system's `vision` block, mirroring
@@ -290,6 +297,7 @@ pub fn validate_system_manifest(json_string: &str) -> Result<(), String> {
     appearance::validate_appearance_content(&instance)?;
     settings::validate_settings_content(&instance)?;
     conditions::validate_conditions_content(&instance)?;
+    rewards::validate_rewards_content(&instance)?;
     content_patterns::validate_content_patterns(&instance)
 }
 

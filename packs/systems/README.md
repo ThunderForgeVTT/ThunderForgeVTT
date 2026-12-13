@@ -495,6 +495,32 @@ Declaring a condition is all a pack does. The host does the rest:
 - A stored condition your manifest no longer declares is not drawn and not
   deleted. Declare it again and the characters under it are as they were.
 
+### `rewards`
+
+```json
+"rewards": {
+  "currency": [
+    { "id": "gp", "label": "Gold pieces", "short": "gp", "slot": "resourceData", "path": "coins.gp" }
+  ],
+  "advancement": [
+    { "id": "xp", "label": "Experience points", "short": "XP", "slot": "traitData", "path": "experience" }
+  ]
+}
+```
+
+What a Game Master may grant a character as a number, beyond items, boons and
+written rewards (spec 106). Each unit says where your system keeps that number:
+`slot` is one of your `data_types`, as in `combat`, and `path` a number inside
+it, dotted for nesting. A manifest is refused if a path is not a number you
+declared, an id is used twice, or a label is blank.
+
+The host does the rest. The Game Master grants a unit to characters, each or
+shared, and the server adds the amount to that number in the same step that
+records the grant; taking a grant back subtracts what is still there, never
+below zero. The value is checked by your own sheet validation, so a maximum
+you declare holds. Declare no block and the Game Master is offered items,
+boons and written rewards only: there is no shared currency to fall back on.
+
 ### Every key
 
 This is the whole list. `scripts/check-packs.mjs` reads it from here and refuses a
@@ -522,6 +548,7 @@ promise nobody keeps, and the place to find that out is before it ships.
 | `abilityVocabulary`, `abilityFacets` | The host's ability editor. `abilityFacets` is the older spelling.                  |
 | `skills`                             | Your own rules, if they publish a value per skill (5e's do). Not the host.         |
 | `conditions`                         | The host: the states a character may be in, and the marker the board draws.        |
+| `rewards`                            | The host: the currencies and advancement a Game Master may grant.                  |
 | `damageTypes`                        | Your own validators, which check a resistance names one (5e's do).                 |
 | `sheetImport`                        | The host's sheet import: where a read value lands. Your `sheet_import` refines it. |
 | `wishPoints`                         | Genie's rules.                                                                     |

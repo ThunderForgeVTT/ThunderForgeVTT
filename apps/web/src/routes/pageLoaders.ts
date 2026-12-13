@@ -24,6 +24,7 @@ const loaders = {
   loreDestination: () => import("@/pages/world/lore/LoreDestinationPage"),
   objectives: () => import("@/pages/world/objectives/ObjectivesPage"),
   objectiveDetail: () => import("@/pages/world/objectives/ObjectiveDetailPage"),
+  objectiveLog: () => import("@/pages/world/objectives/ObjectiveLogPage"),
   worldSections: () => import("@/pages/world/WorldSectionsPage"),
   worldWorkspace: () => import("@/pages/world/WorldPage"),
   worldStaging: () => import("@/pages/world/WorldStagingRoutePage"),

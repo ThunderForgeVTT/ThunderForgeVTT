@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { InventoryOrigin } from "@/pages/world/actor/InventoryOrigin";
 import {
   addItemToInventory,
   adjustInventoryQuantity,
@@ -244,6 +245,11 @@ export function ActorInventoryPanel({
                 <p className="text-xs text-muted-foreground">
                   Quantity: {entry.quantity}
                 </p>
+                <InventoryOrigin
+                  worldId={worldId}
+                  actorId={actorId}
+                  itemId={entry.itemId}
+                />
               </div>
               {canManage ? (
                 <div className="flex items-center gap-2">

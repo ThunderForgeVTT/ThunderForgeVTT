@@ -22,6 +22,8 @@ import {
 } from "@/types/objectives";
 import { ObjectiveEditor } from "./ObjectiveEditor";
 import { ObjectiveTaskRow } from "./ObjectiveTaskRow";
+import { ObjectiveLogList } from "./ObjectiveLogList";
+import { RewardsCard } from "./RewardsCard";
 import { useObjectivesChanged } from "./useObjectives";
 
 const STATUS_WORDS: Record<ObjectiveStatus, string> = {
@@ -241,6 +243,24 @@ export default function ObjectiveDetailPage() {
             </div>
           </form>
         ) : null}
+      </section>
+
+      <RewardsCard
+        worldId={worldId}
+        objective={objective}
+        isGm={isGm}
+        run={run}
+        onChanged={load}
+      />
+
+      <section className="grid gap-2" aria-labelledby="objective-history">
+        <h3 id="objective-history" className="font-semibold">
+          History
+        </h3>
+        <ObjectiveLogList
+          worldId={worldId}
+          filter={{ objectiveId: objective.id }}
+        />
       </section>
 
       {isGm ? (

@@ -106,5 +106,16 @@
       "resource_data.xp"
     ],
     "notes": "trait_data.description"
+  },
+  "rewards": {
+    "advancement": [
+      {
+        "id": "xp",
+        "label": "Experience",
+        "short": "XP",
+        "slot": "resourceData",
+        "path": "xp"
+      }
+    ]
   }
 }

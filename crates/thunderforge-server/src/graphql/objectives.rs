@@ -77,15 +77,16 @@ pub(crate) async fn game_master(ctx: &Context<'_>, world_id: Uuid) -> GraphQLRes
 }
 
 /// One objective for the caller, who has just changed it.
-async fn reread(
+pub(crate) async fn reread(
     ctx: &Context<'_>,
     world_id: Uuid,
     objective_id: Uuid,
 ) -> GraphQLResult<GraphQLObjective> {
     let state = app_state(ctx)?;
     let viewer = viewer_for(ctx, world_id).await?;
+    let dir = state.directories.systems_dir.clone();
     with_conn(state, move |conn| {
-        let view = View::new(conn, viewer, world_id).map_err(db)?;
+        let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
         let row = store::load(conn, objective_id).map_err(db)?;
         objectives_view(conn, &view, vec![row])
             .map_err(db)?
@@ -95,7 +96,7 @@ async fn reread(
     .await
 }
 
-async fn world_of_objective(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<Uuid> {
+pub(crate) async fn world_of_objective(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<Uuid> {
     let state = app_state(ctx)?;
     with_conn(state, move |conn| {
         store::world_of_objective(conn, id)
@@ -116,7 +117,7 @@ async fn world_of_task(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<(Uuid, Uuid
 }
 
 /// Runs a Game Master's write in `world_id`, refused while play is paused.
-async fn write<T: Send + 'static>(
+pub(crate) async fn write<T: Send + 'static>(
     ctx: &Context<'_>,
     world_id: Uuid,
     f: impl FnOnce(&mut PgConnection, Uuid) -> store::Outcome<T> + Send + 'static,
@@ -152,8 +153,9 @@ impl ObjectivesQuery {
             tag,
             search,
         };
+        let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id).map_err(db)?;
+            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
             let rows = store::list(conn, world_id, &filter).map_err(db)?;
             objectives_view(conn, &view, rows).map_err(db)
         })
@@ -169,11 +171,12 @@ impl ObjectivesQuery {
     ) -> GraphQLResult<Option<GraphQLObjective>> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
+        let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {
             if store::world_of_objective(conn, id).map_err(db)? != Some(world_id) {
                 return Ok(None);
             }
-            let view = View::new(conn, viewer, world_id).map_err(db)?;
+            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
             let row = store::load(conn, id).map_err(db)?;
             Ok(objectives_view(conn, &view, vec![row]).map_err(db)?.pop())
         })
@@ -188,8 +191,9 @@ impl ObjectivesQuery {
     ) -> GraphQLResult<Vec<String>> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
+        let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id).map_err(db)?;
+            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
             let rows = store::list(conn, world_id, &ListFilter::default()).map_err(db)?;
             let mut tags: Vec<String> = Vec::new();
             for row in rows.iter().filter(|o| view.sight.sees_objective(o.id)) {
@@ -269,8 +273,9 @@ impl ObjectivesMutation {
         .await?;
         let viewer = viewer_for(ctx, world_id).await?;
         let state = app_state(ctx)?;
+        let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id).map_err(db)?;
+            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
             let rows = store::list(conn, world_id, &ListFilter::default()).map_err(db)?;
             objectives_view(conn, &view, rows).map_err(db)
         })

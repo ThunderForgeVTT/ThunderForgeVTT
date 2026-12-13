@@ -1,4 +1,5 @@
 import { postGraphQL } from "@/api/graphqlClient";
+import { PLANNED_REWARD_FIELDS, REWARD_GRANT_FIELDS } from "@/api/rewardFields";
 import type {
   ObjectiveInput,
   ObjectiveRecord,
@@ -41,6 +42,8 @@ export const OBJECTIVE_FIELDS = `
   }
   shownTo { ${REVEAL_FIELDS} }
   secret
+  rewards { ${PLANNED_REWARD_FIELDS} }
+  grants { ${REWARD_GRANT_FIELDS} }
   createdAt
   updatedAt
 `;

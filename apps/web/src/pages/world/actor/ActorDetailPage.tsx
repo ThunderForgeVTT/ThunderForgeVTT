@@ -38,6 +38,7 @@ import { ActorInventoryPanel } from "@/pages/world/actor/ActorInventoryPanel";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 import { ActorDescriptionText } from "@/pages/world/links/DescriptionText";
 import { ActorLorePanel } from "@/pages/world/actor/ActorLorePanel";
+import { ActorLogCard } from "@/pages/world/actor/ActorLogCard";
 import { ActorOwnershipBlock } from "@/pages/world/actor/ActorOwnershipBlock";
 import { ActorRollsPanel } from "@/pages/world/actor/ActorRollsPanel";
 import { ActorStatBlockPanel } from "@/pages/world/actor/ActorStatBlockPanel";
@@ -796,6 +797,8 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
               canManage={canEdit}
               onChanged={refreshActor}
             />
+            {/* Spec 106 US5: the objectives shown to them, and what they received. */}
+            <ActorLogCard worldId={worldId} actorId={actor.id} />
             {/* Spec 105 (FR-022): other kinds that link here; lore is above. */}
             <LinkedFromPanel
               worldId={worldId}

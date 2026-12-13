@@ -214,5 +214,16 @@
   ],
   "turnStructure": {
     "rounds": false
+  },
+  "rewards": {
+    "currency": [
+      {
+        "id": "coin",
+        "label": "Coin",
+        "short": "coin",
+        "slot": "resourceData",
+        "path": "coin"
+      }
+    ]
   }
 }

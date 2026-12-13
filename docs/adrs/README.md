@@ -130,6 +130,7 @@ This directory contains architecture decisions for ThunderForgeVTT, captured usi
 | [20261016-117](./20261016-117-speech_is_drawn_by_the_engine.md) | Proposed | Speech Is Drawn by the Engine; the Page Owns Only the Edge |
 | [20261212-118](./20261212-118-reading_a_world_as_one_of_its_members.md) | Accepted | Reading a World as One of Its Members |
 | [20261212-119](./20261212-119-hidden_lore_and_what_the_game_master_has_shown.md) | Accepted | Hidden Lore and What the Game Master Has Shown |
+| [20261213-120](./20261213-120-system_declared_rewards.md) | Accepted | System-Declared Rewards, Applied Where They Are Recorded |
 
 > **Note (2026-08-19):** ADRs 020–024 originally collided with an unrelated "pack system" batch that reused the same day-020 through day-024 numbers. The world-domain ADRs (020–024 above) were committed first and are documented here; the colliding pack-system ADRs were renumbered to 026–030. See `docs/SYSTEM_HOOKS_API_GUIDE.md` and ADR-036's "Related Decisions" for the corrected references.
 

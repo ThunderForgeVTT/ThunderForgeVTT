@@ -34,6 +34,7 @@ import {
 import { loreMutations, loreQueries } from "./handlers/lore";
 import { revealMutations, revealQueries } from "./handlers/reveals";
 import { objectiveMutations, objectiveQueries } from "./handlers/objectives";
+import { rewardMutations, rewardQueries } from "./handlers/rewards";
 import { catchUpQueries } from "./handlers/catchUp";
 import { worldMutations, worldView } from "./handlers/world";
 import { areaMutations, areaQueries } from "./handlers/index";
@@ -425,6 +426,7 @@ export const queries: Record<string, Handler> = {
   ...loreQueries,
   ...revealQueries,
   ...objectiveQueries,
+  ...rewardQueries,
   ...actorAccessQueries,
   ...catchUpQueries,
   ...combatQueries,
@@ -637,6 +639,7 @@ export const mutations: Record<string, Handler> = {
   ...loreMutations,
   ...revealMutations,
   ...objectiveMutations,
+  ...rewardMutations,
   ...worldMutations,
   ...actorAccessMutations,
   ...combatMutations,

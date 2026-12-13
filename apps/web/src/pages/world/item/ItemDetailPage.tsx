@@ -29,6 +29,7 @@ import {
   type AbilityVocabulary,
 } from "@/abilities/vocabulary";
 import { ItemOwnershipBlock } from "@/pages/world/item/ItemOwnershipBlock";
+import { ItemReceipts } from "@/pages/world/item/ItemReceipts";
 import type { WorldItemRecord } from "@/types/item";
 import type { WorldRecord } from "@/types/world";
 import { playRefusalText } from "@/api/notAdopted";
@@ -467,6 +468,9 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
         {isDm && mode === "edit" ? (
           <ItemOwnershipBlock itemId={itemId} worldId={worldId} world={world} />
         ) : null}
+
+        {/* Spec 106 (US6): who received it, and how. */}
+        {mode === "view" ? <ItemReceipts itemId={itemId} /> : null}
 
         {/* Spec 105 (US5): who carries it, as far as the reader may see. */}
         {item.carriedBy && item.carriedBy.length > 0 ? (

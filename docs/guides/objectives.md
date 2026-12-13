@@ -53,6 +53,33 @@ it stays hidden. The two boxes beside the buttons, **Show players when
 cleared** and **Show players when failed**, change that for the step in
 front of you.
 
+### Rewards
+
+Under **Rewards** on the objective's page, plan what it gives:
+
+- an item from your world,
+- currency or advancement, if your game system has any (5e has coins and
+  experience points, Blades in the Dark has coin, Roll for Shoes has XP),
+- a boon, with a name and what it does,
+- or written text, for anything else.
+
+Rewards never change a character's other numbers directly. If a reward
+should do something mechanical, make it an item or ability.
+
+Players don't see a planned reward until you grant it. Tick **Players know it
+is on offer** to show it to them before that.
+
+**Grant…** asks who receives it. It starts with whoever the objective is
+shown to. For an amount given to several characters, choose **Each receives
+it** or **Shared among them**. A shared amount is split evenly, and any
+remainder goes one each to the characters listed first. You see the split
+before you confirm. The items and amounts land on the characters' sheets
+and inventories as the grant is recorded. A planned reward can be granted
+only once.
+
+**Take back** returns what is still there. If a character has since given
+the item away or spent the gold, you are told what could not be taken back.
+
 ## As a player
 
 Your table's objectives are in **What we're after** in the world's
@@ -64,3 +91,7 @@ progress; you do not need to reload.
 You see only what the Game Master has shown you. Something marked "Only
 you" was shown to your character alone; the rest of the party does not
 see it.
+
+Rewards you were given show on the objective's page with what your
+character received. Rewards the Game Master has told you are on offer
+show there too.

@@ -456,6 +456,18 @@ async fn seed(
         |v| &v["tasks"][0]["id"]
     );
     make!(
+        "plannedReward",
+        "addPlannedReward",
+        r#"mutation { addPlannedReward(objectiveId: "{objective}", input: { kind: TEXT, body: "Seeded" }) { rewards { id } } }"#,
+        |v| &v["rewards"][0]["id"]
+    );
+    make!(
+        "rewardGrant",
+        "grantReward",
+        r#"mutation { grantReward(input: { worldId: "{world}", objectiveId: "{objective}", kind: TEXT, body: "Seeded", actorIds: ["{actor}"] }) { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
         "loreRevision",
         "createLoreEntry",
         r#"mutation { createLoreEntry(input: { worldId: "{world}", title: "Revised", content: "x" }) { currentRevisionId } }"#,

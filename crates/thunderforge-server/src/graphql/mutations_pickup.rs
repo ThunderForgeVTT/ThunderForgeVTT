@@ -274,7 +274,15 @@ pub async fn pick_up_placed_item_impl(
             // `user_id` is the player who activated the pickup — the same
             // caller `require_actor_permission` above just authorised, and
             // the right answer to "who put this in the inventory".
-            let entry = upsert_inventory_entry(conn, actor_id, item_id, quantity, user_id)?;
+            let entry = upsert_inventory_entry(
+                conn,
+                actor_id,
+                item_id,
+                quantity,
+                user_id,
+                crate::objectives::tracing::Reason::PickedUp,
+                None,
+            )?;
 
             crate::scene_fingerprint::refresh_scene_fingerprint(conn, scene_id, user_id);
 

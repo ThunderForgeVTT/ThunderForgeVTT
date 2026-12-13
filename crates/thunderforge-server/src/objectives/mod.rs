@@ -9,10 +9,18 @@
 //! suggests or grants on its own. The GraphQL layer checks who is asking;
 //! these modules hold the rules.
 
+pub mod grant;
 pub mod log;
+pub mod manifest;
 pub mod models;
+pub mod rewards;
 pub mod store;
+pub mod tracing;
 
 #[cfg(test)]
 #[path = "store_tests.rs"]
 mod store_tests;
+
+#[cfg(test)]
+#[path = "log_tests.rs"]
+mod log_tests;

@@ -781,12 +781,17 @@
         "crates/thunderforge-server/migrations/2026-12-13-10000*/**",
         "crates/thunderforge-server/src/objectives/**",
         "crates/thunderforge-server/src/auth/{objective_visibility,objective_visibility_tests}.rs",
-        "crates/thunderforge-server/src/graphql/{objectives,objectives_types,objectives_tests}.rs",
+        "crates/thunderforge-server/src/graphql/{objectives,objectives_types,objectives_tests,rewards,rewards_types,objective_log,inventory_origins}.rs",
         "apps/web/src/api/objectives.ts",
         "apps/web/src/types/objectives.ts",
+        "apps/web/src/{api,types}/{rewards,rewardFields}.ts",
+        "apps/web/src/api/{objectiveLog,tracing}.ts",
+        "apps/web/src/pages/world/actor/{ActorLogCard,InventoryOrigin}.tsx",
+        "apps/web/src/pages/world/item/ItemReceipts.tsx",
+        "crates/thunderforge-pack-system-spec/src/{rewards,rewards_tests}.rs",
         "apps/web/src/pages/world/objectives/**",
         "apps/web/src/components/world/PlayDock/ObjectivesPanel.tsx",
-        "apps/demo/src/backend/handlers/objectives.ts"
+        "apps/demo/src/backend/handlers/{objectives,rewards}{,.test}.ts"
       ]
     },
     {

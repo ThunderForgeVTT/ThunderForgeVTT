@@ -28,6 +28,7 @@ const WorldFrame = lazy(pageLoaders.worldFrame);
 const LoreDestinationPage = lazy(pageLoaders.loreDestination);
 const ObjectivesPage = lazy(pageLoaders.objectives);
 const ObjectiveDetailPage = lazy(pageLoaders.objectiveDetail);
+const ObjectiveLogPage = lazy(pageLoaders.objectiveLog);
 const WorldSectionsPage = lazy(pageLoaders.worldSections);
 const WorldPage = lazy(pageLoaders.worldWorkspace);
 const WorldStagingRoutePage = lazy(pageLoaders.worldStaging);
@@ -557,6 +558,10 @@ export default function AppRoutes({
           <Route
             path="objectives"
             element={renderLazyPage(<ObjectivesPage />, "Loading objectives")}
+          />
+          <Route
+            path="objectives/log"
+            element={renderLazyPage(<ObjectiveLogPage />, "Loading the log")}
           />
           <Route
             path="objectives/:objectiveId"

@@ -44,7 +44,13 @@ fn written(conn: &mut PgConnection, t: &FightTable) -> (Uuid, Uuid) {
 }
 
 fn read(conn: &mut PgConnection, t: &FightTable, who: Uuid) -> Vec<GraphQLObjective> {
-    let view = View::new(conn, Viewer::caller(who, false), t.world_id).expect("view");
+    let view = View::new(
+        conn,
+        Viewer::caller(who, false),
+        t.world_id,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/systems"),
+    )
+    .expect("view");
     let rows = store::list(conn, t.world_id, &ListFilter::default()).expect("list");
     objectives_view(conn, &view, rows).expect("objectives")
 }

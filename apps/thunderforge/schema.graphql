@@ -784,6 +784,27 @@ type AppMutationRoot {
 	"""
 	settleObjectiveTask(taskId: UUID!, status: ObjectiveTaskStatus!, show: Boolean): Objective!
 	"""
+	Plans a reward on an objective or one of its steps, hidden from
+	players until granted unless marked known (FR-025).
+	"""
+	addPlannedReward(objectiveId: UUID!, input: PlannedRewardInput!): Objective!
+	updatePlannedReward(id: UUID!, input: PlannedRewardInput!): Objective!
+	"""
+	Removes a planned reward; a grant of it stands by its own record.
+	"""
+	removePlannedReward(id: UUID!): Objective!
+	"""
+	Spec 106 (FR-019 to FR-023): grant a planned reward, or one written
+	now, to the chosen characters. The items, amounts, grant, receipts
+	and log step are written together, or none of them is.
+	"""
+	grantReward(input: GrantRewardInput!): RewardGrant!
+	"""
+	Spec 106 (FR-024): take a grant back. What is still there is taken
+	back, never below zero; what is not is recorded on each receipt.
+	"""
+	revokeRewardGrant(grantId: UUID!): RewardGrant!
+	"""
 	Move an entry under another, or to the top level with a null parent.
 	"""
 	moveLoreEntry(input: MoveLoreEntryInput!): GraphQLLoreEntry!
@@ -1298,6 +1319,28 @@ type AppQueryRoot {
 	Tags on the objectives the caller may see, in use order.
 	"""
 	objectiveTags(worldId: UUID!): [String!]!
+	"""
+	Spec 106 (FR-018): the currencies and advancement the world's game
+	system declares. Empty when it declares none: items, boons and text
+	are still offered.
+	"""
+	rewardUnits(worldId: UUID!): [RewardUnit!]!
+	"""
+	Spec 106 (FR-026 to FR-029): the log, newest first, narrowed by
+	objective, character and dates. `limit` is at most 100 (default 50).
+	"""
+	objectiveLog(worldId: UUID!, objectiveId: UUID, actorId: UUID, before: DateTime, after: DateTime, limit: Int): ObjectiveLogPage!
+	"""
+	Spec 106 (FR-031): what came into and went out of a character's
+	inventory, newest first. An entry with no movement arrived before
+	tracing began.
+	"""
+	inventoryOrigins(actorId: UUID!): [InventoryMovement!]!
+	"""
+	Spec 106 (FR-032): who received this item and how, among the
+	characters the reader may see.
+	"""
+	itemReceipts(itemId: UUID!): [InventoryMovement!]!
 	healthcheck: Boolean!
 	me: GraphQLUser
 	myWorlds: [GraphQLWorld!]!
@@ -3143,6 +3186,24 @@ type GradeFacet {
 	max: Int!
 }
 
+input GrantRewardInput {
+	worldId: UUID!
+	plannedRewardId: UUID
+	objectiveId: UUID
+	taskId: UUID
+	kind: RewardKind
+	itemId: UUID
+	amount: Int
+	unit: String
+	title: String
+	body: String
+	"""
+	In the order the split follows.
+	"""
+	actorIds: [UUID!]!
+	share: RewardShare
+}
+
 """
 One permission the user is being asked for, and why they are being asked.
 
@@ -4572,6 +4633,10 @@ enum GraphQLLoreLinkTargetKind {
 	Spec 105 (T064).
 	"""
 	SCENE
+	"""
+	Spec 106 (US7): offered only once shown to the author.
+	"""
+	OBJECTIVE
 }
 
 """
@@ -6116,6 +6181,26 @@ type InstanceReadiness {
 	sourceFlips: [SourceFlip!]!
 }
 
+type InventoryMovement {
+	id: UUID!
+	actorId: UUID!
+	actorLabel: String!
+	itemId: UUID
+	itemName: String!
+	quantity: Int!
+	reason: InventoryMovementReason!
+	grant: RewardGrant
+	byName: String!
+	createdAt: DateTime!
+}
+
+enum InventoryMovementReason {
+	REWARD
+	ADDED
+	PICKED_UP
+	REVOKED
+}
+
 input ItemEffectInput {
 	effectType: ItemEffectType!
 	formula: String!
@@ -6220,6 +6305,10 @@ enum LinkKind {
 	ITEM
 	ABILITY
 	SCENE
+	"""
+	Spec 106 US7.
+	"""
+	OBJECTIVE
 }
 
 """
@@ -6479,6 +6568,16 @@ type Objective {
 	tasks: [ObjectiveTask!]!
 	shownTo: [Reveal!]!
 	secret: Boolean!
+	"""
+	The Game Master: all. A player: those marked known and not yet
+	granted, on what they can see (FR-025).
+	"""
+	rewards: [PlannedReward!]!
+	"""
+	The Game Master: all. A player: those their characters received,
+	with only their characters' receipts.
+	"""
+	grants: [RewardGrant!]!
 	createdAt: DateTime!
 	updatedAt: DateTime!
 }
@@ -6490,6 +6589,50 @@ input ObjectiveInput {
 	placeLoreEntryId: UUID
 	placeSceneId: UUID
 	tags: [String!]
+}
+
+enum ObjectiveLogAction {
+	WRITTEN
+	SHOWN
+	WITHDRAWN
+	TASK_CLEARED
+	TASK_FAILED
+	TASK_REOPENED
+	COMPLETED
+	FAILED
+	REOPENED
+	GRANTED
+	REVOKED
+	DELETED
+}
+
+type ObjectiveLogEntry {
+	id: UUID!
+	action: ObjectiveLogAction!
+	"""
+	Null when the reader may not see the objective, or it is gone.
+	"""
+	objectiveId: UUID
+	objectiveTitle: String
+	taskId: UUID
+	taskTitle: String
+	grantId: UUID
+	detail: String
+	"""
+	Only the characters the reader holds, for a player.
+	"""
+	actorIds: [UUID!]!
+	toParty: Boolean!
+	byName: String!
+	createdAt: DateTime!
+}
+
+type ObjectiveLogPage {
+	entries: [ObjectiveLogEntry!]!
+	"""
+	Pass as `before` for the next page; null on the last one.
+	"""
+	nextBefore: DateTime
 }
 
 enum ObjectiveStatus {
@@ -6833,6 +6976,37 @@ type PlanItem {
 	peerAvailable: Boolean!
 }
 
+type PlannedReward {
+	id: UUID!
+	objectiveId: UUID!
+	taskId: UUID
+	kind: RewardKind!
+	itemId: UUID
+	itemName: String
+	amount: Int
+	unit: String
+	unitLabel: String
+	title: String
+	body: String
+	known: Boolean!
+	"""
+	A grant of it stands (not revoked).
+	"""
+	granted: Boolean!
+	position: Int!
+}
+
+input PlannedRewardInput {
+	taskId: UUID
+	kind: RewardKind!
+	itemId: UUID
+	amount: Int
+	unit: String
+	title: String
+	body: String
+	known: Boolean
+}
+
 """
 A pause, as an operator reads it.
 """
@@ -7101,6 +7275,61 @@ enum RevealTarget {
 	Spec 106: one sub-task of an objective.
 	"""
 	OBJECTIVE_TASK
+}
+
+type RewardGrant {
+	id: UUID!
+	"""
+	Null when the reader may not see the objective, or it is gone.
+	"""
+	objectiveId: UUID
+	objectiveTitle: String
+	taskId: UUID
+	plannedRewardId: UUID
+	kind: RewardKind!
+	itemId: UUID
+	itemName: String
+	amount: Int
+	unit: String
+	unitLabel: String
+	title: String
+	body: String
+	share: RewardShare!
+	grantedAt: DateTime!
+	grantedByName: String!
+	revokedAt: DateTime
+	"""
+	A player sees their own characters'.
+	"""
+	receipts: [RewardReceipt!]!
+}
+
+enum RewardKind {
+	ITEM
+	CURRENCY
+	ADVANCEMENT
+	BOON
+	TEXT
+}
+
+type RewardReceipt {
+	actorId: UUID!
+	actorLabel: String!
+	amount: Int!
+	takenBack: Int!
+	shortfall: Int!
+}
+
+enum RewardShare {
+	EACH
+	SHARED
+}
+
+type RewardUnit {
+	id: String!
+	label: String!
+	short: String
+	kind: RewardKind!
 }
 
 """
