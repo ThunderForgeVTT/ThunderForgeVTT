@@ -659,7 +659,7 @@
         "apps/web/e2e-layout/**",
         "apps/demo/scripts/layout-worlds.*",
         "scripts/layout-full.mjs",
-        "packages/ui/{layout.spec.ts,playwright.config.ts,harness/**,src/fixtures.ts,src/**/*.fixtures.tsx}"
+        "packages/ui/{layout.spec.ts,section-stream.spec.ts,playwright.config.ts,harness/**,src/fixtures.ts,src/**/*.fixtures.tsx}"
       ],
       "standalone": "pnpm -F @thunderforge/layout-fit test && node --test apps/web/e2e-layout/routes.test.ts apps/web/e2e-layout/mock/fixtures.test.ts && pnpm -F @thunderforge/web run e2e:layout && pnpm -F @thunderforge/ui test:layout"
     },
