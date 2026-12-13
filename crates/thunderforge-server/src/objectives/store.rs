@@ -4,6 +4,7 @@
 //! rules are tested without GraphQL. Who may call them is the caller's
 //! question: every function here assumes the caller runs the world.
 
+use crate::markdown::links::{LinkReader, LinkSource, extract_and_resolve, replace_links};
 use chrono::Utc;
 use diesel::prelude::*;
 use uuid::Uuid;
@@ -200,6 +201,19 @@ fn tags_column(tags: Vec<String>) -> Vec<Option<String>> {
     tags.into_iter().map(Some).collect()
 }
 
+/// Spec 106 US7: stores the links of an objective's or a sub-task's text,
+/// resolved as the Game Master who wrote it sees the world.
+fn store_links(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    source: LinkSource,
+    body: &str,
+) -> QueryResult<()> {
+    let writer = LinkReader::game_master();
+    let (_, links) = extract_and_resolve(conn, world_id, body, &writer)?;
+    replace_links(conn, source, &links)
+}
+
 pub fn create(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -229,6 +243,7 @@ pub fn create(
                 world_objectives::updated_by.eq(by),
             ))
             .execute(conn)?;
+        store_links(conn, world_id, LinkSource::Objective(id), &draft.body)?;
         log::record(
             conn,
             Step {
@@ -271,6 +286,7 @@ pub fn update(
                 world_objectives::updated_at.eq(Utc::now()),
             ))
             .execute(conn)?;
+        store_links(conn, world_id, LinkSource::Objective(id), &draft.body)?;
         log::nudge(conn, world_id, by);
         Ok(load(conn, id)?)
     })
@@ -431,7 +447,7 @@ pub fn add_task(
                 world_objective_tasks::id.eq(id),
                 world_objective_tasks::objective_id.eq(objective_id),
                 world_objective_tasks::title.eq(title),
-                world_objective_tasks::body.eq(draft.body),
+                world_objective_tasks::body.eq(&draft.body),
                 world_objective_tasks::optional.eq(draft.optional),
                 world_objective_tasks::hidden.eq(draft.hidden),
                 world_objective_tasks::position.eq(next.map_or(0, |n| n + 1)),
@@ -439,6 +455,7 @@ pub fn add_task(
                 world_objective_tasks::updated_by.eq(by),
             ))
             .execute(conn)?;
+        store_links(conn, world_id, LinkSource::ObjectiveTask(id), &draft.body)?;
         log::nudge(conn, world_id, by);
         Ok(id)
     })
@@ -459,13 +476,19 @@ pub fn update_task(
         diesel::update(world_objective_tasks::table.find(task_id))
             .set((
                 world_objective_tasks::title.eq(title),
-                world_objective_tasks::body.eq(draft.body),
+                world_objective_tasks::body.eq(&draft.body),
                 world_objective_tasks::optional.eq(draft.optional),
                 world_objective_tasks::hidden.eq(draft.hidden),
                 world_objective_tasks::updated_by.eq(by),
                 world_objective_tasks::updated_at.eq(Utc::now()),
             ))
             .execute(conn)?;
+        store_links(
+            conn,
+            world_id,
+            LinkSource::ObjectiveTask(task_id),
+            &draft.body,
+        )?;
         log::nudge(conn, world_id, by);
         Ok(objective_id)
     })

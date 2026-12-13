@@ -24,3 +24,7 @@ mod store_tests;
 #[cfg(test)]
 #[path = "log_tests.rs"]
 mod log_tests;
+
+#[cfg(test)]
+#[path = "links_tests.rs"]
+mod links_tests;

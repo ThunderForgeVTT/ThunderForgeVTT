@@ -357,6 +357,8 @@ pub enum GraphQLLoreLinkTargetKind {
     Ability,
     /// Spec 105 (T064).
     Scene,
+    /// Spec 106 (US7): offered only once shown to the author.
+    Objective,
 }
 
 /// One autocomplete candidate for the editor's `[[`-trigger popover
@@ -530,6 +532,32 @@ pub async fn lore_link_targets_impl(
                     id,
                     title,
                     kind: GraphQLLoreLinkTargetKind::Scene,
+                }),
+        );
+
+        // Spec 106 (US7): objectives, each hidden until shown, so a player
+        // is offered only those shown to them.
+        let reader = crate::markdown::links::LinkReader::for_viewer(
+            &mut conn,
+            Viewer::caller(user_id, is_admin),
+            world_id,
+        )?;
+        let objective_matches = crate::schema::world_objectives::table
+            .filter(crate::schema::world_objectives::world_id.eq(world_id))
+            .filter(crate::schema::world_objectives::title.ilike(&pattern))
+            .select((
+                crate::schema::world_objectives::id,
+                crate::schema::world_objectives::title,
+            ))
+            .load::<(Uuid, String)>(&mut conn)?;
+        results.extend(
+            objective_matches
+                .into_iter()
+                .filter(|(id, _)| reader.sees_objective(*id))
+                .map(|(id, title)| GraphQLLoreLinkTarget {
+                    id,
+                    title,
+                    kind: GraphQLLoreLinkTargetKind::Objective,
                 }),
         );
 

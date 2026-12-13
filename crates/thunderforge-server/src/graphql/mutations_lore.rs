@@ -104,6 +104,8 @@ fn replace_lore_links(
                 source_actor_id: None,
                 source_item_id: None,
                 source_scene_id: None,
+                source_objective_id: None,
+                source_objective_task_id: None,
                 raw_title: link.raw_title.clone(),
                 target_kind: link.target_kind.to_string(),
                 target_lore_entry_id: link.target_lore_entry_id,
@@ -111,6 +113,7 @@ fn replace_lore_links(
                 target_item_id: link.target_item_id,
                 target_ability_id: link.target_ability_id,
                 target_scene_id: link.target_scene_id,
+                target_objective_id: link.target_objective_id,
             })
             .execute(conn)?;
     }

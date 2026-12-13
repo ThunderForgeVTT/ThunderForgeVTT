@@ -24,6 +24,7 @@ const LORE_LINK_TARGET_LABELS: Record<LoreLinkTargetKind, string> = {
   ITEM: "Item",
   ABILITY: "Ability",
   SCENE: "Scene",
+  OBJECTIVE: "Objective",
 };
 
 export interface LoreMarkdownEditorProps {

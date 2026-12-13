@@ -11,6 +11,7 @@
 //! with `type`/`checked`/`disabled` (needed for task-list checkboxes,
 //! which ammonia's default allowlist does not include at all).
 
+pub mod link_reader;
 pub mod links;
 pub mod slug;
 

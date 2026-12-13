@@ -1549,6 +1549,8 @@ pub struct NewLoreLink {
     pub source_actor_id: Option<uuid::Uuid>,
     pub source_item_id: Option<uuid::Uuid>,
     pub source_scene_id: Option<uuid::Uuid>,
+    pub source_objective_id: Option<uuid::Uuid>,
+    pub source_objective_task_id: Option<uuid::Uuid>,
     pub raw_title: String,
     pub target_kind: String,
     pub target_lore_entry_id: Option<uuid::Uuid>,
@@ -1556,6 +1558,7 @@ pub struct NewLoreLink {
     pub target_item_id: Option<uuid::Uuid>,
     pub target_ability_id: Option<uuid::Uuid>,
     pub target_scene_id: Option<uuid::Uuid>,
+    pub target_objective_id: Option<uuid::Uuid>,
 }
 
 /// An uploaded/pasted image attached to a lore entry (FR-008/009),

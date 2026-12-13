@@ -1,0 +1,150 @@
+//! Whose eyes a link is resolved or read with (spec 105 R8, spec 106 US7):
+//! what of a world's hidden things one reader may see. Apart from
+//! `links.rs` for length; `links.rs` re-exports it.
+
+use std::collections::HashSet;
+
+use diesel::prelude::*;
+use uuid::Uuid;
+
+use crate::auth::viewer::Viewer;
+use crate::markdown::links::LinkTarget;
+use crate::schema::{
+    scenes, world_abilities, world_actors, world_items, world_lore_entries, world_lore_permissions,
+    world_objectives, world_reveals,
+};
+
+/// Built once per read, not per link.
+#[derive(Debug, Clone, Default)]
+pub struct LinkReader {
+    runs_world: bool,
+    /// Hidden lore entries shown to them or granted to them outright.
+    lore: HashSet<Uuid>,
+    /// Hidden NPCs shown to them.
+    actors: HashSet<Uuid>,
+    /// Objectives shown to the party or to a character they hold. Every
+    /// objective is hidden until shown (spec 106 FR-007).
+    objectives: HashSet<Uuid>,
+}
+
+impl LinkReader {
+    /// Someone who runs the world sees everything in it.
+    pub fn game_master() -> Self {
+        LinkReader {
+            runs_world: true,
+            ..Default::default()
+        }
+    }
+
+    /// What every member sees: nothing hidden.
+    pub fn public() -> Self {
+        LinkReader::default()
+    }
+
+    /// `viewer`'s view of `world_id`.
+    pub fn for_viewer(
+        conn: &mut PgConnection,
+        viewer: Viewer,
+        world_id: Uuid,
+    ) -> QueryResult<Self> {
+        if viewer.runs_world(conn, world_id) {
+            return Ok(LinkReader::game_master());
+        }
+        let held: Vec<Uuid> =
+            crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)?
+                .into_iter()
+                .collect();
+        let shown = world_reveals::table
+            .filter(world_reveals::world_id.eq(world_id))
+            .filter(
+                world_reveals::to_actor_id
+                    .is_null()
+                    .or(world_reveals::to_actor_id.eq_any(held)),
+            )
+            .select((
+                world_reveals::target_actor_id,
+                world_reveals::target_lore_entry_id,
+                world_reveals::target_objective_id,
+            ))
+            .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
+        let mut reader = LinkReader::public();
+        for (actor, lore, objective) in shown {
+            reader.actors.extend(actor);
+            reader.lore.extend(lore);
+            reader.objectives.extend(objective);
+        }
+        reader.lore.extend(
+            world_lore_permissions::table
+                .inner_join(world_lore_entries::table)
+                .filter(world_lore_permissions::world_member_user_id.eq(viewer.user_id))
+                .filter(world_lore_entries::world_id.eq(world_id))
+                .select(world_lore_permissions::lore_entry_id)
+                .load::<Uuid>(conn)?,
+        );
+        Ok(reader)
+    }
+
+    pub fn runs_world(&self) -> bool {
+        self.runs_world
+    }
+
+    pub(crate) fn sees_lore(&self, id: Uuid, hidden: bool) -> bool {
+        self.runs_world || !hidden || self.lore.contains(&id)
+    }
+
+    pub(crate) fn sees_actor(&self, id: Uuid, is_npc: bool, visible_to_players: bool) -> bool {
+        self.runs_world || !is_npc || visible_to_players || self.actors.contains(&id)
+    }
+
+    pub(crate) fn sees_ability(&self, gm_only: bool) -> bool {
+        self.runs_world || !gm_only
+    }
+
+    pub(crate) fn sees_scene(&self, hidden: bool) -> bool {
+        self.runs_world || !hidden
+    }
+
+    pub(crate) fn sees_objective(&self, id: Uuid) -> bool {
+        self.runs_world || self.objectives.contains(&id)
+    }
+
+    /// Whether this reader may see `target`; `None` when it no longer exists.
+    pub fn sees(&self, conn: &mut PgConnection, target: LinkTarget) -> QueryResult<Option<bool>> {
+        Ok(match target {
+            LinkTarget::LoreEntry(id) => world_lore_entries::table
+                .find(id)
+                .select(world_lore_entries::hidden)
+                .first::<bool>(conn)
+                .optional()?
+                .map(|hidden| self.sees_lore(id, hidden)),
+            LinkTarget::Actor(id) => world_actors::table
+                .find(id)
+                .select((world_actors::is_npc, world_actors::visible_to_players))
+                .first::<(bool, bool)>(conn)
+                .optional()?
+                .map(|(npc, visible)| self.sees_actor(id, npc, visible)),
+            LinkTarget::Item(id) => {
+                diesel::select(diesel::dsl::exists(world_items::table.find(id)))
+                    .get_result::<bool>(conn)
+                    .map(|exists| exists.then_some(true))?
+            }
+            LinkTarget::Ability(id) => world_abilities::table
+                .find(id)
+                .select(world_abilities::gm_only)
+                .first::<bool>(conn)
+                .optional()?
+                .map(|gm_only| self.sees_ability(gm_only)),
+            LinkTarget::Scene(id) => scenes::table
+                .find(id)
+                .select(scenes::hidden)
+                .first::<bool>(conn)
+                .optional()?
+                .map(|hidden| self.sees_scene(hidden)),
+            LinkTarget::Objective(id) => {
+                diesel::select(diesel::dsl::exists(world_objectives::table.find(id)))
+                    .get_result::<bool>(conn)?
+                    .then(|| self.sees_objective(id))
+            }
+        })
+    }
+}

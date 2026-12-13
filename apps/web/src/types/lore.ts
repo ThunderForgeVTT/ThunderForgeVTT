@@ -75,7 +75,8 @@ export type LoreLinkTargetKind =
   | "ACTOR"
   | "ITEM"
   | "ABILITY"
-  | "SCENE";
+  | "SCENE"
+  | "OBJECTIVE";
 
 export type LoreLinkTargetRecord = {
   id: string;

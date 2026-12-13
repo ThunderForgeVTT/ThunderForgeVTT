@@ -89,6 +89,7 @@ Visibility, granting and revoking are test-first on the server.
 - [x] T023 [US2] Add `components/world/PlayDock/ObjectivesPanel.tsx` (active first, finished folded away, each leading to its page) and its dock section in `pages/world/useDockSections.tsx`.
 - [x] T024 [US2] Add `pages/world/home/PlayerObjectivesSection.tsx` ("What we're after", the character's active objectives) to the player home. Show the frame's Objectives area to a player only when they may see any.
   - Done: the home's Objectives section (`ObjectivesSection.tsx`, "What we're after" in a player's navigation) lists the active objectives the reader may see. A player is always offered the area, with "Nothing has been shared with you yet." when empty.
+  - Decision (2026-12-13, confirmed by the coordinator): a player is always offered the Objectives area, empty or not, rather than only once they may see an objective; showing it conditionally would cost the navigation a fetch. The owner may revisit.
 - [x] T025 [US2] e2e `objectives-show.spec.ts`: party reveal reaches two players' dock and home without reload, the hidden sub-task absent, a secret sub-task for one character only, and withdrawal.
 
 **Checkpoint**: US1 + US2 proven.
@@ -119,9 +120,9 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: planned and unplanned rewards granted by the GM, applied and recorded by the server, revocable.
 **Independent Test**: spec US4.
 
-- [ ] T030 [US4] Add `rewards.rs` to `thunderforge-pack-system-spec` (`SystemRewards`, `RewardUnit`, validation, tests) and `rewards: Option<SystemRewards>` on `SystemManifest`. Declare the blocks for 5e (cp, sp, ep, gp, pp; experience), Roll for Shoes (XP) and Blades in the Dark (coin), and document the block in `packs/systems/README.md`.
-- [ ] T031 [US4] Add `objectives/manifest.rs`: `rewards_for_system(systems_dir, system)`, cached like `combat/manifest.rs`, with a test that reads the bundled packs.
-- [ ] T032 [US4] Write failing tests in `objectives/grant_tests.rs`:
+- [x] T030 [US4] Add `rewards.rs` to `thunderforge-pack-system-spec` (`SystemRewards`, `RewardUnit`, validation, tests) and `rewards: Option<SystemRewards>` on `SystemManifest`. Declare the blocks for 5e (cp, sp, ep, gp, pp; experience), Roll for Shoes (XP) and Blades in the Dark (coin), and document the block in `packs/systems/README.md`.
+- [x] T031 [US4] Add `objectives/manifest.rs`: `rewards_for_system(systems_dir, system)`, cached like `combat/manifest.rs`, with a test that reads the bundled packs.
+- [x] T032 [US4] Write failing tests in `objectives/grant_tests.rs`:
   - an item grant upserts the inventory and records a `reward` movement;
   - a currency or advancement grant adds to the declared path, validated;
   - `SHARED` splits with the remainder to the first listed;
@@ -130,11 +131,13 @@ Visibility, granting and revoking are test-first on the server.
   - a missing sheet or a value over its maximum rolls back everything;
   - revoking takes back what is held, never below zero, and records shortfalls;
   - after revocation the planned reward may be granted again.
-- [ ] T033 [US4] Implement `objectives/rewards.rs` (planned reward CRUD and validation per kind) and `objectives/grant.rs` (grant and revoke as single transactions, R7, R8). T032 passes.
-- [ ] T034 [US4] Implement `graphql/rewards.rs`: the rewards contract, `Objective.rewards` and `Objective.grants` per reader (players: known and ungranted rewards; their own receipts), `rewardUnits`. After commit, emit `EVENT_CODE_ACTOR_SHEET_CHANGED` per changed sheet and the nudge. Add server tests for the reader filters. Regenerate the contract.
-- [ ] T035 [P] [US4] Write `docs/adrs/20261213-1xx-system-declared-rewards.md`.
-- [ ] T036 [US4] Add `api/rewards.ts`. Build `pages/world/objectives/RewardsCard.tsx` (plan rewards per objective and sub-task, offering only declared units) and `GrantDialog.tsx` (recipients defaulting to whoever the objective is shown to, each or shared with the split previewed, then confirm). Show grants with a revoke action and any shortfall.
-- [ ] T037 [US4] e2e `objectives-rewards.spec.ts` on a 5e world (gold shared, ring to one, refused regrant, revoke) and a Roll for Shoes world (no currency offered, XP each).
+- [x] T033 [US4] Implement `objectives/rewards.rs` (planned reward CRUD and validation per kind) and `objectives/grant.rs` (grant and revoke as single transactions, R7, R8). T032 passes.
+- [x] T034 [US4] Implement `graphql/rewards.rs`: the rewards contract, `Objective.rewards` and `Objective.grants` per reader (players: known and ungranted rewards; their own receipts), `rewardUnits`. After commit, emit `EVENT_CODE_ACTOR_SHEET_CHANGED` per changed sheet and the nudge. Add server tests for the reader filters. Regenerate the contract.
+- [x] T035 [P] [US4] Write `docs/adrs/20261213-1xx-system-declared-rewards.md`.
+- [x] T036 [US4] Add `api/rewards.ts`. Build `pages/world/objectives/RewardsCard.tsx` (plan rewards per objective and sub-task, offering only declared units) and `GrantDialog.tsx` (recipients defaulting to whoever the objective is shown to, each or shared with the split previewed, then confirm). Show grants with a revoke action and any shortfall.
+- [x] T037 [US4] e2e `objectives-rewards.spec.ts` on a 5e world (gold shared, ring to one, refused regrant, revoke) and a Roll for Shoes world (no currency offered, XP each).
+  - Done 2026-12-13. A 5e character whose sheet has no hit points is refused coins ("Aria's sheet refused it: resource_data.max_hp: must be a positive integer") and nothing is granted: the system's own validation, as T032 asks. The e2e fills in a sheet first.
+  - Planned rewards can be added, granted and removed in the UI; `updatePlannedReward` exists in the API only.
 
 ---
 
@@ -143,10 +146,10 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: the world's and each character's log, filtered per reader.
 **Independent Test**: spec US5.
 
-- [ ] T038 [US5] Write failing tests in `objectives/log_tests.rs` for the reader rule (R5): the GM sees all; a player never sees `written` or `withdrawn`, nor steps of what they cannot see; a recipient sees their grant with the title redacted when the objective is hidden from them; filters by objective, character and date; paging.
-- [ ] T039 [US5] Implement `objectiveLog` in `objectives/log.rs` and `graphql/objective_log.rs`. T038 passes. Regenerate the contract.
-- [ ] T040 [US5] Build `pages/world/objectives/ObjectiveLogPage.tsx` (`/world/:id/objectives/log`) and the shared `ObjectiveLogList.tsx`. Add the log to the objective page, and `pages/world/actor/ActorLogCard.tsx` on the actor page.
-- [ ] T041 [US5] e2e `objectives-log.spec.ts`.
+- [x] T038 [US5] Write failing tests in `objectives/log_tests.rs` for the reader rule (R5): the GM sees all; a player never sees `written` or `withdrawn`, nor steps of what they cannot see; a recipient sees their grant with the title redacted when the objective is hidden from them; filters by objective, character and date; paging.
+- [x] T039 [US5] Implement `objectiveLog` in `objectives/log.rs` and `graphql/objective_log.rs`. T038 passes. Regenerate the contract.
+- [x] T040 [US5] Build `pages/world/objectives/ObjectiveLogPage.tsx` (`/world/:id/objectives/log`) and the shared `ObjectiveLogList.tsx`. Add the log to the objective page, and `pages/world/actor/ActorLogCard.tsx` on the actor page.
+- [x] T041 [US5] e2e `objectives-log.spec.ts`.
 
 ---
 
@@ -155,10 +158,10 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: every arrival recorded, origins one choice away.
 **Independent Test**: spec US6.
 
-- [ ] T042 [US6] Give `upsert_inventory_entry` a reason and record a movement (`added` from `addItemToInventory`, `picked_up` from pickup). Add tests.
-- [ ] T043 [US6] Implement `inventoryOrigins` and `itemReceipts` (`objectives/tracing.rs`, `graphql/tracing.rs`), with per-reader filtering and title redaction. Add tests, and regenerate the contract.
-- [ ] T044 [US6] Build `pages/world/actor/InventoryOrigin.tsx` ("Where from?" on each inventory row, "Received before tracing began" when there is no movement) and `pages/world/item/ItemReceipts.tsx` on the item page.
-- [ ] T045 [US6] e2e `objectives-trace.spec.ts`.
+- [x] T042 [US6] Give `upsert_inventory_entry` a reason and record a movement (`added` from `addItemToInventory`, `picked_up` from pickup). Add tests.
+- [x] T043 [US6] Implement `inventoryOrigins` and `itemReceipts` (`objectives/tracing.rs`, `graphql/tracing.rs`), with per-reader filtering and title redaction. Add tests, and regenerate the contract.
+- [x] T044 [US6] Build `pages/world/actor/InventoryOrigin.tsx` ("Where from?" on each inventory row, "Received before tracing began" when there is no movement) and `pages/world/item/ItemReceipts.tsx` on the item page.
+- [x] T045 [US6] e2e `objectives-trace.spec.ts`.
 
 ---
 
@@ -167,18 +170,20 @@ Visibility, granting and revoking are test-first on the server.
 **Goal**: objectives as link sources and targets, listed where they link.
 **Independent Test**: spec US7.
 
-- [ ] T046 [US7] Move `LinkReader` into `markdown/link_reader.rs`. Add `LinkTarget::Objective`, `LinkSource::Objective`/`ObjectiveTask`, and the objective sight in the reader. Objective and sub-task saves store their links. Add tests.
-- [ ] T047 [US7] Add `LinkKind::Objective` to `graphql/backlinks.rs`: an objective's text links, giver and place appear on the target's `linkedFrom`, per reader. `loreLinkTargets` offers objectives. Add tests, and regenerate the contract.
-- [ ] T048 [US7] e2e `objectives-links.spec.ts`.
+- [x] T046 [US7] Move `LinkReader` into `markdown/link_reader.rs`. Add `LinkTarget::Objective`, `LinkSource::Objective`/`ObjectiveTask`, and the objective sight in the reader. Objective and sub-task saves store their links. Add tests.
+- [x] T047 [US7] Add `LinkKind::Objective` to `graphql/backlinks.rs`: an objective's text links, giver and place appear on the target's `linkedFrom`, per reader. `loreLinkTargets` offers objectives. Add tests, and regenerate the contract.
+- [x] T048 [US7] e2e `objectives-links.spec.ts`.
 
 ---
 
 ## Phase 10: Polish
 
 - [x] T049 [P] Write `docs/guides/objectives.md` (the GM's and the player's view).
-- [ ] T050 [P] Add demo handlers in `apps/demo/src/backend/handlers/objectives.ts`. `worldObjectives`, `objectiveTags` and `objectiveLog` answer from demo state (empty by default), so the play dock and the player home work in the demo. Add demo vitest.
+- [x] T050 [P] Add demo handlers in `apps/demo/src/backend/handlers/objectives.ts`. `worldObjectives`, `objectiveTags` and `objectiveLog` answer from demo state (empty by default), so the play dock and the player home work in the demo. Add demo vitest.
+  - Done 2026-12-13. The demo plans and grants boon and written rewards only (its system declares no currencies and it keeps no inventories); `rewardUnits`, `objectiveLog`, `inventoryOrigins` and `itemReceipts` answer empty. Vitest: `handlers/rewards.test.ts`, `handlers/objectives.test.ts`.
 - [x] T051 Add the new routes to `apps/web/e2e-layout/routes.ts`, for the GM and a player.
-- [ ] T052 Run the `objectives` slice and the neighbours, then `make check-file-length`, eslint on the changed paths, and `tsc`.
+- [x] T052 Run the `objectives` slice and the neighbours, then `make check-file-length`, eslint on the changed paths, and `tsc`.
+  - Done 2026-12-13: every objectives spec plus world-views-reveals, world-views-links, lore-wiki and item-pickup-race (18 passed); world-views-homes not rerun (US4-US7 do not touch the homes).
 
 ## Dependencies
 

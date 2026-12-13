@@ -27,8 +27,6 @@
 //! Master too. A link that leads nowhere is marked as such only for readers
 //! who may edit the text.
 
-use std::collections::HashSet;
-
 use diesel::prelude::*;
 use once_cell::sync::Lazy;
 use regex::Regex;
@@ -37,7 +35,7 @@ use uuid::Uuid;
 use crate::auth::viewer::Viewer;
 use crate::schema::{
     scenes, world_abilities, world_actors, world_items, world_lore_entries, world_lore_links,
-    world_lore_permissions, world_reveals,
+    world_objectives,
 };
 
 /// Matches `[[Title]]` or `[[Title|Display Text]]`. Title/Display may not
@@ -53,6 +51,8 @@ pub enum LinkTarget {
     Item(Uuid),
     Ability(Uuid),
     Scene(Uuid),
+    /// Spec 106 US7: an objective, seen only once shown.
+    Objective(Uuid),
 }
 
 impl LinkTarget {
@@ -63,6 +63,7 @@ impl LinkTarget {
             LinkTarget::Item(_) => "item",
             LinkTarget::Ability(_) => "ability",
             LinkTarget::Scene(_) => "scene",
+            LinkTarget::Objective(_) => "objective",
         }
     }
 
@@ -74,6 +75,7 @@ impl LinkTarget {
             LinkTarget::Item(id) => format!("/world/{world_id}/item/{id}/view"),
             LinkTarget::Ability(id) => format!("/world/{world_id}/ability/{id}/view"),
             LinkTarget::Scene(id) => format!("/world/{world_id}/scenes/{id}"),
+            LinkTarget::Objective(id) => format!("/world/{world_id}/objectives/{id}"),
         }
     }
 
@@ -84,130 +86,12 @@ impl LinkTarget {
             .or(row.target_item_id.map(LinkTarget::Item))
             .or(row.target_ability_id.map(LinkTarget::Ability))
             .or(row.target_scene_id.map(LinkTarget::Scene))
+            .or(row.target_objective_id.map(LinkTarget::Objective))
     }
 }
 
-/// Whose eyes a link is resolved or read with: what of a world's hidden
-/// things they may see. Built once per read, not per link.
-#[derive(Debug, Clone, Default)]
-pub struct LinkReader {
-    runs_world: bool,
-    /// Hidden lore entries shown to them or granted to them outright.
-    lore: HashSet<Uuid>,
-    /// Hidden NPCs shown to them.
-    actors: HashSet<Uuid>,
-}
-
-impl LinkReader {
-    /// Someone who runs the world sees everything in it.
-    pub fn game_master() -> Self {
-        LinkReader {
-            runs_world: true,
-            ..Default::default()
-        }
-    }
-
-    /// What every member sees: nothing hidden.
-    pub fn public() -> Self {
-        LinkReader::default()
-    }
-
-    /// `viewer`'s view of `world_id`.
-    pub fn for_viewer(
-        conn: &mut PgConnection,
-        viewer: Viewer,
-        world_id: Uuid,
-    ) -> QueryResult<Self> {
-        if viewer.runs_world(conn, world_id) {
-            return Ok(LinkReader::game_master());
-        }
-        let held: Vec<Uuid> =
-            crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)?
-                .into_iter()
-                .collect();
-        let shown = world_reveals::table
-            .filter(world_reveals::world_id.eq(world_id))
-            .filter(
-                world_reveals::to_actor_id
-                    .is_null()
-                    .or(world_reveals::to_actor_id.eq_any(held)),
-            )
-            .select((
-                world_reveals::target_actor_id,
-                world_reveals::target_lore_entry_id,
-            ))
-            .load::<(Option<Uuid>, Option<Uuid>)>(conn)?;
-        let mut reader = LinkReader::public();
-        for (actor, lore) in shown {
-            reader.actors.extend(actor);
-            reader.lore.extend(lore);
-        }
-        reader.lore.extend(
-            world_lore_permissions::table
-                .inner_join(world_lore_entries::table)
-                .filter(world_lore_permissions::world_member_user_id.eq(viewer.user_id))
-                .filter(world_lore_entries::world_id.eq(world_id))
-                .select(world_lore_permissions::lore_entry_id)
-                .load::<Uuid>(conn)?,
-        );
-        Ok(reader)
-    }
-
-    pub fn runs_world(&self) -> bool {
-        self.runs_world
-    }
-
-    fn sees_lore(&self, id: Uuid, hidden: bool) -> bool {
-        self.runs_world || !hidden || self.lore.contains(&id)
-    }
-
-    fn sees_actor(&self, id: Uuid, is_npc: bool, visible_to_players: bool) -> bool {
-        self.runs_world || !is_npc || visible_to_players || self.actors.contains(&id)
-    }
-
-    fn sees_ability(&self, gm_only: bool) -> bool {
-        self.runs_world || !gm_only
-    }
-
-    fn sees_scene(&self, hidden: bool) -> bool {
-        self.runs_world || !hidden
-    }
-
-    /// Whether this reader may see `target`; `None` when it no longer exists.
-    pub fn sees(&self, conn: &mut PgConnection, target: LinkTarget) -> QueryResult<Option<bool>> {
-        Ok(match target {
-            LinkTarget::LoreEntry(id) => world_lore_entries::table
-                .find(id)
-                .select(world_lore_entries::hidden)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|hidden| self.sees_lore(id, hidden)),
-            LinkTarget::Actor(id) => world_actors::table
-                .find(id)
-                .select((world_actors::is_npc, world_actors::visible_to_players))
-                .first::<(bool, bool)>(conn)
-                .optional()?
-                .map(|(npc, visible)| self.sees_actor(id, npc, visible)),
-            LinkTarget::Item(id) => {
-                diesel::select(diesel::dsl::exists(world_items::table.find(id)))
-                    .get_result::<bool>(conn)
-                    .map(|exists| exists.then_some(true))?
-            }
-            LinkTarget::Ability(id) => world_abilities::table
-                .find(id)
-                .select(world_abilities::gm_only)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|gm_only| self.sees_ability(gm_only)),
-            LinkTarget::Scene(id) => scenes::table
-                .find(id)
-                .select(scenes::hidden)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|hidden| self.sees_scene(hidden)),
-        })
-    }
-}
+/// Whose eyes a link is resolved or read with; see `link_reader.rs`.
+pub use crate::markdown::link_reader::LinkReader;
 
 /// The first thing called `title` in `world_id` that `reader` may see, in
 /// a fixed order of kinds: lore entry, actor, item, ability, scene. Within a
@@ -274,10 +158,24 @@ pub fn resolve_title(
         .order(scenes::created_at.asc())
         .select((scenes::scene_id, scenes::hidden))
         .load::<(Uuid, bool)>(conn)?;
-    Ok(scenes_named
+    if let Some((id, _)) = scenes_named
         .into_iter()
         .find(|(_, hidden)| reader.sees_scene(*hidden))
-        .map(|(id, _)| LinkTarget::Scene(id)))
+    {
+        return Ok(Some(LinkTarget::Scene(id)));
+    }
+    // Spec 106 US7: objectives last, so a link that named something else
+    // before objectives existed still leads there.
+    let objectives = world_objectives::table
+        .filter(world_objectives::world_id.eq(world_id))
+        .filter(world_objectives::title.ilike(title))
+        .order(world_objectives::created_at.asc())
+        .select(world_objectives::id)
+        .load::<Uuid>(conn)?;
+    Ok(objectives
+        .into_iter()
+        .find(|id| reader.sees_objective(*id))
+        .map(LinkTarget::Objective))
 }
 
 /// One resolved (or unresolved) `[[...]]` occurrence, ready both for
@@ -297,6 +195,7 @@ pub struct PreparedLink {
     pub target_item_id: Option<Uuid>,
     pub target_ability_id: Option<Uuid>,
     pub target_scene_id: Option<Uuid>,
+    pub target_objective_id: Option<Uuid>,
     /// `None` for an unresolved link.
     pub href: Option<String>,
 }
@@ -335,6 +234,10 @@ impl PreparedLink {
                 LinkTarget::Scene(id) => Some(*id),
                 _ => None,
             }),
+            target_objective_id: id_if(|t| match t {
+                LinkTarget::Objective(id) => Some(*id),
+                _ => None,
+            }),
             href: target.map(|t| t.href(world_id)),
         }
     }
@@ -346,6 +249,7 @@ impl PreparedLink {
             .or(self.target_item_id.map(LinkTarget::Item))
             .or(self.target_ability_id.map(LinkTarget::Ability))
             .or(self.target_scene_id.map(LinkTarget::Scene))
+            .or(self.target_objective_id.map(LinkTarget::Objective))
     }
 }
 
@@ -421,6 +325,7 @@ pub struct StoredLink {
     pub target_item_id: Option<Uuid>,
     pub target_ability_id: Option<Uuid>,
     pub target_scene_id: Option<Uuid>,
+    pub target_objective_id: Option<Uuid>,
 }
 
 /// The text a link was written in.
@@ -430,6 +335,9 @@ pub enum LinkSource {
     Actor(Uuid),
     Item(Uuid),
     Scene(Uuid),
+    /// Spec 106 US7: an objective's text, and a sub-task's.
+    Objective(Uuid),
+    ObjectiveTask(Uuid),
 }
 
 /// The links the last save of `source` stored.
@@ -442,6 +350,7 @@ pub fn stored_links(conn: &mut PgConnection, source: LinkSource) -> QueryResult<
             world_lore_links::target_item_id,
             world_lore_links::target_ability_id,
             world_lore_links::target_scene_id,
+            world_lore_links::target_objective_id,
         ))
         .into_boxed();
     let query = match source {
@@ -449,6 +358,10 @@ pub fn stored_links(conn: &mut PgConnection, source: LinkSource) -> QueryResult<
         LinkSource::Actor(id) => query.filter(world_lore_links::source_actor_id.eq(id)),
         LinkSource::Item(id) => query.filter(world_lore_links::source_item_id.eq(id)),
         LinkSource::Scene(id) => query.filter(world_lore_links::source_scene_id.eq(id)),
+        LinkSource::Objective(id) => query.filter(world_lore_links::source_objective_id.eq(id)),
+        LinkSource::ObjectiveTask(id) => {
+            query.filter(world_lore_links::source_objective_task_id.eq(id))
+        }
     };
     query.load(conn)
 }
@@ -466,6 +379,10 @@ pub fn replace_links(
         LinkSource::Actor(id) => existing.filter(world_lore_links::source_actor_id.eq(id)),
         LinkSource::Item(id) => existing.filter(world_lore_links::source_item_id.eq(id)),
         LinkSource::Scene(id) => existing.filter(world_lore_links::source_scene_id.eq(id)),
+        LinkSource::Objective(id) => existing.filter(world_lore_links::source_objective_id.eq(id)),
+        LinkSource::ObjectiveTask(id) => {
+            existing.filter(world_lore_links::source_objective_task_id.eq(id))
+        }
     };
     let ids: Vec<Uuid> = existing.select(world_lore_links::id).load(conn)?;
     diesel::delete(world_lore_links::table.filter(world_lore_links::id.eq_any(ids)))
@@ -490,6 +407,14 @@ pub fn replace_links(
                 LinkSource::Scene(id) => Some(id),
                 _ => None,
             },
+            source_objective_id: match source {
+                LinkSource::Objective(id) => Some(id),
+                _ => None,
+            },
+            source_objective_task_id: match source {
+                LinkSource::ObjectiveTask(id) => Some(id),
+                _ => None,
+            },
             raw_title: link.raw_title.clone(),
             target_kind: link.target_kind.to_string(),
             target_lore_entry_id: link.target_lore_entry_id,
@@ -497,6 +422,7 @@ pub fn replace_links(
             target_item_id: link.target_item_id,
             target_ability_id: link.target_ability_id,
             target_scene_id: link.target_scene_id,
+            target_objective_id: link.target_objective_id,
         })
         .collect();
     diesel::insert_into(world_lore_links::table)

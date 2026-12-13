@@ -14,7 +14,7 @@ use crate::graphql::app_state;
 use crate::markdown::links::{LinkReader, LinkTarget};
 use crate::schema::{
     scenes, tokens, world_actor_inventory, world_actors, world_items, world_lore_entries,
-    world_lore_links,
+    world_lore_links, world_objective_tasks, world_objectives,
 };
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +24,8 @@ pub enum LinkKind {
     Item,
     Ability,
     Scene,
+    /// Spec 106 US7.
+    Objective,
 }
 
 /// One thing that links here, or touches it.
@@ -43,6 +45,7 @@ fn backlink(world_id: Uuid, target: LinkTarget, title: String) -> GraphQLBacklin
         LinkTarget::Item(id) => (LinkKind::Item, id),
         LinkTarget::Ability(id) => (LinkKind::Ability, id),
         LinkTarget::Scene(id) => (LinkKind::Scene, id),
+        LinkTarget::Objective(id) => (LinkKind::Objective, id),
     };
     GraphQLBacklink {
         kind,
@@ -66,6 +69,8 @@ pub fn backlinks_sync(
             world_lore_links::source_actor_id,
             world_lore_links::source_item_id,
             world_lore_links::source_scene_id,
+            world_lore_links::source_objective_id,
+            world_lore_links::source_objective_task_id,
         ))
         .into_boxed();
     let query = match target {
@@ -74,16 +79,50 @@ pub fn backlinks_sync(
         LinkTarget::Item(id) => query.filter(world_lore_links::target_item_id.eq(id)),
         LinkTarget::Ability(id) => query.filter(world_lore_links::target_ability_id.eq(id)),
         LinkTarget::Scene(id) => query.filter(world_lore_links::target_scene_id.eq(id)),
+        LinkTarget::Objective(id) => query.filter(world_lore_links::target_objective_id.eq(id)),
     };
-    let rows = query.load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
+    type Row = (
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+        Option<Uuid>,
+    );
+    let mut rows = query.load::<Row>(conn)?;
+    // Spec 106 US7: an objective's giver and place link there too.
+    rows.extend(
+        objectives_naming(conn, target)?
+            .into_iter()
+            .map(|id| (None, None, None, None, Some(id), None)),
+    );
 
     let mut out: Vec<GraphQLBacklink> = Vec::new();
-    for (lore, actor, item, scene) in rows {
+    for (lore, actor, item, scene, objective, task) in rows {
+        // A sub-task's link is its objective's, and a hidden sub-task's
+        // only for whoever runs the world.
+        let task_objective = match task {
+            Some(task) => {
+                let (objective, hidden) = world_objective_tasks::table
+                    .find(task)
+                    .select((
+                        world_objective_tasks::objective_id,
+                        world_objective_tasks::hidden,
+                    ))
+                    .first::<(Uuid, bool)>(conn)?;
+                if hidden && !reader.runs_world() {
+                    continue;
+                }
+                Some(objective)
+            }
+            None => None,
+        };
         let Some(source) = lore
             .map(LinkTarget::LoreEntry)
             .or(actor.map(LinkTarget::Actor))
             .or(item.map(LinkTarget::Item))
             .or(scene.map(LinkTarget::Scene))
+            .or(objective.or(task_objective).map(LinkTarget::Objective))
         else {
             continue;
         };
@@ -110,6 +149,10 @@ pub fn backlinks_sync(
                 .find(id)
                 .select(scenes::name)
                 .first::<String>(conn)?,
+            LinkTarget::Objective(id) => world_objectives::table
+                .find(id)
+                .select(world_objectives::title)
+                .first::<String>(conn)?,
             LinkTarget::Ability(_) => continue,
         };
         out.push(backlink(world_id, source, title));
@@ -119,7 +162,8 @@ pub fn backlinks_sync(
         LinkKind::Actor => 1,
         LinkKind::Item => 2,
         LinkKind::Scene => 3,
-        LinkKind::Ability => 4,
+        LinkKind::Objective => 4,
+        LinkKind::Ability => 5,
     };
     out.sort_by(|a, b| {
         order(a.kind)
@@ -127,6 +171,19 @@ pub fn backlinks_sync(
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
     Ok(out)
+}
+
+/// Objectives whose giver or place is `target`.
+fn objectives_naming(conn: &mut PgConnection, target: LinkTarget) -> QueryResult<Vec<Uuid>> {
+    let q = world_objectives::table.select(world_objectives::id);
+    match target {
+        LinkTarget::Actor(id) => q.filter(world_objectives::giver_actor_id.eq(id)).load(conn),
+        LinkTarget::LoreEntry(id) => q
+            .filter(world_objectives::place_lore_entry_id.eq(id))
+            .load(conn),
+        LinkTarget::Scene(id) => q.filter(world_objectives::place_scene_id.eq(id)).load(conn),
+        _ => Ok(Vec::new()),
+    }
 }
 
 /// Characters `reader` may see whose inventory holds `item_id`.
@@ -249,6 +306,7 @@ impl BacklinksQuery {
             LinkKind::Item => LinkTarget::Item(id),
             LinkKind::Ability => LinkTarget::Ability(id),
             LinkKind::Scene => LinkTarget::Scene(id),
+            LinkKind::Objective => LinkTarget::Objective(id),
         };
         in_reader_view(ctx, world_id, move |conn, reader| {
             // `sees` also answers "not in this world" as not seen.
@@ -294,6 +352,12 @@ fn in_world(conn: &mut PgConnection, world_id: Uuid, target: LinkTarget) -> Quer
             scenes::table
                 .filter(scenes::scene_id.eq(id))
                 .filter(scenes::world_id.eq(world_id)),
+        ))
+        .get_result(conn),
+        LinkTarget::Objective(id) => select(exists(
+            world_objectives::table
+                .filter(world_objectives::id.eq(id))
+                .filter(world_objectives::world_id.eq(world_id)),
         ))
         .get_result(conn),
     }

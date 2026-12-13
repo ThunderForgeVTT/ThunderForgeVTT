@@ -8,6 +8,7 @@ const GROUPS: { kind: LinkKind; label: string }[] = [
   { kind: "ACTOR", label: "Characters" },
   { kind: "ITEM", label: "Items" },
   { kind: "SCENE", label: "Scenes" },
+  { kind: "OBJECTIVE", label: "Objectives" },
   { kind: "ABILITY", label: "Abilities" },
 ];
 

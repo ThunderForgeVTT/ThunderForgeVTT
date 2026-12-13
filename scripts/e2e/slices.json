@@ -788,6 +788,7 @@
         "apps/web/src/api/{objectiveLog,tracing}.ts",
         "apps/web/src/pages/world/actor/{ActorLogCard,InventoryOrigin}.tsx",
         "apps/web/src/pages/world/item/ItemReceipts.tsx",
+        "crates/thunderforge-server/src/markdown/link_reader.rs",
         "crates/thunderforge-pack-system-spec/src/{rewards,rewards_tests}.rs",
         "apps/web/src/pages/world/objectives/**",
         "apps/web/src/components/world/PlayDock/ObjectivesPanel.tsx",
