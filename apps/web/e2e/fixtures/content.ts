@@ -89,11 +89,12 @@ export async function createItemViaCompendium(
   await page.locator('[data-testid="item-editor-name-input"]').fill(name);
   if (description !== undefined) {
     await page
-      .locator('[data-testid="item-editor-description-input"]')
+      .locator('[data-testid="item-editor-description-input"] .cm-content')
       .fill(description);
   }
   await page.locator('[data-testid="item-editor-save"]').click();
 
-  // Back on the items tab is how the save reports success.
-  await page.waitForURL(/\/compendium\?tab=items$/, { timeout: 15_000 });
+  // Back on the items' page is how the save reports success (spec 105
+  // US6: the items tab's address opens the items' page).
+  await page.waitForURL(/\/items$/, { timeout: 15_000 });
 }

@@ -20,6 +20,7 @@ import { useAbilityVocabulary } from "@/pages/world/compendium/CompendiumSection
 import { WorldFrameContext, type WorldFrameValue } from "./WorldFrameContext";
 import { WorldBackdrop } from "./WorldBackdrop";
 import { WorldFrameHeader } from "./WorldFrameHeader";
+import { pageLoaders } from "@/routes/pageLoaders";
 import {
   WORLD_NAV_GROUPS,
   areaForPath,
@@ -138,6 +139,30 @@ function WorldFrameBody() {
     // Once per arrival, not when the stream or the areas change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.key]);
+
+  // Spec 105 US6: the areas with pages of their own, fetched while the
+  // reader looks at the frame, so moving to one shows no loader (spec 101
+  // SC-001). Idle time only; a failed preload just loads on the visit.
+  useEffect(() => {
+    const preload = () => {
+      for (const load of [
+        pageLoaders.loreDestination,
+        pageLoaders.npcsDestination,
+        pageLoaders.itemsDestination,
+        pageLoaders.abilitiesDestination,
+        pageLoaders.booksDestination,
+        pageLoaders.objectives,
+      ]) {
+        load().catch(() => undefined);
+      }
+    };
+    if ("requestIdleCallback" in window) {
+      const handle = window.requestIdleCallback(preload, { timeout: 3000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(preload, 1500);
+    return () => clearTimeout(timer);
+  }, []);
 
   const activeId = onHome
     ? streamActive

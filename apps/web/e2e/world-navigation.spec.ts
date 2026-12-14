@@ -95,7 +95,7 @@ test.describe("Spec 101: smooth world navigation", () => {
     const stops: [string, RegExp, string][] = [
       ["Players", /\/players$/, "players-search-input"],
       ["Scenes", /\/scenes$/, "new-scene-name-input"],
-      ["NPCs", /\/compendium\?tab=npcs$/, "world-compendium-page"],
+      ["NPCs", /\/npcs$/, "npcs-destination"],
       [
         "System settings & license",
         /\/settings\/system$/,
@@ -132,7 +132,7 @@ test.describe("Spec 101: smooth world navigation", () => {
     await watchPaints(player);
 
     await goBySidebar(player, "Scenes", /\/scenes$/);
-    await goBySidebar(player, "People you've met", /\/compendium\?tab=npcs$/);
+    await goBySidebar(player, "People you've met", /\/npcs$/);
     await goBySidebar(player, "Party", /\/players$/);
     await expect(player.getByTestId("players-search-input")).toBeVisible();
     const now = await seen(player);

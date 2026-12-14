@@ -142,6 +142,12 @@ A DM viewing a lore entry opens its revision history and sees a chronological li
 **FR-012a**: A lore entry's shareable/viewable URL MUST be keyed by an opaque,
 non-guessable identifier that is not derived from the entry's title.
 
+**Implemented by spec 105 (T029, T035), 2026-12.** Lore pages are addressed
+as `/world/:id/lore/<entry id>/view` (and `/edit`, `/history`); every link the
+app writes uses the id. An old title-slug address still resolves, for a
+reader who may see the entry, and is replaced by the id address
+(spec 105 FR-011).
+
 **Why this supersedes FR-012.** The original requirement chose a title slug for
 legibility, and legibility in a URL is a real benefit. It also makes a world's
 lore *enumerable by anyone who can guess titles* — and titles in a shared

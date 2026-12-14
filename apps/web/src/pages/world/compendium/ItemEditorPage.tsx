@@ -18,9 +18,9 @@ import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
-import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import { parsePriceAmount } from "@/pages/world/compendium/itemPrice";
 import type { WorldRecord } from "@/types/world";
+import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
 
 /**
  * Spec 031 (T068/T071, FR-035/FR-037): authoring an item.
@@ -178,7 +178,7 @@ export default function ItemEditorPage({ mode }: ItemEditorPageProps) {
           description: description.trim() || undefined,
         });
         await savePrice(created.id);
-        navigate(`/world/${worldId}/compendium?tab=items`);
+        navigate(`/world/${worldId}/items`);
         return;
       }
       const updated = await updateItem({
@@ -238,7 +238,7 @@ export default function ItemEditorPage({ mode }: ItemEditorPageProps) {
           size="sm"
           icon="arrow-left"
           className="justify-self-start"
-          onClick={() => navigate(`/world/${worldId}/compendium?tab=items`)}
+          onClick={() => navigate(`/world/${worldId}/items`)}
           data-testid="item-editor-back"
         >
           Back to Compendium
@@ -271,16 +271,16 @@ export default function ItemEditorPage({ mode }: ItemEditorPageProps) {
             </p>
           ) : null}
 
-          <Field label="Description" htmlFor="item-editor-description">
-            <Textarea
-              id="item-editor-description"
+          <div className="grid gap-1.5">
+            <span className="text-sm font-medium">Description</span>
+            <DescriptionEditor
+              worldId={worldId}
               value={description}
-              onChange={(event) => setDescription(event.target.value)}
+              onChange={setDescription}
               disabled={!canEdit || isSaving}
-              rows={5}
-              data-testid="item-editor-description-input"
+              testId="item-editor-description-input"
             />
-          </Field>
+          </div>
 
           <div className="grid gap-3 rounded-lg border border-border p-4">
             <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">

@@ -28,7 +28,6 @@ import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
-import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { useAuth } from "@/hooks/useAuth";
 import { useWorldRole } from "@/hooks/useWorldRole";
@@ -55,6 +54,7 @@ import { resolvePanel } from "@/panels/systemPanels";
 import { resolveActorSheet } from "@/pages/world/actor/systemActorSheets";
 import type { WorldActorRecord } from "@/types/actor";
 import type { WorldRecord } from "@/types/world";
+import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
 
 export interface ActorDetailPageProps {
   mode: "view" | "edit";
@@ -590,15 +590,15 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
                       onChange={(e) => setLabel(e.target.value)}
                     />
                   </Field>
-                  <Field label="Description" htmlFor="actor-description">
-                    <Textarea
-                      id="actor-description"
+                  <div className="grid gap-1.5">
+                    <span className="text-sm font-medium">Description</span>
+                    <DescriptionEditor
+                      worldId={worldId}
                       value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="A short description of this actor…"
-                      rows={4}
+                      onChange={setDescription}
+                      testId="actor-description-editor"
                     />
-                  </Field>
+                  </div>
                   <label className="flex items-center gap-2 text-sm">
                     <input
                       type="checkbox"

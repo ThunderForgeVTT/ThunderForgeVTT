@@ -192,7 +192,7 @@ export default function CreateWorldPage() {
         }
       }
       if (!everyBookOn) {
-        void navigate(`/world/${world.id}/compendium?tab=books`);
+        void navigate(`/world/${world.id}/books`);
         return;
       }
       // FR-025: the world is real and only its map is missing. Say so here,

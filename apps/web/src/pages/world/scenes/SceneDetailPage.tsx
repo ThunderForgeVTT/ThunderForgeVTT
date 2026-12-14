@@ -21,6 +21,7 @@ import {
 } from "@/pages/world/scenes/bringParty";
 import { preloadScene } from "@/services/scenePreload";
 import { FullMapCredit } from "@/components/world/MapCredit";
+import { SceneLinks } from "@/pages/world/scenes/SceneLinks";
 import type { SceneRecord } from "@/types/scene";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
@@ -408,6 +409,8 @@ export function SceneDetailPage({
           )}
         </Card>
       )}
+
+      <SceneLinks worldId={scene.worldId} sceneId={sceneId} />
     </div>
   );
 }

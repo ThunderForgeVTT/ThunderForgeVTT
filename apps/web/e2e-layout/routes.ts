@@ -56,7 +56,11 @@ const player = (path: string, quick = false, url?: string): CoveredRoute => ({
   quick,
   ...(url ? { url } : {}),
 });
-const signedOut = (path: string, quick = false, url?: string): CoveredRoute => ({
+const signedOut = (
+  path: string,
+  quick = false,
+  url?: string,
+): CoveredRoute => ({
   ...player(path, quick, url),
   roles: ["signed-out"],
 });
@@ -135,10 +139,19 @@ export const ROUTES: RouteEntry[] = [
     roles: ["player"],
     contents: undefined,
   },
-  { ...world("/world/:id/collections", `${W}/collections`), contents: undefined },
+  {
+    ...world("/world/:id/collections", `${W}/collections`),
+    contents: undefined,
+  },
   world("/world/:id/compendium/npc/new", `${W}/compendium/npc/new`),
-  world("/world/:id/compendium/npc/:actorId/edit", `${W}/compendium/npc/${NPC}/edit`),
-  worldOnMock("/world/:id/compendium/item/new", `/world/${ANY}/compendium/item/new`),
+  world(
+    "/world/:id/compendium/npc/:actorId/edit",
+    `${W}/compendium/npc/${NPC}/edit`,
+  ),
+  worldOnMock(
+    "/world/:id/compendium/item/new",
+    `/world/${ANY}/compendium/item/new`,
+  ),
   worldOnMock(
     "/world/:id/compendium/item/:itemId/edit",
     `/world/${ANY}/compendium/item/${ANY}/edit`,
@@ -152,6 +165,11 @@ export const ROUTES: RouteEntry[] = [
   world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
   world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
   world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),
+  // Spec 105 US6: the compendium's kinds, each with its own page.
+  ...["npcs", "items", "abilities", "books"].map((kind) => ({
+    ...world(`/world/:id/${kind}`, `${W}/${kind}`, true),
+    roles: ["gm", "player"] as CoveredRoute["roles"],
+  })),
   // Spec 106: the objectives' page, and one objective on the mock.
   world("/world/:id/objectives", `${W}/objectives`, true),
   world("/world/:id/objectives/log", `${W}/objectives/log`, true),
@@ -159,8 +177,14 @@ export const ROUTES: RouteEntry[] = [
     "/world/:id/objectives/:objectiveId",
     `/world/${ANY}/objectives/${ANY}`,
   ),
-  worldOnMock("/world/:id/ability/:abilityId/view", `/world/${ANY}/ability/${ANY}/view`),
-  worldOnMock("/world/:id/ability/:abilityId/edit", `/world/${ANY}/ability/${ANY}/edit`),
+  worldOnMock(
+    "/world/:id/ability/:abilityId/view",
+    `/world/${ANY}/ability/${ANY}/view`,
+  ),
+  worldOnMock(
+    "/world/:id/ability/:abilityId/edit",
+    `/world/${ANY}/ability/${ANY}/edit`,
+  ),
   worldOnMock("/world/:id/item/:itemId/view", `/world/${ANY}/item/${ANY}/view`),
   worldOnMock("/world/:id/item/:itemId/edit", `/world/${ANY}/item/${ANY}/edit`),
   player("/shared/actor/:code", false, "/shared/actor/layout-fit-code"),

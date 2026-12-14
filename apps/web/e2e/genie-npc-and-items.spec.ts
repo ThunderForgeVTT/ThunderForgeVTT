@@ -355,6 +355,7 @@ test.describe("Spec 018 Scenario 5: a Wish-Granted Item with a mechanical effect
       .fill("Lamp of Minor Binding");
     await page
       .getByTestId("item-editor-description-input")
+      .locator(".cm-content")
       .fill(
         "A tarnished brass lamp that suppresses a bound Genie's power while held.",
       );

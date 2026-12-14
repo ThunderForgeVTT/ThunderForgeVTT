@@ -1,5 +1,6 @@
 import { postGraphQL, postGraphQLTolerating } from "@/api/graphqlClient";
 import type { SceneRecord } from "@/types/scene";
+import type { Backlink } from "@/api/backlinks";
 
 const SCENE_FIELDS = `
   sceneId
@@ -262,4 +263,24 @@ export function launchScene(
     `,
     { worldId, sceneId },
   ).then((data) => data.launchScene);
+}
+
+/**
+ * Spec 105 US5 (T066): the characters with a token in this scene that the
+ * reader may see, each with the address of its page.
+ */
+export async function getSceneAppearing(sceneId: string): Promise<Backlink[]> {
+  const data = await postGraphQL<{
+    scene: { appearing: Backlink[] } | null;
+  }>(
+    `
+      query SceneAppearing($sceneId: UUID!) {
+        scene(sceneId: $sceneId) {
+          appearing { kind id title href }
+        }
+      }
+    `,
+    { sceneId },
+  );
+  return data.scene?.appearing ?? [];
 }

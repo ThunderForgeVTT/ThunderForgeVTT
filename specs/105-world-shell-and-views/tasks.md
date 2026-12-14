@@ -245,7 +245,7 @@ to push.
 - [x] T063 [US5] Server: `Backlink` type and a `linkedFrom` resolver on lore, actor, item, ability and scene, returning sources of every kind and filtered by the reader's visibility of each source. Add `Item.carriedBy` (visible actors whose inventory holds it), `Scene.appearing` (visible actors with a token in the scene) and `WorldActor.carries`. Keep `loreLinkedFrom` and `linkedFromLore`, marked deprecated. Add tests and run the contract `--fix`. Built as `backlinks` (the lore entry's `linkedFrom` already returns entries, so the name stays theirs), plus a root `backlinks(worldId, kind, id)` the panel reads; the old fields are kept, not yet marked deprecated.
 - [x] T064 [US5] Server: `loreLinkTargets` filters by the writer's view and adds scenes. The writer filter was already in place (R8); scenes added, hidden ones only for those who run the world.
 - [x] T065 [P] [US5] `pages/world/links/LinkedFromPanel.tsx` (shared): backlinks grouped by kind, test id `linked-from`. Use it on the lore, actor, item, ability and scene pages, replacing the per-page cards (`lore-linked-from`, `actor-lore-linked-from`, `item-lore-linked-from`); keep those test ids on the wrapper for the neighbour specs. On the lore, item, ability and actor pages (the actor page keeps `ActorLorePanel` for lore, so its panel lists the other kinds); scenes have no page of their own yet.
-- [ ] T066 [US5] Render actor and item descriptions with `descriptionHtml` through `LoreMarkdownRenderer`, and edit them with the lore Markdown editor (with `[[` autocomplete), in new components to stay under the line cap. Add "Carried by" on items and "Appearing" on scenes. Partly done: descriptions render through `LoreMarkdownRenderer` (`DescriptionText`), and items show "Carried by". Still owed: editing with the lore Markdown editor, and "Appearing" on scenes.
+- [x] T066 [US5] Render actor and item descriptions with `descriptionHtml` through `LoreMarkdownRenderer`, and edit them with the lore Markdown editor (with `[[` autocomplete), in new components to stay under the line cap. Add "Carried by" on items and "Appearing" on scenes. Descriptions render through `DescriptionText`; actor and item descriptions (the actor page, the item page and the item editor) edit with `DescriptionEditor`, the lore editor loaded on demand (its `loreEntryId` is optional now: without one, links and `[[` work and image upload does not); items show "Carried by"; scenes show "Appearing" and "Linked from" (`SceneLinks`).
 - [x] T067 [US5] `pages/world/lore/LoreMarkdownRenderer.tsx`: intercept clicks on `a.lore-link` (left click, no modifier keys) and `navigate()`, so the frame stays.
 - [x] T068 [US5] Write `world-views-links.spec.ts` covering US5 scenarios 1–4, FR-023a and the in-frame navigation. Run it and the neighbours `lore-wiki`, `world-links` and `players-section`. Green with `lore-wiki`, `world-links`, `players-section`.
 
@@ -259,12 +259,14 @@ to push.
 
 **Independent test**: `world-views-compendium.spec.ts`.
 
-- [ ] T069 [US6] `pages/world/destinations/{NpcsPage,ItemsPage,AbilitiesPage,BooksPage}.tsx`:
+Done 2026-12-14. Items have no kind, so their page narrows by search and the abilities' page by kind (the system's types). The bare `/world/:id/compendium` and `?tab=npcs|items|abilities|books` open the kind's page; lore and "brought by players" stay home sections. Pages inside the frame load with an in-frame loader, and the frame preloads them while idle (spec 101 SC-001). Green: `world-views-compendium`, `world-compendium`, `world-navigation`, `world-views-frame`, `actor-ownership`, `npc-visibility`, `actor-share`, `lore-wiki`, `world-views-links`, `genie-npc-and-items`, `abilities-compendium`, `scene-management` (44 passed).
+
+- [x] T069 [US6] `pages/world/destinations/{NpcsPage,ItemsPage,AbilitiesPage,BooksPage}.tsx`:
   - each wraps the existing compendium tab component (`compendium/CompendiumSections.tsx`) with a search, the kind filters it already supports, and an empty state with "Add" for those who may;
   - routes `/world/:id/{npcs,items,abilities,books}` inside the frame;
   - point `worldAreas` at them.
-- [ ] T070 [US6] Make the home's NPCs, items, abilities and books sections previews (six items plus "All … →"), and redirect `/world/:id/compendium?tab=X` to the destination.
-- [ ] T071 [US6] Write `world-views-compendium.spec.ts` covering US6 scenarios 1–2. Run it and `world-compendium`. Add the four routes, GM and player, to `e2e-layout/routes.ts`.
+- [x] T070 [US6] Make the home's NPCs, items, abilities and books sections previews (six items plus "All … →"), and redirect `/world/:id/compendium?tab=X` to the destination.
+- [x] T071 [US6] Write `world-views-compendium.spec.ts` covering US6 scenarios 1–2. Run it and `world-compendium`. Add the four routes, GM and player, to `e2e-layout/routes.ts`.
 
 **Checkpoint**: commit, and ask the owner to push.
 
@@ -272,8 +274,8 @@ to push.
 
 ## Phase 10: Polish & cross-cutting
 
-- [ ] T072 [P] `docs/guides/world-pages.md`, for GMs and players: the frame, lore, hiding and showing, the two homes, see-as-player, links, the world's look, and link previews (what is shared, and that a world is never indexed).
-- [ ] T073 [P] Note in `specs/012-lore-wiki/spec.md` that FR-012a is now implemented (spec 105 T029/T035), and update the memory `project_lore_url_slugs_todo.md`.
+- [x] T072 [P] `docs/guides/world-pages.md`, for GMs and players: the frame, lore, hiding and showing, the two homes, see-as-player, links, the world's look, and link previews (what is shared, and that a world is never indexed).
+- [x] T073 [P] Note in `specs/012-lore-wiki/spec.md` that FR-012a is now implemented (spec 105 T029/T035), and update the memory `project_lore_url_slugs_todo.md`.
 - [ ] T074 Run the layout suite's full grid on the new routes (`LAYOUT_SHARDS=4 LAYOUT_WORKERS=4 pnpm e2e:layout:full`); fix every new finding, and record none in `known-problems.json` (SC-006).
 - [ ] T075 Run `pnpm e2e:world-views` in full and record the result here.
 - [ ] T076 Batch end, with the box free (message pcb-design, run under the watchdog): the full e2e suite (`node scripts/e2e-parallel.mjs`, 4 shards), then `LAYOUT_WORKERS=4 CARGO_BUILD_JOBS=6 make ci`. Record both results here, and send "gate done".

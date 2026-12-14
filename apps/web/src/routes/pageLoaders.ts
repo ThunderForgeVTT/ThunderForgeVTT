@@ -22,6 +22,11 @@ const loaders = {
   createWorld: () => import("@/pages/world/CreateWorldPage"),
   worldFrame: () => import("@/layouts/world-frame/WorldFrame"),
   loreDestination: () => import("@/pages/world/lore/LoreDestinationPage"),
+  npcsDestination: () => import("@/pages/world/destinations/NpcsPage"),
+  itemsDestination: () => import("@/pages/world/destinations/ItemsPage"),
+  abilitiesDestination: () =>
+    import("@/pages/world/destinations/AbilitiesPage"),
+  booksDestination: () => import("@/pages/world/destinations/BooksPage"),
   objectives: () => import("@/pages/world/objectives/ObjectivesPage"),
   objectiveDetail: () => import("@/pages/world/objectives/ObjectiveDetailPage"),
   objectiveLog: () => import("@/pages/world/objectives/ObjectiveLogPage"),

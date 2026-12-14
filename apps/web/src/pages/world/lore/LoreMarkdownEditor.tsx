@@ -28,7 +28,10 @@ const LORE_LINK_TARGET_LABELS: Record<LoreLinkTargetKind, string> = {
 };
 
 export interface LoreMarkdownEditorProps {
-  loreEntryId: string;
+  /** The entry images are uploaded to. Without one (an actor's or an
+   * item's description, spec 105 T066) pasting or dropping an image does
+   * nothing special: links and `[[` work, image upload does not. */
+  loreEntryId?: string;
   worldId: string;
   value: string;
   onChange: (value: string) => void;
@@ -40,6 +43,8 @@ export interface LoreMarkdownEditorProps {
    * unnamed text box (axe `aria-input-field-name`).
    */
   label?: string;
+  /** The wrapper's test id. */
+  testId?: string;
 }
 
 /**
@@ -63,13 +68,15 @@ export function LoreMarkdownEditor({
   onChange,
   disabled,
   label = "Lore entry content",
+  testId = "lore-markdown-editor-textarea",
 }: LoreMarkdownEditorProps) {
   const { theme } = useTheme();
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const extensions = useMemo(() => {
-    const uploadFile = (file: File, view: EditorView) => {
+    const uploadFile = (file: File, view: EditorView): boolean => {
+      if (!loreEntryId) return false;
       setIsUploading(true);
       setUploadError(null);
       uploadLoreImage(loreEntryId, file)
@@ -89,6 +96,7 @@ export function LoreMarkdownEditor({
         .finally(() => {
           setIsUploading(false);
         });
+      return true;
     };
 
     const loreLinkCompletionSource = async (
@@ -152,31 +160,29 @@ export function LoreMarkdownEditor({
             item.type.startsWith("image/"),
           );
           const file = imageItem?.getAsFile();
-          if (!file) {
+          if (!file || !loreEntryId) {
             return false;
           }
           event.preventDefault();
-          uploadFile(file, view);
-          return true;
+          return uploadFile(file, view);
         },
         drop(event, view) {
           const files = Array.from(event.dataTransfer?.files ?? []);
           const imageFile = files.find((file) =>
             file.type.startsWith("image/"),
           );
-          if (!imageFile) {
+          if (!imageFile || !loreEntryId) {
             return false;
           }
           event.preventDefault();
-          uploadFile(imageFile, view);
-          return true;
+          return uploadFile(imageFile, view);
         },
       }),
     ];
   }, [label, loreEntryId, worldId]);
 
   return (
-    <div className="grid gap-2" data-testid="lore-markdown-editor-textarea">
+    <div className="grid gap-2" data-testid={testId}>
       <CodeMirror
         value={value}
         onChange={onChange}

@@ -93,6 +93,7 @@ export function worldAreas({
     {
       id: "npcs",
       href: compendium("npcs"),
+      destination: `${base}/npcs`,
       label: "NPCs",
       icon: "skull",
       navTestId: "world-nav-npcs",
@@ -119,6 +120,7 @@ export function worldAreas({
     {
       id: "items",
       href: compendium("items"),
+      destination: `${base}/items`,
       label: "Items",
       icon: "inventory",
       navTestId: "world-nav-items",
@@ -127,6 +129,7 @@ export function worldAreas({
     {
       id: "books",
       href: compendium("books"),
+      destination: `${base}/books`,
       label: "Books",
       icon: "quill",
       navTestId: "world-nav-books",
@@ -135,6 +138,7 @@ export function worldAreas({
     {
       id: "abilities",
       href: compendium("abilities"),
+      destination: `${base}/abilities`,
       label: abilitiesLabel,
       icon: "spells",
       navTestId: "world-nav-abilities",
@@ -247,6 +251,15 @@ export function areaForPath(
   switch (first) {
     case "lore":
       return "lore";
+    // Spec 105 US6: the compendium's kinds have pages of their own.
+    case "npcs":
+      return "npcs";
+    case "items":
+      return "items";
+    case "abilities":
+      return "abilities";
+    case "books":
+      return "books";
     case "objectives":
       return "objectives";
     case "item":

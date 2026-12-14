@@ -74,7 +74,7 @@ async function addNpcFromStaging(
   await page.getByTestId("npc-editor-save").click();
   await page.waitForURL(/\/compendium\/npc\/[^/]+\/edit$/, { timeout: 15_000 });
   const actorId = /\/compendium\/npc\/([^/]+)\/edit$/.exec(page.url())![1];
-  await page.goto(`/world/${worldId}/compendium`);
+  await page.goto(`/world/${worldId}/npcs`);
   // Scoped: the world's page also names NPCs in the Players section.
   await expect(
     page.getByTestId("npc-catalog-table").getByText(name),
@@ -113,12 +113,13 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       `E2E Compendium Phone ${uniqueSuffix()}`,
     );
     await page.setViewportSize({ width: 375, height: 812 });
+    // Spec 105: each kind has its own page now.
     for (const tab of ["npcs", "lore", "items", "abilities"]) {
-      await page.goto(`/world/${worldId}/compendium?tab=${tab}`);
-      await expect(page.getByTestId("world-compendium-page")).toBeVisible({
+      await page.goto(`/world/${worldId}/${tab}`);
+      await expect(page.getByTestId(`${tab}-destination`)).toBeVisible({
         timeout: 15_000,
       });
-      await expectNoSidewaysScroll(page, `compendium ${tab} tab`);
+      await expectNoSidewaysScroll(page, `${tab} page`);
     }
   });
 
@@ -132,7 +133,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
     const npcName = `Bo Jangles ${uniqueSuffix()}`;
     await addNpcFromStaging(page, worldId, npcName);
 
-    await page.goto(`/world/${worldId}/compendium`);
+    await page.goto(`/world/${worldId}/npcs`);
     await expect(page.getByTestId("world-compendium-page")).toBeVisible({
       timeout: 15_000,
     });
@@ -202,7 +203,7 @@ test.describe("Compendium shell: tabs, NPC browse/search, row-select preview", (
       await register(outsiderPage, freshCredentials("e2ecompendiumout"));
       await outsiderPage.waitForURL(/\/worlds\/create$/, { timeout: 15_000 });
 
-      await outsiderPage.goto(`/world/${worldId}/compendium`);
+      await outsiderPage.goto(`/world/${worldId}/npcs`);
       // The compendium is a section of the world's page, and the world
       // itself refuses a non-member: the page says it could not be opened
       // and draws no section, so no NPC data at all.
@@ -247,7 +248,7 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     );
     const npcName = `Compendium-Added NPC ${uniqueSuffix()}`;
 
-    await page.goto(`/world/${worldId}/compendium`);
+    await page.goto(`/world/${worldId}/npcs`);
     await expect(page.getByTestId("world-compendium-page")).toBeVisible({
       timeout: 15_000,
     });
@@ -262,7 +263,7 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
       .getByTestId("npc-editor-description-input")
       .fill("Original description");
     await page.getByTestId("npc-editor-save").click();
-    await page.goto(`/world/${worldId}/compendium`);
+    await page.goto(`/world/${worldId}/npcs`);
     await expect(page.getByTestId("npc-catalog-table")).toContainText(npcName, {
       timeout: 10_000,
     });
@@ -285,7 +286,7 @@ test.describe("US1: DM adds and edits an NPC from the Compendium", () => {
     await expect(page.getByText("Saved.")).toBeVisible({ timeout: 10_000 });
 
     // Back on the Compendium, the update is visible in the table and preview.
-    await page.goto(`/world/${worldId}/compendium`);
+    await page.goto(`/world/${worldId}/npcs`);
     await expect(page.getByTestId("npc-catalog-table")).toContainText(
       "Updated via Compendium edit flow",
     );
@@ -384,7 +385,7 @@ test.describe("US2: a Player browses the Compendium with the same read access, m
         "e2ecompendiumplyr",
       );
 
-      await playerPage.goto(`/world/${worldId}/compendium`);
+      await playerPage.goto(`/world/${worldId}/npcs`);
       await expect(playerPage.getByTestId("world-compendium-page")).toBeVisible(
         {
           timeout: 15_000,
@@ -442,7 +443,7 @@ async function addItemFromCompendium(
   await page.getByTestId("item-editor-name-input").fill(name);
   await page.getByTestId("item-editor-save").click();
   // Saving returns to the items tab, where the new item is listed.
-  await page.waitForURL(/\/compendium\?tab=items$/, { timeout: 15_000 });
+  await page.waitForURL(/\/items$/, { timeout: 15_000 });
   await expect(
     page.getByTestId("item-catalog-table").getByText(name),
   ).toBeVisible({ timeout: 10_000 });
@@ -545,7 +546,7 @@ test.describe("Spec 013 US4: a Player browses the Items tab with the same read a
         "e2eitemsplyr",
       );
 
-      await playerPage.goto(`/world/${worldId}/compendium`);
+      await playerPage.goto(`/world/${worldId}/npcs`);
       await playerPage.getByTestId("world-nav-items").click();
 
       // Same browse/preview as the DM.

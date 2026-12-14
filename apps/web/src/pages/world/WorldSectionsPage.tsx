@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useLocation, useNavigationType } from "react-router-dom";
+import { Navigate, useLocation, useNavigationType } from "react-router-dom";
 import {
   SectionStream,
   type StreamSection,
@@ -10,6 +10,7 @@ import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useActorClaimGate } from "@/hooks/useActorClaimGate";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
 import type { WorldAreaId } from "@/layouts/world-frame/worldAreas";
+import { compendiumDestination } from "@/pages/world/destinations/oldCompendiumAddress";
 import type { SeoConfig } from "@/types/seo";
 
 const loadCompendium = () =>
@@ -27,11 +28,14 @@ const PlayersPage = lazyNamed(
   () => import("@/pages/world/players/PlayersPage"),
   "PlayersPage",
 );
-const NpcsSection = lazyNamed(loadCompendium, "NpcsSection");
 const LoreSection = lazyNamed(loadCompendium, "LoreSection");
-const ItemsSection = lazyNamed(loadCompendium, "ItemsSection");
-const BooksSection = lazyNamed(loadCompendium, "BooksSection");
-const AbilitiesSection = lazyNamed(loadCompendium, "AbilitiesSection");
+// Spec 105 US6: the other kinds are previews too; each has its own page.
+const loadPreviews = () =>
+  import("@/pages/world/destinations/CompendiumPreviews");
+const NpcsPreview = lazyNamed(loadPreviews, "NpcsPreview");
+const ItemsPreview = lazyNamed(loadPreviews, "ItemsPreview");
+const BooksPreview = lazyNamed(loadPreviews, "BooksPreview");
+const AbilitiesPreview = lazyNamed(loadPreviews, "AbilitiesPreview");
 const BroughtSection = lazyNamed(loadCompendium, "BroughtSection");
 const ObjectivesSection = lazyNamed(
   () => import("@/pages/world/objectives/ObjectivesSection"),
@@ -90,6 +94,13 @@ export default function WorldSectionsPage() {
   if (location.key !== landed.key && navigationType !== "REPLACE") {
     setLanded({ key: location.key, pathname: location.pathname });
   }
+  // Spec 105 US6 (T070): the compendium's kinds moved to pages of their
+  // own, so arriving at a kind's old address opens its page. Only an
+  // arrival: the address following the scroll replaces, and stays.
+  const destination = compendiumDestination(location.pathname, location.search);
+  if (destination && navigationType !== "REPLACE") {
+    return <Navigate to={destination} replace />;
+  }
   return <WorldSections landedOn={landed.pathname} />;
 }
 
@@ -99,9 +110,6 @@ function WorldSections({ landedOn }: { landedOn: string }) {
     role,
     roleLoading,
     isGm,
-    managesContent,
-    ownsWorld,
-    vocabulary,
     areas,
     registerStream,
     reportStreamActive,
@@ -117,6 +125,11 @@ function WorldSections({ landedOn }: { landedOn: string }) {
   );
 
   const sections = useMemo<StreamSection[]>(() => {
+    // The system's word for abilities, as the navigation says it.
+    const abilitiesNoun = (
+      areas.find((candidate) => candidate.id === "abilities")?.label ??
+      "abilities"
+    ).toLowerCase();
     const render: Record<WorldAreaId, () => ReactNode> = {
       overview: () => (
         <WorldOverviewSection
@@ -130,44 +143,20 @@ function WorldSections({ landedOn }: { landedOn: string }) {
       scenes: () => <ScenesPage worldId={id} isGm={isGm} />,
       players: () => <PlayersPage worldId={id} isGm={isGm} />,
       npcs: () => (
-        <NpcsSection
-          worldId={id}
-          isGm={isGm}
-          gameSystemId={world.gameSystemId}
-        />
+        <NpcsPreview worldId={id} noun={isGm ? "NPCs" : "people you've met"} />
       ),
       lore: () => <LoreSection worldId={id} isGm={isGm} />,
       objectives: () => <ObjectivesSection worldId={id} isGm={isGm} />,
-      items: () => <ItemsSection worldId={id} isGm={isGm} />,
-      books: () => (
-        <BooksSection
-          worldId={id}
-          managesBooks={managesContent}
-          isOwner={ownsWorld}
-        />
-      ),
-      abilities: () => (
-        <AbilitiesSection worldId={id} isGm={isGm} vocabulary={vocabulary} />
-      ),
+      items: () => <ItemsPreview worldId={id} />,
+      books: () => <BooksPreview worldId={id} />,
+      abilities: () => <AbilitiesPreview worldId={id} noun={abilitiesNoun} />,
       brought: () => <BroughtSection worldId={id} />,
       settings: () => <WorldSystemSettingsSection worldId={id} />,
       character: () => <PlayerHome world={world} />,
       carry: () => <PlayerCarry worldId={id} />,
     };
     return areas.map((area) => ({ ...area, render: render[area.id] }));
-  }, [
-    areas,
-    world,
-    id,
-    isGm,
-    role,
-    roleLoading,
-    managesContent,
-    ownsWorld,
-    vocabulary,
-    gateOnArrival,
-    lookingAround,
-  ]);
+  }, [areas, world, id, isGm, role, roleLoading, gateOnArrival, lookingAround]);
 
   if (gateOnArrival && !claimGateCleared) {
     return <Loader label="Opening the world" />;

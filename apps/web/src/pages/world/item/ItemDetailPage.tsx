@@ -13,7 +13,6 @@ import { Container } from "@thunderforge/ui/container/Container.tsx";
 import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
-import { Textarea } from "@thunderforge/ui/textarea.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { ModeratedContentBanner } from "@/components/world/ModeratedContentBanner";
 import { useWorldRole } from "@/hooks/useWorldRole";
@@ -35,6 +34,7 @@ import type { WorldRecord } from "@/types/world";
 import { playRefusalText } from "@/api/notAdopted";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 import { DescriptionText } from "@/pages/world/links/DescriptionText";
+import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
 
 export interface ItemDetailPageProps {
   mode: "view" | "edit";
@@ -354,15 +354,15 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
                   onChange={(e) => setName(e.target.value)}
                 />
               </Field>
-              <Field label="Description" htmlFor="item-description">
-                <Textarea
-                  id="item-description"
+              <div className="grid gap-1.5">
+                <span className="text-sm font-medium">Description</span>
+                <DescriptionEditor
+                  worldId={worldId}
                   value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="A short description of this item…"
-                  rows={4}
+                  onChange={setDescription}
+                  testId="item-description-editor"
                 />
-              </Field>
+              </div>
               <div className="flex gap-3">
                 <Button onClick={() => void handleSave()} disabled={isSaving}>
                   {isSaving ? "Saving..." : "Save"}

@@ -26,6 +26,10 @@ const WorldListPage = lazy(pageLoaders.worldList);
 const CreateWorldPage = lazy(pageLoaders.createWorld);
 const WorldFrame = lazy(pageLoaders.worldFrame);
 const LoreDestinationPage = lazy(pageLoaders.loreDestination);
+const NpcsPage = lazy(pageLoaders.npcsDestination);
+const ItemsPage = lazy(pageLoaders.itemsDestination);
+const AbilitiesPage = lazy(pageLoaders.abilitiesDestination);
+const BooksPage = lazy(pageLoaders.booksDestination);
 const ObjectivesPage = lazy(pageLoaders.objectives);
 const ObjectiveDetailPage = lazy(pageLoaders.objectiveDetail);
 const ObjectiveLogPage = lazy(pageLoaders.objectiveLog);
@@ -94,6 +98,14 @@ function renderLazyPage(page: ReactNode, label: string) {
   return (
     <Suspense fallback={<Loader fullScreen label={label} />}>{page}</Suspense>
   );
+}
+
+/**
+ * A page inside a world's frame (spec 105): its loader sits where the page
+ * goes, and the frame around it stays, rather than covering the screen.
+ */
+function renderFramePage(page: ReactNode, label: string) {
+  return <Suspense fallback={<Loader label={label} />}>{page}</Suspense>;
 }
 
 /**
@@ -549,10 +561,27 @@ export default function AppRoutes({
             <Route path="overview" element={null} />
             <Route path="carry" element={null} />
           </Route>
+          {/* Spec 105 US6: the compendium's kinds, each with its own page. */}
+          <Route
+            path="npcs"
+            element={renderFramePage(<NpcsPage />, "Loading NPCs")}
+          />
+          <Route
+            path="items"
+            element={renderFramePage(<ItemsPage />, "Loading items")}
+          />
+          <Route
+            path="abilities"
+            element={renderFramePage(<AbilitiesPage />, "Loading abilities")}
+          />
+          <Route
+            path="books"
+            element={renderFramePage(<BooksPage />, "Loading books")}
+          />
           {/* Spec 105 US2: the lore's own page. */}
           <Route
             path="lore"
-            element={renderLazyPage(<LoreDestinationPage />, "Loading lore")}
+            element={renderFramePage(<LoreDestinationPage />, "Loading lore")}
           />
           {/* Spec 106: the world's objectives, and one objective. */}
           <Route

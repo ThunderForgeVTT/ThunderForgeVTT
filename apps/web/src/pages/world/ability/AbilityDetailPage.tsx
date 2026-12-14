@@ -171,9 +171,7 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
           <Button
             variant="secondary"
             className="justify-self-start"
-            onClick={() =>
-              navigate(`/world/${worldId}/compendium?tab=abilities`)
-            }
+            onClick={() => navigate(`/world/${worldId}/abilities`)}
           >
             Back to Compendium
           </Button>
@@ -249,7 +247,7 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
     setStatus(null);
     try {
       await deleteAbility(abilityId);
-      navigate(`/world/${worldId}/compendium?tab=abilities`);
+      navigate(`/world/${worldId}/abilities`);
     } catch (err) {
       setStatus(
         err instanceof Error
@@ -333,7 +331,7 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
           size="sm"
           icon="arrow-left"
           className="justify-self-start"
-          onClick={() => navigate(`/world/${worldId}/compendium?tab=abilities`)}
+          onClick={() => navigate(`/world/${worldId}/abilities`)}
         >
           Back to Compendium
         </Button>
