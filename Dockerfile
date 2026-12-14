@@ -196,13 +196,15 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
 # server crate, built here in the dev profile — a map import does not need an
 # optimised binary, and the release server with fat LTO is the longest step of
 # the whole build. This stage shares nothing with it, so BuildKit runs the two
-# side by side, and a landing build never waits on the server at all.
+# side by side, and a landing build never waits on the server at all. It has
+# its own target cache for the same reason: two cooks writing one cache at
+# once race on each other's artifacts ("failed to remove file ... .rmeta").
 FROM toolchain AS base-maps-cook
 WORKDIR /build
 ENV CARGO_TERM_COLOR=never
 COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
-RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
   cargo chef cook --recipe-path recipe.json -p thunderforge
 
 FROM base-maps-cook AS base-maps
@@ -216,7 +218,7 @@ COPY apps/thunderforge apps/thunderforge
 COPY apps/thunderforge-crucible-server apps/thunderforge-crucible-server
 COPY apps/thunderforge-mapforge-server apps/thunderforge-mapforge-server
 COPY apps/telemetry-gateway apps/telemetry-gateway
-RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
   cargo run -q -p thunderforge --bin thunderforge-demo-maps \
   --features demo-maps -- examples/maps /out/base-maps \
   && test -f /out/base-maps/NOTICE.txt
@@ -295,12 +297,12 @@ WORKDIR /build
 ENV CARGO_TERM_COLOR=never
 COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
-RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-gateway \
   cargo chef cook --release --recipe-path recipe.json -p thunderforge-telemetry-gateway
 
 FROM gateway-cook AS gateway-build
 COPY . .
-RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
+RUN --mount=type=cache,target=/build/target,id=thunderforge-target-gateway \
   cargo build --release -p thunderforge-telemetry-gateway \
   && install -D target/release/thunderforge-telemetry-gateway /out/thunderforge-telemetry-gateway \
   && strip /out/thunderforge-telemetry-gateway

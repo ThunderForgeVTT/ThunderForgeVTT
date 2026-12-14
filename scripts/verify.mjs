@@ -45,6 +45,8 @@
  */
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -408,6 +410,73 @@ if (only) {
 
 const selected = only ? steps.filter((step) => only.includes(step.id)) : steps;
 
+/**
+ * A full run remembers the tree it passed, and the next full run on the same
+ * tree says so instead of repeating 21 checks (~4.5 minutes, most of it
+ * compiling). The usual case is verifying by hand and then pushing: the
+ * pre-push hook ran everything a second time on identical files.
+ *
+ * The key is the committed tree, every uncommitted change and every untracked
+ * file that is not ignored, plus the toolchain versions, so any edit, a new
+ * file or a toolchain update means a real run. Only a full, passing run with
+ * no `--fix` writes it; `--only` subsets and failures never do. The stamp lives
+ * in this worktree's git dir, so it never travels. `--force` (or
+ * VERIFY_FORCE=1) runs everything regardless.
+ */
+const full = !only && !fix;
+const force =
+  process.argv.includes("--force") || process.env.VERIFY_FORCE === "1";
+const git = (...args) =>
+  spawnSync("git", args, { cwd: repoRoot, encoding: "buffer" });
+const stampPath = full
+  ? path.resolve(
+      repoRoot,
+      git("rev-parse", "--git-path", "verify-pass").stdout.toString().trim(),
+    )
+  : null;
+
+function treeKey() {
+  const hash = createHash("sha256");
+  const head = git("rev-parse", "HEAD^{tree}");
+  if (head.status !== 0) return null;
+  hash.update(head.stdout);
+  hash.update(git("diff", "HEAD", "--binary").stdout);
+  const untracked = git(
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ).stdout.toString();
+  for (const file of untracked.split("\0").filter(Boolean).sort()) {
+    hash.update(`\0${file}\0`);
+    try {
+      hash.update(readFileSync(path.join(repoRoot, file)));
+    } catch {
+      hash.update("unreadable");
+    }
+  }
+  for (const [tool, flag] of [
+    ["rustc", "-V"],
+    ["node", "-v"],
+    ["pnpm", "-v"],
+  ]) {
+    hash.update(spawnSync(tool, [flag], { encoding: "buffer" }).stdout ?? "");
+  }
+  return hash.digest("hex");
+}
+
+const key = full ? treeKey() : null;
+if (full && !force && key && existsSync(stampPath)) {
+  const [stamped, when] = readFileSync(stampPath, "utf8").trim().split(" ");
+  if (stamped === key) {
+    process.stdout.write(
+      `verify: this exact tree passed all checks at ${when}; skipping.\n` +
+        "Run with --force (or VERIFY_FORCE=1) to check it again.\n",
+    );
+    process.exit(0);
+  }
+}
+
 const results = [];
 for (const step of selected) {
   process.stdout.write(`\n── ${step.name}${fix ? " (fixing)" : ""}\n`);
@@ -441,3 +510,8 @@ if (failed.length > 0) {
   process.exit(1);
 }
 process.stdout.write(`\nAll ${results.length} checks passed.\n`);
+if (key) {
+  // The tree as it was when the run started; an edit made during the run
+  // changes the key, so the next run checks it rather than trusting this one.
+  writeFileSync(stampPath, `${key} ${new Date().toISOString()}\n`);
+}

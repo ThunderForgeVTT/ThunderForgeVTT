@@ -74,6 +74,15 @@ mem_forget = "warn"          # near-always a bug outside FFI/leak-on-purpose cas
 # derive fails `-D warnings`. Remove once the derive stops tripping it.
 redundant_field_names = "allow"
 
+# Our own crates get line tables only in dev, like the dependencies already do
+# in a machine-wide cargo config. Full debug info for thunderforge-server
+# wrote ~13 GB of split debug info per test build, one copy per flag
+# combination, and most of target/ was that. Backtraces, panics and the
+# engine's console traces keep file:line; what goes is variable inspection
+# in a debugger. Want it back for a session: CARGO_PROFILE_DEV_DEBUG=true.
+[profile.dev]
+debug = "line-tables-only"
+
 # Image codecs, optimised even in a debug build.
 #
 # `image` and `webp` do the decode/transcode behind `save_background_image`

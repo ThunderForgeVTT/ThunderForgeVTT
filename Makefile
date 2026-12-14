@@ -135,7 +135,11 @@ build: gc
 # Keep Rust's build output from eating the disk. cargo-sweep deletes whatever in
 # target/ no build has used for GC_DAYS: incremental caches for feature and
 # profile combinations nothing builds any more, and dependencies an older
-# Cargo.lock compiled. Docker's build cache is capped at GC_DOCKER_KEEP, least
+# Cargo.lock compiled. cargo-sweep 0.8 misses two kinds of growth, which held
+# 112 GB of a 128 GB target/ on 2026-12-14: incremental session dirs (capped by
+# scripts/gc-incremental.sh) and cargo 1.100's build/<crate>/<hash>/ dirs,
+# where compiled artifacts and their debug info now live (pruned by
+# scripts/gc-build-dir.sh). Both skip a profile cargo is building. Docker's build cache is capped at GC_DOCKER_KEEP, least
 # recently used first; the `target/` cache mount every Rust stage of the
 # Dockerfile shares grows by several GB with each Cargo.lock change, and the
 # cap is what trims it. Neither tool is required: a missing one is skipped
@@ -148,12 +152,19 @@ gc:
 	else \
 		echo "gc: cargo-sweep not installed, target/ left as is (cargo install cargo-sweep --locked)"; \
 	fi
+	@$(MAKE) --no-print-directory gc-target
 	@if docker info >/dev/null 2>&1; then \
 		docker builder prune -f --max-used-space $(GC_DOCKER_KEEP) | tail -1; \
 	else \
 		echo "gc: docker not running, its build cache left as is"; \
 	fi
 	@node scripts/e2e/stack.mjs gone-note || true
+
+# The two fast passes alone (under a second warm), so test-rust and lint can
+# run them every time without waiting on cargo-sweep or Docker.
+gc-target:
+	@GC_DAYS=$(GC_DAYS) scripts/gc-incremental.sh
+	@GC_DAYS=$(GC_DAYS) scripts/gc-build-dir.sh
 
 # The maps a new world can open on (spec 088), written where .env.example's
 # THUNDERFORGE_BASE_MAPS_DIR points: each example map as the server serves it,
@@ -292,7 +303,7 @@ format:
 #
 # Conversely the wasm pass cannot replace the host pass: `thunderforge-server`
 # and everything it pulls in does not build for wasm at all.
-lint: lint-host lint-wasm check-file-length
+lint: gc-target lint-host lint-wasm check-file-length
 
 # What GitHub Actions runs (.github/workflows/ci.yaml), in the same container,
 # through paws. Needs paws and dagger; scripts/ci.sh says how to install paws.
@@ -328,7 +339,7 @@ check-file-length:
 # the development one (spec 089): its postgres, and its RustFS with the
 # canvas bucket made. The stack is started if it is not up.
 #   make test-rust STACK=checkout
-test-rust:
+test-rust: gc-target
 ifeq ($(STACK),checkout)
 	@eval "$$(node scripts/e2e/stack.mjs env)" && \
 		export TEST_DATABASE_URL RUSTFS_ENDPOINT && \
