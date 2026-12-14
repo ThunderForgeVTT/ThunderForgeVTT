@@ -129,7 +129,7 @@ whole `assistants` slice runs once at the end (T083).
   - annotations, budget and footer.
 
   T019 passes.
-- [ ] T028 [US1] Implement `server/mcp/reach.rs`, the `ID_KINDS` table and `check_reach(conn, grant, tool, args)`. T020 passes.
+- [x] T028 [US1] Implement `server/mcp/reach.rs`, the `ID_KINDS` table and `check_reach(conn, grant, tool, args)`. T020 passes.
 - [x] T029 [US1] Implement `server/mcp/audit.rs`: `record_call(conn, connection_id, tool, outcome, duration, bytes_in, bytes_out)` and `touch_last_used`.
 - [x] T030 [US1] Implement `server/mcp/executor.rs`, `ThunderForgeExecutor<S>`, generic over the schema type:
   - order of work: rate limit (a stub until T060), scope, reach, then execute;
@@ -137,20 +137,21 @@ whole `assistants` slice runs once at the end (T083).
   - map the result, then audit.
 
   T022 passes.
-- [ ] T031 [US1] Implement `server/mcp/debug_mint.rs`, compiled only under `#[cfg(debug_assertions)]` and active only with `THUNDERFORGE_E2E_MINT_ASSISTANT=1`. Its route `POST /api/test/assistant-connection`, for the signed-in session, takes worlds, perspectives and scopes, and returns a bearer. Copy the auth rate-limit bypass's doc comment on why both locks exist. Add a test that a release build does not contain the route.
-- [ ] T032 [US1] Write `server/mcp/oauth/bearer.rs`, the bearer layer:
+- [x] T031 [US1] Implement `server/mcp/debug_mint.rs`, compiled only under `#[cfg(debug_assertions)]` and active only with `THUNDERFORGE_E2E_MINT_ASSISTANT=1`. Its route `POST /api/test/assistant-connection`, for the signed-in session, takes worlds, perspectives and scopes, and returns a bearer. Copy the auth rate-limit bypass's doc comment on why both locks exist. Add a test that a release build does not contain the route.
+- [x] T032 [US1] Write `server/mcp/oauth/bearer.rs`, the bearer layer:
   - hash the token, then load the live access token and grant through a 5-second cache;
   - insert `McpGrant`;
   - otherwise answer `401` with the `WWW-Authenticate` header of contracts/mcp.md.
 
   Tests in `server/mcp/oauth/bearer_tests.rs`. The module doc carries `// TODO(shared): mcp-oauth-authorization-server`.
-- [ ] T033 [US1] Implement `app/mcp_mount.rs`:
+- [x] T033 [US1] Implement `app/mcp_mount.rs`:
   - build `McpSurface` from the merged `AppSchema`'s SDL at startup;
   - build `MountTable::new(HttpConfig::default().allowed_hosts(<public host + loopback in debug>))`, adding `/mcp` with `GraphQlToolServer` over `ThunderForgeExecutor<AppSchema>`;
   - set `Layers { auth: Some(BoxCloneSyncServiceLayer::new(bearer_layer)), metadata: Some(protected_resource_metadata) }`;
   - answer `403` while `feature.ai_assistants` is off.
 
   Merge it in `app/main.rs`. Add a startup log line naming the tool count.
+  *Built as `server/mcp/mount.rs::mount(state, schema, sdl, origin)`, generic over the schema, so the app calls one function and needs no MCP dependency of its own (T001's app half); the switch's `403` sits in the bearer door with the `401`.*
 - [ ] T034 [US1] Tag the read fields with `@mcp(scope: "world:read")`, each on its resolver:
   - `world`, `worldActors`, `actorSheet`, `actorSystemData`, `actorInventory`, `actorAbilities`, `searchActors`;
   - `worldLoreEntries`, `loreEntry`, `searchLore`, `loreEntryRevisions`;

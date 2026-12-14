@@ -8,10 +8,13 @@
 
 pub mod access;
 pub mod audit;
+pub mod debug_mint;
 pub mod directive;
 pub mod executor;
 pub mod grant;
 pub mod models;
+pub mod mount;
+pub mod oauth;
 pub mod rate;
 pub mod reach;
 pub mod scopes;

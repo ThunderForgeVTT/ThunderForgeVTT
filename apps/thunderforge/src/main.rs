@@ -9,6 +9,7 @@
 // query/mutation module will need this headroom too.
 #![recursion_limit = "512"]
 
+mod mcp_mount; // Spec 107: AI assistants through MCP
 /// Spec 051 T074: the merged schema's root fields, packs' included, are each
 /// gated against a paused world or say why not.
 #[cfg(test)]
@@ -813,6 +814,9 @@ async fn run() {
         .merge(scene_assets_router)
         .merge(world_assets_router)
         .merge(base_maps_router);
+    // Spec 107: assistants through MCP.
+    let api_router = mcp_mount::with_debug_mint(api_router, &app_state);
+    let mcp = mcp_mount::assistants(&app_state, &schema, cli.port);
 
     let systems_admin_router =
         thunderforge_server::systems::admin_router().route_layer(from_fn_with_state(
@@ -858,6 +862,7 @@ async fn run() {
         ))
         .merge(thunderforge_server::static_files::router(&directories))
         .with_state(app_state.clone())
+        .merge(mcp)
         .layer(from_fn(
             thunderforge_server::auth_middleware::rate_limit_auth_requests,
         ))
