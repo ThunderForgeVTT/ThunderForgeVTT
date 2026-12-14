@@ -106,7 +106,7 @@ and Back restores the scroll position. Run at 1280 and 390 px.
   - Back restores `scrollY` within 8 px.
 
   Run: `pnpm e2e:world-views:integration -- world-views-frame`.
-- [ ] T027 [US1] Run the neighbours `world-navigation`, `world-overview` and `world-appearance` and fix whatever the frame moved. Then add every world route still missing to `apps/web/e2e-layout/routes.ts` and run `pnpm e2e:layout` (quick tier).
+- [x] T027 [US1] Run the neighbours `world-navigation`, `world-overview` and `world-appearance` and fix whatever the frame moved. Then add every world route still missing to `apps/web/e2e-layout/routes.ts` and run `pnpm e2e:layout` (quick tier). Done 2026-12-14: `world-navigation`, `world-overview` and `world-appearance` pass; the layout route table covers every world route (`routes.test.ts`).
 
 **Checkpoint**: commit, then ask the owner to push.
 
@@ -277,7 +277,7 @@ Done 2026-12-14. Items have no kind, so their page narrows by search and the abi
 - [x] T072 [P] `docs/guides/world-pages.md`, for GMs and players: the frame, lore, hiding and showing, the two homes, see-as-player, links, the world's look, and link previews (what is shared, and that a world is never indexed).
 - [x] T073 [P] Note in `specs/012-lore-wiki/spec.md` that FR-012a is now implemented (spec 105 T029/T035), and update the memory `project_lore_url_slugs_todo.md`.
 - [x] T074 Run the layout suite's full grid on the new routes (`LAYOUT_SHARDS=4 LAYOUT_WORKERS=4 pnpm e2e:layout:full`); fix every new finding, and record none in `known-problems.json` (SC-006). Done 2026-12-14: 1,908 screens pass on 4 shards (from 425 failures on the first run). Fixed: the frame's world description (`title`), long words in rendered Markdown and the home previews (`overflow-wrap:anywhere`, `minmax(0,1fr)` columns), the world-look card's file inputs, NPC description cells (`title`), the player card's description, and contrast for the editor placeholder, the selected lore revision and the header's "Command center". The suite now skips nav entries that lead to a page of their own (`data-section-destination`) and goes back when an entry leaves the page. Two known problems this fixed are removed; none added.
-- [ ] T075 Run `pnpm e2e:world-views` in full and record the result here.
+- [x] T075 Run `pnpm e2e:world-views` in full and record the result here. Done 2026-12-14: 64 passed after updating `world-appearance` T103 for the compendium address now opening the NPCs page.
 - [ ] T076 Batch end, with the box free (message pcb-design, run under the watchdog): the full e2e suite (`node scripts/e2e-parallel.mjs`, 4 shards), then `LAYOUT_WORKERS=4 CARGO_BUILD_JOBS=6 make ci`. Record both results here, and send "gate done".
 - [ ] T077 Clean up: remove the `test.fixme` placeholders if any remain, and run the `gc` target.
 
