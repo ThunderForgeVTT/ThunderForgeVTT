@@ -245,3 +245,8 @@ sheet-corpus/
 # Spec 104: the component harness build and its layout suite
 packages/ui/dist-harness/
 packages/ui/test-results/
+
+# Agents' git worktrees. They hold whole checkouts, so a copy that honours
+# only this file (`make ci`'s, which has no `.git/info/exclude`) would
+# otherwise check a second tree beside the real one.
+.claude/worktrees/
