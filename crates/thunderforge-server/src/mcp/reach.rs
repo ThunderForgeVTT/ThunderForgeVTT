@@ -55,6 +55,14 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("compendiumId", IdKind::AccountScoped),
 ];
 
+/// Tools whose top-level argument is a bare `id`, and what it names. A
+/// bare `id` anywhere else is unknown and refuses the call.
+pub const BARE_ID: &[(&str, IdKind)] = &[
+    ("world", IdKind::World),
+    ("compendium", IdKind::AccountScoped),
+    ("objective", IdKind::Objective),
+];
+
 pub fn kind_of(key: &str) -> Option<IdKind> {
     let singular = key.strip_suffix('s').filter(|k| k.ends_with("Id"));
     ID_KINDS
@@ -80,6 +88,24 @@ pub fn collect_ids(args: &Value) -> Ids {
     let mut ids = Ids::default();
     walk(args, &mut ids);
     ids
+}
+
+/// [`collect_ids`] for one tool, whose top-level `id` [`BARE_ID`] may name.
+pub fn collect_tool_ids(tool: &str, args: &Value) -> Ids {
+    let bare = BARE_ID
+        .iter()
+        .find(|(name, _)| *name == tool)
+        .map(|(_, kind)| *kind);
+    match (bare, args) {
+        (Some(kind), Value::Object(map)) if map.contains_key("id") => {
+            let mut rest = map.clone();
+            let id = rest.remove("id").unwrap_or(Value::Null);
+            let mut ids = collect_ids(&Value::Object(rest));
+            take_ids("id", kind, &id, &mut ids);
+            ids
+        }
+        _ => collect_ids(args),
+    }
 }
 
 fn walk(value: &Value, ids: &mut Ids) {

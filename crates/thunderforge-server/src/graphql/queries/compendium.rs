@@ -33,6 +33,7 @@ use crate::auth::account_ownership::AccountOwnershipError;
 use crate::compendium::ContentOrigin;
 use crate::compendium::store::{self, Compendium, StoredEntry};
 use crate::graphql::{Error, GraphQLResult, app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 
 /// How many entries one page carries when the caller does not say, and the
 /// most it may ask for.
@@ -198,6 +199,7 @@ impl CompendiumQuery {
 
     /// One book, if it is the caller's — and `null` if it is not, whether
     /// because there is no such compendium or because it is somebody else's.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn compendium(
         &self,
         ctx: &Context<'_>,
@@ -228,6 +230,7 @@ impl CompendiumQuery {
     /// the base underneath a browsing session — is refused rather than
     /// silently answered from the beginning, because a page of somebody's
     /// place in a book quietly becoming page one reads as lost data.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn compendium_entries(
         &self,
         ctx: &Context<'_>,

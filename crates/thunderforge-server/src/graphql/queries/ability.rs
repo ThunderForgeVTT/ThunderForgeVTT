@@ -13,6 +13,7 @@ use diesel::sql_types::{Bool, Double, Text};
 use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::{GraphQLAbility, GraphQLAbilityEffect};
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 use crate::models::WorldAbility;
 use crate::schema::world_abilities;
 use crate::state::AppState;
@@ -199,6 +200,7 @@ pub struct AbilityQuery;
 
 #[async_graphql::Object]
 impl AbilityQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_abilities(
         &self,
         ctx: &Context<'_>,
@@ -223,6 +225,7 @@ impl AbilityQuery {
         Ok(result)
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn ability(
         &self,
         ctx: &Context<'_>,

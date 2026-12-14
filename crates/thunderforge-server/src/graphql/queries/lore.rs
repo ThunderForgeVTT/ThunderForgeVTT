@@ -655,6 +655,7 @@ impl LoreQuery {
 
     /// The canonical detail-page lookup by `(worldId, slug)` — `null` for
     /// a stale/nonexistent slug (FR-014).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn lore_entry(
         &self,
         ctx: &Context<'_>,
@@ -674,6 +675,7 @@ impl LoreQuery {
 
     /// Spec 105 (FR-008): the lore whose title or body contains `query`, as
     /// the viewer may see it, recently changed first, at most 50.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn search_lore(
         &self,
         ctx: &Context<'_>,
@@ -710,6 +712,7 @@ impl LoreQuery {
     }
 
     /// Full revision history for a lore entry, newest first (FR-017).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn lore_entry_revisions(
         &self,
         ctx: &Context<'_>,

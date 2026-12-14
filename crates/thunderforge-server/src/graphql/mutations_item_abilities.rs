@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::ability_vocabulary::{Binds, for_system};
 use crate::auth::world_membership::{is_dm_of_world, require_world_member};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{NewItemAbility, WorldAbility};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::schema::{world_abilities, world_item_abilities, world_items, worlds};
@@ -270,6 +271,7 @@ pub struct ItemAbilityQuery;
 #[Object]
 impl ItemAbilityQuery {
     /// The abilities this item carries.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn item_abilities(
         &self,
         ctx: &Context<'_>,

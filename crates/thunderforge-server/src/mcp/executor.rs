@@ -117,7 +117,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
     }
 
     async fn check_reach(&self, call: &Call<'_>) -> Result<(), Stopped> {
-        let ids = reach::collect_ids(&Value::Object(call.arguments.clone()));
+        let ids = reach::collect_tool_ids(&call.tool.name, &Value::Object(call.arguments.clone()));
         let grant = call.grant.clone();
         let writes = super::scopes::is_write(&call.tool.scope);
         let mut conn = self

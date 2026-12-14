@@ -18,6 +18,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::{ActorPermissionLevel, GraphQLActorAbilityEntry};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{ActorAbilityEntry, NewActorAbilityEntry};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::schema::{world_abilities, world_actor_abilities, world_actors};
@@ -308,6 +309,7 @@ pub struct ActorAbilityQuery;
 
 #[async_graphql::Object]
 impl ActorAbilityQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_abilities(
         &self,
         ctx: &Context<'_>,

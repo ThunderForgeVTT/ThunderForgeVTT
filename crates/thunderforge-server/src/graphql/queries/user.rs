@@ -3,6 +3,7 @@
 use async_graphql::Context;
 
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 use crate::state::AppState;
 use crate::users::export_user_data_payload;
 
@@ -191,6 +192,7 @@ impl UserQuery {
         Ok(worlds_list.into_iter().map(GraphQLWorld::from).collect())
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world(
         &self,
         ctx: &Context<'_>,

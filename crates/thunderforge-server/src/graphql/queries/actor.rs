@@ -3,6 +3,7 @@
 use async_graphql::Context;
 
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 use crate::state::AppState;
 
 /// Testable core of `ActorQuery::world_actors`, split out so tests don't
@@ -295,6 +296,7 @@ impl ActorQuery {
     /// belonging to a world, across every scene. World-scoped (not
     /// scene-scoped) to match how a GM staging page shows one roster for
     /// the whole world (research.md §2).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_actors(
         &self,
         ctx: &Context<'_>,
@@ -312,6 +314,7 @@ impl ActorQuery {
     /// Read an actor's system-specific data (ability/resource/proficiency/
     /// trait/spell_data) — the read counterpart to `updateActorSystemData`.
     /// Returns `null` if the actor has no system data row yet.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_system_data(
         &self,
         ctx: &Context<'_>,
@@ -354,6 +357,7 @@ impl ActorQuery {
     /// A value's set is a fact about which block of the manifest declared it,
     /// and the server is the side that reads the manifest. Producing the named
     /// sets and `all` in one pass is also what stops them disagreeing (T019h).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_sheet(
         &self,
         ctx: &Context<'_>,
@@ -368,6 +372,7 @@ impl ActorQuery {
 
     /// Server-side search pairing for the client's FlexSearch index —
     /// see `search_actors_impl`.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn search_actors(
         &self,
         ctx: &Context<'_>,

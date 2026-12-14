@@ -3,6 +3,7 @@
 use async_graphql::Context;
 
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 
 /// Whether spec 015 has taken this scene down (T042).
 ///
@@ -231,6 +232,7 @@ pub struct SceneQuery;
 
 #[async_graphql::Object]
 impl SceneQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn scenes(
         &self,
         ctx: &Context<'_>,
@@ -244,6 +246,7 @@ impl SceneQuery {
         Ok(scenes.into_iter().map(GraphQLScene::from).collect())
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn scene(
         &self,
         ctx: &Context<'_>,

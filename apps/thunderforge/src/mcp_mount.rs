@@ -40,3 +40,43 @@ pub fn assistants(state: &AppState, schema: &AppSchema, port: u16) -> Router {
     );
     mounted.router
 }
+
+#[cfg(test)]
+mod tests {
+    use async_graphql::Schema;
+    use thunderforge_server::graphql::SubscriptionRoot;
+
+    use crate::schema_roots::{AppMutationRoot, AppQueryRoot};
+
+    /// The merged schema, packs included, makes a valid set of tools: what
+    /// the server would otherwise find out only when it starts.
+    #[test]
+    fn the_merged_schema_makes_the_read_tools() {
+        let schema = Schema::build(
+            AppQueryRoot::default(),
+            AppMutationRoot::default(),
+            SubscriptionRoot,
+        )
+        .finish();
+        let tools = thunderforge_server::mcp::mount::tool_names(&schema.sdl())
+            .expect("the @mcp fields make tools");
+        for read in [
+            "world",
+            "worldActors",
+            "actorSheet",
+            "worldLoreEntries",
+            "loreEntry",
+            "worldItems",
+            "worldObjectives",
+            "scenes",
+            "worldCompendiumEntries",
+            "worldCollections",
+        ] {
+            assert!(
+                tools.iter().any(|t| t == read),
+                "{read} is a tool: {tools:?}"
+            );
+        }
+        assert_eq!(tools.len(), 26, "{tools:?}");
+    }
+}

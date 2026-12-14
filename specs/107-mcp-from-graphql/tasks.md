@@ -152,7 +152,7 @@ whole `assistants` slice runs once at the end (T083).
 
   Merge it in `app/main.rs`. Add a startup log line naming the tool count.
   *Built as `server/mcp/mount.rs::mount(state, schema, sdl, origin)`, generic over the schema, so the app calls one function and needs no MCP dependency of its own (T001's app half); the switch's `403` sits in the bearer door with the `401`.*
-- [ ] T034 [US1] Tag the read fields with `@mcp(scope: "world:read")`, each on its resolver:
+- [x] T034 [US1] Tag the read fields with `@mcp(scope: "world:read")`, each on its resolver:
   - `world`, `worldActors`, `actorSheet`, `actorSystemData`, `actorInventory`, `actorAbilities`, `searchActors`;
   - `worldLoreEntries`, `loreEntry`, `searchLore`, `loreEntryRevisions`;
   - `worldItems`, `item`, `itemAbilities`, `worldAbilities`, `ability`, `abilityVocabulary`;

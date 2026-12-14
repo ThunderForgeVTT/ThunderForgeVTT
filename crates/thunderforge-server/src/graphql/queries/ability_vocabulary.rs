@@ -17,6 +17,7 @@ use uuid::Uuid;
 use crate::ability_vocabulary::{AbilityVocabulary, for_system};
 use crate::auth::world_membership::require_world_member;
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::schema::{world_abilities, worlds};
 
 #[derive(Default)]
@@ -31,6 +32,7 @@ impl AbilityVocabularyQuery {
     /// never mentions still gets a tab if the world has one of them, so no
     /// ability is ever hidden by the rule that stops a 5e world carrying empty
     /// "Powers" and "Talents".
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn ability_vocabulary(
         &self,
         ctx: &Context<'_>,

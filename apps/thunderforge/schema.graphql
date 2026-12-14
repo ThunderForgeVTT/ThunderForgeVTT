@@ -1310,15 +1310,15 @@ type AppQueryRoot {
 	Spec 106 (FR-004): the world's objectives the caller may see, in the
 	Game Master's order, narrowed by status, tag and words.
 	"""
-	worldObjectives(worldId: UUID!, status: ObjectiveStatus, tag: String, search: String): [Objective!]!
+	worldObjectives(worldId: UUID!, status: ObjectiveStatus, tag: String, search: String): [Objective!]! @mcp(scope: "world:read")
 	"""
 	One objective, or "not found" when the caller may not see it.
 	"""
-	objective(worldId: UUID!, id: UUID!): Objective
+	objective(worldId: UUID!, id: UUID!): Objective @mcp(scope: "world:read")
 	"""
 	Tags on the objectives the caller may see, in use order.
 	"""
-	objectiveTags(worldId: UUID!): [String!]!
+	objectiveTags(worldId: UUID!): [String!]! @mcp(scope: "world:read")
 	"""
 	Spec 106 (FR-018): the currencies and advancement the world's game
 	system declares. Empty when it declares none: items, boons and text
@@ -1359,7 +1359,7 @@ type AppQueryRoot {
 	used by the "Copy to World" destination picker.
 	"""
 	myDmWorlds: [GraphQLWorld!]!
-	world(id: UUID!): GraphQLWorld
+	world(id: UUID!): GraphQLWorld @mcp(scope: "world:read")
 	myWorldEvents: [GraphQLWorldEvent!]!
 	worldEvent(eventId: Int!): GraphQLWorldEvent
 	exportMyData: GraphQLExportMyDataPayload!
@@ -1386,8 +1386,8 @@ type AppQueryRoot {
 	"""
 	adminAccount(identifier: String!): AdminAccount
 	adminBootstrapSettings: GraphQLAdminBootstrapSettings
-	scenes(worldId: UUID!): [GraphQLScene!]!
-	scene(sceneId: UUID!): GraphQLScene
+	scenes(worldId: UUID!): [GraphQLScene!]! @mcp(scope: "world:read")
+	scene(sceneId: UUID!): GraphQLScene @mcp(scope: "world:read")
 	tokens(sceneId: UUID!, levelId: UUID): [GraphQLToken!]!
 	fogMask(sceneId: UUID!, levelId: UUID): GraphQLFogMask
 	walls(sceneId: UUID!, levelId: UUID): [GraphQLWall!]!
@@ -1599,13 +1599,13 @@ type AppQueryRoot {
 	scene-scoped) to match how a GM staging page shows one roster for
 	the whole world (research.md §2).
 	"""
-	worldActors(worldId: UUID!): [GraphQLWorldActor!]!
+	worldActors(worldId: UUID!): [GraphQLWorldActor!]! @mcp(scope: "world:read")
 	"""
 	Read an actor's system-specific data (ability/resource/proficiency/
 	trait/spell_data) — the read counterpart to `updateActorSystemData`.
 	Returns `null` if the actor has no system data row yet.
 	"""
-	actorSystemData(actorId: UUID!): GraphQLActorSystemData
+	actorSystemData(actorId: UUID!): GraphQLActorSystemData @mcp(scope: "world:read")
 	"""
 	Everything this actor's system publishes about it — the read a
 	character sheet needs, where `tokenAttributes` answers for a scene.
@@ -1623,12 +1623,12 @@ type AppQueryRoot {
 	and the server is the side that reads the manifest. Producing the named
 	sets and `all` in one pass is also what stops them disagreeing (T019h).
 	"""
-	actorSheet(actorId: UUID!): GraphQLActorSheet!
+	actorSheet(actorId: UUID!): GraphQLActorSheet! @mcp(scope: "world:read")
 	"""
 	Server-side search pairing for the client's FlexSearch index —
 	see `search_actors_impl`.
 	"""
-	searchActors(worldId: UUID!, query: String!): [GraphQLWorldActor!]!
+	searchActors(worldId: UUID!, query: String!): [GraphQLWorldActor!]! @mcp(scope: "world:read")
 	"""
 	FR-014: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full `worldMembers` roster (contracts/actor-permissions.md).
 	"""
@@ -1790,12 +1790,12 @@ type AppQueryRoot {
 	The canonical detail-page lookup by `(worldId, slug)` — `null` for
 	a stale/nonexistent slug (FR-014).
 	"""
-	loreEntry(worldId: UUID!, slug: String!): GraphQLLoreEntry
+	loreEntry(worldId: UUID!, slug: String!): GraphQLLoreEntry @mcp(scope: "world:read")
 	"""
 	Spec 105 (FR-008): the lore whose title or body contains `query`, as
 	the viewer may see it, recently changed first, at most 50.
 	"""
-	searchLore(worldId: UUID!, query: String!): [LoreSearchHit!]!
+	searchLore(worldId: UUID!, query: String!): [LoreSearchHit!]! @mcp(scope: "world:read")
 	"""
 	Autocomplete candidates for the editor's `[[`-trigger popover
 	(FR-007a).
@@ -1804,7 +1804,7 @@ type AppQueryRoot {
 	"""
 	Full revision history for a lore entry, newest first (FR-017).
 	"""
-	loreEntryRevisions(loreEntryId: UUID!): [GraphQLLoreRevision!]!
+	loreEntryRevisions(loreEntryId: UUID!): [GraphQLLoreRevision!]! @mcp(scope: "world:read")
 	"""
 	FR-003: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full world-member roster (contracts/lore-permissions.md).
 	"""
@@ -1845,8 +1845,8 @@ type AppQueryRoot {
 	"""
 	lorePendingChanges(worldId: UUID!): [GraphQLLorePendingChange!]!
 	instanceRepositoryIntegration: RepositoryIntegrationStatus!
-	worldAbilities(worldId: UUID!, search: String): [GraphQLAbility!]!
-	ability(abilityId: UUID!): GraphQLAbility!
+	worldAbilities(worldId: UUID!, search: String): [GraphQLAbility!]! @mcp(scope: "world:read")
+	ability(abilityId: UUID!): GraphQLAbility! @mcp(scope: "world:read")
 	suggestAbilityName(worldId: UUID!, name: String!): [GraphQLAbility!]!
 	"""
 	The umbrella term and the ability types this world presents.
@@ -1857,7 +1857,7 @@ type AppQueryRoot {
 	ability is ever hidden by the rule that stops a 5e world carrying empty
 	"Powers" and "Talents".
 	"""
-	abilityVocabulary(worldId: UUID!): AbilityVocabulary!
+	abilityVocabulary(worldId: UUID!): AbilityVocabulary! @mcp(scope: "world:read")
 	"""
 	What changing this world's system would affect.
 	
@@ -1868,7 +1868,7 @@ type AppQueryRoot {
 	"""
 	The abilities this item carries.
 	"""
-	itemAbilities(itemId: UUID!): [GraphQLItemAbilityEntry!]!
+	itemAbilities(itemId: UUID!): [GraphQLItemAbilityEntry!]! @mcp(scope: "world:read")
 	"""
 	FR-026: the ownership block is DM-only to read *and* write. This governs EDIT RIGHTS ONLY — visibility is `world_abilities.gm_only`, changed through its own DM-gated mutation, because the ladder's lowest level (`Viewer`) is also its default and so cannot express "hidden".
 	"""
@@ -1886,7 +1886,7 @@ type AppQueryRoot {
 	share reads now agree. The caller is identified only to rate-limit them.
 	"""
 	sharedAbility(shareCode: String!): SharedAbilityPreview!
-	worldCollections(worldId: UUID!): [GraphQLCollection!]!
+	worldCollections(worldId: UUID!): [GraphQLCollection!]! @mcp(scope: "world:read")
 	collectionMembers(collectionId: UUID!): [GraphQLCollectionMember!]!
 	"""
 	FR-010a: the active share link for a collection the caller owns, or
@@ -1919,9 +1919,9 @@ type AppQueryRoot {
 	which is exactly what the published legal pages already show.
 	"""
 	publishedOperatorValues: PublishedOperatorValues!
-	actorAbilities(actorId: UUID!): [GraphQLActorAbilityEntry!]!
-	worldItems(worldId: UUID!, search: String): [GraphQLItem!]!
-	item(itemId: UUID!): GraphQLItem!
+	actorAbilities(actorId: UUID!): [GraphQLActorAbilityEntry!]! @mcp(scope: "world:read")
+	worldItems(worldId: UUID!, search: String): [GraphQLItem!]! @mcp(scope: "world:read")
+	item(itemId: UUID!): GraphQLItem! @mcp(scope: "world:read")
 	suggestItemName(worldId: UUID!, name: String!): [GraphQLItem!]!
 	"""
 	FR-003: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer.
@@ -1940,7 +1940,7 @@ type AppQueryRoot {
 	share reads now agree. The caller is identified only to rate-limit them.
 	"""
 	sharedItem(shareCode: String!): SharedItemPreview!
-	actorInventory(actorId: UUID!): [GraphQLInventoryEntry!]!
+	actorInventory(actorId: UUID!): [GraphQLInventoryEntry!]! @mcp(scope: "world:read")
 	moderationStatus(entityType: ModerationEntityType!, entityId: UUID!): ModerationActionType
 	moderationCase(caseId: UUID!): GraphQLModerationCase
 	moderationHistoryForAccount(accountId: UUID!): [GraphQLModerationCase!]!
@@ -2021,7 +2021,7 @@ type AppQueryRoot {
 	One book, if it is the caller's — and `null` if it is not, whether
 	because there is no such compendium or because it is somebody else's.
 	"""
-	compendium(id: UUID!): Compendium
+	compendium(id: UUID!): Compendium @mcp(scope: "world:read")
 	"""
 	What came out of one book, a page at a time, optionally of one kind
 	(FR-042).
@@ -2032,7 +2032,7 @@ type AppQueryRoot {
 	silently answered from the beginning, because a page of somebody's
 	place in a book quietly becoming page one reads as lost data.
 	"""
-	compendiumEntries(compendiumId: UUID!, kind: String, after: String, first: Int): CompendiumEntryPage!
+	compendiumEntries(compendiumId: UUID!, kind: String, after: String, first: Int): CompendiumEntryPage! @mcp(scope: "world:read")
 	"""
 	Does this account already hold the book in this file? (FR-047.)
 	
@@ -2096,7 +2096,7 @@ type AppQueryRoot {
 	no copy of either exists in this world to read instead. `showHidden`
 	includes what this world hides, marked, so it can be put back.
 	"""
-	worldCompendiumEntries(worldId: UUID!, compendiumId: UUID!, kind: String, after: String, first: Int, showHidden: Boolean): WorldEntryPage!
+	worldCompendiumEntries(worldId: UUID!, compendiumId: UUID!, kind: String, after: String, first: Int, showHidden: Boolean): WorldEntryPage! @mcp(scope: "world:read")
 	"""
 	What this world added beside books it has since switched off (spec
 	050 decision 5). Kept, authored, and readable here until somebody

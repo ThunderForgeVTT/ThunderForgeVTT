@@ -7,6 +7,7 @@ use diesel::sql_types::{Bool, Double, Text};
 
 use crate::graphql::types::GraphQLItem;
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 use crate::models::{ItemEffect, WorldItem};
 use crate::schema::{world_item_effects, world_items};
 use crate::state::AppState;
@@ -169,6 +170,7 @@ pub struct ItemQuery;
 
 #[async_graphql::Object]
 impl ItemQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_items(
         &self,
         ctx: &Context<'_>,
@@ -192,6 +194,7 @@ impl ItemQuery {
         Ok(result)
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn item(&self, ctx: &Context<'_>, item_id: uuid::Uuid) -> GraphQLResult<GraphQLItem> {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;

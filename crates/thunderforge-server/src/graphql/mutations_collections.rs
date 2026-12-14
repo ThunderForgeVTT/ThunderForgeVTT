@@ -22,6 +22,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::collections::{MAX_MEMBERS, is_known_member_type, membership};
 use crate::compendium::origin::{ContentOrigin, LeaveRefusal, refusal_from_database};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{Collection, CollectionMember, NewCollection, NewCollectionMember};
 use crate::play_pause::gate::refuse_if_paused;
 use crate::schema::{world_collection_members, world_collections};
@@ -546,6 +547,7 @@ pub struct CollectionQuery;
 
 #[async_graphql::Object]
 impl CollectionQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_collections(
         &self,
         ctx: &Context<'_>,

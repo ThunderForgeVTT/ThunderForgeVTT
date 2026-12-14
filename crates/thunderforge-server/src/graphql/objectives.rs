@@ -17,6 +17,7 @@ use crate::graphql::objectives_types::{
     ObjectiveTaskInput, View, objectives_view,
 };
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::objectives::store::{self, ListFilter, Refusal};
 use crate::play_pause::gate::refuse_if_paused;
 use crate::state::AppState;
@@ -138,6 +139,7 @@ pub struct ObjectivesQuery;
 impl ObjectivesQuery {
     /// Spec 106 (FR-004): the world's objectives the caller may see, in the
     /// Game Master's order, narrowed by status, tag and words.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_objectives(
         &self,
         ctx: &Context<'_>,
@@ -163,6 +165,7 @@ impl ObjectivesQuery {
     }
 
     /// One objective, or "not found" when the caller may not see it.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn objective(
         &self,
         ctx: &Context<'_>,
@@ -184,6 +187,7 @@ impl ObjectivesQuery {
     }
 
     /// Tags on the objectives the caller may see, in use order.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn objective_tags(
         &self,
         ctx: &Context<'_>,

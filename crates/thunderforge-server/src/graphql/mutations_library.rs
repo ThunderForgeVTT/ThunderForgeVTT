@@ -47,6 +47,7 @@ use crate::library::book_list::{self, BookListError, ListedBook, SwitchOffReport
 use crate::library::deltas::{
     self, Content, DeltaError, EntryState, Resolution, Unattached, WorldEntry,
 };
+use crate::mcp::directive::mcp;
 use crate::state::AppState;
 
 /// One book this world is running (FR-030, FR-036).
@@ -738,6 +739,7 @@ impl LibraryWorldQuery {
     /// no copy of either exists in this world to read instead. `showHidden`
     /// includes what this world hides, marked, so it can be put back.
     #[allow(clippy::too_many_arguments)]
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_compendium_entries(
         &self,
         ctx: &Context<'_>,

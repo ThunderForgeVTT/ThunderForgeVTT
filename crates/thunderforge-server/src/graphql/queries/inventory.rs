@@ -6,6 +6,7 @@ use async_graphql::Context;
 use crate::auth::actor_permissions::require_actor_permission;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::*;
+use crate::mcp::directive::mcp;
 use crate::models::ActorInventoryEntry;
 use crate::schema::world_actor_inventory;
 use crate::state::AppState;
@@ -52,6 +53,7 @@ pub struct InventoryQuery;
 
 #[async_graphql::Object]
 impl InventoryQuery {
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_inventory(
         &self,
         ctx: &Context<'_>,

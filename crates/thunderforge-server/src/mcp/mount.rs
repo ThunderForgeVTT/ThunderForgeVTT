@@ -81,6 +81,14 @@ where
     Ok(Mounted { router, tool_count })
 }
 
+/// The tools an SDL makes, by name, sorted; or why it makes none.
+pub fn tool_names(sdl: &str) -> Result<Vec<String>, String> {
+    let surface = McpSurface::from_sdl(sdl).map_err(|e| e.to_string())?;
+    let mut names: Vec<String> = surface.tools().iter().map(|t| t.name.clone()).collect();
+    names.sort();
+    Ok(names)
+}
+
 /// The public host (with and without its port) and, in a debug build,
 /// loopback.
 pub fn allowed_hosts(origin: &str) -> Vec<String> {

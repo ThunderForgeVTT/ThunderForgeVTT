@@ -227,3 +227,24 @@ fn account_scoped_ids_reach_no_world() {
     assert!(ids.unknown.is_empty());
     assert_eq!(decide(&grant(vec![]), true, &ids, None, &[]), Ok(()));
 }
+
+#[test]
+fn a_bare_id_counts_only_where_the_tool_says_what_it_names() {
+    let world = Uuid::new_v4();
+    let args = json!({ "id": world.to_string() });
+    let ids = collect_tool_ids("world", &args);
+    assert!(ids.unknown.is_empty());
+    assert!(ids.known.contains(&(IdKind::World, world)));
+
+    let ids = collect_tool_ids(
+        "objective",
+        &json!({
+            "worldId": world.to_string(),
+            "id": Uuid::new_v4().to_string(),
+        }),
+    );
+    assert!(ids.unknown.is_empty());
+    assert_eq!(ids.known.len(), 2);
+
+    assert!(collect_tool_ids("scene", &args).unknown.contains("id"));
+}
