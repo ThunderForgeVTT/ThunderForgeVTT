@@ -52,7 +52,7 @@ This feature gives:
    assistant may do, and a list of every assistant they have connected,
    each one revocable.
 4. **Player access** from the first version, seeing only what that player
-   sees.
+   sees, in worlds whose Game Master has turned it on.
 5. **A way in for source material**, through the book import that already
    exists.
 6. **A guard on what may ever be exposed**: an assistant helps a human
@@ -66,6 +66,11 @@ Each story ships alone, in order.
 These are settled and are not open questions:
 
 - **Players get access in the first version**, not only Game Masters.
+- **The Game Master decides what assistants may do in their world.** Each
+  capability beyond a Game Master's own assistant is off until the world's
+  Game Master turns it on: players' assistants connecting at all, players'
+  assistants writing, and a Game Master's assistant writing one of their
+  own characters.
 - **What an assistant writes arrives as ordinary content**, not as a hidden
   draft waiting for approval. It is visible to whoever may see that kind of
   content, as if the person had written it.
@@ -97,7 +102,8 @@ These are settled and are not open questions:
 - Q: May a world's Owner limit assistants in their world? → A: Yes, with
   two separate switches, one for players' assistants and one for Game
   Masters' assistants, both on by default; turning one off ends those
-  connections' access to that world (FR-027).
+  connections' access to that world. (Its defaults and its two-switch
+  shape are superseded by the owner's later decision below.)
 - Q: May an assistant delete anything? → A: No deletion in version 1; an
   assistant creates and edits only (FR-012).
 - Q: How long does a connection last when nobody revokes it? → A:
@@ -110,6 +116,19 @@ These are settled and are not open questions:
   offer donations and supporters, since adding AI will bloat storage costs
   considerably." A supporter tier is out of scope for version 1; the
   design leaves room for it (FR-030, FR-041, FR-042).
+- Owner decision, 2026-12-14 (supersedes the "on by default" of the
+  Owner-limit answer above, and the read-only limit on a Game Master
+  connected as their own character): "GM allow more permissions but have
+  the GM turn those features on if they want, like player connections and
+  all." → Each world has assistant capabilities that the world's Owner and
+  Game Masters set: players' assistants may connect (off until turned
+  on); players' assistants may write, within what the player may do (off
+  until turned on); Game Masters' assistants may write the character a
+  Game Master connected as (off until turned on); and Game Masters'
+  assistants may connect (on, so a Game Master's own connection needs
+  nothing beyond the operator's switch, but a co-Game Master or the Owner
+  can turn it off). Turning a capability off ends the matching access
+  within 5 seconds (FR-027, FR-026, FR-025).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -265,12 +284,18 @@ refused after the person revokes it from settings.
    has no more than the person now has.
 9. **Given** a consent page, **When** the person declines, **Then** the
    client receives nothing and nothing is recorded but the refusal.
-10. **Given** a world whose Owner turns off players' assistants, **When** a
-    player's assistant next calls about that world, **Then** it is
-    refused, the player's other worlds still work, and the consent page
-    no longer offers that world to them as a player; Game Masters'
-    assistants are unaffected unless their own switch is off.
-11. **Given** a connection unused for 90 days, **When** its assistant
+10. **Given** a world whose Game Master has not turned on players'
+    assistants, **When** a player opens the consent page, **Then** that
+    world is not offered to them; **When** the Game Master turns it on,
+    **Then** it is offered as a choice of their characters.
+11. **Given** players' assistants connected to a world, **When** its Game
+    Master turns them off, **Then** each such assistant's next call about
+    that world, within 5 seconds, is refused, the players' other worlds
+    still work, and Game Masters' assistants are unaffected.
+12. **Given** a co-Game Master who turns off Game Masters' assistants for
+    a world, **When** another Game Master's assistant next calls about it,
+    **Then** it is refused within 5 seconds.
+13. **Given** a connection unused for 90 days, **When** its assistant
     calls, **Then** it is refused and must ask the person again; a
     connection in regular use never ends on its own.
 
@@ -280,7 +305,8 @@ refused after the person revokes it from settings.
 
 Tam plays Brother Aldo, a cleric, in Hollowmere. He connects his assistant
 as Brother Aldo, with permission to read the world and write his own
-character. He asks it: "Write Aldo's backstory from what we know about the
+character; Mira has turned on players' assistants and their writing for
+Hollowmere. He asks it: "Write Aldo's backstory from what we know about the
 Chapel of Saint Vey, and add the prayer book he found to his inventory."
 The assistant reads the chapel's lore as Tam sees it: the parts Mira has
 shown the party, not her hidden notes about the curse. It writes the
@@ -288,8 +314,9 @@ backstory into Aldo's sheet and adds the book. Both carry the tag "via
 Claude, for Tam".
 
 **Why this priority**: An owner decision for the first version. It needs
-the write path (US2) and the consent choices (US3), and the server already
-decides what a player may see, so this story is proof more than building.
+the write path (US2), the consent choices and the world's capabilities
+(US3), and the server already decides what a player may see, so this
+story is mostly proof.
 
 **Independent Test**: With a world holding hidden lore, a hidden NPC, a
 hidden objective and a hidden sub-task, a player's assistant reads every
@@ -302,15 +329,24 @@ can write its own character and nothing it could not write in the app.
    tool, **Then** nothing hidden from that player (lore, NPCs, objectives,
    sub-tasks, rewards, items, Game Master-only abilities, counts, titles,
    links) is in any result.
-2. **Given** a player's connection with "write characters", **When** the
-   assistant writes the player's own character, **Then** it succeeds;
-   **When** it tries another player's character or an NPC, **Then** it is
-   refused as the player would be.
-3. **Given** a Game Master who also plays a character, **When** they
-   connect as that character, **Then** the assistant sees and may do only
-   what that character's player view allows (spec 105), not the Game
-   Master's view.
-4. **Given** something shown to the party after the connection was made,
+2. **Given** a world where players' assistants may write, and a player's
+   connection with "write characters", **When** the assistant writes the
+   player's own character, **Then** it succeeds; **When** it tries another
+   player's character or an NPC, **Then** it is refused as the player
+   would be.
+3. **Given** a world where players' assistants may connect but not write,
+   **When** a player's assistant tries any write there, **Then** it is
+   refused, saying the Game Master has not allowed assistants' writing;
+   its reads still work.
+4. **Given** a Game Master who also plays a character, **When** they
+   connect as that character, **Then** the assistant reads that
+   character's player view (spec 105), not the Game Master's view.
+5. **Given** that connection and a world where the Game Master has turned
+   on writing for it, **When** the assistant writes that character (its
+   sheet, backstory, inventory), **Then** it succeeds and is tagged;
+   **When** it tries to write anything else in the world, **Then** it is
+   refused. Without the capability, every write is refused.
+6. **Given** something shown to the party after the connection was made,
    **When** the assistant reads again, **Then** it sees it; **When** it is
    hidden again, **Then** it no longer does.
 
@@ -551,18 +587,33 @@ revokes it.
 
 **Players (US4)**
 
-- **FR-025**: A player MUST be able to connect an assistant as one of their
-  own characters in a world, and the assistant MUST see and do exactly
-  what that player sees and does, decided by the server for every call.
+- **FR-025**: Where the world allows it (FR-027), a player MUST be able to
+  connect an assistant as one of their own characters, and the assistant
+  MUST see exactly what that player sees, decided by the server for every
+  call. It MUST write only where the world allows players' assistants to
+  write, and then only what the player may write.
 - **FR-026**: A Game Master who connects as one of their characters MUST
-  get that character's player view (spec 105), not the Game Master's.
-- **FR-027**: A world's Owner MUST have two switches for their world: one
-  for players' assistants and one for Game Masters' assistants, both on by
-  default. Turning one off MUST end those connections' access to that
-  world at their next call, leave their other worlds untouched, and
-  remove that world from the consent page's choices for that role while
-  it is off. Turning it back on MUST NOT restore access by itself; the
-  person connects again.
+  read that character's player view (spec 105), not the Game Master's.
+  Where the world allows it (FR-027), the assistant MUST be able to write
+  that character and nothing else in the world; otherwise it MUST NOT
+  write.
+- **FR-027**: Each world MUST have four assistant capabilities, set by its
+  Owner and Game Masters:
+
+  | Capability | Until changed |
+  |---|---|
+  | Players' assistants may connect | off |
+  | Players' assistants may write (needs the one above) | off |
+  | Game Masters' assistants may connect | on |
+  | A Game Master's assistant, connected as their character, may write that character | off |
+
+  A world MUST NOT be offered on the consent page for a role its
+  capabilities do not allow. Turning a capability off MUST end the
+  matching access within 5 seconds and leave the person's other worlds
+  untouched: a connect capability turned off removes the world from those
+  connections, which connect again once it is back on; a write
+  capability turned off refuses writes and keeps reads. Each change MUST
+  be recorded with who made it and when.
 
 **The guard (US6)**
 
@@ -644,8 +695,11 @@ revokes it.
 - **Call record**: one tool call of a connection: tool, when, outcome.
 - **AI-assisted tag**: on one piece of content: the client, the person,
   and the people who edited it since.
-- **World assistant switches**: on one world, whether players' assistants
-  and whether Game Masters' assistants may work there; both on by default.
+- **World assistant capabilities**: on one world, whether players'
+  assistants may connect and may write, whether Game Masters' assistants
+  may connect, and whether a Game Master's assistant may write the
+  character it is connected as; set by the world's Game Masters, with who
+  changed them and when.
 - **Access gate**: the one place that decides whether an account may
   connect an assistant; the operator's switch in version 1.
 - **Import link**: a one-time, short-lived way for a connected person into
@@ -669,7 +723,8 @@ revokes it.
 - **SC-005**: 100% of content written through MCP carries the tag and an
   event naming person and client; 0% of content written in the app's
   editor carries it.
-- **SC-006**: A revoked connection's next call is refused within 5 seconds.
+- **SC-006**: A revoked connection's next call, and any call a world
+  capability no longer allows, is refused within 5 seconds.
 - **SC-007**: Content an assistant writes reaches other members within 2
   seconds without reload, as content written in the app does.
 - **SC-008**: Zero table-running operations are reachable through MCP,

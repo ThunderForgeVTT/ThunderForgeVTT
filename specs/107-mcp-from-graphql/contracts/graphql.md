@@ -68,8 +68,12 @@ declineAssistantConsent(id: UUID!): String!                                     
 
 Rules: signed in, request not expired or decided, the access gate allows
 (FR-041), at least one world, scopes a subset of `SCOPES`, perspectives
-valid (data-model); a `CHARACTER` perspective for a world the person runs
-allows only `world:read` (research R6).
+valid (data-model), and allowed by the world's capabilities. A world is
+offered as `CHARACTER` to a player only while `players_connect` is on,
+and as `GAME_MASTER` (or a Game Master's character) only while
+`game_masters_connect` is on. Write scopes may be granted whatever the
+worlds allow; a write is checked against each world's capabilities at
+call time.
 
 ## Connected assistants (page `/settings/assistants`)
 
@@ -92,17 +96,33 @@ myAssistantConnections: [AssistantConnection!]!
 revokeAssistantConnection(id: UUID!): Boolean!
 ```
 
-## World switches (world settings, Owner only)
+## World capabilities (world settings, Owner and Game Masters)
 
 ```graphql
-type WorldAssistants { forPlayers: Boolean!, forGameMasters: Boolean! }
-# on GraphQLWorld:
-assistants: WorldAssistants!
-setWorldAssistants(worldId: UUID!, forPlayers: Boolean!, forGameMasters: Boolean!): WorldAssistants!
+type WorldAssistantCapabilities {
+  playersConnect: Boolean!
+  playersWrite: Boolean!
+  gameMastersConnect: Boolean!
+  gmCharacterWrite: Boolean!
+  updatedBy: GraphQLUserSummary
+  updatedAt: DateTime
+}
+input WorldAssistantCapabilitiesInput {
+  playersConnect: Boolean!
+  playersWrite: Boolean!
+  gameMastersConnect: Boolean!
+  gmCharacterWrite: Boolean!
+}
+# on GraphQLWorld, for members (players see what is allowed, not who set it):
+assistantCapabilities: WorldAssistantCapabilities!
+setWorldAssistantCapabilities(worldId: UUID!, input: WorldAssistantCapabilitiesInput!): WorldAssistantCapabilities!
 ```
 
-Turning one off deletes that perspective's connection worlds for this
-world (FR-027). Play pause does not gate it (it is world administration,
+Anyone who runs the world may set them. `playersWrite` is stored but
+read as false while `playersConnect` is false. Turning a connect
+capability off deletes that perspective's connection worlds for this
+world; turning a write capability off refuses writes at once and keeps
+reads (FR-027). Play pause does not gate it (it is world administration,
 in `NOT_WORLD_SCOPED`'s administrative group).
 
 ## Operator

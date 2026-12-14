@@ -63,7 +63,7 @@ whole `assistants` slice runs once at the end (T083).
 
 - [ ] T008 Migration `2026-12-14-100000-0000_assistant_connections` (data-model.md):
   - the tables `assistant_clients`, `assistant_consent_requests`, `assistant_connections`, `assistant_connection_worlds`, `assistant_auth_codes`, `assistant_tokens` and `assistant_calls`;
-  - `worlds.assistants_for_players` and `worlds.assistants_for_game_masters`;
+  - `world_assistant_capabilities` (four flags with their defaults, `updated_by`, `updated_at`);
   - `down.sql` reverses all of it.
 
   Run it, then regenerate `server/schema.rs` with diesel CLI 2.3.13. Add the Diesel models in `server/mcp/models.rs`.
@@ -74,7 +74,7 @@ whole `assistants` slice runs once at the end (T083).
 - [ ] T013 Write `server/mcp/grant.rs`:
   - `McpGrant { connection_id, user_id, client_name, scopes, worlds: Vec<WorldGrant { world_id, perspective, actor_id }> }`;
   - `McpCall` (the request data the executor sets);
-  - `load_live_grant(conn, connection_id)`, which applies revocation, the 90-day idle limit (FR-024) and the world switches.
+  - `load_live_grant(conn, connection_id)`, which applies revocation, the 90-day idle limit (FR-024), and `world_capabilities(conn, world_id)` (defaults when no row; `players_write` read as false while `players_connect` is false), both behind the 5-second cache.
 
   Tests in `server/mcp/grant_tests.rs`.
 - [ ] T014 Add `EVENT_CODE_ASSISTANT_WROTE = 45` to `server/world_events.rs` with its doc comment and payload shape, and extend the event-code exhaustiveness test.
@@ -106,7 +106,8 @@ whole `assistants` slice runs once at the end (T083).
 - [ ] T020 [P] [US1] Write failing tests in `server/mcp/reach_tests.rs` (R5):
   - a `worldId` in the grant passes, and one outside it is refused, naming only the id sent;
   - `sceneId`, `actorId`, `loreEntryId`, `itemId`, `abilityId`, `objectiveId` and `taskId` resolve to their worlds, including inside input objects;
-  - a world whose switch for the grant's perspective is off is refused;
+  - the world's capabilities (R10): a player's character perspective is refused while `players_connect` is off; a player's mutation is refused while `players_write` is off, with the "Game Master has not allowed" wording, and its queries still pass; a Game Master perspective is refused while `game_masters_connect` is off;
+  - a capability turned off is honoured within the 5-second cache;
   - collection and compendium ids pass as account-scoped.
 - [ ] T021 [US1] Write a failing honesty test in `app/mcp_reach_honesty_tests.rs`. For every tool tagged `world:read`, call it through the executor with ids from a world the person runs that is **not** in the grant. Every call is refused and returns no data. It reads the tagged list from the merged schema, so new tools join it automatically.
 - [ ] T022 [P] [US1] Write failing tests in `server/mcp/executor_tests.rs`:
@@ -266,7 +267,7 @@ whole `assistants` slice runs once at the end (T083).
 
 ## Phase 6: User Story 3 - Connecting an assistant: consent, scopes, revocation (P1)
 
-**Goal**: a stock MCP client connects through consent; people list and revoke connections; Owners switch assistants per world.
+**Goal**: a stock MCP client connects through consent; people list and revoke connections; a world's Game Masters set its assistant capabilities.
 **Independent Test**: spec US3.
 
 ### Tests first
@@ -283,9 +284,10 @@ whole `assistants` slice runs once at the end (T083).
   - every endpoint answering `403` while the flag is off.
 - [ ] T057 [P] [US3] Write failing tests in `server/graphql/assistants_tests.rs`:
   - `assistantConsentRequest` only for the signed-in person, and not once expired or decided;
-  - `approveAssistantConsent` validates perspectives (GM only where the person runs the world; a character only if claimed; a character perspective for a world they run allows only `world:read`), refuses worlds whose switch is off, and goes through `may_connect`;
+  - `approveAssistantConsent` validates perspectives (GM only where the person runs the world; a character only if claimed, or played by a Game Master), refuses worlds whose capabilities do not let that perspective connect, and goes through `may_connect`;
+  - `assistantConsentRequest` offers a world to a player only while `players_connect` is on, and to a Game Master only while `game_masters_connect` is on;
   - `myAssistantConnections` and `revokeAssistantConnection` work only on the person's own connections;
-  - `setWorldAssistants` is Owner only and deletes the affected connection worlds.
+  - `setWorldAssistantCapabilities` is for the Owner and Game Masters only (a player is refused); a new world reads the defaults (players off, players' writing off, Game Masters on, Game Masters' character writing off); turning a connect capability off deletes that perspective's connection worlds for the world, and turning a write capability off keeps them; each change records who and when.
 - [ ] T058 [P] [US3] Write failing tests in `server/mcp/rate_limit_tests.rs`: 60 a minute with a burst of 20 by default (from settings), a refusal says when to retry, and connections are independent.
 - [ ] T059 [P] [US3] Write failing tests in `server/mcp/connections_end_tests.rs`:
   - `endAllSessions`, a password change and a suspension (moderation standing) revoke every connection with the right reason;
@@ -296,14 +298,14 @@ whole `assistants` slice runs once at the end (T083).
 
 - [ ] T060 [US3] Implement `server/mcp/rate_limit.rs` (a sliding window per connection, read from settings), and wire it as the executor's first step. T058 passes.
 - [ ] T061 [US3] Implement the stopgap authorisation server in `server/mcp/oauth/{mod,metadata,register,client_metadata,authorize,token,revoke,store}.rs`. Each module doc carries `// TODO(shared): mcp-oauth-authorization-server`. The `Consent` and `GrantStore` traits mirror the upstream proposal. Mount the routes in `app/mcp_mount.rs`, including `/.well-known/oauth-protected-resource` at the root. T056 passes.
-- [ ] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistants`, `assistants` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
+- [ ] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistantCapabilities`, `assistantCapabilities` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
 - [ ] T063 [US3] Revoke connections from:
   - `end_all_sessions` in `server/auth/session_registry.rs`;
   - `server/auth/password_change.rs`;
   - termination in `server/moderation/standing.rs`.
 
   Delete connection worlds where membership ends and where a claim is released, in `server/graphql/mutations_invites_membership.rs` and `server/graphql/mutations_actor_claims.rs`. Add an idle sweep (90 days) and an `assistant_calls` prune (90 days) to `server/background.rs`. T059 passes.
-- [ ] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world, read-only for a character perspective of a world the person runs, and the scope words shown.
+- [ ] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world as the server offers them, a note on worlds where writing is not allowed ("its Game Master has not allowed assistants to write here"), and the scope words shown.
 - [ ] T065 [US3] Build `web/pages/user/ConnectAssistantPage.tsx` at `/connect/assistant`:
   - it names the client and the redirect host;
   - it offers worlds with their perspectives and the scopes with their words;
@@ -312,14 +314,15 @@ whole `assistants` slice runs once at the end (T083).
 
   Add the route in `web/routes/AppRoutes.tsx` (lazy, `RequireAuthenticated`) and its loader in `web/routes/pageLoaders.ts`. Add `web/api/assistants.ts` and `web/types/assistants.ts`. T064 passes.
 - [ ] T066 [US3] Build `web/pages/user/AssistantsSettingsPage.tsx` at `/settings/assistants`. Each connection shows its client, worlds and roles, scopes, when it was made, when it was last used, its recent calls (paged), its usage, and a Revoke button with confirmation. Link it from the account settings navigation, and add the route.
-- [ ] T067 [US3] Build `web/pages/world/settings/AssistantsCard.tsx`, the Owner's two switches with their consequence stated ("turning this off ends those assistants' access to this world"), and add it to the world settings page.
+- [ ] T067 [US3] Build `web/pages/world/settings/AssistantsCard.tsx` for the Owner and Game Masters. It shows the four capabilities with their defaults and their consequences stated ("players' assistants can read what their player sees"; "turning this off ends those assistants' access to this world"). Players' writing is disabled while players' connecting is off. It shows who changed them last. Add it to the world settings page, and a vitest for the dependent toggle in `web/pages/world/settings/AssistantsCard.test.tsx`.
 - [ ] T068 [US3] Write `apps/web/e2e/assistants-connect.spec.ts`:
   - `mcpClient` registers, follows `/oauth/authorize`, and Playwright approves on the consent page (one world, GM, `world:read` + `lore:write`);
   - the token exchange succeeds, and `listTools` holds only read and lore tools;
   - an item tool called by name is `unknown tool`;
   - the connection is listed on `/settings/assistants`;
   - after revoking, the next call fails within 5 s;
-  - the Owner's players switch refuses a player's connection while a GM's still works;
+  - a player's consent page does not offer the world until a Game Master turns players' assistants on; after it is turned off again, the player's next call is refused within 5 s while the GM's connection still works;
+  - a co-Game Master turning Game Masters' assistants off refuses the first GM's next call within 5 s;
   - declining returns `access_denied`.
 
   Run it alone and record the result.
@@ -333,17 +336,22 @@ whole `assistants` slice runs once at the end (T083).
 **Goal**: player connections see and write exactly what the player may; a GM connecting as their character reads as a player.
 **Independent Test**: spec US4.
 
-- [ ] T069 [P] [US4] Write failing tests in `server/auth/viewer_tests.rs`: `SelfAsPlayer` makes `runs_world` false and reads the player's view; it is honoured only when `McpCall` is present; mutations under it are refused by `ViewAsGuard`.
-- [ ] T070 [P] [US4] Extend `server/mcp/reach_tests.rs`: under a character perspective, a mutation's `actorId` must be that character, and another of the person's own characters is refused.
-- [ ] T071 [US4] Implement `SelfAsPlayer` in `server/auth/viewer.rs` (R6), and have the executor set it for a character perspective in a world the person runs. Add the amendment note to spec 105's ADR on viewing as a player (`docs/adrs/20261212-119-hidden_lore_and_what_the_game_master_has_shown.md`). T069 passes.
-- [ ] T072 [US4] Implement the character-perspective rule in `server/mcp/reach.rs`. T070 passes.
-- [ ] T073 [US4] Write the player leak test `app/mcp_player_leak_tests.rs`. A world holds hidden lore, a hidden NPC, a hidden objective with a hidden sub-task, an unknown reward, a Game Master-only ability and an unshown item. Every `world:read` tool called through a player's connection returns none of them by title, count or id (SC-004). The tool list is read from the merged schema.
+- [ ] T069 [P] [US4] Write failing tests:
+  - in `server/auth/viewer_tests.rs`: `SelfAsPlayer` makes `runs_world` false and reads the player's view; it is honoured only when `McpCall` is present; mutations under it are refused by `ViewAsGuard`;
+  - in `server/mcp/executor_tests.rs`: under a Game Master's character perspective, a query runs with `SelfAsPlayer`; an allowed write runs as the Game Master and returns only `{id, written}`; the write is tagged for the Game Master.
+- [ ] T070 [P] [US4] Extend `server/mcp/reach_tests.rs`:
+  - under a player's character perspective, a mutation's `actorId` must be that character, and another of the person's own characters is refused;
+  - under a Game Master's character perspective, every mutation is refused while `gm_character_write` is off; while it is on, only mutations whose `writes` kind is `actor` and whose `actorId` is the connected character pass; an NPC, another character, a lore entry and an item in the world are all refused.
+- [ ] T071 [US4] Implement `SelfAsPlayer` in `server/auth/viewer.rs` (R6). Have the executor set it for queries under a Game Master's character perspective, run allowed writes under that perspective as the Game Master without it, and reduce those writes' results to `{id, written}` in `server/mcp/executor.rs`. Add the amendment note to spec 105's ADR on viewing as a player (`docs/adrs/20261212-119-hidden_lore_and_what_the_game_master_has_shown.md`). T069 passes.
+- [ ] T072 [US4] Implement both character-perspective rules (player and Game Master) in `server/mcp/reach.rs`. T069's executor tests and T070 pass.
+- [ ] T073 [US4] Write the player leak test `app/mcp_player_leak_tests.rs`. A world with players' assistants turned on holds hidden lore, a hidden NPC, a hidden objective with a hidden sub-task, an unknown reward, a Game Master-only ability and an unshown item. Every `world:read` tool called through a player's connection returns none of them by title, count or id (SC-004). The tool list is read from the merged schema.
 - [ ] T074 [US4] Write `apps/web/e2e/assistants-player.spec.ts`, on 5e and Roll for Shoes:
   - a player connects as their character (through the consent page);
   - reads show only what was shown, and a reveal then a withdrawal is followed;
   - writing their own character succeeds and is tagged "for <player>";
   - another player's character and an NPC are refused;
-  - a GM-as-character connection reads the player view and cannot write.
+  - while players' writing is off, a player's write is refused with the Game Master wording and reads still work;
+  - a GM-as-character connection reads the player view; its writes are refused until the Game Master turns on Game Masters' character writing, after which it writes that character's backstory (tagged) but not an NPC.
 
   Run it alone and record the result.
 
@@ -378,7 +386,7 @@ whole `assistants` slice runs once at the end (T083).
   - what an assistant can do here, and connecting one (Claude Code, Claude Desktop and the MCP Inspector, by address);
   - the consent page, perspectives and each scope in plain words;
   - what the tag means and what it cannot mean (pasted text is never tagged);
-  - players' and Game Masters' assistants, and the Owner's switches;
+  - players' and Game Masters' assistants, and the world's four capabilities: what each allows, which are off until a Game Master turns them on, and what turning one off does;
   - listing and revoking connections;
   - source material through the import link;
   - "Never an AI Game Master": what is ruled out, and why;
@@ -402,7 +410,7 @@ whole `assistants` slice runs once at the end (T083).
   - `assistantUsageByAccount` (admin only, in `ADMIN_ONLY` and `NOT_EXPOSED`) in `server/graphql/assistants.rs`;
   - an "Assistants" panel in the admin settings page (`web/pages/admin/`) with bytes written per account per month (SC-010);
   - tests in `server/graphql/assistants_tests.rs`.
-- [ ] T084 [P] Make the demo answer `aiAssisted: null`, an empty assistants list and world switches on, in `apps/demo/src/backend/handlers/assistants.ts` and the affected entity handlers.
+- [ ] T084 [P] Make the demo answer `aiAssisted: null`, an empty assistants list and the world capabilities at their defaults, in `apps/demo/src/backend/handlers/assistants.ts` and the affected entity handlers.
 - [ ] T085 [P] Cover `ConnectAssistantPage`, `AssistantsSettingsPage`, `AssistantsCard` and `AiAssistedTag` in the spec 104 layout suite, in both themes and all six widths.
 - [ ] T086 Run `scripts/check-file-length.sh`, `make lint`, and `cargo test` for `thunderforge-mcp`, `thunderforge-server` (`mcp::`, the surface and assistants tests) and `thunderforge`. Then run `pnpm e2e:assistants` once on one shard with `THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1`, and record the result here (constitution VI).
 - [ ] T087 Note the hosted deployment's switch for the owner: `feature.ai_assistants` is on for the hosted instance through its environment in the fluxified overlay (`overlays/applications/thunderforge`). That change is made in fluxified at release, and is not part of this branch.

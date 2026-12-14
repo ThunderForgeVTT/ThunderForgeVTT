@@ -13,8 +13,12 @@ process, as the connected person (never as a site admin). Every rule the
 app already has applies unchanged. An assistant's writes are tagged
 AI-assisted in a side table and recorded as world event 45. People connect
 assistants through a standard OAuth flow that ends on a ThunderForge
-consent page. They list and revoke connections in settings. World Owners
-have a switch for players' assistants and one for Game Masters'.
+consent page. They list and revoke connections in settings. Each world's
+Game Masters decide what assistants may do there. Players' assistants
+connecting, players' assistants writing, and a Game Master's assistant
+writing the character it is connected as are all off until turned on.
+Game Masters' own assistants are on, and a co-Game Master can turn them
+off.
 
 Technically:
 - **Generation:** a generic crate `thunderforge-mcp` (SDL with `@mcp` in,
@@ -28,7 +32,7 @@ Technically:
   deny lists for running the table, deleting, and account and admin
   operations.
 - **Reach:** one check before execution, by argument kind, against the
-  connection's worlds and the world switches.
+  connection's worlds and the world's capabilities.
 - **Storage:** three additive migrations.
 
 Research decisions are R1–R16 in [research.md](research.md). The
@@ -102,7 +106,7 @@ and [graphql.md](contracts/graphql.md). The tables are in
 |---|---|
 | I. ECS owns simulation | Pass. No engine or board change. Running the table is structurally excluded (FR-032). |
 | II. Plugin-modular engine | N/A. |
-| III. Authorization at the data boundary | Pass, and central. Every call executes the existing resolvers as the person, so their checks apply. The reach check narrows further, before execution. `is_admin` is forced false. New tables carry `created_by`/`updated_by` where a person changes them. The consent and connection mutations check the signed-in person. |
+| III. Authorization at the data boundary | Pass, and central. Every call executes the existing resolvers as the person, so their checks apply. The reach check narrows further, before execution. `is_admin` is forced false. New tables carry `created_by`/`updated_by` where a person changes them. The consent and connection mutations check the signed-in person. A Game Master's character-perspective write runs as the Game Master, but only after the reach check has narrowed it to that one character, and its result is reduced to the id (R6). |
 | IV. ADRs and specs first | Spec 107 exists. **ADR owed** with US1: "MCP tools generated from GraphQL, and the instance as an OAuth authorisation server" (`docs/adrs/20261214-121-mcp_from_graphql_and_oauth.md`). Spec 105's ADR on viewing as a player gets an amendment note for `SelfAsPlayer` (R6). |
 | V. Verify before done | Native `cargo check`/`clippy` for the server and the new crate; `tsc`, eslint and vitest for web; each story's e2e spec green before its tasks are ticked. |
 | VI. Own slice | Slice **`assistants`** (`pnpm e2e:assistants`), owning `assistants-*`, with the neighbours in R15. There is no standalone half, because every story needs the server. The slice says so, as `objectives` does. |
@@ -143,12 +147,12 @@ crates/thunderforge-server/
     ├── mcp/oauth/{mod,metadata,register,authorize,token,revoke,store,bearer,client_metadata}.rs (+ _tests)
     │                                            # TODO(shared): mcp-oauth-authorization-server
     ├── graphql/mcp_surface_tables.rs, mcp_surface_tests.rs   # classification (R2)
-    ├── graphql/assistants.rs, assistants_types.rs (+ _tests) # consent, connections, switches, usage
+    ├── graphql/assistants.rs, assistants_types.rs (+ _tests) # consent, connections, capabilities, usage
     ├── graphql/{types_lore,types_actors,types_items,types_abilities,objectives_types}.rs  # aiAssisted
     ├── graphql/{mutations_lore,mutations_actors,mutations_items,mutations_abilities,
     │            objectives,mutations_shelf_collections, …}.rs  # @mcp tags on chosen fields
     ├── graphql/queries/*.rs                     # @mcp tags on read fields
-    ├── auth/viewer.rs                           # SelfAsPlayer (R6)
+    ├── auth/viewer.rs                           # SelfAsPlayer for reads (R6)
     ├── auth/session_registry.rs, auth/password_change.rs, moderation/standing.rs  # end connections
     │                                            # (account deletion: foreign-key cascade)
     ├── play_pause/surface.rs                    # PackSurface.mcp_not_exposed
@@ -193,9 +197,10 @@ merged schema, as it composes the packs.
 3. **US2**: migration 2, provenance (executor and extension), event 45,
    write tags, `aiAssisted` fields, the UI tag.
 4. **US3**: the OAuth stopgap, consent page, connected assistants page,
-   ending connections, rate limits, audit, world switches.
-5. **US4**: `SelfAsPlayer`, character-perspective reach, the player
-   honesty e2e.
+   ending connections, rate limits, audit, world capabilities.
+5. **US4**: `SelfAsPlayer` reads, character-perspective reach, a Game
+   Master's character writes (run as the Game Master, narrowed to the
+   character, results reduced), the player honesty e2e.
 6. **US5**: migration 3, import link, library hand-off, attribution.
 7. **US7**: the guide.
 8. **Polish**: demo handlers, layout coverage, telemetry allow-list,

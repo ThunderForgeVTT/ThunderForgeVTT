@@ -23,7 +23,8 @@
 ThunderForge, for <person's display name>, via <client name>.
 Worlds you may use:
 - Hollowmere (id 7f…): as Game Master
-- Saltmarsh (id 2c…): as Brother Aldo (character id 9a…), read only
+- Saltmarsh (id 2c…): as Brother Aldo (character id 9a…), reading only:
+  its Game Master has not allowed assistants to write there
 Pass these ids as worldId. Lists are paged: pass `after` from the last
 page's nextCursor. Results over max_bytes are cut with a footer saying so.
 You cannot delete anything, and you cannot run the table: no turns, rolls,
@@ -61,10 +62,16 @@ in `instructions`, never per tool.
 2. Scope: the tool must be listed for this connection, else
    `unknown tool` (no hint that it exists).
 3. Reach (research R5): every world reached by the arguments is granted
-   and switched on, and a character perspective's `actorId` is its
-   character, else `refused: <world> is not one of this connection's
-   worlds` (naming the id the assistant sent, nothing about the world).
-4. Execute on `AppSchema` as the person (`is_admin = false`).
+   and its capabilities allow the call, and a character perspective's
+   `actorId` is its character, else `refused: <world> is not one of this
+   connection's worlds` (naming the id the assistant sent, nothing about
+   the world). A write the world's capabilities do not allow is refused
+   with `refused: this world's Game Master has not allowed assistants to
+   write here`.
+4. Execute on `AppSchema` as the person (`is_admin = false`). Under a
+   Game Master's character perspective, queries run with `SelfAsPlayer`
+   and allowed writes run as the Game Master; such a write returns only
+   `{"id": …, "written": true}` (research R6).
 5. GraphQL errors → `isError: true`, the error messages joined; the
    app's own wording (FR-005). Play pause gives its pause reason.
 6. Success → `content: [{type: "text", text: <JSON of data.<field>>}]`

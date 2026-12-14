@@ -53,8 +53,9 @@ honesty test refuses every tool against an ungranted world.
 
 ## US4: player
 
-Connect as a player's character on a world with hidden lore, NPCs and
-objectives; every read tool's output contains none of them
+As the Game Master, turn on players' assistants (and their writing) in
+the world's settings, then connect as a player's character on a world
+with hidden lore, NPCs and objectives; every read tool's output contains none of them
 (`pnpm e2e:assistants` covers it).
 
 ## US5: source material

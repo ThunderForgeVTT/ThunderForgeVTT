@@ -128,13 +128,16 @@ closed table of kinds, `ID_KINDS` in `mcp/reach.rs`: `worldId` → itself;
 `sceneId`, `actorId`, `loreEntryId`, `itemId`, `abilityId`, `objectiveId`,
 `taskId` → their table's `world_id`; `collectionId`, `compendiumId` →
 account-scoped (the resolver's own shelf check applies). The call is
-refused unless every world reached is in the connection's grant and its
-world switch for that perspective is on (FR-017, FR-027). Unknown UUID
+refused unless every world reached is in the connection's grant and the
+world's capabilities (R10) allow the call: connecting for that
+perspective, and for a mutation, writing for it (FR-017, FR-027). Unknown UUID
 argument names on a tagged field fail the classification test (R2.5), so
 a new id kind cannot slip through.
 
 For a character perspective, a mutation's `actorId` must be that
-character (US4 scenario 2).
+character (US4 scenario 2). For a Game Master's character perspective,
+the rule is narrower still (R6): only mutations whose `writes` kind is
+`actor` and whose `actorId` is that character pass.
 
 The worlds a connection may use are told to the assistant in the MCP
 `initialize` instructions (names, ids, roles), not by a hand-written tool.
@@ -149,22 +152,37 @@ Game Master and expects a refusal and no data.
 would change); filtering results after execution (data has already been
 read, and lists would leak counts).
 
-## R6. A Game Master connecting as their character reads as a player
+## R6. A Game Master connected as their character: reads as a player, writes only that character
 
-**Decision**: `Viewer` gains `as_player: bool`; `viewer_for` honours a new
-`ViewAsRequest::SelfAsPlayer` that only an MCP call can set, and
-`Viewer::runs_world` answers `false` for it. Reads see spec 105's player
-view of that person. Mutations are refused by the existing `ViewAsGuard`,
-as spec 105's player view refuses them. The consent page offers only
-`world:read` for this perspective.
+**Decision**:
+- **Reads**: `Viewer` gains `as_player: bool`; `viewer_for` honours a new
+  `ViewAsRequest::SelfAsPlayer` that only an MCP call can set, and
+  `Viewer::runs_world` answers `false` for it. Query tools see spec 105's
+  player view of that person.
+- **Writes**, only where the world's `gm_character_write` capability is on
+  (R10): the call runs **as the Game Master**, without `SelfAsPlayer`, so
+  every resolver's existing role check applies unchanged. It is narrowed
+  before execution instead: the reach check (R5) passes only a mutation
+  tagged with `writes: "actor…"` whose `actorId` is the connected
+  character. Everything else in the world is refused, NPCs and other
+  characters included.
+- **Results**: such a write's result could carry what only a Game Master
+  sees about that character, so the executor returns the content id and
+  "written" alone. The assistant re-reads through the player view.
+- Without the capability, mutations under this perspective are refused
+  before execution, and `ViewAsGuard` would refuse them anyway under
+  `SelfAsPlayer`.
 
-**Rationale**: Spec 105 already decided that the player's view of a
-person who runs the world is for looking. Letting writes through would
-need every resolver's role check to learn about the perspective.
+**Rationale**: The owner decided (2026-12-14) that a Game Master may give
+this connection more permissions. Running as the Game Master with a
+narrowed grant reuses every role check as it stands. The alternative,
+teaching every resolver about a "player perspective", touches hundreds of
+them.
 
-**Owner note**: this makes such a connection read-only in version 1. A
-Game Master who wants their assistant to write their own character's
-backstory writes it through a Game Master connection.
+**Alternatives**: changing role checks across resolvers (wide, and easy
+to miss one); running the write as a plain player (a Game Master's own
+character may not be claimable as a player, and spec 105's player view
+refuses writes).
 
 ## R7. The instance is its own OAuth authorisation server (stopgap)
 
@@ -267,7 +285,7 @@ migrations and every copy path); threading a via-connection into
 
 A write scope implies nothing else; `world:read` is offered ticked.
 
-## R10. The access gate and the switches are runtime settings
+## R10. The access gate and the world capabilities are runtime settings
 
 **Decision**:
 - `feature.ai_assistants` (Bool, settings registry, `FEATURES_GROUP`),
@@ -278,11 +296,27 @@ A write scope implies nothing else; `world:read` is offered ticked.
   version 1 it asks `flag_on(FEATURE_AI_ASSISTANTS)` and that the account
   is not disabled. The consent page, the token endpoint and every call go
   through it. A later supporter check replaces its body.
-- Per world: `worlds.assistants_for_players` and
-  `worlds.assistants_for_game_masters`, both `true` by default, set by the
-  Owner through `setWorldAssistants`. Turning one off deletes that
-  perspective's `assistant_connection_worlds` rows for the world (access
-  ends; turning it on again restores nothing, FR-027).
+- Per world, a small table `world_assistant_capabilities` (data-model),
+  one row per world, absent meaning the defaults:
+
+  | Capability | Default | Checked |
+  |---|---|---|
+  | `players_connect` | off | consent (not offered), every call |
+  | `players_write` | off (needs `players_connect`) | every mutation call |
+  | `game_masters_connect` | on | consent, every call |
+  | `gm_character_write` | off | every mutation call under a Game Master's character perspective |
+
+  Set by anyone who runs the world (Owner, Game Masters) through
+  `setWorldAssistantCapabilities`, with `updated_by` and `updated_at`.
+  Calls read the capabilities through the same 5-second cache as tokens,
+  so turning one off takes effect within 5 s (FR-027, SC-006). Turning a
+  *connect* capability off also deletes that perspective's
+  `assistant_connection_worlds` rows for the world, so those connections
+  must connect again once it is back on. Turning a *write* capability off
+  keeps the rows; reads go on.
+
+  A table rather than columns on `worlds`: four flags, their provenance,
+  and room for more without widening `worlds`.
 
 ## R11. Rate limits
 

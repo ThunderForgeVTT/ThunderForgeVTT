@@ -41,6 +41,11 @@
   off for self-hosted (FR-030). The owner's supporter-tier direction is
   recorded as out of scope with room left for it: one access gate
   (FR-041) and storage measured per account (FR-042, SC-010).
+- Owner decision 2026-12-14, recorded in Clarifications, supersedes Q2's
+  defaults: four per-world capabilities set by the world's Game Masters
+  (players connect, players write and Game Masters' character writing off
+  until turned on; Game Masters connect on), each turned off within 5 s
+  (FR-025, FR-026, FR-027, SC-006).
 - GraphQL and MCP are named because the owner's requirement is about them:
   the tools must be generated from the GraphQL schema, and MCP is the
   protocol patrons' assistants speak. They are the feature, not an

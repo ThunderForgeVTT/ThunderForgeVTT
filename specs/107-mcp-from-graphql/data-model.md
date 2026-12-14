@@ -4,7 +4,7 @@ Three additive Diesel migrations under
 `crates/thunderforge-server/migrations/`, paired `up.sql`/`down.sql`:
 
 1. `2026-12-14-100000-0000_assistant_connections`: clients, consent,
-   connections, tokens, calls and the world switches. It lands with US1,
+   connections, tokens, calls and the world capabilities. It lands with US1,
    because the debug mint route of research R15 writes connections before
    the consent flow (US3) exists.
 2. `2026-12-14-100001-0000_assistant_provenance`: provenance and writes
@@ -74,10 +74,15 @@ within 90 days. The idle sweep sets `revoked_reason = idle`.
 | actor_id | uuid null FK world_actors | required for `character` |
 
 Validation at consent: `game_master` only where the person runs the world;
-`character` only for an actor the person has claimed; a world whose switch
-for that perspective is off is not offered. Rows are deleted when the
-switch is turned off, the character is unclaimed, or the person leaves the
-world (FR-018).
+`character` only for an actor the person has claimed (or, for a person
+who runs the world, a character they play); a world whose capabilities do
+not let that perspective connect is not offered. Rows are deleted when
+the matching connect capability is turned off, the character is
+unclaimed, or the person leaves the world (FR-018, FR-027).
+
+Whether a `character` row is a player's or a Game Master's is decided at
+each call by whether the person runs the world, so a promotion or
+demotion changes it at once.
 
 ## assistant_auth_codes
 
@@ -156,13 +161,29 @@ connection and calendar month (SC-010).
 
 ## Changes to existing tables
 
-- `worlds`: `assistants_for_players bool not null default true`,
-  `assistants_for_game_masters bool not null default true` (FR-027).
 - `world_lore_revisions`: `via_assistant_write_id bigint null` FK
   `content_ai_writes` (FR-010 history).
 - `world_events`: no column. New code `EVENT_CODE_ASSISTANT_WROTE = 45`
   in `world_events.rs`, payload `{ "kind", "contentId", "client" }`
   (well under the 8 KB NOTIFY limit; NOTIFY carries only the id anyway).
+
+## world_assistant_capabilities
+
+The world's assistant capabilities (FR-027, research R10). No row means
+the defaults.
+
+| Column | Type | Notes |
+|---|---|---|
+| world_id | uuid PK FK worlds, cascade | |
+| players_connect | bool not null default false | players' assistants may connect |
+| players_write | bool not null default false | they may write; checked as false while `players_connect` is false |
+| game_masters_connect | bool not null default true | Game Masters' assistants may connect |
+| gm_character_write | bool not null default false | a Game Master's assistant connected as their character may write that character |
+| updated_by | uuid FK users | who last changed them (any Owner or Game Master) |
+| updated_at | timestamptz | |
+
+Each change also records a world event (the existing world settings event
+code) so the change is in the world's record.
 
 ## assistant_import_links (US5)
 
@@ -183,6 +204,7 @@ connection and calendar month (SC-010).
 - **Connection**: live → revoked (person, session end, password change,
   suspension, deletion, idle, reuse detected, operator switch off).
   Revoked is final; the person connects again.
-- **Connection world**: present → deleted (switch off, unclaim, leave).
+- **Connection world**: present → deleted (connect capability off,
+  unclaim, leave).
 - **Provenance**: absent → assisted → (edited by people) ↔ assisted again;
   never back to absent while the content exists.
