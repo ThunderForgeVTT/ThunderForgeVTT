@@ -221,7 +221,7 @@ whole `assistants` slice runs once at the end (T083).
   - `down.sql`.
 
   Regenerate `server/schema.rs`, and add the models to `server/mcp/models.rs`.
-- [ ] T044 [P] [US2] Write failing tests in `server/mcp/provenance_tests.rs`:
+- [x] T044 [P] [US2] Write failing tests in `server/mcp/provenance_tests.rs`:
   - `record_assistant_write` upserts provenance, appends a write with its bytes, and records event 45 with `{kind, contentId, client}` as the person, in one transaction;
   - a second client updates `last_client_name`;
   - `record_human_edit` appends a distinct editor only where a row exists;
@@ -239,7 +239,7 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Implementation
 
-- [ ] T047 [US2] Implement `server/mcp/provenance.rs`, with `record_assistant_write`, `record_human_edit`, `forget`, `copy_provenance(kind, from, to)` and a batch loader by `(kind, ids)`. T044 passes.
+- [x] T047 [US2] Implement `server/mcp/provenance.rs`, with `record_assistant_write`, `record_human_edit`, `forget`, `copy_provenance(kind, from, to)` and a batch loader by `(kind, ids)`. T044 passes.
 - [ ] T048 [US2] Call provenance from the executor after a successful write-scope mutation. It reads the content id from the result's `id`, or from the argument named in `writes`. T046 passes.
 - [ ] T049 [US2] Implement `server/mcp/provenance_extension.rs`, an async-graphql `ExtensionFactory` driven by the surface's `writes` metadata. Register it in `app/schema_roots.rs`'s builder, used by `app/main.rs` and the tests. T045 passes.
 - [ ] T050 [US2] Call `provenance::forget` from each tagged kind's delete path (lore, actor, item, ability, collection entry, objective, sub-task). Call `copy_provenance` from the copy paths (`copySharedCollectionToWorld`, collection publish). Add a test in `server/mcp/provenance_tests.rs` that lists every kind with its delete and copy paths.

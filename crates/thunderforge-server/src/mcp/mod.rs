@@ -15,6 +15,7 @@ pub mod grant;
 pub mod models;
 pub mod mount;
 pub mod oauth;
+pub mod provenance;
 pub mod rate;
 pub mod reach;
 pub mod scopes;
