@@ -296,12 +296,10 @@ pub fn grant(
             ),
             None => None,
         };
-        if let Some(p) = &planned {
-            if let Some(names) = already_granted(conn, p.id)? {
-                return Err(
-                    format!("This reward was already granted, to {}", names.join(", ")).into(),
-                );
-            }
+        if let Some(p) = &planned
+            && let Some(names) = already_granted(conn, p.id)?
+        {
+            return Err(format!("This reward was already granted, to {}", names.join(", ")).into());
         }
         let (objective_id, task_id, kind, item_id, amount, unit, title, body) = match &planned {
             Some(p) => (

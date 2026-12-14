@@ -376,36 +376,36 @@ pub fn list(
     if let Some(status) = &filter.status {
         query = query.filter(world_objectives::status.eq(status.clone()));
     }
-    if let Some(tag) = filter.tag.as_ref().map(|t| t.trim().to_lowercase()) {
-        if !tag.is_empty() {
-            query = query.filter(world_objectives::tags.contains(vec![Some(tag)]));
-        }
+    if let Some(tag) = filter.tag.as_ref().map(|t| t.trim().to_lowercase())
+        && !tag.is_empty()
+    {
+        query = query.filter(world_objectives::tags.contains(vec![Some(tag)]));
     }
     let mut rows: Vec<Objective> = query.load(conn)?;
-    if let Some(words) = filter.search.as_ref().map(|s| s.trim().to_lowercase()) {
-        if !words.is_empty() {
-            let task_text: Vec<(Uuid, String, String)> = world_objective_tasks::table
-                .filter(
-                    world_objective_tasks::objective_id
-                        .eq_any(rows.iter().map(|o| o.id).collect::<Vec<_>>()),
-                )
-                .filter(world_objective_tasks::hidden.eq(false))
-                .select((
-                    world_objective_tasks::objective_id,
-                    world_objective_tasks::title,
-                    world_objective_tasks::body,
-                ))
-                .load(conn)?;
-            rows.retain(|o| {
-                o.title.to_lowercase().contains(&words)
-                    || o.body.to_lowercase().contains(&words)
-                    || task_text.iter().any(|(id, title, body)| {
-                        *id == o.id
-                            && (title.to_lowercase().contains(&words)
-                                || body.to_lowercase().contains(&words))
-                    })
-            });
-        }
+    if let Some(words) = filter.search.as_ref().map(|s| s.trim().to_lowercase())
+        && !words.is_empty()
+    {
+        let task_text: Vec<(Uuid, String, String)> = world_objective_tasks::table
+            .filter(
+                world_objective_tasks::objective_id
+                    .eq_any(rows.iter().map(|o| o.id).collect::<Vec<_>>()),
+            )
+            .filter(world_objective_tasks::hidden.eq(false))
+            .select((
+                world_objective_tasks::objective_id,
+                world_objective_tasks::title,
+                world_objective_tasks::body,
+            ))
+            .load(conn)?;
+        rows.retain(|o| {
+            o.title.to_lowercase().contains(&words)
+                || o.body.to_lowercase().contains(&words)
+                || task_text.iter().any(|(id, title, body)| {
+                    *id == o.id
+                        && (title.to_lowercase().contains(&words)
+                            || body.to_lowercase().contains(&words))
+                })
+        });
     }
     Ok(rows)
 }

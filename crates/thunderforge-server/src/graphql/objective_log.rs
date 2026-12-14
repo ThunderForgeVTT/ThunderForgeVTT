@@ -103,7 +103,7 @@ pub fn entry(
         action: action.into(),
         objective_id: row.objective_id.filter(|_| objective_visible),
         // A deleted objective's steps keep its title for the Game Master.
-        objective_title: Some(row.objective_title).filter(|_| gm || objective_visible),
+        objective_title: (gm || objective_visible).then_some(row.objective_title),
         task_id: row.task_id.filter(|_| task_visible),
         task_title: row.task_title.filter(|_| gm || task_visible),
         grant_id: row.grant_id,
