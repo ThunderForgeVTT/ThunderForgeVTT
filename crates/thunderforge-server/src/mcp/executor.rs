@@ -14,11 +14,14 @@ use rmcp::RoleServer;
 use rmcp::service::RequestContext;
 use serde_json::Value;
 use thunderforge_mcp::server::{ToolCall, ToolError, ToolExecutor};
+use thunderforge_mcp::surface::OperationKind;
 use thunderforge_mcp::{GraphQlRequest, ToolDescriptor};
+use uuid::Uuid;
 
 use super::access::may_connect_given;
 use super::audit::{CallRecord, Outcome, record_call};
 use super::grant::{McpCall, McpGrant, world_capabilities};
+use super::provenance::{AssistantWrite, Kind, record_assistant_write};
 use super::rate::RateLimiter;
 use super::reach::{self, Reached, Refused};
 use crate::admin::user_role;
@@ -114,11 +117,75 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 call.tool.scope
             )));
         }
-        self.check_reach(call).await?;
-        self.execute(call).await
+        let since = chrono::Utc::now().naive_utc();
+        let worlds = self.check_reach(call).await?;
+        let data = self.execute(call).await?;
+        self.record_provenance(call, &data, &worlds, since).await;
+        Ok(data)
     }
 
-    async fn check_reach(&self, call: &Call<'_>) -> Result<(), Stopped> {
+    /// After a write that says what it writes: the tag, the write and event
+    /// 45 (US2). The content already exists, so a failure here is logged,
+    /// not returned.
+    async fn record_provenance(
+        &self,
+        call: &Call<'_>,
+        data: &Value,
+        worlds: &[Uuid],
+        since: chrono::NaiveDateTime,
+    ) {
+        if call.tool.operation != OperationKind::Mutation
+            || !super::scopes::is_write(&call.tool.scope)
+        {
+            return;
+        }
+        let Some(kind) = call.tool.writes.as_deref().and_then(Kind::parse) else {
+            return;
+        };
+        let Some(content_id) = written_id(kind, &call.tool.name, data, call.arguments) else {
+            tracing::warn!(tool = %call.tool.name, "assistant write not tagged: no content id");
+            return;
+        };
+        let world_id = match kind {
+            Kind::CollectionEntry => None,
+            _ => worlds.first().copied(),
+        };
+        let Ok(mut conn) = self.state.db_pool.get() else {
+            tracing::warn!("assistant write not tagged: no DB connection");
+            return;
+        };
+        let grant = call.grant;
+        let (connection_id, user_id, client, tool) = (
+            grant.connection_id,
+            grant.user_id,
+            grant.client_name.clone(),
+            call.tool.name.clone(),
+        );
+        let bytes = serde_json::to_vec(call.arguments).map_or(0, |b| b.len());
+        let recorded = tokio::task::spawn_blocking(move || {
+            record_assistant_write(
+                &mut conn,
+                &AssistantWrite {
+                    kind,
+                    content_id,
+                    world_id,
+                    connection_id: Some(connection_id),
+                    user_id,
+                    client_name: &client,
+                    tool: &tool,
+                    bytes,
+                    since,
+                },
+            )
+        })
+        .await;
+        if !matches!(recorded, Ok(Ok(_))) {
+            tracing::warn!(tool = %call.tool.name, "assistant write not tagged");
+        }
+    }
+
+    /// The worlds the call reaches, once it may.
+    async fn check_reach(&self, call: &Call<'_>) -> Result<Vec<Uuid>, Stopped> {
         let ids = reach::collect_tool_ids(&call.tool.name, &Value::Object(call.arguments.clone()));
         let grant = call.grant.clone();
         let writes = super::scopes::is_write(&call.tool.scope);
@@ -130,7 +197,11 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         let decision = tokio::task::spawn_blocking(move || -> diesel::QueryResult<_> {
             let worlds = match reach::resolve(&mut conn, &ids)? {
                 Ok(worlds) => worlds,
-                Err(sent) => return Ok(reach::decide(&grant, writes, &ids, Some(&sent), &[])),
+                Err(sent) => {
+                    return Ok(
+                        reach::decide(&grant, writes, &ids, Some(&sent), &[]).map(|()| Vec::new())
+                    );
+                }
             };
             let mut reached = Vec::with_capacity(worlds.len());
             for (world_id, sent) in worlds {
@@ -144,7 +215,8 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                     runs_world,
                 });
             }
-            Ok(reach::decide(&grant, writes, &ids, None, &reached))
+            let worlds: Vec<Uuid> = reached.iter().map(|r| r.world_id).collect();
+            Ok(reach::decide(&grant, writes, &ids, None, &reached).map(|()| worlds))
         })
         .await
         .map_err(|_| Stopped::Failed(vec!["Failed to spawn blocking task".into()]))?
@@ -220,6 +292,41 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             tracing::warn!("assistant call not audited");
         }
     }
+}
+
+/// The id of what a write wrote: its result's `id`, else the argument that
+/// names content of its kind.
+fn written_id(
+    kind: Kind,
+    tool: &str,
+    data: &Value,
+    arguments: &serde_json::Map<String, Value>,
+) -> Option<Uuid> {
+    let from_result = data
+        .get(tool)
+        .and_then(|r| r.get("id"))
+        .and_then(Value::as_str);
+    let argument = match kind {
+        Kind::LoreEntry => ["loreEntryId", "entryId"].as_slice(),
+        Kind::Actor => &["actorId"],
+        Kind::Item => &["itemId"],
+        Kind::Ability => &["abilityId"],
+        Kind::Objective => &["objectiveId"],
+        Kind::ObjectiveTask => &["taskId"],
+        Kind::CollectionEntry => &["entryId"],
+    };
+    let from_arguments = || {
+        let input = arguments.get("input").and_then(Value::as_object);
+        argument.iter().find_map(|name| {
+            arguments
+                .get(*name)
+                .or_else(|| input.and_then(|i| i.get(*name)))
+                .and_then(Value::as_str)
+        })
+    };
+    from_result
+        .or_else(from_arguments)
+        .and_then(|s| Uuid::parse_str(s).ok())
 }
 
 /// Why a call did not answer with data.

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use async_graphql::{Context, EmptyMutation, EmptySubscription, MergedObject, Object, Schema};
+use async_graphql::{Context, EmptySubscription, MergedObject, Object, Schema, SimpleObject};
 use diesel::prelude::*;
 use serde_json::{Value, json};
 use thunderforge_mcp::server::ToolError;
@@ -47,10 +47,36 @@ impl ProbeQuery {
 #[derive(MergedObject, Default)]
 struct TestQuery(LoreQuery, ProbeQuery);
 
-type TestSchema = Schema<TestQuery, EmptyMutation, EmptySubscription>;
+#[derive(SimpleObject)]
+struct Written {
+    id: Uuid,
+}
+
+/// A write an assistant may make, standing in for `createLoreEntry`.
+#[derive(Default)]
+struct ProbeMutation;
+
+#[Object]
+impl ProbeMutation {
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
+    async fn probe_write_lore(
+        &self,
+        ctx: &Context<'_>,
+        world_id: Uuid,
+    ) -> async_graphql::Result<Written> {
+        let user = ctx.data_unchecked::<AuthenticatedUser>().user_id;
+        let state = ctx.data_unchecked::<crate::state::AppState>();
+        let mut conn = state.db_pool.get()?;
+        Ok(Written {
+            id: insert_test_lore_entry(&mut conn, world_id, user),
+        })
+    }
+}
+
+type TestSchema = Schema<TestQuery, ProbeMutation, EmptySubscription>;
 
 fn schema() -> TestSchema {
-    Schema::build(TestQuery::default(), EmptyMutation, EmptySubscription)
+    Schema::build(TestQuery::default(), ProbeMutation, EmptySubscription)
         .data(test_app_state())
         .finish()
 }
@@ -329,4 +355,81 @@ async fn every_call_is_audited_and_keeps_the_connection_alive() {
         .first(&mut conn)
         .unwrap();
     assert!(chrono::Utc::now() - last_used < chrono::Duration::minutes(1));
+}
+
+#[tokio::test]
+async fn a_write_is_tagged_recorded_and_announced() {
+    use crate::schema::{content_ai_provenance, content_ai_writes, world_events};
+    let mut conn = conn();
+    let table = table(&mut conn, false);
+    let mut grant = table.grant.clone();
+    grant.scopes.insert("lore:write".to_owned());
+
+    let result = call(
+        &executor(),
+        &grant,
+        "probeWriteLore",
+        json!({ "worldId": table.world }),
+    )
+    .await
+    .expect("the write runs");
+    let id: Uuid = serde_json::from_value(result["probeWriteLore"]["id"].clone()).unwrap();
+
+    let (client, world): (String, Option<Uuid>) = content_ai_provenance::table
+        .find(("lore_entry", id))
+        .select((
+            content_ai_provenance::client_name,
+            content_ai_provenance::world_id,
+        ))
+        .first(&mut conn)
+        .expect("the content is tagged");
+    assert_eq!(
+        (client.as_str(), world),
+        ("Test assistant", Some(table.world))
+    );
+    let (tool, connection, event): (String, Option<Uuid>, Option<i64>) = content_ai_writes::table
+        .filter(content_ai_writes::content_id.eq(id))
+        .select((
+            content_ai_writes::tool,
+            content_ai_writes::connection_id,
+            content_ai_writes::world_event_id,
+        ))
+        .first(&mut conn)
+        .expect("the write is recorded");
+    assert_eq!(tool, "probeWriteLore");
+    assert_eq!(connection, Some(grant.connection_id));
+    let code: i32 = world_events::table
+        .find(event.expect("an event"))
+        .select(world_events::event_code)
+        .first(&mut conn)
+        .unwrap();
+    assert_eq!(code, crate::world_events::EVENT_CODE_ASSISTANT_WROTE);
+}
+
+#[tokio::test]
+async fn a_refused_write_records_nothing() {
+    use crate::schema::content_ai_writes;
+    let mut conn = conn();
+    let table = table(&mut conn, false);
+    let mut grant = table.grant.clone();
+    grant.scopes.insert("lore:write".to_owned());
+    let before: i64 = content_ai_writes::table
+        .filter(content_ai_writes::user_id.eq(table.user))
+        .count()
+        .get_result(&mut conn)
+        .unwrap();
+    let refused = call(
+        &executor(),
+        &grant,
+        "probeWriteLore",
+        json!({ "worldId": table.other_world }),
+    )
+    .await;
+    assert!(matches!(refused, Err(ToolError::Refused(_))));
+    let after: i64 = content_ai_writes::table
+        .filter(content_ai_writes::user_id.eq(table.user))
+        .count()
+        .get_result(&mut conn)
+        .unwrap();
+    assert_eq!(before, after);
 }

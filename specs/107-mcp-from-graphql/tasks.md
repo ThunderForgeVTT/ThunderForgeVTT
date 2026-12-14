@@ -236,11 +236,12 @@ whole `assistants` slice runs once at the end (T083).
   - a write call creates content, provenance and event 45;
   - a write refused by play pause returns the pause's reason and records nothing;
   - a player's write of Game Master-only lore is refused with the app's wording.
+  - *Progress (2026-12-14):* the first two cases (a probe write tagged `lore:write`, and a refused write recording nothing) pass in `executor_tests.rs`. The pause and Game Master-only cases need the real resolvers, so they are written against the merged schema once T051 tags them.
 
 ### Implementation
 
 - [x] T047 [US2] Implement `server/mcp/provenance.rs`, with `record_assistant_write`, `record_human_edit`, `forget`, `copy_provenance(kind, from, to)` and a batch loader by `(kind, ids)`. T044 passes.
-- [ ] T048 [US2] Call provenance from the executor after a successful write-scope mutation. It reads the content id from the result's `id`, or from the argument named in `writes`. T046 passes.
+- [x] T048 [US2] Call provenance from the executor after a successful write-scope mutation. It reads the content id from the result's `id`, or from the argument named in `writes`. T046 passes.
 - [ ] T049 [US2] Implement `server/mcp/provenance_extension.rs`, an async-graphql `ExtensionFactory` driven by the surface's `writes` metadata. Register it in `app/schema_roots.rs`'s builder, used by `app/main.rs` and the tests. T045 passes.
 - [ ] T050 [US2] Call `provenance::forget` from each tagged kind's delete path (lore, actor, item, ability, collection entry, objective, sub-task). Call `copy_provenance` from the copy paths (`copySharedCollectionToWorld`, collection publish). Add a test in `server/mcp/provenance_tests.rs` that lists every kind with its delete and copy paths.
 - [ ] T051 [US2] Tag the content writes with their scope and `writes` kind:
