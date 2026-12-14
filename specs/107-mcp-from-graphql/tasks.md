@@ -33,7 +33,7 @@ whole `assistants` slice runs once at the end (T083).
   - dev-dependencies `mbr-mcp-testkit` and `mbr-testkit-http`.
 
   Add them to `crates/thunderforge-server/Cargo.toml` and `apps/thunderforge/Cargo.toml`. Never use a `path` or `branch` dependency. `cargo check -p thunderforge` passes.
-- [ ] T002 Create the crate `crates/thunderforge-mcp`:
+- [x] T002 Create the crate `crates/thunderforge-mcp`:
   - `Cargo.toml`: edition 2024; depends on async-graphql (`parser` only), rmcp, `mbr-mcp-core`, serde_json, async-trait.
   - `src/lib.rs` starts with the module doc `// TODO(shared): mcp-tools-from-graphql` and links `~/development/mbround18-crates/specs/inbox/2026-12-14-mcp-tools-from-graphql.md`.
   - Add the crate to the root `Cargo.toml` workspace members.
@@ -91,14 +91,14 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Tests first
 
-- [ ] T015 [P] [US1] Write failing tests in `mcp-crate/surface_tests.rs`. From a fixture SDL with tagged and untagged fields, `McpSurface::from_sdl` yields only the tagged fields, with descriptions, scope and `writes`. A duplicate name across roots is an error.
-- [ ] T016 [P] [US1] Write failing tests in `mcp-crate/json_schema_tests.rs`:
+- [x] T015 [P] [US1] Write failing tests in `mcp-crate/surface_tests.rs`. From a fixture SDL with tagged and untagged fields, `McpSurface::from_sdl` yields only the tagged fields, with descriptions, scope and `writes`. A duplicate name across roots is an error.
+- [x] T016 [P] [US1] Write failing tests in `mcp-crate/json_schema_tests.rs`:
   - each GraphQL type maps per R3 (UUID, Int, Float, Boolean, enums, nested inputs with descriptions, lists, non-null as `required`, JSON);
   - an `Upload` argument makes the field unexposable;
   - the output is compacted.
-- [ ] T017 [P] [US1] Write failing tests in `mcp-crate/selection_tests.rs`. The default selection takes scalars and enums plus one level of object fields, skips fields with required arguments, and is the same for an object and for a list of it.
-- [ ] T018 [P] [US1] Write failing tests in `mcp-crate/request_tests.rs`. Building `query($worldId: UUID!) { worldLoreEntries(worldId: $worldId) { … } }` from a tool and JSON arguments gives the right variables. Mutations use `mutation`.
-- [ ] T019 [P] [US1] Write failing tests in `mcp-crate/server_tests.rs`, using `mbr_mcp_testkit::duplex_client` with a fake `ToolExecutor` and `ToolFilter`:
+- [x] T017 [P] [US1] Write failing tests in `mcp-crate/selection_tests.rs`. The default selection takes scalars and enums plus one level of object fields, skips fields with required arguments, and is the same for an object and for a list of it.
+- [x] T018 [P] [US1] Write failing tests in `mcp-crate/request_tests.rs`. Building `query($worldId: UUID!) { worldLoreEntries(worldId: $worldId) { … } }` from a tool and JSON arguments gives the right variables. Mutations use `mutation`.
+- [x] T019 [P] [US1] Write failing tests in `mcp-crate/server_tests.rs`, using `mbr_mcp_testkit::duplex_client` with a fake `ToolExecutor` and `ToolFilter`:
   - `tools/list` honours the filter;
   - queries are annotated read-only;
   - an executor error is an `isError` result;
@@ -119,11 +119,11 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Implementation
 
-- [ ] T023 [US1] Implement `mcp-crate/directive.rs` (the shared `@mcp` declaration, re-exported for the server) and `mcp-crate/surface.rs` (`McpSurface::from_sdl`, tool descriptors). T015 passes.
-- [ ] T024 [P] [US1] Implement `mcp-crate/json_schema.rs`. T016 passes.
-- [ ] T025 [P] [US1] Implement `mcp-crate/selection.rs`. T017 passes.
-- [ ] T026 [P] [US1] Implement `mcp-crate/request.rs`. T018 passes.
-- [ ] T027 [US1] Implement `mcp-crate/server.rs`, `GraphQlToolServer`, the rmcp `ServerHandler`:
+- [x] T023 [US1] Implement `mcp-crate/directive.rs` (the shared `@mcp` declaration, re-exported for the server) and `mcp-crate/surface.rs` (`McpSurface::from_sdl`, tool descriptors). T015 passes.
+- [x] T024 [P] [US1] Implement `mcp-crate/json_schema.rs`. T016 passes.
+- [x] T025 [P] [US1] Implement `mcp-crate/selection.rs`. T017 passes.
+- [x] T026 [P] [US1] Implement `mcp-crate/request.rs`. T018 passes.
+- [x] T027 [US1] Implement `mcp-crate/server.rs`, `GraphQlToolServer`, the rmcp `ServerHandler`:
   - `ToolExecutor` and `ToolFilter` traits;
   - per-connection `instructions` from a provider trait;
   - annotations, budget and footer.

@@ -29,6 +29,7 @@ members = [
     "crates/thunderforge-telemetry-policy",
     "apps/telemetry-gateway",
     "crates/thunderforge-sheet-import",
+    "crates/thunderforge-mcp",
     "packs/systems/dnd5e/server",
     "packs/systems/dnd5e/sheet",
     "packs/systems/genie/server",

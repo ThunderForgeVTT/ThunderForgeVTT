@@ -105,6 +105,33 @@ mounts the result.
 exposing one generic "run GraphQL" tool (bypasses opt-in and scopes);
 generating at build time into source (a second artefact to keep fresh).
 
+**As built (T002, T015–T027), where it differs from the above:**
+- The crate depends on `async-graphql` itself with default features off,
+  not the parser alone: `directive.rs` declares the `#[TypeDirective]`
+  (`thunderforge_mcp::mcp`), which needs the derive. Its test builds a
+  real `Schema`, prints `sdl()` and reads `@mcp` back, so R1's SDL route
+  is proven in this crate as well as by T003's spike.
+- rmcp is `>=3.12.1, <4`, the shared workspace's own range, and resolves
+  to 3.14.0. `mbr-mcp-core` v0.2.0 needs tokio `^1.54`, so `Cargo.lock`
+  moves tokio from 1.53.1 to 1.54.2 for the whole workspace.
+- The three traits receive rmcp's `&RequestContext<RoleServer>`, whose
+  extensions carry the HTTP request parts and whatever the auth layer put
+  there. `ToolFilter::visible` is async, so a grant lookup behind a cache
+  can sit inside it. It is asked on `tools/list` and again on every call.
+- A hidden tool and a missing one both answer `isError` with
+  `unknown tool: <name>`, not a JSON-RPC error, so the model reads it.
+- The executor returns the response's `data`; the handler answers with
+  `data.<field>` when that key is present, else the whole value.
+- Arguments are checked before the executor runs: a missing required
+  argument or an unknown one is an `isError` result. Only the arguments
+  sent are declared as variables, so omitted ones take schema defaults.
+- The budget cut keeps valid JSON where it can: a top-level list keeps its
+  leading items; an object keeps every other property and cuts its largest
+  list, so a page keeps `nextCursor`. The footer goes on its own line.
+- More things fail `from_sdl`: `@mcp` on a non-root type, a malformed tag,
+  and an argument named `max_bytes` (every tool reserves it). A union
+  return selects `__typename` plus each member's scalars.
+
 ## R4. Execution: the same schema, as the person, never as an admin
 
 **Decision**: A tool call builds one GraphQL operation and executes it on
