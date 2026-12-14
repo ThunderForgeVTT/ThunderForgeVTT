@@ -307,10 +307,17 @@ export async function mountStream(
   screen?: ScreenLabel,
 ): Promise<Finding[]> {
   const ids = await page.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("[data-section-link]")]
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        "[data-section-link]:not([data-section-destination])",
+      ),
+    ]
       .filter(
         (el) => el.getClientRects().length > 0 && el.offsetParent !== null,
       )
+      // A link to a page of its own (spec 105: lore, the compendium's
+      // kinds, a player's character) leaves the page, even where a preview
+      // section shares its id; only links that land here are measured.
       .map((el) => el.getAttribute("data-section-link") ?? ""),
   );
   const findings: Finding[] = [];
@@ -318,7 +325,29 @@ export async function mountStream(
     const link = page.locator(`[data-section-link="${id}"]:visible`).first();
     await link.click();
     const section = page.locator(`[data-section-id="${id}"]`);
-    await section.waitFor();
+    // An entry can lead off the page for this reader even when it is a
+    // section for others (spec 105: a player with no character is sent to
+    // choose one). The stream's sections leaving the page says so; go back
+    // and measure the rest.
+    const outcome = await Promise.race([
+      section.waitFor().then(() => "here" as const),
+      page
+        .locator("[data-section-id]")
+        .first()
+        .waitFor({ state: "detached" })
+        .then(() => "left" as const),
+    ]);
+    if (outcome === "left") {
+      await page.goBack();
+      const back = await page
+        .locator("[data-section-id]")
+        .first()
+        .waitFor({ timeout: 15_000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!back) break;
+      continue;
+    }
     await page
       .locator(`[data-section-id="${id}"] [aria-busy="true"]`)
       .first()

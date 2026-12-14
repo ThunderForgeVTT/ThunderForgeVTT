@@ -78,6 +78,7 @@ export function WorldFrameHeader({
         </h1>
         {world.description ? (
           <p
+            title={world.description}
             className={`mt-1 line-clamp-2 max-w-[75ch] ${banner ? "hidden text-white/85 sm:block" : "text-muted-foreground"}`}
           >
             {world.description}

@@ -107,7 +107,10 @@ export function PlayerCharacterCard({
           {focus.label}
         </h3>
         {focus.description ? (
-          <p className="line-clamp-3 max-w-[70ch] text-sm text-muted-foreground">
+          <p
+            className="line-clamp-3 max-w-[70ch] text-sm text-muted-foreground"
+            title={focus.description}
+          >
             {focus.description}
           </p>
         ) : null}

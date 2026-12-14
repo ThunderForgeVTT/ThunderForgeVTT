@@ -152,6 +152,14 @@ export function LoreMarkdownEditor({
       // the width of every card holding the editor (spec 104).
       EditorView.lineWrapping,
       EditorView.contentAttributes.of({ "aria-label": label }),
+      // The placeholder sits on the active line's highlight, where both the
+      // editor theme's grey and the app's muted grey fall under 4.5:1
+      // (spec 104 layout suite); a softened foreground passes on both.
+      EditorView.theme({
+        ".cm-placeholder": {
+          color: "color-mix(in srgb, var(--foreground) 72%, transparent)",
+        },
+      }),
       autocompletion({ override: [loreLinkCompletionSource] }),
       EditorView.domEventHandlers({
         paste(event, view) {

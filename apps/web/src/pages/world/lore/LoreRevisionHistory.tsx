@@ -174,7 +174,16 @@ export default function LoreRevisionHistory() {
                 <p className="font-medium">
                   {new Date(revision.createdAt).toLocaleString()}
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p
+                  className={cn(
+                    "text-xs",
+                    // Muted text on the selected row's muted ground falls
+                    // under 4.5:1 in the light theme.
+                    selected?.id === revision.id
+                      ? "text-foreground"
+                      : "text-muted-foreground",
+                  )}
+                >
                   {revision.restoredFromRevisionId
                     ? "Restored revision"
                     : "Edit"}

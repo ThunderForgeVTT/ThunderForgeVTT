@@ -74,15 +74,15 @@ export function CompendiumPreview({
       {entries.length === 0 ? (
         <p className="text-sm text-muted-foreground">No {noun} yet.</p>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
           {entries.slice(0, COMPENDIUM_PREVIEW_COUNT).map((entry) => (
-            <li key={entry.id}>
+            <li key={entry.id} className="min-w-0">
               <Link
                 to={entry.href}
                 className="flex min-w-0 items-center gap-2 rounded-lg border border-border p-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
                 data-testid={`${kind}-preview-entry-${entry.id}`}
               >
-                <span className="min-w-0 font-medium break-words">
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                   {entry.title}
                 </span>
               </Link>

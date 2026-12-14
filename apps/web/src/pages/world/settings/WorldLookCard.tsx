@@ -138,14 +138,14 @@ export function WorldLookCard({
         </p>
       </div>
 
-      <div className="grid gap-5 @md:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 @md:grid-cols-[repeat(2,minmax(0,1fr))]">
         {SLOTS.map((slot) => {
           const image = current[slot.key];
           const isBusy = busy === slot.role;
           return (
             <div
               key={slot.role}
-              className="grid content-start gap-2"
+              className="grid min-w-0 content-start gap-2"
               data-testid={`world-look-slot-${slot.key}`}
             >
               <p className="text-xs font-semibold tracking-wider uppercase">
@@ -172,7 +172,7 @@ export function WorldLookCard({
                   type="file"
                   accept="image/png,image/jpeg,image/webp,image/gif"
                   disabled={isBusy}
-                  className="min-w-0 text-xs"
+                  className="w-full min-w-0 text-xs"
                   aria-label={`${image ? "Replace" : "Set"} the world's ${slot.noun}`}
                   data-testid={`world-look-input-${slot.key}`}
                   onChange={(event) => {

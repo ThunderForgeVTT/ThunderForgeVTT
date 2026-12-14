@@ -138,7 +138,10 @@ export function NpcCatalog({ worldId, refreshKey }: NpcCatalogProps) {
                   data-testid={`npc-catalog-row-${npc.id}`}
                 >
                   <td className="p-2 font-medium">{npc.label}</td>
-                  <td className="max-w-xs truncate p-2 text-muted-foreground">
+                  <td
+                    className="max-w-xs truncate p-2 text-muted-foreground"
+                    title={npc.description || undefined}
+                  >
                     {npc.description || (
                       <span className="italic">No description</span>
                     )}

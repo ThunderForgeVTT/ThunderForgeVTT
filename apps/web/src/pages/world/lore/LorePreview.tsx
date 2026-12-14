@@ -62,15 +62,15 @@ export function LorePreview({ worldId }: { worldId: string }) {
       {lore.length === 0 ? (
         <p className="text-sm text-muted-foreground">No lore entries yet.</p>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
           {lore.slice(0, LORE_PREVIEW_COUNT).map((entry) => (
-            <li key={entry.id}>
+            <li key={entry.id} className="min-w-0">
               <Link
                 to={`/world/${worldId}/lore/${entry.id}/view`}
                 className="flex min-w-0 items-center gap-2 rounded-lg border border-border p-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
                 data-testid={`lore-preview-entry-${entry.id}`}
               >
-                <span className="min-w-0 font-medium break-words">
+                <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                   {entry.title}
                 </span>
                 {entry.hidden ? (
@@ -93,7 +93,7 @@ export function LorePreview({ worldId }: { worldId: string }) {
           </h4>
           <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
             {drafts.slice(0, LORE_PREVIEW_COUNT).map((entry) => (
-              <li key={entry.id}>
+              <li key={entry.id} className="min-w-0">
                 <Link
                   to={`/world/${worldId}/lore/${entry.id}/view`}
                   className="underline-offset-2 hover:underline"

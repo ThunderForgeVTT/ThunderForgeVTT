@@ -113,9 +113,9 @@ export function AppHeader({ brandHref, navItems }: AppHeaderProps) {
           />
           <span className="grid">
             <strong className="text-sm tracking-wide">ThunderForge</strong>
-            <small className="text-xs text-muted-foreground">
-              Command center
-            </small>
+            {/* Over a world's backdrop the header's ground is tinted, and the
+                muted grey fell just under 4.5:1 there (spec 105 T074). */}
+            <small className="text-xs text-foreground/70">Command center</small>
           </span>
         </NavLink>
 

@@ -436,7 +436,10 @@ export function NpcCompendiumTab({
                       </span>
                     ) : null}
                   </td>
-                  <td className="max-w-xs truncate p-2 text-muted-foreground">
+                  <td
+                    className="max-w-xs truncate p-2 text-muted-foreground"
+                    title={npc.description || undefined}
+                  >
                     {npc.description || (
                       <span className="italic">No description</span>
                     )}

@@ -15,6 +15,9 @@ export interface SectionNavItem {
   /** Which group the entry sits in; groups other than the first are set
    * apart under their own label. */
   group?: string;
+  /** The entry leads to a page of its own rather than a section of this
+   * one; marked `data-section-destination` for whoever measures landings. */
+  leavesPage?: boolean;
 }
 
 export interface SectionNavGroup {
@@ -102,6 +105,7 @@ export function SectionNav({
         to={item.href}
         data-testid={item.navTestId}
         data-section-link={item.id}
+        data-section-destination={item.leavesPage ? "" : undefined}
         title={collapsed ? item.label : undefined}
         aria-current={active ? "page" : undefined}
         onClick={(event) => {

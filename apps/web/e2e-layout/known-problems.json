@@ -23,12 +23,6 @@
   {
     "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
     "rule": "clipped-text",
-    "selector": "[data-testid=\"npc-catalog-row-*\"] > td:nth-of-type(n)",
-    "reason": "The NPC catalog's description column truncates (max-w-xs truncate) with no title, so the rest of a description cannot be read from the table."
-  },
-  {
-    "route": ["/world/:id", "/world/:id/staging", "/world/:id/actor-select"],
-    "rule": "clipped-text",
     "selector": "[data-testid=\"scene-row-*\"] > td:nth-of-type(n) > span",
     "reason": "The Scenes table truncates a scene's text at phone widths with no title holding the rest."
   },
@@ -121,13 +115,6 @@
     "selector": "[data-testid=\"lore-organisation\"]",
     "content": "stress",
     "reason": "The lore organisation panel's labels and options keep long titles on one line, cut at the panel edge."
-  },
-  {
-    "route": "/world/:id/lore/:slug/view",
-    "rule": "clipped-text",
-    "selector": "#root > div > main > div > div:nth-of-type(n)",
-    "content": "stress",
-    "reason": "A lore page's rendered markdown does not break a long unbroken word, so its paragraph is cut at the column edge."
   },
   {
     "route": "/world/:id/scenes/:sceneId",

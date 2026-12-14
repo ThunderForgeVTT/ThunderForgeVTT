@@ -59,7 +59,7 @@ export function LoreMarkdownRenderer({
     // The links inside are real anchors, reachable and followed by keyboard
     // as anchors are; the click only changes how the page gets there.
     <div
-      className={cn("lore-markdown break-words", className)}
+      className={cn("lore-markdown [overflow-wrap:anywhere]", className)}
       data-testid="lore-markdown-rendered"
       onClick={(event) => {
         const href = inAppLinkTarget(event);

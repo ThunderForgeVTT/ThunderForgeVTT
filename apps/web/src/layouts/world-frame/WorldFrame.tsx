@@ -120,7 +120,9 @@ function WorldFrameBody() {
   const navItems = useMemo(
     () =>
       areas.map((area) =>
-        area.destination ? { ...area, href: area.destination } : area,
+        area.destination
+          ? { ...area, href: area.destination, leavesPage: true }
+          : area,
       ),
     [areas],
   );

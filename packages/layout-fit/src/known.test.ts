@@ -134,7 +134,11 @@ test("an entry may name several routes that render the same page", () => {
 test("nth-child(n) in an entry stands for any child position", () => {
   const result = judgeKnown(
     [finding(390, 'div[data-testid="lore-tree"] > ul > li:nth-child(4) > a')],
-    [entry({ selector: 'div[data-testid="lore-tree"] > ul > li:nth-child(n) > a' })],
+    [
+      entry({
+        selector: 'div[data-testid="lore-tree"] > ul > li:nth-child(n) > a',
+      }),
+    ],
     [screen(390)],
   );
   assert.equal(result.unknown.length, 0);
