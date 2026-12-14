@@ -10,6 +10,9 @@
 #![recursion_limit = "512"]
 
 mod mcp_mount; // Spec 107: AI assistants through MCP
+/// Spec 107 T021: no read tool reaches a world outside the grant.
+#[cfg(test)]
+mod mcp_reach_honesty_tests;
 /// Spec 051 T074: the merged schema's root fields, packs' included, are each
 /// gated against a paused world or say why not.
 #[cfg(test)]

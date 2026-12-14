@@ -56,8 +56,10 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_switch(mut self, on: bool) -> Self {
+    /// Tests only: the switch is instance-wide, so a test that turned it on
+    /// would race every other test reading it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_switch(mut self, on: bool) -> Self {
         self.switch = Some(on);
         self
     }

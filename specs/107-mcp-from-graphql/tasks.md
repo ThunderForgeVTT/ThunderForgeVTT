@@ -109,7 +109,7 @@ whole `assistants` slice runs once at the end (T083).
   - the world's capabilities (R10): a player's character perspective is refused while `players_connect` is off; a player's mutation is refused while `players_write` is off, with the "Game Master has not allowed" wording, and its queries still pass; a Game Master perspective is refused while `game_masters_connect` is off;
   - a capability turned off is honoured within the 5-second cache;
   - collection and compendium ids pass as account-scoped.
-- [ ] T021 [US1] Write a failing honesty test in `app/mcp_reach_honesty_tests.rs`. For every tool tagged `world:read`, call it through the executor with ids from a world the person runs that is **not** in the grant. Every call is refused and returns no data. It reads the tagged list from the merged schema, so new tools join it automatically.
+- [x] T021 [US1] Write a failing honesty test in `app/mcp_reach_honesty_tests.rs`. For every tool tagged `world:read`, call it through the executor with ids from a world the person runs that is **not** in the grant. Every call is refused and returns no data. It reads the tagged list from the merged schema, so new tools join it automatically.
 - [x] T022 [P] [US1] Write failing tests in `server/mcp/executor_tests.rs`:
   - a read call returns what `schema.execute` returns for the same person;
   - `is_admin` is false inside resolvers even for a site admin;
@@ -161,7 +161,7 @@ whole `assistants` slice runs once at the end (T083).
   - `worldCompendiumEntries`, `compendium`, `compendiumEntries`, `worldCollections`.
 
   The resolvers live in `server/graphql/queries/*.rs`, `server/graphql/objectives.rs` and `server/graphql/world_views.rs`. Then improve any description that is unclear to an assistant in its doc comment (FR-002), and regenerate `apps/thunderforge/schema.graphql`.
-- [ ] T035 [US1] Make the executor tests (T022) and the honesty test (T021) pass against the tagged schema.
+- [x] T035 [US1] Make the executor tests (T022) and the honesty test (T021) pass against the tagged schema.
 - [ ] T036 [US1] Write `apps/web/e2e/assistants-read.spec.ts`, on a 5e world and a Roll for Shoes world:
   - mint a GM connection with `world:read`;
   - `listTools` equals the `world:read` tags;

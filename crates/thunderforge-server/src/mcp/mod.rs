@@ -18,3 +18,6 @@ pub mod oauth;
 pub mod rate;
 pub mod reach;
 pub mod scopes;
+
+/// The generic half, for the app and its tests.
+pub use thunderforge_mcp as tools;
