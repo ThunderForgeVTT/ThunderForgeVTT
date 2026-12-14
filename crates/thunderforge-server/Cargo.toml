@@ -187,6 +187,15 @@ lettre = { version = "0.11", default-features = false, features = [
 # implementation than production does — because a native `async fn` in a trait
 # is not object-safe.
 async-trait = "0.1"
+# Spec 107: AI assistants through MCP, the tools generated from this schema.
+thunderforge-mcp = { path = "../thunderforge-mcp" }
+rmcp = { version = ">=3.12.1, <4", default-features = false, features = [
+  "server",
+  "macros",
+  "transport-streamable-http-server",
+] }
+mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0", default-features = false }
+mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0" }
 
 [dependencies.thunderforge-core]
 path = "../thunderforge-core"
@@ -206,6 +215,14 @@ path = "../../crates/thunderforge-crucible"
 
 
 
+
+[dev-dependencies.mbr-mcp-testkit]
+git = "https://github.com/mbround18/mbround18-shared"
+tag = "v0.2.0"
+
+[dev-dependencies.mbr-testkit-http]
+git = "https://github.com/mbround18/mbround18-shared"
+tag = "v0.2.0"
 
 # The bundled packs, for this crate's tests only.
 #

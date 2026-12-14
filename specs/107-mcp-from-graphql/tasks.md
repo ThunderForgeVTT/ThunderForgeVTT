@@ -38,10 +38,10 @@ whole `assistants` slice runs once at the end (T083).
   - `src/lib.rs` starts with the module doc `// TODO(shared): mcp-tools-from-graphql` and links `~/development/mbround18-crates/specs/inbox/2026-12-14-mcp-tools-from-graphql.md`.
   - Add the crate to the root `Cargo.toml` workspace members.
   - `node scripts/check-layout.mjs` (the repository layout check) passes.
-- [ ] T003 Spike (R1): in `server/mcp/directive.rs`, declare `#[TypeDirective(location = "FieldDefinition")] fn mcp(scope: String, writes: Option<String>)`. Apply it to one field (`worldLoreEntries`, scope `world:read`).
+- [x] T003 Spike (R1): in `server/mcp/directive.rs`, declare `#[TypeDirective(location = "FieldDefinition")] fn mcp(scope: String, writes: Option<String>)`. Apply it to one field (`worldLoreEntries`, scope `world:read`).
   - Write `server/mcp/directive_tests.rs` asserting that `Schema::sdl()` contains `@mcp(scope: "world:read")` on that field, and that `async_graphql::parser::parse_schema` reads it back with its arguments.
   - If async-graphql does not print it, switch to R1's fallback (an `EXPOSED` table in `server/graphql/mcp_surface_tables.rs`), and record the switch in research.md R1 before going on.
-- [ ] T004 Regenerate `apps/thunderforge/schema.graphql` (`cargo run -p thunderforge --bin print_schema`).
+- [x] T004 Regenerate `apps/thunderforge/schema.graphql` (`cargo run -p thunderforge --bin print_schema`).
   - Make `scripts/check-graphql-contract.mjs` accept the `@mcp` directive definition and its uses. Keep the web codegen and the `graphql operations` hook check green.
 - [x] T005 [P] Add the `assistants` slice to `scripts/e2e/slices.json`:
   - It owns the prefix `assistants-`.

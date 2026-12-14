@@ -1785,7 +1785,7 @@ type AppQueryRoot {
 	"""
 	Every lore entry in the world, visible to any member (FR-001).
 	"""
-	worldLoreEntries(worldId: UUID!): [GraphQLLoreEntry!]!
+	worldLoreEntries(worldId: UUID!): [GraphQLLoreEntry!]! @mcp(scope: "world:read")
 	"""
 	The canonical detail-page lookup by `(worldId, slug)` — `null` for
 	a stale/nonexistent slug (FR-014).
@@ -8986,6 +8986,12 @@ directive @deprecated(reason: String = "No longer supported") on FIELD_DEFINITIO
 Directs the executor to include this field or fragment only when the `if` argument is true.
 """
 directive @include(if: Boolean!) on FIELD | FRAGMENT_SPREAD | INLINE_FRAGMENT
+"""
+Marks a root query or mutation field as an MCP tool. `scope` is the
+permission a caller needs to see it; `writes` names, for a mutation, the
+kind of thing it writes (free text to this crate).
+"""
+directive @mcp(scope: String!, writes: String) on FIELD_DEFINITION
 """
 Directs the executor to skip this field or fragment when the `if` argument is true.
 """

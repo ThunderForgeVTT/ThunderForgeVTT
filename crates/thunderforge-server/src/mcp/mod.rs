@@ -7,6 +7,7 @@
 //! the OAuth stopgap.
 
 pub mod access;
+pub mod directive;
 pub mod grant;
 pub mod models;
 pub mod reach;

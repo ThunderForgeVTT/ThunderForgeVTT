@@ -632,12 +632,15 @@ pub async fn lore_entry_revisions_impl(
     .map_err(|_| Error::new("Failed to load lore entry revisions"))
 }
 
+use crate::mcp::directive::mcp;
+
 #[derive(Default)]
 pub struct LoreQuery;
 
 #[async_graphql::Object]
 impl LoreQuery {
     /// Every lore entry in the world, visible to any member (FR-001).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_lore_entries(
         &self,
         ctx: &Context<'_>,
