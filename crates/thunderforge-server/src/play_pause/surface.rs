@@ -52,6 +52,10 @@ pub struct PackSurface {
     pub reads: &'static [&'static str],
     /// Rows the gated documents name, made in order before the pause.
     pub seed: &'static [SeedStep],
+    /// Spec 107: every root field of the pack, with why it is not an
+    /// assistant tool. Version 1 exposes no pack field, so this lists them
+    /// all; the app's `mcp_surface_tests` fails on one left out.
+    pub mcp_not_exposed: &'static [(&'static str, &'static str)],
 }
 
 inventory::collect!(PackSurface);

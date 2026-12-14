@@ -1,0 +1,218 @@
+//! Spec 107 US6: every root field is a tool or says why not, and nothing
+//! that runs the table, deletes, or administers is ever a tool.
+//!
+//! The third use of the closed-list pattern (`admin_surface_tests`,
+//! `play_pause_surface_tests`): the fields are read from the server's own
+//! schema, so a field added without a decision fails here, naming it.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use async_graphql::parser::types::{FieldDefinition, TypeKind};
+use thunderforge_mcp::McpSurface;
+use thunderforge_mcp::surface::{OperationKind, SchemaIndex};
+
+use super::admin_surface_tests::ADMIN_ONLY;
+use crate::graphql::mcp_surface_tables::*;
+use crate::mcp::reach::{BARE_ID, kind_of};
+use crate::mcp::scopes::{SCOPES, is_write};
+
+fn sdl() -> String {
+    async_graphql::Schema::build(
+        crate::graphql::QueryRoot::default(),
+        crate::graphql::MutationRoot::default(),
+        crate::graphql::SubscriptionRoot,
+    )
+    .finish()
+    .sdl()
+}
+
+/// Every root query and mutation, by name, with whether it is tagged.
+fn roots(index: &SchemaIndex) -> BTreeMap<String, (OperationKind, FieldDefinition)> {
+    let mut out = BTreeMap::new();
+    for op in [OperationKind::Query, OperationKind::Mutation] {
+        let root = index.root(op).expect("the root");
+        for field in index.fields(root) {
+            out.insert(field.node.name.node.to_string(), (op, field.node.clone()));
+        }
+    }
+    out
+}
+
+fn is_deleting(name: &str) -> bool {
+    DELETING.contains(&name) || DELETING_PREFIXES.iter().any(|p| name.starts_with(p))
+}
+
+fn is_account_or_admin(name: &str) -> bool {
+    ACCOUNT_AND_ADMIN.contains(&name) || ADMIN_ONLY.iter().any(|(n, _)| *n == name)
+}
+
+#[test]
+fn every_root_field_is_a_tool_or_says_why_not_exactly_once() {
+    let sdl = sdl();
+    let index = SchemaIndex::parse(&sdl).expect("the schema parses");
+    let surface = McpSurface::from_sdl(&sdl).expect("the tags make tools");
+    let tagged: BTreeSet<&str> = surface.tools().iter().map(|t| t.name.as_str()).collect();
+    let listed: BTreeMap<&str, usize> =
+        NOT_EXPOSED.iter().fold(BTreeMap::new(), |mut m, (n, _)| {
+            *m.entry(*n).or_default() += 1;
+            m
+        });
+
+    let mut unclassified = Vec::new();
+    let mut both = Vec::new();
+    for name in roots(&index).keys() {
+        match (
+            tagged.contains(name.as_str()),
+            listed.contains_key(name.as_str()),
+        ) {
+            (false, false) => unclassified.push(name.clone()),
+            (true, true) => both.push(name.clone()),
+            _ => {}
+        }
+    }
+    let twice: Vec<_> = listed
+        .iter()
+        .filter(|(_, n)| **n > 1)
+        .map(|(f, _)| *f)
+        .collect();
+    let roots = roots(&index);
+    let stale: Vec<_> = listed.keys().filter(|f| !roots.contains_key(**f)).collect();
+    let empty: Vec<_> = NOT_EXPOSED
+        .iter()
+        .filter(|(_, r)| r.trim().is_empty())
+        .map(|(f, _)| *f)
+        .collect();
+    assert!(
+        unclassified.is_empty()
+            && both.is_empty()
+            && twice.is_empty()
+            && stale.is_empty()
+            && empty.is_empty(),
+        "unclassified (tag it @mcp or add it to NOT_EXPOSED with a reason): {unclassified:#?}\n\
+         tagged and also listed: {both:?}\nlisted twice: {twice:?}\n\
+         listed but not in the schema: {stale:?}\nlisted without a reason: {empty:?}"
+    );
+}
+
+#[test]
+fn no_tag_sits_on_the_table_on_a_deletion_or_on_administration() {
+    let surface = McpSurface::from_sdl(&sdl()).expect("the tags make tools");
+    let mut wrong = Vec::new();
+    for tool in surface.tools() {
+        let name = tool.name.as_str();
+        if TABLE_RUNNING.contains(&name) {
+            wrong.push(format!("{name}: runs the table"));
+        }
+        if is_deleting(name) {
+            wrong.push(format!("{name}: deletes"));
+        }
+        if is_account_or_admin(name) {
+            wrong.push(format!("{name}: administers an account or the instance"));
+        }
+    }
+    assert!(wrong.is_empty(), "never a tool: {wrong:#?}");
+}
+
+#[test]
+fn the_deny_lists_name_real_fields() {
+    let index = SchemaIndex::parse(&sdl()).expect("the schema parses");
+    let roots = roots(&index);
+    let stale: Vec<_> = TABLE_RUNNING
+        .iter()
+        .chain(DELETING)
+        .chain(ACCOUNT_AND_ADMIN)
+        .filter(|f| !roots.contains_key(**f))
+        .collect();
+    assert!(
+        stale.is_empty(),
+        "deny-listed but not in the schema: {stale:?}"
+    );
+}
+
+#[test]
+fn every_scope_used_is_declared() {
+    let surface = McpSurface::from_sdl(&sdl()).expect("the tags make tools");
+    let unknown: Vec<_> = surface
+        .tools()
+        .iter()
+        .filter(|t| !SCOPES.iter().any(|(s, _)| *s == t.scope))
+        .map(|t| format!("{}: {}", t.name, t.scope))
+        .collect();
+    assert!(unknown.is_empty(), "scopes not in SCOPES: {unknown:?}");
+}
+
+/// The UUID-typed names under an argument, input objects included.
+fn uuid_names(
+    index: &SchemaIndex,
+    name: &str,
+    ty: &str,
+    seen: &mut BTreeSet<String>,
+    out: &mut Vec<String>,
+) {
+    if ty == "UUID" {
+        out.push(name.to_owned());
+        return;
+    }
+    if !seen.insert(ty.to_owned()) {
+        return;
+    }
+    if let Some(def) = index.get(ty)
+        && let TypeKind::InputObject(input) = &def.kind
+    {
+        for field in &input.fields {
+            let field = &field.node;
+            let base = base(&field.ty.node.to_string());
+            uuid_names(index, field.name.node.as_str(), &base, seen, out);
+        }
+    }
+}
+
+fn base(ty: &str) -> String {
+    ty.trim_matches(|c| c == '[' || c == ']' || c == '!')
+        .to_owned()
+}
+
+#[test]
+fn tagged_arguments_are_ones_reach_can_check() {
+    let sdl = sdl();
+    let index = SchemaIndex::parse(&sdl).expect("the schema parses");
+    let surface = McpSurface::from_sdl(&sdl).expect("the tags make tools");
+    let mut wrong = Vec::new();
+    for tool in surface.tools() {
+        let mut ids = Vec::new();
+        for arg in &tool.arguments {
+            if arg.base_type == "Upload" {
+                wrong.push(format!("{}: `{}` is an upload", tool.name, arg.name));
+            }
+            uuid_names(
+                &index,
+                &arg.name,
+                &arg.base_type,
+                &mut BTreeSet::new(),
+                &mut ids,
+            );
+        }
+        for id in ids {
+            let bare = id == "id" && BARE_ID.iter().any(|(t, _)| *t == tool.name);
+            if !bare && kind_of(&id).is_none() {
+                wrong.push(format!("{}: reach does not know `{id}`", tool.name));
+            }
+        }
+        if tool.operation == OperationKind::Mutation
+            && is_write(&tool.scope)
+            && tool.writes.is_none()
+        {
+            let has_id = match index.get(&base(&tool.return_type)).map(|d| &d.kind) {
+                Some(TypeKind::Object(o)) => o.fields.iter().any(|f| f.node.name.node == "id"),
+                _ => false,
+            };
+            if !has_id {
+                wrong.push(format!(
+                    "{}: says neither what it writes nor returns an id",
+                    tool.name
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

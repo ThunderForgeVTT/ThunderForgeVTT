@@ -37,6 +37,15 @@ inventory::submit! {
         // What the settings panel and the character sheet read. Readable
         // while paused: pausing stops play, not looking.
         reads: &["rollForShoesWorldSettings", "rollForShoesTableDifficulty"],
+        // Spec 107: no pack field is an assistant tool in version 1.
+        mcp_not_exposed: &[
+            ("updateRollForShoesWorldSettings", "World setup is the Game Master's own."),
+            ("setRollForShoesTableDifficulty", "Runs the table (FR-033)."),
+            ("clearRollForShoesTableDifficulty", "Runs the table (FR-033)."),
+            ("rollForShoesRollSkill", "A roll: runs the table (FR-033)."),
+            ("rollForShoesWorldSettings", "A pack read: none in version 1."),
+            ("rollForShoesTableDifficulty", "Play-time state: none in version 1."),
+        ],
         // The settings need no seed: the read answers for a world with no
         // row, and the write creates it. A roll names a character.
         seed: &[

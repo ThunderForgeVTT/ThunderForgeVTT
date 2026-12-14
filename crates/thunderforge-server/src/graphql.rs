@@ -350,6 +350,17 @@ mod subscription_release_tests;
 #[path = "graphql/play_pause_surface_tests.rs"]
 mod play_pause_surface_tests;
 
+/// Spec 107 US6: every root field is an assistant tool or says why not, and
+/// nothing that runs the table, deletes or administers is one.
+#[cfg(test)]
+#[path = "graphql/mcp_surface_tests.rs"]
+mod mcp_surface_tests;
+
+/// Its tables, public to the app's tests for the merged schema (T041).
+#[cfg(any(test, feature = "test-support"))]
+#[path = "graphql/mcp_surface_tables.rs"]
+pub mod mcp_surface_tables;
+
 /// The world-scoped token routes, which checked no membership, stay removed.
 #[cfg(test)]
 #[path = "graphql/world_tokens_retired_tests.rs"]

@@ -49,7 +49,7 @@ use crate::test_support::test_app_state;
 /// arguments are whatever satisfies the schema — the values do not matter,
 /// because authorisation is checked before anything is looked up, and a
 /// resolver that reached its lookup first would be the finding.
-const ADMIN_ONLY: &[(&str, &str)] = &[
+pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
     // --- the operator's own view of the instance -------------------------
     (
         "adminWelcomeSummary",

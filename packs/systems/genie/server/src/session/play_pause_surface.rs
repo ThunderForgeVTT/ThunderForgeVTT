@@ -67,6 +67,28 @@ inventory::submit! {
             ),
         ],
         not_world_scoped: &[],
+        // Spec 107: no pack field is an assistant tool in version 1.
+        mcp_not_exposed: &[
+            ("startGenieSession", "Session play: runs the table (FR-033)."),
+            ("spendWish", "Session play: runs the table (FR-033)."),
+            ("advanceDoomClock", "Session play: runs the table (FR-033)."),
+            ("createPuzzleClock", "Session play: runs the table (FR-033)."),
+            ("advancePuzzleClock", "Session play: runs the table (FR-033)."),
+            ("grantSessionResource", "Session play: runs the table (FR-033)."),
+            ("createShopListing", "Session play: runs the table (FR-033)."),
+            ("purchaseFromShop", "Session play: runs the table (FR-033)."),
+            ("configurePuzzleClockReward", "Session play: runs the table (FR-033)."),
+            ("proposeResourceTrade", "Session play: runs the table (FR-033)."),
+            ("acceptResourceTrade", "Session play: runs the table (FR-033)."),
+            ("declineResourceTrade", "Session play: runs the table (FR-033)."),
+            ("spendResourceOnPuzzleClock", "Session play: runs the table (FR-033)."),
+            ("genieSession", "Play-time state: none in version 1."),
+            ("genieResourceHoldings", "Play-time state: none in version 1."),
+            ("genieTradeProposals", "Play-time state: none in version 1."),
+            ("genieShopListings", "Play-time state: none in version 1."),
+            ("geniePuzzleClockRewards", "Play-time state: none in version 1."),
+            ("genieWishLog", "Play-time state: none in version 1."),
+        ],
         // What the session panel shows. Readable while paused.
         reads: &[
             "genieSession",
