@@ -1,0 +1,440 @@
+# Tasks: AI Assistants Through MCP, Generated From GraphQL
+
+**Input**: [spec.md](spec.md), [plan.md](plan.md), [research.md](research.md) (R1–R16), [data-model.md](data-model.md), [contracts/mcp.md](contracts/mcp.md), [contracts/oauth.md](contracts/oauth.md), [contracts/graphql.md](contracts/graphql.md), [quickstart.md](quickstart.md)
+
+**Tests**: Required. FR-039 asks for an e2e proof per story, driven by a
+real MCP client, on 5e and Roll for Shoes. FR-028 and FR-032 are build
+tests, and SC-004 asks for automated leak tests. Server work is
+test-first: each story's failing tests come before its implementation.
+
+**Paths**:
+- `server/` means `crates/thunderforge-server/src/`, and migrations live
+  in `crates/thunderforge-server/migrations/`.
+- `mcp-crate/` means `crates/thunderforge-mcp/src/`.
+- `app/` means `apps/thunderforge/src/`.
+- `web/` means `apps/web/src/`, and e2e specs live in `apps/web/e2e/`.
+
+**Gates while iterating** (CLAUDE.md, minimum viable verification): run
+each task's own tests, then `cargo clippy` and `cargo test` for the
+touched crate (`make test-rust STACK=checkout`, `CARGO_INCREMENTAL=0`
+under the watchdog). For web changes, run `tsc` and the touched vitest
+files. Each story's e2e spec runs alone before its tasks are ticked. The
+whole `assistants` slice runs once at the end (T083).
+
+## Format: `[ID] [P?] [Story] Description`
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Add dependencies:
+  - `rmcp` (the shared workspace's range, ≥ 3.12, features `server`, `macros`, `transport-streamable-http-server`, `schemars`);
+  - `mbr-mcp-http` and `mbr-mcp-core` by git tag from `https://github.com/mbround18/mbround18-shared`, the latest tag (`git -C ~/development/mbround18-crates tag --sort=-v:refname | head -1`) that contains both crates;
+  - dev-dependencies `mbr-mcp-testkit` and `mbr-testkit-http`.
+
+  Add them to `crates/thunderforge-server/Cargo.toml` and `apps/thunderforge/Cargo.toml`. Never use a `path` or `branch` dependency. `cargo check -p thunderforge` passes.
+- [ ] T002 Create the crate `crates/thunderforge-mcp`:
+  - `Cargo.toml`: edition 2024; depends on async-graphql (`parser` only), rmcp, `mbr-mcp-core`, serde_json, async-trait.
+  - `src/lib.rs` starts with the module doc `// TODO(shared): mcp-tools-from-graphql` and links `~/development/mbround18-crates/specs/inbox/2026-12-14-mcp-tools-from-graphql.md`.
+  - Add the crate to the root `Cargo.toml` workspace members.
+  - `node scripts/check-layout.mjs` (the repository layout check) passes.
+- [ ] T003 Spike (R1): in `server/mcp/directive.rs`, declare `#[TypeDirective(location = "FieldDefinition")] fn mcp(scope: String, writes: Option<String>)`. Apply it to one field (`worldLoreEntries`, scope `world:read`).
+  - Write `server/mcp/directive_tests.rs` asserting that `Schema::sdl()` contains `@mcp(scope: "world:read")` on that field, and that `async_graphql::parser::parse_schema` reads it back with its arguments.
+  - If async-graphql does not print it, switch to R1's fallback (an `EXPOSED` table in `server/graphql/mcp_surface_tables.rs`), and record the switch in research.md R1 before going on.
+- [ ] T004 Regenerate `apps/thunderforge/schema.graphql` (`cargo run -p thunderforge --bin print_schema`).
+  - Make `scripts/check-graphql-contract.mjs` accept the `@mcp` directive definition and its uses. Keep the web codegen and the `graphql operations` hook check green.
+- [ ] T005 [P] Add the `assistants` slice to `scripts/e2e/slices.json`:
+  - It owns the prefix `assistants-`.
+  - Its neighbours, per R15: `lore-wiki.spec.ts`, `npc-visibility.spec.ts`, `world-views-reveals.spec.ts`, `objectives-write.spec.ts`, `account-library.spec.ts`, `actor-ownership.spec.ts`, each with its seam.
+  - The summary says it has no standalone half.
+
+  Add `e2e:assistants` and `e2e:assistants:integration` to the root `package.json`. The e2e slices check passes.
+- [ ] T006 [P] Create `apps/web/e2e/assistants-{read,write,connect,player,source,guard}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story.
+- [ ] T007 [P] Write `apps/web/e2e/fixtures/mcpClient.ts`, a JSON-RPC-over-streamable-HTTP client using plain `fetch`:
+  - `initialize`, then the `mcp-session-id` handshake, then `notifications/initialized`;
+  - `listTools`, `callTool(name, args)` and `close`;
+  - with a bearer token, and helpers for PKCE (`codeVerifier`, `codeChallengeS256`).
+
+  Unit-test the PKCE helper with RFC 7636's vector in `apps/web/e2e/fixtures/mcpClient.test.ts`.
+
+---
+
+## Phase 2: Foundational (blocks every story)
+
+- [ ] T008 Migration `2026-12-14-100000-0000_assistant_connections` (data-model.md):
+  - the tables `assistant_clients`, `assistant_consent_requests`, `assistant_connections`, `assistant_connection_worlds`, `assistant_auth_codes`, `assistant_tokens` and `assistant_calls`;
+  - `worlds.assistants_for_players` and `worlds.assistants_for_game_masters`;
+  - `down.sql` reverses all of it.
+
+  Run it, then regenerate `server/schema.rs` with diesel CLI 2.3.13. Add the Diesel models in `server/mcp/models.rs`.
+- [ ] T009 [P] Write `server/mcp/scopes.rs`: `SCOPES: &[(&str, &str)]`, the six scopes with the consent page's words (R9), and `parse_scopes`. Tests in `server/mcp/scopes_tests.rs`: unknown scopes are refused and duplicates collapse.
+- [ ] T010 [P] Declare `feature.ai_assistants` (Bool, default false, `FEATURES_GROUP`) in `server/settings/registry/declarations.rs`, and list it in `FEATURES` in `server/settings/features.rs` (not public). Also declare `mcp.calls_per_minute` (default 60) and `mcp.burst` (default 20). The features tests pass.
+- [ ] T011 Write failing tests in `server/mcp/access_tests.rs`. `may_connect` is false while the flag is off, false for a disabled account, and true otherwise.
+- [ ] T012 Implement `server/mcp/access.rs::may_connect(state, user_id)`, the single gate (FR-041). Its doc comment says that a later supporter or entitlement check replaces this body and nothing else. T011 passes.
+- [ ] T013 Write `server/mcp/grant.rs`:
+  - `McpGrant { connection_id, user_id, client_name, scopes, worlds: Vec<WorldGrant { world_id, perspective, actor_id }> }`;
+  - `McpCall` (the request data the executor sets);
+  - `load_live_grant(conn, connection_id)`, which applies revocation, the 90-day idle limit (FR-024) and the world switches.
+
+  Tests in `server/mcp/grant_tests.rs`.
+- [ ] T014 Add `EVENT_CODE_ASSISTANT_WROTE = 45` to `server/world_events.rs` with its doc comment and payload shape, and extend the event-code exhaustiveness test.
+
+**Checkpoint**: tables, scopes, the gate and grants exist; nothing is served yet.
+
+---
+
+## Phase 3: User Story 1 - An assistant reads a world through generated tools (P1) 🎯 MVP
+
+**Goal**: `/mcp` lists one tool per `world:read`-tagged query and runs it as the person.
+**Independent Test**: spec US1. A minted connection lists and calls read tools; the answers equal the app's.
+**Ships with Phase 4 (US6)**: nothing is served before the classification test exists.
+
+### Tests first
+
+- [ ] T015 [P] [US1] Write failing tests in `mcp-crate/surface_tests.rs`. From a fixture SDL with tagged and untagged fields, `McpSurface::from_sdl` yields only the tagged fields, with descriptions, scope and `writes`. A duplicate name across roots is an error.
+- [ ] T016 [P] [US1] Write failing tests in `mcp-crate/json_schema_tests.rs`:
+  - each GraphQL type maps per R3 (UUID, Int, Float, Boolean, enums, nested inputs with descriptions, lists, non-null as `required`, JSON);
+  - an `Upload` argument makes the field unexposable;
+  - the output is compacted.
+- [ ] T017 [P] [US1] Write failing tests in `mcp-crate/selection_tests.rs`. The default selection takes scalars and enums plus one level of object fields, skips fields with required arguments, and is the same for an object and for a list of it.
+- [ ] T018 [P] [US1] Write failing tests in `mcp-crate/request_tests.rs`. Building `query($worldId: UUID!) { worldLoreEntries(worldId: $worldId) { … } }` from a tool and JSON arguments gives the right variables. Mutations use `mutation`.
+- [ ] T019 [P] [US1] Write failing tests in `mcp-crate/server_tests.rs`, using `mbr_mcp_testkit::duplex_client` with a fake `ToolExecutor` and `ToolFilter`:
+  - `tools/list` honours the filter;
+  - queries are annotated read-only;
+  - an executor error is an `isError` result;
+  - output over `max_bytes` is cut with the standard footer.
+- [ ] T020 [P] [US1] Write failing tests in `server/mcp/reach_tests.rs` (R5):
+  - a `worldId` in the grant passes, and one outside it is refused, naming only the id sent;
+  - `sceneId`, `actorId`, `loreEntryId`, `itemId`, `abilityId`, `objectiveId` and `taskId` resolve to their worlds, including inside input objects;
+  - a world whose switch for the grant's perspective is off is refused;
+  - collection and compendium ids pass as account-scoped.
+- [ ] T021 [US1] Write a failing honesty test in `app/mcp_reach_honesty_tests.rs`. For every tool tagged `world:read`, call it through the executor with ids from a world the person runs that is **not** in the grant. Every call is refused and returns no data. It reads the tagged list from the merged schema, so new tools join it automatically.
+- [ ] T022 [P] [US1] Write failing tests in `server/mcp/executor_tests.rs`:
+  - a read call returns what `schema.execute` returns for the same person;
+  - `is_admin` is false inside resolvers even for a site admin;
+  - GraphQL errors pass through with the app's wording;
+  - a disabled account is refused;
+  - each call writes an `assistant_calls` row and moves `last_used_at`.
+
+### Implementation
+
+- [ ] T023 [US1] Implement `mcp-crate/directive.rs` (the shared `@mcp` declaration, re-exported for the server) and `mcp-crate/surface.rs` (`McpSurface::from_sdl`, tool descriptors). T015 passes.
+- [ ] T024 [P] [US1] Implement `mcp-crate/json_schema.rs`. T016 passes.
+- [ ] T025 [P] [US1] Implement `mcp-crate/selection.rs`. T017 passes.
+- [ ] T026 [P] [US1] Implement `mcp-crate/request.rs`. T018 passes.
+- [ ] T027 [US1] Implement `mcp-crate/server.rs`, `GraphQlToolServer`, the rmcp `ServerHandler`:
+  - `ToolExecutor` and `ToolFilter` traits;
+  - per-connection `instructions` from a provider trait;
+  - annotations, budget and footer.
+
+  T019 passes.
+- [ ] T028 [US1] Implement `server/mcp/reach.rs`, the `ID_KINDS` table and `check_reach(conn, grant, tool, args)`. T020 passes.
+- [ ] T029 [US1] Implement `server/mcp/audit.rs`: `record_call(conn, connection_id, tool, outcome, duration, bytes_in, bytes_out)` and `touch_last_used`.
+- [ ] T030 [US1] Implement `server/mcp/executor.rs`, `ThunderForgeExecutor<S>`, generic over the schema type:
+  - order of work: rate limit (a stub until T060), scope, reach, then execute;
+  - request data: `AuthenticatedUser` with `is_admin: false`, `McpCall`, default `ViewAsRequest`;
+  - map the result, then audit.
+
+  T022 passes.
+- [ ] T031 [US1] Implement `server/mcp/debug_mint.rs`, compiled only under `#[cfg(debug_assertions)]` and active only with `THUNDERFORGE_E2E_MINT_ASSISTANT=1`. Its route `POST /api/test/assistant-connection`, for the signed-in session, takes worlds, perspectives and scopes, and returns a bearer. Copy the auth rate-limit bypass's doc comment on why both locks exist. Add a test that a release build does not contain the route.
+- [ ] T032 [US1] Write `server/mcp/oauth/bearer.rs`, the bearer layer:
+  - hash the token, then load the live access token and grant through a 5-second cache;
+  - insert `McpGrant`;
+  - otherwise answer `401` with the `WWW-Authenticate` header of contracts/mcp.md.
+
+  Tests in `server/mcp/oauth/bearer_tests.rs`. The module doc carries `// TODO(shared): mcp-oauth-authorization-server`.
+- [ ] T033 [US1] Implement `app/mcp_mount.rs`:
+  - build `McpSurface` from the merged `AppSchema`'s SDL at startup;
+  - build `MountTable::new(HttpConfig::default().allowed_hosts(<public host + loopback in debug>))`, adding `/mcp` with `GraphQlToolServer` over `ThunderForgeExecutor<AppSchema>`;
+  - set `Layers { auth: Some(BoxCloneSyncServiceLayer::new(bearer_layer)), metadata: Some(protected_resource_metadata) }`;
+  - answer `403` while `feature.ai_assistants` is off.
+
+  Merge it in `app/main.rs`. Add a startup log line naming the tool count.
+- [ ] T034 [US1] Tag the read fields with `@mcp(scope: "world:read")`, each on its resolver:
+  - `world`, `worldActors`, `actorSheet`, `actorSystemData`, `actorInventory`, `actorAbilities`, `searchActors`;
+  - `worldLoreEntries`, `loreEntry`, `searchLore`, `loreEntryRevisions`;
+  - `worldItems`, `item`, `itemAbilities`, `worldAbilities`, `ability`, `abilityVocabulary`;
+  - `worldObjectives`, `objective`, `objectiveTags`;
+  - `scenes`, `scene`;
+  - `worldCompendiumEntries`, `compendium`, `compendiumEntries`, `worldCollections`.
+
+  The resolvers live in `server/graphql/queries/*.rs`, `server/graphql/objectives.rs` and `server/graphql/world_views.rs`. Then improve any description that is unclear to an assistant in its doc comment (FR-002), and regenerate `apps/thunderforge/schema.graphql`.
+- [ ] T035 [US1] Make the executor tests (T022) and the honesty test (T021) pass against the tagged schema.
+- [ ] T036 [US1] Write `apps/web/e2e/assistants-read.spec.ts`, on a 5e world and a Roll for Shoes world:
+  - mint a GM connection with `world:read`;
+  - `listTools` equals the `world:read` tags;
+  - `worldLoreEntries` and `worldActors` match the lore and characters pages;
+  - another world's id is refused;
+  - a bad argument gives a readable error naming it.
+
+  Run `pnpm e2e:assistants:integration --only=e2e/assistants-read` and record the result here.
+- [ ] T037 [US1] Write ADR `docs/adrs/20261214-121-mcp_from_graphql_and_oauth.md` covering:
+  - tools generated from `@mcp`, executed in process as the person with admin forced off;
+  - the reach check;
+  - the local authorisation server and its upstream proposal;
+  - the alternatives in R1, R3, R5 and R7.
+
+  Add it to `docs/adrs/README.md`.
+
+**Checkpoint**: read tools work end to end through a minted connection.
+
+---
+
+## Phase 4: User Story 6 - The guard: classified, scoped, never a Game Master (P1)
+
+**Goal**: every root field is classified, no deny-listed field is ever exposed, and every scope is explained.
+**Independent Test**: spec US6. An untagged new field fails the build; a tagged table-running field fails the build.
+
+- [ ] T038 [US6] Write failing tests in `server/graphql/mcp_surface_tests.rs`, modelled on `play_pause_surface_tests.rs` (R2):
+  1. Every server query and mutation is tagged or in `NOT_EXPOSED`, exactly once, and failures name the field.
+  2. No subscription is tagged.
+  3. No tagged field is in `TABLE_RUNNING`, `DELETING` (including the name-prefix rule) or `ACCOUNT_AND_ADMIN`.
+  4. Every scope used is in `SCOPES`.
+  5. No tagged field has an `Upload` argument; every UUID argument of a tagged field is in `ID_KINDS`; every tagged mutation in a write scope has `writes`, or a result type with `id`.
+- [ ] T039 [US6] Write `server/graphql/mcp_surface_tables.rs` with `NOT_EXPOSED: &[(&str, &str)]` (field, reason), grouped with comments, plus `TABLE_RUNNING`, `DELETING` and `ACCOUNT_AND_ADMIN`:
+  - `TABLE_RUNNING` holds every field FR-033 names: turns, initiative and combat; rolls and rerolls; tokens and token links; shapes, walls, doors and lights in play; scene switching and scene time; play pause; chat; `setObjectiveStatus` and `settleObjectiveTask`; reward grants and revocations.
+  - `ACCOUNT_AND_ADMIN` reuses `admin_surface_tests::ADMIN_ONLY` (make it `pub(crate)` there) and adds sessions, two-factor, invitations, membership and roles, consent and connections, and account and world deletion.
+
+  Split into `mcp_surface_not_exposed.rs` with `#[path]` if the file nears 1000 lines. T038 passes.
+- [ ] T040 [US6] Add `mcp_not_exposed: &'static [(&'static str, &'static str)]` to `PackSurface` in `server/play_pause/surface.rs`. Fill it for every root field in `packs/systems/genie/server/src/session/play_pause_surface.rs` and `packs/systems/roll_for_shoes/server/src/settings/play_pause_surface.rs`; version 1 exposes no pack field.
+- [ ] T041 [US6] Write `app/mcp_surface_tests.rs`, the merged-schema twin of T038 and modelled on `app/play_pause_surface_tests.rs`. Server fields are held to the server's tables, and pack fields to their `PackSurface.mcp_not_exposed`.
+- [ ] T042 [US6] Add `apps/web/e2e/assistants-guard.spec.ts`. A connection holding every scope lists no tool named in a fixture of table-running and deleting fields (`rollDice`-like rolls, `moveToken`-like token moves, `setObjectiveStatus`, `settleObjectiveTask`, `deleteLoreEntry`), and calling one by name answers `unknown tool`. Run it alone and record the result.
+
+**Checkpoint**: US1 + US6 can ship: the MVP.
+
+---
+
+## Phase 5: User Story 2 - An assistant writes, and its writing is tagged (P1)
+
+**Goal**: content writes through MCP, tagged AI-assisted, recorded as event 45, sticky after human edits.
+**Independent Test**: spec US2.
+
+### Tests first
+
+- [ ] T043 [US2] Migration `2026-12-14-100001-0000_assistant_provenance`:
+  - `content_ai_provenance`, `content_ai_writes` and the `assistant_usage` view;
+  - `world_lore_revisions.via_assistant_write_id`;
+  - `down.sql`.
+
+  Regenerate `server/schema.rs`, and add the models to `server/mcp/models.rs`.
+- [ ] T044 [P] [US2] Write failing tests in `server/mcp/provenance_tests.rs`:
+  - `record_assistant_write` upserts provenance, appends a write with its bytes, and records event 45 with `{kind, contentId, client}` as the person, in one transaction;
+  - a second client updates `last_client_name`;
+  - `record_human_edit` appends a distinct editor only where a row exists;
+  - `forget(kind, id)` removes the row;
+  - the newest lore revision by the person since the call began gets `via_assistant_write_id`.
+- [ ] T045 [P] [US2] Write failing tests in `server/mcp/provenance_extension_tests.rs`:
+  - a non-MCP `updateLoreEntry` on an assisted entry records the editor;
+  - one on an unassisted entry records nothing;
+  - an MCP call is not counted as a human edit;
+  - a failed mutation records nothing.
+- [ ] T046 [P] [US2] Extend `server/mcp/executor_tests.rs`:
+  - a write call creates content, provenance and event 45;
+  - a write refused by play pause returns the pause's reason and records nothing;
+  - a player's write of Game Master-only lore is refused with the app's wording.
+
+### Implementation
+
+- [ ] T047 [US2] Implement `server/mcp/provenance.rs`, with `record_assistant_write`, `record_human_edit`, `forget`, `copy_provenance(kind, from, to)` and a batch loader by `(kind, ids)`. T044 passes.
+- [ ] T048 [US2] Call provenance from the executor after a successful write-scope mutation. It reads the content id from the result's `id`, or from the argument named in `writes`. T046 passes.
+- [ ] T049 [US2] Implement `server/mcp/provenance_extension.rs`, an async-graphql `ExtensionFactory` driven by the surface's `writes` metadata. Register it in `app/schema_roots.rs`'s builder, used by `app/main.rs` and the tests. T045 passes.
+- [ ] T050 [US2] Call `provenance::forget` from each tagged kind's delete path (lore, actor, item, ability, collection entry, objective, sub-task). Call `copy_provenance` from the copy paths (`copySharedCollectionToWorld`, collection publish). Add a test in `server/mcp/provenance_tests.rs` that lists every kind with its delete and copy paths.
+- [ ] T051 [US2] Tag the content writes with their scope and `writes` kind:
+  - `lore:write`: `createLoreEntry`, `updateLoreEntry`, `addLoreTag`;
+  - `characters:write`: `createActor`, `updateActor`, `updateActorSystemData`, `addItemToInventory`;
+  - `items:write`: `createItem`, `updateItem`, `addItemEffect`, `updateItemEffect`, `createAbility`, `updateAbility`, `addAbilityEffect`, `updateAbilityEffect`;
+  - `objectives:write`: `createObjective`, `updateObjective`, `addObjectiveTask`, `updateObjectiveTask`;
+  - `source:write`: `writeShelfCollectionEntry`.
+
+  Each tag goes on its resolver in `server/graphql/mutations_*.rs` or `server/graphql/objectives.rs`. The surface tests (T038, T041) stay green. Regenerate `apps/thunderforge/schema.graphql`.
+- [ ] T052 [US2] Add `aiAssisted: AiAssistedTag` (contracts/graphql.md), loaded in batch, to the lore, actor, item, ability, collection entry, objective and sub-task types in `server/graphql/{types_lore,types_actors,types_items,types_abilities,objectives_types}.rs` and the collection entry type. Add `viaAssistant` to lore revisions. Tests in `server/graphql/ai_assisted_tests.rs`: a player who may see the content sees the tag, and one who may not sees neither.
+- [ ] T053 [P] [US2] Create `packages/ui/src/ai-assisted-tag.tsx` and `ai-assisted-tag.fixtures.tsx`. It shows "AI-assisted, via <client>, for <person>" or "AI-assisted, edited by <person>", and its explanation popover says only assistant connections are tagged and pasted text cannot be detected (FR-013). Export it, and add the fixture to the spec 104 layout harness.
+- [ ] T054 [US2] Show the tag on the lore entry page, lore history (a mark on assistant revisions), the actor page, the item page, the ability page, the collection entry form and the objective page. These live in `web/pages/world/lore/`, `web/pages/world/actor/`, `web/pages/world/item/`, `web/pages/world/ability/`, `web/pages/library/CollectionEntryForm.tsx` and `web/pages/world/objectives/ObjectiveDetailPage.tsx`. Add `aiAssisted` to their queries in `web/api/*.ts`.
+- [ ] T055 [US2] Write `apps/web/e2e/assistants-write.spec.ts`, on 5e and Roll for Shoes:
+  - the assistant writes a lore entry, an NPC with an item, and an ability;
+  - a second browser sees each within 2 s, tagged;
+  - the world event record has code 45;
+  - a human edit shows "edited by";
+  - pasted text in the editor is untagged;
+  - a paused world refuses with its reason.
+
+  Run it alone and record the result.
+
+**Checkpoint**: writes are tagged everywhere they show.
+
+---
+
+## Phase 6: User Story 3 - Connecting an assistant: consent, scopes, revocation (P1)
+
+**Goal**: a stock MCP client connects through consent; people list and revoke connections; Owners switch assistants per world.
+**Independent Test**: spec US3.
+
+### Tests first
+
+- [ ] T056 [P] [US3] Write failing conformance tests in `server/mcp/oauth/{metadata,register,authorize,token,revoke}_tests.rs` (contracts/oauth.md). They cover:
+  - the metadata documents;
+  - registration that refuses confidential clients and wildcard redirects;
+  - client metadata documents (fetched with limits, `client_id` must match);
+  - authorise that refuses `plain` PKCE, wrong `resource` and a redirect mismatch;
+  - a code that is single use, where reuse revokes the connection;
+  - refresh rotation, where reuse revokes the connection and scopes never widen;
+  - revoke;
+  - the idle limit;
+  - every endpoint answering `403` while the flag is off.
+- [ ] T057 [P] [US3] Write failing tests in `server/graphql/assistants_tests.rs`:
+  - `assistantConsentRequest` only for the signed-in person, and not once expired or decided;
+  - `approveAssistantConsent` validates perspectives (GM only where the person runs the world; a character only if claimed; a character perspective for a world they run allows only `world:read`), refuses worlds whose switch is off, and goes through `may_connect`;
+  - `myAssistantConnections` and `revokeAssistantConnection` work only on the person's own connections;
+  - `setWorldAssistants` is Owner only and deletes the affected connection worlds.
+- [ ] T058 [P] [US3] Write failing tests in `server/mcp/rate_limit_tests.rs`: 60 a minute with a burst of 20 by default (from settings), a refusal says when to retry, and connections are independent.
+- [ ] T059 [P] [US3] Write failing tests in `server/mcp/connections_end_tests.rs`:
+  - `endAllSessions`, a password change and a suspension (moderation standing) revoke every connection with the right reason;
+  - account deletion cascades;
+  - leaving a world or unclaiming a character deletes the matching connection worlds (FR-018).
+
+### Implementation
+
+- [ ] T060 [US3] Implement `server/mcp/rate_limit.rs` (a sliding window per connection, read from settings), and wire it as the executor's first step. T058 passes.
+- [ ] T061 [US3] Implement the stopgap authorisation server in `server/mcp/oauth/{mod,metadata,register,client_metadata,authorize,token,revoke,store}.rs`. Each module doc carries `// TODO(shared): mcp-oauth-authorization-server`. The `Consent` and `GrantStore` traits mirror the upstream proposal. Mount the routes in `app/mcp_mount.rs`, including `/.well-known/oauth-protected-resource` at the root. T056 passes.
+- [ ] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistants`, `assistants` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
+- [ ] T063 [US3] Revoke connections from:
+  - `end_all_sessions` in `server/auth/session_registry.rs`;
+  - `server/auth/password_change.rs`;
+  - termination in `server/moderation/standing.rs`.
+
+  Delete connection worlds where membership ends and where a claim is released, in `server/graphql/mutations_invites_membership.rs` and `server/graphql/mutations_actor_claims.rs`. Add an idle sweep (90 days) and an `assistant_calls` prune (90 days) to `server/background.rs`. T059 passes.
+- [ ] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world, read-only for a character perspective of a world the person runs, and the scope words shown.
+- [ ] T065 [US3] Build `web/pages/user/ConnectAssistantPage.tsx` at `/connect/assistant`:
+  - it names the client and the redirect host;
+  - it offers worlds with their perspectives and the scopes with their words;
+  - approve and decline go to the returned URL;
+  - sign-in comes first, returning here, two-factor included.
+
+  Add the route in `web/routes/AppRoutes.tsx` (lazy, `RequireAuthenticated`) and its loader in `web/routes/pageLoaders.ts`. Add `web/api/assistants.ts` and `web/types/assistants.ts`. T064 passes.
+- [ ] T066 [US3] Build `web/pages/user/AssistantsSettingsPage.tsx` at `/settings/assistants`. Each connection shows its client, worlds and roles, scopes, when it was made, when it was last used, its recent calls (paged), its usage, and a Revoke button with confirmation. Link it from the account settings navigation, and add the route.
+- [ ] T067 [US3] Build `web/pages/world/settings/AssistantsCard.tsx`, the Owner's two switches with their consequence stated ("turning this off ends those assistants' access to this world"), and add it to the world settings page.
+- [ ] T068 [US3] Write `apps/web/e2e/assistants-connect.spec.ts`:
+  - `mcpClient` registers, follows `/oauth/authorize`, and Playwright approves on the consent page (one world, GM, `world:read` + `lore:write`);
+  - the token exchange succeeds, and `listTools` holds only read and lore tools;
+  - an item tool called by name is `unknown tool`;
+  - the connection is listed on `/settings/assistants`;
+  - after revoking, the next call fails within 5 s;
+  - the Owner's players switch refuses a player's connection while a GM's still works;
+  - declining returns `access_denied`.
+
+  Run it alone and record the result.
+
+**Checkpoint**: real clients connect; the debug mint route stays for tests only.
+
+---
+
+## Phase 7: User Story 4 - A player's assistant sees what the player sees (P2)
+
+**Goal**: player connections see and write exactly what the player may; a GM connecting as their character reads as a player.
+**Independent Test**: spec US4.
+
+- [ ] T069 [P] [US4] Write failing tests in `server/auth/viewer_tests.rs`: `SelfAsPlayer` makes `runs_world` false and reads the player's view; it is honoured only when `McpCall` is present; mutations under it are refused by `ViewAsGuard`.
+- [ ] T070 [P] [US4] Extend `server/mcp/reach_tests.rs`: under a character perspective, a mutation's `actorId` must be that character, and another of the person's own characters is refused.
+- [ ] T071 [US4] Implement `SelfAsPlayer` in `server/auth/viewer.rs` (R6), and have the executor set it for a character perspective in a world the person runs. Add the amendment note to spec 105's ADR on viewing as a player (`docs/adrs/20261212-119-hidden_lore_and_what_the_game_master_has_shown.md`). T069 passes.
+- [ ] T072 [US4] Implement the character-perspective rule in `server/mcp/reach.rs`. T070 passes.
+- [ ] T073 [US4] Write the player leak test `app/mcp_player_leak_tests.rs`. A world holds hidden lore, a hidden NPC, a hidden objective with a hidden sub-task, an unknown reward, a Game Master-only ability and an unshown item. Every `world:read` tool called through a player's connection returns none of them by title, count or id (SC-004). The tool list is read from the merged schema.
+- [ ] T074 [US4] Write `apps/web/e2e/assistants-player.spec.ts`, on 5e and Roll for Shoes:
+  - a player connects as their character (through the consent page);
+  - reads show only what was shown, and a reveal then a withdrawal is followed;
+  - writing their own character succeeds and is tagged "for <player>";
+  - another player's character and an NPC are refused;
+  - a GM-as-character connection reads the player view and cannot write.
+
+  Run it alone and record the result.
+
+---
+
+## Phase 8: User Story 5 - Source material comes in (P2)
+
+**Goal**: a one-time link into the browser book import; text material written into collections.
+**Independent Test**: spec US5.
+
+- [ ] T075 [US5] Migration `2026-12-14-100002-0000_assistant_import_links` (data-model.md), with `down.sql`. Regenerate `server/schema.rs`.
+- [ ] T076 [P] [US5] Write failing tests in `server/mcp/import_link_tests.rs`:
+  - `assistantImportLink` works only through MCP with `source:write` and passes the reach check;
+  - the link works for its person only, once, for 30 minutes;
+  - redeeming it marks the import with the connection;
+  - the imported book's bytes count in that account's assistant usage.
+- [ ] T077 [US5] Implement `server/mcp/import_link.rs` and the `assistantImportLink` query (tagged `source:write`) in `server/graphql/assistants.rs`. Add a `redeemAssistantImportLink(token)` mutation in `NOT_EXPOSED` that the library page calls, attributing the import (`compendium_id`) when the book is recorded, in `server/graphql/mutations_library.rs`. T076 passes.
+- [ ] T078 [US5] In `web/pages/library/LibraryPage.tsx` and `web/pages/library/ImportBook.tsx`, read `?import=<token>&world=<id>`, redeem it, open the book import with the world chosen for switching the book on afterwards, and show a plain refusal for an expired or foreign link. Add vitest tests in `web/pages/library/importLink.test.ts`.
+- [ ] T079 [US5] Write `apps/web/e2e/assistants-source.spec.ts`:
+  - the assistant gets a link, and the same person opens it to the book import with the world chosen;
+  - another person's session gets the refusal;
+  - after a test book import, the assistant reads `compendiumEntries`;
+  - `writeShelfCollectionEntry` through MCP adds tagged entries to a collection.
+
+  Run it alone and record the result.
+
+---
+
+## Phase 9: User Story 7 - The guide (P3)
+
+- [ ] T080 [US7] Write `docs/guides/ai-assistants.md` covering:
+  - what an assistant can do here, and connecting one (Claude Code, Claude Desktop and the MCP Inspector, by address);
+  - the consent page, perspectives and each scope in plain words;
+  - what the tag means and what it cannot mean (pasted text is never tagged);
+  - players' and Game Masters' assistants, and the Owner's switches;
+  - listing and revoking connections;
+  - source material through the import link;
+  - "Never an AI Game Master": what is ruled out, and why;
+  - that what an assistant reads goes to the person's own AI provider;
+  - for operators: the `feature.ai_assistants` switch (off by default when self-hosted) and the rate settings.
+
+  Link it from `docs/guides/` index if one exists, and from `README.md`'s guides list.
+- [ ] T081 [US7] Follow the guide from scratch with a stock client on the dev stack (quickstart US3) and fix every step that does not match. Record that it was followed.
+
+---
+
+## Phase 10: Polish & Cross-Cutting
+
+- [ ] T082 [P] Add the telemetry in `server/telemetry/instruments.rs`:
+  - an `mcp.tool_call` span with a `tool` attribute;
+  - the counters `mcp.calls{outcome}`, `mcp.oauth{endpoint,outcome}` and `mcp.rate_limited`;
+  - tool names and outcomes added to the allow-list in `server/telemetry/redact.rs`.
+
+  Extend `server/telemetry/graphql_extension_tests.rs` or a new `server/mcp/telemetry_tests.rs` to show that no id or content is exported.
+- [ ] T083 Add the operator usage report:
+  - `assistantUsageByAccount` (admin only, in `ADMIN_ONLY` and `NOT_EXPOSED`) in `server/graphql/assistants.rs`;
+  - an "Assistants" panel in the admin settings page (`web/pages/admin/`) with bytes written per account per month (SC-010);
+  - tests in `server/graphql/assistants_tests.rs`.
+- [ ] T084 [P] Make the demo answer `aiAssisted: null`, an empty assistants list and world switches on, in `apps/demo/src/backend/handlers/assistants.ts` and the affected entity handlers.
+- [ ] T085 [P] Cover `ConnectAssistantPage`, `AssistantsSettingsPage`, `AssistantsCard` and `AiAssistedTag` in the spec 104 layout suite, in both themes and all six widths.
+- [ ] T086 Run `scripts/check-file-length.sh`, `make lint`, and `cargo test` for `thunderforge-mcp`, `thunderforge-server` (`mcp::`, the surface and assistants tests) and `thunderforge`. Then run `pnpm e2e:assistants` once on one shard with `THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1`, and record the result here (constitution VI).
+- [ ] T087 Note the hosted deployment's switch for the owner: `feature.ai_assistants` is on for the hosted instance through its environment in the fluxified overlay (`overlays/applications/thunderforge`). That change is made in fluxified at release, and is not part of this branch.
+- [ ] T088 Run the project's `gc` target at the end of the batch.
+
+---
+
+## Dependencies
+
+- **Setup (T001–T007)** comes first. T003 (the directive spike) decides R1 and blocks T023 and T034.
+- **Foundational (T008–T014)** blocks every story.
+- **US1 (T015–T037) and US6 (T038–T042)** ship together: the MVP. US6's tables need US1's tags to exist, and US1 must not ship unclassified.
+- **US2 (T043–T055)** needs US1's executor.
+- **US3 (T056–T068)** needs US1's bearer layer and grant. It can be built in parallel with US2, since they touch different modules, but lands after it.
+- **US4 (T069–T074)** needs US3's consent page for its e2e. Its server half needs only US1.
+- **US5 (T075–T079)** needs US2 (tagged collection writes) and US3.
+- **US7 (T080–T081)** comes after US3–US5.
+- **Polish (T082–T088)** comes last. T086 is the batch-end gate.
+
+## Parallel examples
+
+- **US1 tests**: T015, T016, T017, T018, T019 (the crate) and T020, T022 (the server) touch different files.
+- **US1 implementation**: T024, T025 and T026 run together after T023.
+- **US2**: T044, T045 and T046 in parallel; T053 (the UI tag) alongside the server work.
+- **US3**: T056, T057, T058 and T059 in parallel; T065, T066 and T067 (web) after T062.
+
+## Implementation strategy
+
+1. **MVP**: Setup, Foundational, US1 and US6. Read-only assistants through a minted connection, with the guard in force. Not exposed on a public instance until US3, because the debug mint route is not in release builds.
+2. **US2**: writes with the tag; the owner's core request.
+3. **US3**: real clients and consent. This is the first release to people.
+4. **US4, US5, US7**, then polish.
+
+Each phase is committed signed. Per CLAUDE.md, commit as we go and stage
+explicit paths.
