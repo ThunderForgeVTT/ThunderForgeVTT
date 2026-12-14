@@ -88,17 +88,28 @@ These are settled and are not open questions:
 
 ### Session 2026-12-14
 
-Questions raised and awaiting the owner; each is marked in the text with
-[NEEDS CLARIFICATION] where it applies:
-
-- Q1: How does source material arrive, given that books are read in the
-  person's browser and never on the server (spec 049)? (FR-035)
-- Q2: May a world's Owner turn off assistants in their world, for its
-  players or for everyone? (FR-027)
-- Q3: May an assistant delete anything? (FR-012)
-- Q4: How long does a connection last when nobody revokes it? (FR-024)
-- Q5: Who may connect an assistant on an instance: every account, or only
-  some? (FR-030)
+- Q: How does source material arrive, given that books are read in the
+  person's browser and never on the server (spec 049)? → A: The assistant
+  hands the person a link that opens the browser book import with the
+  world already chosen; the person finishes the import there, and the
+  assistant reads what came in afterwards. Spec 049's in-browser design
+  stays (FR-034, FR-035).
+- Q: May a world's Owner limit assistants in their world? → A: Yes, with
+  two separate switches, one for players' assistants and one for Game
+  Masters' assistants, both on by default; turning one off ends those
+  connections' access to that world (FR-027).
+- Q: May an assistant delete anything? → A: No deletion in version 1; an
+  assistant creates and edits only (FR-012).
+- Q: How long does a connection last when nobody revokes it? → A:
+  Short-lived access that renews quietly, ending after 90 days unused,
+  with no fixed maximum life (FR-024).
+- Q: Who may connect an assistant? → A: For now, every signed-in account,
+  behind an operator runtime switch, on by default on the hosted instance
+  and off by default on self-hosted instances. The owner's stated
+  direction: "we eventually want to work towards a supporter tier, to
+  offer donations and supporters, since adding AI will bloat storage costs
+  considerably." A supporter tier is out of scope for version 1; the
+  design leaves room for it (FR-030, FR-041, FR-042).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -254,6 +265,14 @@ refused after the person revokes it from settings.
    has no more than the person now has.
 9. **Given** a consent page, **When** the person declines, **Then** the
    client receives nothing and nothing is recorded but the refusal.
+10. **Given** a world whose Owner turns off players' assistants, **When** a
+    player's assistant next calls about that world, **Then** it is
+    refused, the player's other worlds still work, and the consent page
+    no longer offers that world to them as a player; Game Masters'
+    assistants are unaffected unless their own switch is off.
+11. **Given** a connection unused for 90 days, **When** its assistant
+    calls, **Then** it is refused and must ask the person again; a
+    connection in regular use never ends on its own.
 
 ---
 
@@ -304,11 +323,10 @@ and magic items available in Hollowmere. She tells her assistant. A PDF
 does not fit in a tool call, so the assistant calls a tool that returns a
 link, and tells her to open it. The link takes her to ThunderForge's
 existing book import, where the book is read, reviewed and recorded on her
-shelf as it always is (spec 049), and can then be switched on for
-Hollowmere. [NEEDS CLARIFICATION: Q1 — books are read in the person's
-browser and never on the server; should the link open that browser import
-for the person to finish, or should the server gain a way to read a file
-the assistant uploads?]
+shelf as it always is (spec 049), with Hollowmere already chosen. The
+book is read in Mira's own browser, as every book is; the PDF never goes
+to the assistant or the server. When she has finished, the assistant reads
+what came in.
 
 Separately, the assistant can write homebrew material it has been given as
 text ("these six monsters from my notes") straight into one of Mira's
@@ -317,7 +335,7 @@ collections, tagged as any other MCP write.
 **Why this priority**: Named by the owner; it reuses the import pipeline
 and the collection model, so it comes after the core write path.
 
-**Independent Test**: An assistant asks for an upload link; following it
+**Independent Test**: An assistant asks for an import link; following it
 reaches the book import for the right person with the target world chosen;
 the import completes as it does without MCP; separately, entries written by
 the assistant into a collection appear there tagged.
@@ -325,7 +343,7 @@ the assistant into a collection appear there tagged.
 **Acceptance Scenarios**:
 
 1. **Given** a connection with "source material", **When** the assistant
-   asks for an upload link, **Then** it receives a link that works only for
+   asks for an import link, **Then** it receives a link that works only for
    the connected person, only once, and only for a short time.
 2. **Given** that link, **When** the person opens it, **Then** they reach
    the existing book import with the world they named chosen, and every
@@ -420,7 +438,7 @@ revokes it.
   classification test requires the new name to be classified.
 - **An operation that needs a file.** Operations taking an uploaded file
   (images, sheet imports) cannot be called with a tool's arguments; they
-  are not exposed, or are reached through an upload link as source
+  are not exposed, or are reached through an import link as source
   material is.
 - **A world deleted under a connection.** Calls naming it are refused like
   any world the person cannot reach; the connection keeps its other worlds.
@@ -439,7 +457,10 @@ revokes it.
 - **An imported character.** A character brought in through sheet import
   by a person is not tagged, even if an assistant was involved off-site.
 - **Self-hosted instances.** The MCP address works on any instance, on its
-  own host name, and the operator can switch the feature off at runtime.
+  own host name. The operator's switch is off by default on a self-hosted
+  instance and on by default on the hosted one (FR-030).
+- **Deleting.** An assistant asked to delete something is told it cannot;
+  the person deletes in the app (FR-012).
 
 ## Requirements *(mandatory)*
 
@@ -485,10 +506,10 @@ revokes it.
   which changes came through MCP.
 - **FR-011**: Every write through MCP MUST be recorded in the world's event
   record with the person, the client and that it came through MCP.
-- **FR-012**: An assistant MUST NOT delete content. [NEEDS CLARIFICATION:
-  Q3 — no deletion in the first version, deletion allowed with the same
-  confirmation the app asks, or deletion only of content an assistant
-  wrote?]
+- **FR-012**: An assistant MUST NOT delete anything in version 1: it
+  creates and edits only. No operation that deletes or removes content
+  MAY carry a scope, and the classification test (FR-028) MUST fail the
+  build if one does.
 - **FR-013**: The tag MUST be applied only to writes through MCP. The app
   MUST NOT guess at, detect or tag pasted text, and the tag's explanation
   MUST say so.
@@ -524,9 +545,9 @@ revokes it.
 - **FR-023**: Calls MUST be limited per connection; over the limit they
   are refused as tool errors saying when to retry, without slowing other
   connections or the app.
-- **FR-024**: A connection MUST end when revoked or after a period unused.
-  [NEEDS CLARIFICATION: Q4 — how long a connection lasts without use, and
-  whether it also has a fixed maximum life.]
+- **FR-024**: A connection's access MUST be short-lived and renew quietly
+  while the connection is in use. A connection MUST end when revoked or
+  after 90 days unused, and MUST have no fixed maximum life otherwise.
 
 **Players (US4)**
 
@@ -535,9 +556,13 @@ revokes it.
   what that player sees and does, decided by the server for every call.
 - **FR-026**: A Game Master who connects as one of their characters MUST
   get that character's player view (spec 105), not the Game Master's.
-- **FR-027**: A world's Owner MAY control assistants in their world.
-  [NEEDS CLARIFICATION: Q2 — may an Owner turn assistants off for their
-  world's players, for everyone, or not at all?]
+- **FR-027**: A world's Owner MUST have two switches for their world: one
+  for players' assistants and one for Game Masters' assistants, both on by
+  default. Turning one off MUST end those connections' access to that
+  world at their next call, leave their other worlds untouched, and
+  remove that world from the consent page's choices for that role while
+  it is off. Turning it back on MUST NOT restore access by itself; the
+  person connects again.
 
 **The guard (US6)**
 
@@ -550,10 +575,10 @@ revokes it.
   connections and their consent, administration and the operator's
   surface, invitations, memberships and roles, and deleting accounts or
   worlds MUST NOT be exposed.
-- **FR-030**: The feature MUST be switchable off by the operator at
-  runtime. [NEEDS CLARIFICATION: Q5 — when on, may every account connect
-  an assistant, or only some (a supporter tier, or accounts the operator
-  allows)?]
+- **FR-030**: Every signed-in account MAY connect an assistant while the
+  operator's runtime switch is on. The switch MUST default to on on the
+  hosted instance and off on self-hosted instances. Turning it off MUST
+  refuse every connection's next call and the consent page.
 - **FR-031**: Scopes MUST be a fixed list, kept in one place, each with a
   plain-words explanation for the consent page. The first list covers
   reading a world; writing lore; writing characters and NPCs; writing
@@ -571,13 +596,16 @@ revokes it.
 **Source material (US5)**
 
 - **FR-034**: A connection with the source-material scope MUST be able to
-  ask for an upload link that works only for the connected person, once,
+  ask for an import link that works only for the connected person, once,
   for a short time.
 - **FR-035**: Material brought in through that link MUST go through the
   existing book import, with every check, review and limit of spec 049,
-  and land on the person's shelf as any other book does. [NEEDS
-  CLARIFICATION: Q1 — the link opens the browser import for the person to
-  finish, or the server reads a file the assistant uploads.]
+  and land on the person's shelf as any other book does. The book MUST be
+  read in the person's browser, as spec 049 requires; the server gains no
+  way to read a file, and the assistant never handles the PDF. The link
+  MUST open the import with the world the assistant named already chosen,
+  and the assistant MUST be able to read what came in afterwards, as the
+  person can.
 - **FR-036**: An assistant MUST be able to write text material into one of
   the person's collections, as tagged content.
 - **FR-037**: Shareable content MUST be called a collection everywhere in
@@ -592,6 +620,15 @@ revokes it.
   MUST be covered by the spec 104 layout suite in both themes and all six
   widths.
 - **FR-040**: A user guide MUST exist at `docs/guides/ai-assistants.md`.
+- **FR-041**: Whether an account may connect an assistant MUST be decided
+  in one place, a single access gate. In version 1 the gate is the
+  operator's runtime switch (FR-030); a later supporter or entitlement
+  check MUST be able to replace it there without changing tools,
+  consent or connections.
+- **FR-042**: Storage written through assistants (text and any files
+  arriving through MCP or its import links) MUST be attributable per
+  account and per connection, so its cost can be measured and reported to
+  the operator.
 
 ### Key Entities
 
@@ -607,7 +644,11 @@ revokes it.
 - **Call record**: one tool call of a connection: tool, when, outcome.
 - **AI-assisted tag**: on one piece of content: the client, the person,
   and the people who edited it since.
-- **Upload link**: a one-time, short-lived way for a connected person into
+- **World assistant switches**: on one world, whether players' assistants
+  and whether Game Masters' assistants may work there; both on by default.
+- **Access gate**: the one place that decides whether an account may
+  connect an assistant; the operator's switch in version 1.
+- **Import link**: a one-time, short-lived way for a connected person into
   the book import.
 
 ## Success Criteria *(mandatory)*
@@ -635,6 +676,11 @@ revokes it.
   checked by the build.
 - **SC-009**: Each story passes its e2e proof on a 5e world and a Roll for
   Shoes world.
+- **SC-010**: For every account, the storage written through assistants
+  can be reported (total and per connection, per month), and 100% of
+  content written through MCP is counted in it.
+- **SC-011**: Zero deleting operations are reachable through MCP, checked
+  by the build.
 
 ## Assumptions
 
@@ -660,13 +706,21 @@ revokes it.
 - **Limits.** Calls are limited per connection to a rate set by the
   operator, defaulting to one suited to a person's assistant working
   interactively (around 60 calls a minute, with short bursts allowed).
+- **A supporter tier is a stated future direction.** The owner: "we
+  eventually want to work towards a supporter tier, to offer donations and
+  supporters, since adding AI will bloat storage costs considerably." It
+  is out of scope for version 1. This spec leaves room for it: one access
+  gate a later entitlement check replaces (FR-041), and storage written
+  through assistants measured per account (FR-042, SC-010), so the cost
+  is known before the tier is designed.
 - **Assistants are the person's own.** ThunderForge runs, pays for and
   chooses no AI model. The client and its model are the person's choice
   and responsibility.
 - **The event record is reused.** MCP writes flow mutation, adjudication,
   record, broadcast, as AGENTS.md requires, with the client added to what
   is recorded.
-- **Out of scope**: an AI built into ThunderForge, prompts or suggestions
+- **Out of scope**: a supporter tier or any payment, deletion through an
+  assistant, an AI built into ThunderForge, prompts or suggestions
   shown in the app, MCP resources and prompts beyond tools, live updates
   to an assistant, anything that runs the table, detecting AI text pasted
   by hand, and tagging content written before this ships.

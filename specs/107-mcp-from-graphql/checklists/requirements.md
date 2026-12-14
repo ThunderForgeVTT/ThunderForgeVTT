@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,11 +31,16 @@
 
 ## Notes
 
-- Five questions are open for the owner (Clarifications, Session
-  2026-12-14), each marked in the text: Q1 source material (US5, FR-035),
-  Q2 Owner control over assistants in a world (FR-027), Q3 deletion
-  (FR-012), Q4 connection lifetime (FR-024), Q5 who may connect (FR-030).
-  The spec is not ready for `/speckit-plan` until they are answered.
+- Clarified 2026-12-14 (five questions, each answered with the
+  recommendation): source material through a link into the browser book
+  import, spec 049 unchanged (FR-034, FR-035); two per-world Owner
+  switches, players' and Game Masters' assistants, on by default (FR-027);
+  no deletion in version 1 (FR-012, SC-011); access renews quietly and a
+  connection ends after 90 days unused (FR-024); every signed-in account
+  behind the operator's runtime switch, on for the hosted instance and
+  off for self-hosted (FR-030). The owner's supporter-tier direction is
+  recorded as out of scope with room left for it: one access gate
+  (FR-041) and storage measured per account (FR-042, SC-010).
 - GraphQL and MCP are named because the owner's requirement is about them:
   the tools must be generated from the GraphQL schema, and MCP is the
   protocol patrons' assistants speak. They are the feature, not an
@@ -43,10 +48,6 @@
   note for the plan, per the contribute-back rule.
 - References to specs 049, 051, 104, 105 and 106 and to the play-pause
   surface test name the project's own decisions and validation.
-- Source material: spec 049 reads books in the person's browser and never
-  on the server, which is why Q1 exists; the upload-link-plus-import
-  direction from the owner fits the browser import only if the person
-  finishes the import themselves.
 - The authorisation-server side (client registration, consent, issuing and
   revoking access) was not found in the shared crates (`mbr-auth-*` cover
   bearer verification and protected-resource metadata, `mbr-mcp-http`
