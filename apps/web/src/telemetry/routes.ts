@@ -57,6 +57,17 @@ export const ROUTE_TEMPLATES = [
   "/world/:id/scenes",
   "/world/:id/scenes/:sceneId",
   "/world/:id/players",
+  // Spec 105: the home's own pages and the compendium's kinds.
+  "/world/:id/overview",
+  "/world/:id/carry",
+  "/world/:id/npcs",
+  "/world/:id/items",
+  "/world/:id/abilities",
+  "/world/:id/books",
+  // Spec 106: the world's objectives.
+  "/world/:id/objectives",
+  "/world/:id/objectives/log",
+  "/world/:id/objectives/:objectiveId",
   "/world/:id/actor/:actorId/view",
   "/world/:id/actor/:actorId/edit",
   "/world/:id/actor/:actorId/import",
