@@ -379,6 +379,14 @@ const steps = [
     ],
   },
   {
+    // Spec 107 T007. The e2e MCP client's own helpers (PKCE against RFC
+    // 7636); plain Node, under a second.
+    id: "e2e-fixtures",
+    name: "e2e fixture helpers",
+    cwd: ".",
+    command: ["node", "--test", "apps/web/e2e/fixtures/*.test.ts"],
+  },
+  {
     // Spec 066, FR-005. A pack is `system.json` and at most a server crate, a
     // web half the host can find something in, seed content, a README and
     // data its own crate reads. Seven packs once carried an engine crate

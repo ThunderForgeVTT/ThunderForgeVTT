@@ -43,14 +43,14 @@ whole `assistants` slice runs once at the end (T083).
   - If async-graphql does not print it, switch to R1's fallback (an `EXPOSED` table in `server/graphql/mcp_surface_tables.rs`), and record the switch in research.md R1 before going on.
 - [ ] T004 Regenerate `apps/thunderforge/schema.graphql` (`cargo run -p thunderforge --bin print_schema`).
   - Make `scripts/check-graphql-contract.mjs` accept the `@mcp` directive definition and its uses. Keep the web codegen and the `graphql operations` hook check green.
-- [ ] T005 [P] Add the `assistants` slice to `scripts/e2e/slices.json`:
+- [x] T005 [P] Add the `assistants` slice to `scripts/e2e/slices.json`:
   - It owns the prefix `assistants-`.
   - Its neighbours, per R15: `lore-wiki.spec.ts`, `npc-visibility.spec.ts`, `world-views-reveals.spec.ts`, `objectives-write.spec.ts`, `account-library.spec.ts`, `actor-ownership.spec.ts`, each with its seam.
   - The summary says it has no standalone half.
 
   Add `e2e:assistants` and `e2e:assistants:integration` to the root `package.json`. The e2e slices check passes.
-- [ ] T006 [P] Create `apps/web/e2e/assistants-{read,write,connect,player,source,guard}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story.
-- [ ] T007 [P] Write `apps/web/e2e/fixtures/mcpClient.ts`, a JSON-RPC-over-streamable-HTTP client using plain `fetch`:
+- [x] T006 [P] Create `apps/web/e2e/assistants-{read,write,connect,player,source,guard}.spec.ts`, each with a `test.describe` and one `test.fixme` naming its story.
+- [x] T007 [P] Write `apps/web/e2e/fixtures/mcpClient.ts`, a JSON-RPC-over-streamable-HTTP client using plain `fetch`:
   - `initialize`, then the `mcp-session-id` handshake, then `notifications/initialized`;
   - `listTools`, `callTool(name, args)` and `close`;
   - with a bearer token, and helpers for PKCE (`codeVerifier`, `codeChallengeS256`).

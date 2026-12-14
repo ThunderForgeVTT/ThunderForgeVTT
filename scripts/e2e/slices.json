@@ -232,6 +232,42 @@
       ]
     },
     {
+      "name": "assistants",
+      "summary": "AI assistants through MCP: tools generated from GraphQL, writes tagged as AI-assisted, consent with the GM's per-world capabilities, the player's view, source material by link, and the guard on what may be exposed (specs/107-mcp-from-graphql). No standalone half: every story needs the server.",
+      "own": [
+        "assistants-"
+      ],
+      "neighbours": [
+        {
+          "spec": "lore-wiki.spec.ts",
+          "seam": "lore written through an assistant is ordinary lore, tagged"
+        },
+        {
+          "spec": "npc-visibility.spec.ts",
+          "seam": "a player's assistant sees only the NPCs that player may see"
+        },
+        {
+          "spec": "world-views-reveals.spec.ts",
+          "seam": "what the GM has shown is what a player's assistant can read"
+        },
+        {
+          "spec": "objectives-write.spec.ts",
+          "seam": "settling objectives and granting rewards are never exposed"
+        },
+        {
+          "spec": "account-library.spec.ts",
+          "seam": "source material arrives through the browser book import"
+        },
+        {
+          "spec": "actor-ownership.spec.ts",
+          "seam": "a character connection writes only that character"
+        }
+      ],
+      "paths": [
+        "specs/107-mcp-from-graphql/**"
+      ]
+    },
+    {
       "name": "book-import",
       "summary": "Importing a source book and reading its PDF (specs/047-the-bestiary, specs/049-importing-a-source-book)",
       "own": ["book-import-", "pdf-reader.spec.ts"],
