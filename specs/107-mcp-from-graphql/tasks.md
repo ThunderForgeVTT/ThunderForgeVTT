@@ -110,7 +110,7 @@ whole `assistants` slice runs once at the end (T083).
   - a capability turned off is honoured within the 5-second cache;
   - collection and compendium ids pass as account-scoped.
 - [ ] T021 [US1] Write a failing honesty test in `app/mcp_reach_honesty_tests.rs`. For every tool tagged `world:read`, call it through the executor with ids from a world the person runs that is **not** in the grant. Every call is refused and returns no data. It reads the tagged list from the merged schema, so new tools join it automatically.
-- [ ] T022 [P] [US1] Write failing tests in `server/mcp/executor_tests.rs`:
+- [x] T022 [P] [US1] Write failing tests in `server/mcp/executor_tests.rs`:
   - a read call returns what `schema.execute` returns for the same person;
   - `is_admin` is false inside resolvers even for a site admin;
   - GraphQL errors pass through with the app's wording;
@@ -130,8 +130,8 @@ whole `assistants` slice runs once at the end (T083).
 
   T019 passes.
 - [ ] T028 [US1] Implement `server/mcp/reach.rs`, the `ID_KINDS` table and `check_reach(conn, grant, tool, args)`. T020 passes.
-- [ ] T029 [US1] Implement `server/mcp/audit.rs`: `record_call(conn, connection_id, tool, outcome, duration, bytes_in, bytes_out)` and `touch_last_used`.
-- [ ] T030 [US1] Implement `server/mcp/executor.rs`, `ThunderForgeExecutor<S>`, generic over the schema type:
+- [x] T029 [US1] Implement `server/mcp/audit.rs`: `record_call(conn, connection_id, tool, outcome, duration, bytes_in, bytes_out)` and `touch_last_used`.
+- [x] T030 [US1] Implement `server/mcp/executor.rs`, `ThunderForgeExecutor<S>`, generic over the schema type:
   - order of work: rate limit (a stub until T060), scope, reach, then execute;
   - request data: `AuthenticatedUser` with `is_admin: false`, `McpCall`, default `ViewAsRequest`;
   - map the result, then audit.

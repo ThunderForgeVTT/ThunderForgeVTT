@@ -1,0 +1,332 @@
+//! T022: the executor runs a call as the person, never as an administrator,
+//! passes the schema's errors through in its own words, refuses before it
+//! runs what it must, and audits every call.
+
+use std::collections::BTreeSet;
+
+use async_graphql::{Context, EmptyMutation, EmptySubscription, MergedObject, Object, Schema};
+use diesel::prelude::*;
+use serde_json::{Value, json};
+use thunderforge_mcp::server::ToolError;
+use thunderforge_mcp::{McpSurface, build_request};
+use uuid::Uuid;
+
+use super::{Call, ThunderForgeExecutor};
+use crate::auth_middleware::AuthenticatedUser;
+use crate::graphql::queries::lore::LoreQuery;
+use crate::mcp::directive::mcp;
+use crate::mcp::grant::{McpGrant, Perspective, WorldGrant};
+use crate::mcp::rate::RateLimiter;
+use crate::schema::{assistant_calls, assistant_clients, assistant_connections, users};
+use crate::test_support::{
+    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+    test_app_state,
+};
+
+/// Fields that show what a resolver was given.
+#[derive(Default)]
+struct ProbeQuery;
+
+#[Object]
+impl ProbeQuery {
+    /// Whether the resolver was told the caller is a site administrator.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
+    async fn probe_is_admin(&self, ctx: &Context<'_>, world_id: Uuid) -> bool {
+        let _ = world_id;
+        ctx.data_unchecked::<AuthenticatedUser>().is_admin
+    }
+
+    /// Always fails, in the app's words.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
+    async fn probe_fails(&self, world_id: Uuid) -> async_graphql::Result<bool> {
+        let _ = world_id;
+        Err("The dragon is asleep; try again at dawn.".into())
+    }
+}
+
+#[derive(MergedObject, Default)]
+struct TestQuery(LoreQuery, ProbeQuery);
+
+type TestSchema = Schema<TestQuery, EmptyMutation, EmptySubscription>;
+
+fn schema() -> TestSchema {
+    Schema::build(TestQuery::default(), EmptyMutation, EmptySubscription)
+        .data(test_app_state())
+        .finish()
+}
+
+struct Table {
+    user: Uuid,
+    world: Uuid,
+    other_world: Uuid,
+    grant: McpGrant,
+}
+
+/// A Game Master's world in the grant, a second world of theirs outside it.
+fn table(conn: &mut PgConnection, admin: bool) -> Table {
+    let user = insert_test_user(conn);
+    if admin {
+        diesel::update(users::table.find(user))
+            .set(users::is_admin.eq(true))
+            .execute(conn)
+            .unwrap();
+    }
+    let world = insert_test_world(conn, user);
+    insert_test_world_member(conn, world, user, "Owner");
+    insert_test_lore_entry(conn, world, user);
+    let other_world = insert_test_world(conn, user);
+    insert_test_world_member(conn, other_world, user, "Owner");
+
+    let client: Uuid = diesel::insert_into(assistant_clients::table)
+        .values((
+            assistant_clients::client_id.eq(format!("test-{}", Uuid::new_v4())),
+            assistant_clients::client_name.eq("Test assistant"),
+            assistant_clients::redirect_uris.eq(vec![Some("http://localhost/cb".to_owned())]),
+            assistant_clients::registration.eq("dynamic"),
+        ))
+        .returning(assistant_clients::id)
+        .get_result(conn)
+        .unwrap();
+    let connection: Uuid = diesel::insert_into(assistant_connections::table)
+        .values((
+            assistant_connections::user_id.eq(user),
+            assistant_connections::client_id.eq(client),
+            assistant_connections::client_name.eq("Test assistant"),
+            assistant_connections::scopes.eq(vec![Some("world:read".to_owned())]),
+            assistant_connections::last_used_at.eq(chrono::Utc::now() - chrono::Duration::days(3)),
+            assistant_connections::created_by.eq(user),
+            assistant_connections::updated_by.eq(user),
+        ))
+        .returning(assistant_connections::id)
+        .get_result(conn)
+        .unwrap();
+
+    Table {
+        user,
+        world,
+        other_world,
+        grant: McpGrant {
+            connection_id: connection,
+            user_id: user,
+            client_name: "Test assistant".into(),
+            scopes: BTreeSet::from(["world:read".to_owned()]),
+            worlds: vec![WorldGrant {
+                world_id: world,
+                perspective: Perspective::GameMaster,
+                actor_id: None,
+            }],
+        },
+    }
+}
+
+fn executor() -> ThunderForgeExecutor<TestSchema> {
+    ThunderForgeExecutor::new(test_app_state(), schema()).with_switch(true)
+}
+
+async fn call(
+    executor: &ThunderForgeExecutor<TestSchema>,
+    grant: &McpGrant,
+    tool: &str,
+    args: Value,
+) -> Result<Value, ToolError> {
+    let surface = McpSurface::from_sdl(&schema().sdl()).unwrap();
+    let tool = surface.tool(tool).expect("the tool exists").clone();
+    let Value::Object(arguments) = args else {
+        panic!("arguments are an object")
+    };
+    let request = build_request(&tool, &arguments).unwrap();
+    executor
+        .run(Call {
+            grant,
+            tool: &tool,
+            arguments: &arguments,
+            request,
+        })
+        .await
+}
+
+fn conn() -> PgConnection {
+    crate::test_support::try_test_connection().expect("the test database")
+}
+
+#[tokio::test]
+async fn a_read_answers_what_the_schema_answers_for_the_person() {
+    let t = table(&mut conn(), false);
+    let got = call(
+        &executor(),
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .expect("the call runs");
+
+    let surface = McpSurface::from_sdl(&schema().sdl()).unwrap();
+    let tool = surface.tool("worldLoreEntries").unwrap();
+    let Value::Object(args) = json!({ "worldId": t.world.to_string() }) else {
+        unreachable!()
+    };
+    let request = build_request(tool, &args).unwrap();
+    let direct = schema()
+        .execute(
+            async_graphql::Request::new(request.query)
+                .variables(async_graphql::Variables::from_json(Value::Object(
+                    request.variables,
+                )))
+                .data(AuthenticatedUser {
+                    user_id: t.user,
+                    session_id: Uuid::now_v7(),
+                    expires_at: chrono::Utc::now().naive_utc() + chrono::Duration::hours(1),
+                    is_admin: false,
+                    role: "user".into(),
+                    disabled: false,
+                }),
+        )
+        .await;
+    assert!(direct.errors.is_empty(), "{:?}", direct.errors);
+    assert_eq!(got, direct.data.into_json().unwrap());
+    assert_eq!(got["worldLoreEntries"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn a_site_administrator_is_a_member_here() {
+    let t = table(&mut conn(), true);
+    let got = call(
+        &executor(),
+        &t.grant,
+        "probeIsAdmin",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .expect("the call runs");
+    assert_eq!(got["probeIsAdmin"], json!(false));
+}
+
+#[tokio::test]
+async fn the_schemas_errors_pass_through_in_its_words() {
+    let t = table(&mut conn(), false);
+    let err = call(
+        &executor(),
+        &t.grant,
+        "probeFails",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        ToolError::GraphQl(vec!["The dragon is asleep; try again at dawn.".into()])
+    );
+}
+
+#[tokio::test]
+async fn a_world_outside_the_grant_is_refused_before_it_runs() {
+    let t = table(&mut conn(), false);
+    let err = call(
+        &executor(),
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.other_world.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        ToolError::Refused(format!(
+            "refused: {} is not one of this connection's worlds",
+            t.other_world
+        ))
+    );
+}
+
+#[tokio::test]
+async fn nothing_runs_while_the_switch_is_off() {
+    let t = table(&mut conn(), false);
+    let off = ThunderForgeExecutor::new(test_app_state(), schema()).with_switch(false);
+    let err = call(
+        &off,
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(err, ToolError::Refused(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_scope_not_granted_is_refused() {
+    let mut t = table(&mut conn(), false);
+    t.grant.scopes = BTreeSet::from(["lore:write".to_owned()]);
+    let err = call(
+        &executor(),
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        err,
+        ToolError::Refused("refused: this connection was not granted `world:read`".into())
+    );
+}
+
+#[tokio::test]
+async fn too_many_calls_are_refused() {
+    let t = table(&mut conn(), false);
+    let tight = executor().with_rate(RateLimiter::new(1.0, 1.0));
+    let args = json!({ "worldId": t.world.to_string() });
+    call(&tight, &t.grant, "worldLoreEntries", args.clone())
+        .await
+        .expect("the first call runs");
+    let err = call(&tight, &t.grant, "worldLoreEntries", args)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, ToolError::Refused(text) if text.contains("too many calls")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+async fn every_call_is_audited_and_keeps_the_connection_alive() {
+    let t = table(&mut conn(), false);
+    let ex = executor();
+    call(
+        &ex,
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .unwrap();
+    let _ = call(
+        &ex,
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.other_world.to_string() }),
+    )
+    .await;
+
+    let mut conn = conn();
+    let outcomes: Vec<(String, String)> = assistant_calls::table
+        .filter(assistant_calls::connection_id.eq(t.grant.connection_id))
+        .order(assistant_calls::id.asc())
+        .select((assistant_calls::tool, assistant_calls::outcome))
+        .load(&mut conn)
+        .unwrap();
+    assert_eq!(
+        outcomes,
+        vec![
+            ("worldLoreEntries".to_owned(), "ok".to_owned()),
+            ("worldLoreEntries".to_owned(), "refused".to_owned()),
+        ]
+    );
+    let last_used: chrono::DateTime<chrono::Utc> = assistant_connections::table
+        .find(t.grant.connection_id)
+        .select(assistant_connections::last_used_at)
+        .first(&mut conn)
+        .unwrap();
+    assert!(chrono::Utc::now() - last_used < chrono::Duration::minutes(1));
+}

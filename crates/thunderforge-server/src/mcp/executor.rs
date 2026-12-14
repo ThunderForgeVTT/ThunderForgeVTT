@@ -1,0 +1,276 @@
+//! Runs a tool call as the person who connected (spec 107, research R4).
+//!
+//! In order: the switch and the account's standing, the rate limit, the
+//! tool's scope, the reach of its arguments, then the schema itself, in
+//! process, exactly as the person's own browser would call it, except that
+//! `is_admin` is false: a site administrator's assistant is a member's
+//! assistant (FR-013). Every call is audited, whatever its outcome.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use async_trait::async_trait;
+use rmcp::RoleServer;
+use rmcp::service::RequestContext;
+use serde_json::Value;
+use thunderforge_mcp::server::{ToolCall, ToolError, ToolExecutor};
+use thunderforge_mcp::{GraphQlRequest, ToolDescriptor};
+
+use super::access::may_connect_given;
+use super::audit::{CallRecord, Outcome, record_call};
+use super::grant::{McpCall, McpGrant, world_capabilities};
+use super::rate::RateLimiter;
+use super::reach::{self, Reached, Refused};
+use crate::admin::user_role;
+use crate::auth::viewer::ViewAsRequest;
+use crate::auth::world_membership::actor_in_world;
+use crate::auth_middleware::AuthenticatedUser;
+use crate::state::AppState;
+
+/// One tool call, everything the executor needs, with no transport in it.
+pub struct Call<'a> {
+    pub grant: &'a McpGrant,
+    pub tool: &'a ToolDescriptor,
+    /// The arguments as sent, for the reach check and the byte count.
+    pub arguments: &'a serde_json::Map<String, Value>,
+    pub request: GraphQlRequest,
+}
+
+/// Runs calls against any async-graphql schema: the merged `AppSchema` in
+/// the app, a smaller one in tests.
+pub struct ThunderForgeExecutor<E> {
+    state: AppState,
+    schema: E,
+    rate: Arc<RateLimiter>,
+    /// `Some` only in tests: the switch's value, instead of reading it.
+    switch: Option<bool>,
+}
+
+impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
+    pub fn new(state: AppState, schema: E) -> Self {
+        Self {
+            state,
+            schema,
+            rate: Arc::new(RateLimiter::default()),
+            switch: None,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_switch(mut self, on: bool) -> Self {
+        self.switch = Some(on);
+        self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_rate(mut self, limiter: RateLimiter) -> Self {
+        self.rate = Arc::new(limiter);
+        self
+    }
+
+    pub async fn run(&self, call: Call<'_>) -> Result<Value, ToolError> {
+        let started = Instant::now();
+        let bytes_in = serde_json::to_vec(call.arguments).map_or(0, |b| b.len());
+        let result = self.run_unaudited(&call).await;
+        let (outcome, bytes_out) = match &result {
+            Ok(value) => (
+                Outcome::Ok,
+                serde_json::to_vec(value).map_or(0, |b| b.len()),
+            ),
+            Err(Stopped::RateLimited(_)) => (Outcome::RateLimited, 0),
+            Err(Stopped::Refused(_)) => (Outcome::Refused, 0),
+            Err(Stopped::Failed(_)) => (Outcome::Error, 0),
+        };
+        self.audit(CallRecord {
+            connection_id: call.grant.connection_id,
+            tool: &call.tool.name,
+            outcome,
+            duration_ms: started.elapsed().as_millis(),
+            bytes_in,
+            bytes_out,
+        })
+        .await;
+        result.map_err(Stopped::into_tool_error)
+    }
+
+    async fn run_unaudited(&self, call: &Call<'_>) -> Result<Value, Stopped> {
+        let grant = call.grant;
+        match may_connect_given(&self.state, grant.user_id, self.switch).await {
+            Ok(Ok(())) => {}
+            Ok(Err(refusal)) => return Err(Stopped::Refused(refusal.message().to_owned())),
+            Err(e) => return Err(Stopped::Failed(vec![e])),
+        }
+        if let Err(wait) = self.rate.check(grant.connection_id) {
+            return Err(Stopped::RateLimited(format!(
+                "refused: too many calls; try again in {} seconds",
+                wait.as_secs().max(1)
+            )));
+        }
+        if !grant.scopes.contains(&call.tool.scope) {
+            return Err(Stopped::Refused(format!(
+                "refused: this connection was not granted `{}`",
+                call.tool.scope
+            )));
+        }
+        self.check_reach(call).await?;
+        self.execute(call).await
+    }
+
+    async fn check_reach(&self, call: &Call<'_>) -> Result<(), Stopped> {
+        let ids = reach::collect_ids(&Value::Object(call.arguments.clone()));
+        let grant = call.grant.clone();
+        let writes = super::scopes::is_write(&call.tool.scope);
+        let mut conn = self
+            .state
+            .db_pool
+            .get()
+            .map_err(|_| Stopped::Failed(vec!["Failed to get DB connection".into()]))?;
+        let decision = tokio::task::spawn_blocking(move || -> diesel::QueryResult<_> {
+            let worlds = match reach::resolve(&mut conn, &ids)? {
+                Ok(worlds) => worlds,
+                Err(sent) => return Ok(reach::decide(&grant, writes, &ids, Some(&sent), &[])),
+            };
+            let mut reached = Vec::with_capacity(worlds.len());
+            for (world_id, sent) in worlds {
+                let runs_world = actor_in_world(&mut conn, grant.user_id, false, world_id)
+                    .role
+                    .is_some_and(|role| role.runs_the_world());
+                reached.push(Reached {
+                    world_id,
+                    sent,
+                    capabilities: world_capabilities(&mut conn, world_id)?,
+                    runs_world,
+                });
+            }
+            Ok(reach::decide(&grant, writes, &ids, None, &reached))
+        })
+        .await
+        .map_err(|_| Stopped::Failed(vec!["Failed to spawn blocking task".into()]))?
+        .map_err(|_| Stopped::Failed(vec!["Failed to check what the call reaches".into()]))?;
+        decision.map_err(|refused: Refused| Stopped::Refused(refused.message()))
+    }
+
+    async fn execute(&self, call: &Call<'_>) -> Result<Value, Stopped> {
+        let grant = call.grant;
+        let request = async_graphql::Request::new(call.request.query.clone())
+            .variables(async_graphql::Variables::from_json(Value::Object(
+                call.request.variables.clone(),
+            )))
+            .data(AuthenticatedUser {
+                user_id: grant.user_id,
+                // The connection stands in for the session it is not.
+                session_id: grant.connection_id,
+                expires_at: chrono::Utc::now().naive_utc() + chrono::Duration::minutes(5),
+                is_admin: false,
+                role: user_role(false).to_owned(),
+                // `may_connect` has already refused a disabled account.
+                disabled: false,
+            })
+            .data(McpCall {
+                connection_id: grant.connection_id,
+                user_id: grant.user_id,
+                client_name: grant.client_name.clone(),
+                tool: call.tool.name.clone(),
+                writes: call.tool.writes.is_some(),
+            })
+            .data(ViewAsRequest::default());
+        let response = self.schema.execute(request).await;
+        if !response.errors.is_empty() {
+            return Err(Stopped::Failed(
+                response.errors.into_iter().map(|e| e.message).collect(),
+            ));
+        }
+        response
+            .data
+            .into_json()
+            .map_err(|e| Stopped::Failed(vec![e.to_string()]))
+    }
+
+    async fn audit(&self, record: CallRecord<'_>) {
+        let Ok(mut conn) = self.state.db_pool.get() else {
+            tracing::warn!("assistant call not audited: no DB connection");
+            return;
+        };
+        let tool = record.tool.to_owned();
+        let CallRecord {
+            connection_id,
+            outcome,
+            duration_ms,
+            bytes_in,
+            bytes_out,
+            ..
+        } = record;
+        let written = tokio::task::spawn_blocking(move || {
+            record_call(
+                &mut conn,
+                &CallRecord {
+                    connection_id,
+                    tool: &tool,
+                    outcome,
+                    duration_ms,
+                    bytes_in,
+                    bytes_out,
+                },
+            )
+        })
+        .await;
+        if !matches!(written, Ok(Ok(()))) {
+            tracing::warn!("assistant call not audited");
+        }
+    }
+}
+
+/// Why a call did not answer with data.
+enum Stopped {
+    Refused(String),
+    RateLimited(String),
+    /// The schema's own errors, in its own words.
+    Failed(Vec<String>),
+}
+
+impl Stopped {
+    fn into_tool_error(self) -> ToolError {
+        match self {
+            Stopped::Refused(text) | Stopped::RateLimited(text) => ToolError::Refused(text),
+            Stopped::Failed(messages) => ToolError::GraphQl(messages),
+        }
+    }
+}
+
+/// The grant the bearer layer put on the HTTP request (T032).
+fn grant_of(ctx: &RequestContext<RoleServer>) -> Option<McpGrant> {
+    ctx.extensions
+        .get::<axum::http::request::Parts>()?
+        .extensions
+        .get::<McpGrant>()
+        .cloned()
+}
+
+#[async_trait]
+impl<E> ToolExecutor for ThunderForgeExecutor<E>
+where
+    E: async_graphql::Executor + Send + Sync + 'static,
+{
+    async fn execute(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        call: ToolCall<'_>,
+    ) -> Result<Value, ToolError> {
+        let Some(grant) = grant_of(ctx) else {
+            return Err(ToolError::Refused(
+                "refused: this request carries no assistant connection".into(),
+            ));
+        };
+        self.run(Call {
+            grant: &grant,
+            tool: call.tool,
+            arguments: call.arguments,
+            request: call.request,
+        })
+        .await
+    }
+}
+
+#[cfg(test)]
+#[path = "executor_tests.rs"]
+mod tests;

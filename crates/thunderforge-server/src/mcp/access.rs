@@ -44,7 +44,21 @@ pub fn decide(switched_on: bool, account_disabled: bool) -> Result<(), Refusal> 
 ///
 /// `Err(String)` only when the database cannot be reached.
 pub async fn may_connect(state: &AppState, user_id: Uuid) -> Result<Result<(), Refusal>, String> {
-    let switched_on = flag_on(state, AI_ASSISTANTS).await?;
+    may_connect_given(state, user_id, None).await
+}
+
+/// [`may_connect`], with the switch's value given rather than read when
+/// `switch` is `Some`: the switch is instance-wide, so a test that turned
+/// it on would race every other test reading it.
+pub async fn may_connect_given(
+    state: &AppState,
+    user_id: Uuid,
+    switch: Option<bool>,
+) -> Result<Result<(), Refusal>, String> {
+    let switched_on = match switch {
+        Some(on) => on,
+        None => flag_on(state, AI_ASSISTANTS).await?,
+    };
     if !switched_on {
         return Ok(Err(Refusal::SwitchedOff));
     }
