@@ -117,6 +117,101 @@ diesel::table! {
 }
 
 diesel::table! {
+    assistant_auth_codes (code_hash) {
+        code_hash -> Bytea,
+        connection_id -> Uuid,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    assistant_calls (id) {
+        id -> Int8,
+        connection_id -> Uuid,
+        tool -> Text,
+        #[max_length = 16]
+        outcome -> Varchar,
+        duration_ms -> Int4,
+        bytes_in -> Int4,
+        bytes_out -> Int4,
+        at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    assistant_clients (id) {
+        id -> Uuid,
+        client_id -> Text,
+        #[max_length = 100]
+        client_name -> Varchar,
+        redirect_uris -> Array<Nullable<Text>>,
+        #[max_length = 24]
+        registration -> Varchar,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    assistant_connection_worlds (connection_id, world_id) {
+        connection_id -> Uuid,
+        world_id -> Uuid,
+        #[max_length = 16]
+        perspective -> Varchar,
+        actor_id -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    assistant_connections (id) {
+        id -> Uuid,
+        user_id -> Uuid,
+        client_id -> Uuid,
+        #[max_length = 100]
+        client_name -> Varchar,
+        scopes -> Array<Nullable<Text>>,
+        created_at -> Timestamptz,
+        last_used_at -> Timestamptz,
+        revoked_at -> Nullable<Timestamptz>,
+        #[max_length = 32]
+        revoked_reason -> Nullable<Varchar>,
+        created_by -> Uuid,
+        updated_by -> Uuid,
+    }
+}
+
+diesel::table! {
+    assistant_consent_requests (id) {
+        id -> Uuid,
+        client_id -> Uuid,
+        redirect_uri -> Text,
+        state -> Nullable<Text>,
+        code_challenge -> Text,
+        requested_scopes -> Array<Nullable<Text>>,
+        user_id -> Nullable<Uuid>,
+        decided_at -> Nullable<Timestamptz>,
+        #[max_length = 16]
+        outcome -> Nullable<Varchar>,
+        expires_at -> Timestamptz,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
+    assistant_tokens (token_hash) {
+        token_hash -> Bytea,
+        connection_id -> Uuid,
+        #[max_length = 8]
+        kind -> Varchar,
+        expires_at -> Nullable<Timestamptz>,
+        replaced_by -> Nullable<Bytea>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     attestations (id) {
         id -> Uuid,
         purpose -> Text,
@@ -1239,6 +1334,19 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_assistant_capabilities (world_id) {
+        world_id -> Uuid,
+        players_connect -> Bool,
+        players_write -> Bool,
+        game_masters_connect -> Bool,
+        gm_character_write -> Bool,
+        created_at -> Timestamptz,
+        updated_by -> Uuid,
+        updated_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     world_attacks (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -2047,6 +2155,15 @@ diesel::joinable!(actor_imports -> sheet_import_versions (version_id));
 diesel::joinable!(actor_imports -> world_actors (actor_id));
 diesel::joinable!(actor_imports -> worlds (world_id));
 diesel::joinable!(admin_bootstrap_oauth_sessions -> oauth_providers (provider_id));
+diesel::joinable!(assistant_auth_codes -> assistant_connections (connection_id));
+diesel::joinable!(assistant_calls -> assistant_connections (connection_id));
+diesel::joinable!(assistant_connection_worlds -> assistant_connections (connection_id));
+diesel::joinable!(assistant_connection_worlds -> world_actors (actor_id));
+diesel::joinable!(assistant_connection_worlds -> worlds (world_id));
+diesel::joinable!(assistant_connections -> assistant_clients (client_id));
+diesel::joinable!(assistant_consent_requests -> assistant_clients (client_id));
+diesel::joinable!(assistant_consent_requests -> users (user_id));
+diesel::joinable!(assistant_tokens -> assistant_connections (connection_id));
 diesel::joinable!(attestations -> terms_versions (terms_version_id));
 diesel::joinable!(canvas_image_assets -> worlds (world_id));
 diesel::joinable!(compendium_entries -> compendiums (compendium_id));
@@ -2133,6 +2250,8 @@ diesel::joinable!(world_actor_shares -> world_actors (actor_id));
 diesel::joinable!(world_actor_system_data -> world_actors (actor_id));
 diesel::joinable!(world_actors -> scenes (scene_id));
 diesel::joinable!(world_actors -> worlds (world_id));
+diesel::joinable!(world_assistant_capabilities -> users (updated_by));
+diesel::joinable!(world_assistant_capabilities -> worlds (world_id));
 diesel::joinable!(world_attacks -> scenes (scene_id));
 diesel::joinable!(world_attacks -> world_abilities (ability_id));
 diesel::joinable!(world_attacks -> world_combats (combat_id));
@@ -2251,6 +2370,13 @@ diesel::allow_tables_to_appear_in_same_query!(
     actor_imports,
     admin_bootstrap_oauth_sessions,
     admin_bootstrap_setup,
+    assistant_auth_codes,
+    assistant_calls,
+    assistant_clients,
+    assistant_connection_worlds,
+    assistant_connections,
+    assistant_consent_requests,
+    assistant_tokens,
     attestations,
     auth_security_settings,
     brought_characters,
@@ -2322,6 +2448,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_actor_shares,
     world_actor_system_data,
     world_actors,
+    world_assistant_capabilities,
     world_attacks,
     world_authoring_tool_grants,
     world_authoring_tool_revocations,

@@ -152,6 +152,17 @@ Game Master and expects a refusal and no data.
 would change); filtering results after execution (data has already been
 read, and lists would leak counts).
 
+**Settled while building (2026-12-14)**: the "only its character" limit
+on `actorId` applies to writes from a Game Master's character connection
+(which run as the Game Master), not to reads, and not to a player's
+writes. Applied to reads it would stop a player's assistant reading an
+NPC the player has met; a player's writes are already bounded by what the
+player may do, which the resolvers check. An id-like argument the table
+does not know (a name ending `Id`/`Ids`, or `id`) refuses the call, and a
+value that is not a UUID does too. Rate limits stay constants in version 1
+(60 a minute, bursts of 20; `mcp/rate.rs`): the settings registry has no
+integer kind, and adding one reaches the admin and setup pages.
+
 ## R6. A Game Master connected as their character: reads as a player, writes only that character
 
 **Decision**:

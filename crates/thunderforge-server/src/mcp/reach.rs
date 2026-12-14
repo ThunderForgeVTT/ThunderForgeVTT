@@ -1,0 +1,315 @@
+//! Which worlds a tool call reaches, and whether the connection may reach
+//! them (spec 107, research R5 and R10).
+//!
+//! Every id in a call's arguments is mapped to its world before the call
+//! runs, from a fixed table of id kinds. A world outside the grant refuses
+//! the call, naming only the id the assistant sent; a world whose Game
+//! Master has not allowed this kind of connection, or writing, refuses it
+//! with words the assistant can repeat. An id-like argument of a kind the
+//! table does not know refuses the call too: failing closed, so a new
+//! argument cannot quietly reach past the grant (the surface test fails the
+//! build for such an argument on any tagged field).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use diesel::prelude::*;
+use serde_json::Value;
+use uuid::Uuid;
+
+use super::grant::{McpGrant, Perspective, WorldCapabilities};
+use crate::schema::{
+    scenes, world_abilities, world_actors, world_items, world_lore_entries, world_objective_tasks,
+    world_objectives,
+};
+
+/// The kinds of id an exposed argument may carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum IdKind {
+    World,
+    Scene,
+    Actor,
+    LoreEntry,
+    Item,
+    Ability,
+    Objective,
+    Task,
+    /// Belongs to an account, not a world (collections, compendiums): the
+    /// resolvers already confine it to the person.
+    AccountScoped,
+}
+
+/// Argument and input-field names, singular; a list form adds `s`.
+pub const ID_KINDS: &[(&str, IdKind)] = &[
+    ("worldId", IdKind::World),
+    ("sceneId", IdKind::Scene),
+    ("actorId", IdKind::Actor),
+    ("npcId", IdKind::Actor),
+    ("characterId", IdKind::Actor),
+    ("loreEntryId", IdKind::LoreEntry),
+    ("entryId", IdKind::LoreEntry),
+    ("itemId", IdKind::Item),
+    ("abilityId", IdKind::Ability),
+    ("objectiveId", IdKind::Objective),
+    ("taskId", IdKind::Task),
+    ("collectionId", IdKind::AccountScoped),
+    ("compendiumId", IdKind::AccountScoped),
+];
+
+pub fn kind_of(key: &str) -> Option<IdKind> {
+    let singular = key.strip_suffix('s').filter(|k| k.ends_with("Id"));
+    ID_KINDS
+        .iter()
+        .find(|(name, _)| *name == key || Some(*name) == singular)
+        .map(|(_, kind)| *kind)
+}
+
+/// Whether a name looks like it carries an id, so an unknown one is noticed.
+pub fn looks_like_id(key: &str) -> bool {
+    key == "id" || key.ends_with("Id") || key.ends_with("Ids")
+}
+
+/// Every id in a call's arguments, with its kind.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Ids {
+    pub known: BTreeSet<(IdKind, Uuid)>,
+    /// Id-like names the table does not know, or values that are not ids.
+    pub unknown: BTreeSet<String>,
+}
+
+pub fn collect_ids(args: &Value) -> Ids {
+    let mut ids = Ids::default();
+    walk(args, &mut ids);
+    ids
+}
+
+fn walk(value: &Value, ids: &mut Ids) {
+    match value {
+        Value::Object(map) => {
+            for (key, inner) in map {
+                if looks_like_id(key) {
+                    match kind_of(key) {
+                        Some(kind) => take_ids(key, kind, inner, ids),
+                        None => {
+                            ids.unknown.insert(key.clone());
+                        }
+                    }
+                } else {
+                    walk(inner, ids);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| walk(item, ids)),
+        _ => {}
+    }
+}
+
+fn take_ids(key: &str, kind: IdKind, value: &Value, ids: &mut Ids) {
+    let values: Vec<&Value> = match value {
+        Value::Array(items) => items.iter().collect(),
+        Value::Null => Vec::new(),
+        other => vec![other],
+    };
+    for value in values {
+        match value.as_str().and_then(|s| Uuid::parse_str(s).ok()) {
+            Some(id) => {
+                ids.known.insert((kind, id));
+            }
+            None => {
+                ids.unknown.insert(key.to_owned());
+            }
+        }
+    }
+}
+
+/// Why a call may not run. The words go to the assistant as they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// An id the assistant sent leads outside the grant, or nowhere.
+    OutsideGrant {
+        sent: String,
+    },
+    /// The world's Game Master has not allowed this connection here.
+    NotAllowedHere,
+    /// The world's Game Master has not allowed assistants to write here.
+    WritingNotAllowed,
+    /// A character connection may write only its own character.
+    NotThisCharacter,
+    UnknownArgument {
+        name: String,
+    },
+}
+
+impl Refused {
+    pub fn message(&self) -> String {
+        match self {
+            Refused::OutsideGrant { sent } => {
+                format!("refused: {sent} is not one of this connection's worlds")
+            }
+            Refused::NotAllowedHere => {
+                "refused: this world's Game Master has not allowed assistants like this one here"
+                    .to_owned()
+            }
+            Refused::WritingNotAllowed => {
+                "refused: this world's Game Master has not allowed assistants to write here"
+                    .to_owned()
+            }
+            Refused::NotThisCharacter => {
+                "refused: this connection may change only its own character".to_owned()
+            }
+            Refused::UnknownArgument { name } => {
+                format!("refused: `{name}` is not an argument assistants may use")
+            }
+        }
+    }
+}
+
+/// One world a call reaches, with what decides it.
+#[derive(Debug, Clone)]
+pub struct Reached {
+    pub world_id: Uuid,
+    /// The id the assistant sent that led here, for the refusal's words.
+    pub sent: String,
+    pub capabilities: WorldCapabilities,
+    /// Whether the person runs this world (Owner or Game Master).
+    pub runs_world: bool,
+}
+
+/// The decision, given what the database said.
+pub fn decide(
+    grant: &McpGrant,
+    writes: bool,
+    ids: &Ids,
+    unresolved: Option<&str>,
+    reached: &[Reached],
+) -> Result<(), Refused> {
+    if let Some(name) = ids.unknown.iter().next() {
+        return Err(Refused::UnknownArgument { name: name.clone() });
+    }
+    if let Some(sent) = unresolved {
+        return Err(Refused::OutsideGrant {
+            sent: sent.to_owned(),
+        });
+    }
+    let actors: BTreeSet<Uuid> = ids
+        .known
+        .iter()
+        .filter(|(kind, _)| *kind == IdKind::Actor)
+        .map(|(_, id)| *id)
+        .collect();
+    for world in reached {
+        let Some(granted) = grant.world(world.world_id) else {
+            return Err(Refused::OutsideGrant {
+                sent: world.sent.clone(),
+            });
+        };
+        let caps = world.capabilities;
+        match (granted.perspective, world.runs_world) {
+            (Perspective::GameMaster, true) => {
+                if !caps.game_masters_connect {
+                    return Err(Refused::NotAllowedHere);
+                }
+            }
+            // Granted as Game Master, but no longer runs the world: what a
+            // demotion leaves is not a Game Master's connection.
+            (Perspective::GameMaster, false) => return Err(Refused::NotAllowedHere),
+            (Perspective::Character, runs) => {
+                let may_connect = if runs {
+                    caps.game_masters_connect
+                } else {
+                    caps.players_connect
+                };
+                if !may_connect {
+                    return Err(Refused::NotAllowedHere);
+                }
+                if writes {
+                    let may_write = if runs {
+                        caps.gm_character_write
+                    } else {
+                        caps.players_write
+                    };
+                    if !may_write {
+                        return Err(Refused::WritingNotAllowed);
+                    }
+                    // A Game Master's character connection writes as the
+                    // Game Master, so it is held to its one character here
+                    // (research R6). A player's writes are bounded by what
+                    // the player may do, which the resolvers already check.
+                    if runs && actors.iter().any(|a| Some(*a) != granted.actor_id) {
+                        return Err(Refused::NotThisCharacter);
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The world an id belongs to, or `None` if it leads nowhere.
+pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<Option<Uuid>> {
+    Ok(match kind {
+        IdKind::World => Some(id),
+        IdKind::AccountScoped => None,
+        IdKind::Scene => scenes::table
+            .find(id)
+            .select(scenes::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::Actor => world_actors::table
+            .find(id)
+            .select(world_actors::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::LoreEntry => world_lore_entries::table
+            .find(id)
+            .select(world_lore_entries::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::Item => world_items::table
+            .find(id)
+            .select(world_items::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::Ability => world_abilities::table
+            .find(id)
+            .select(world_abilities::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::Objective => world_objectives::table
+            .find(id)
+            .select(world_objectives::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::Task => world_objective_tasks::table
+            .inner_join(world_objectives::table)
+            .filter(world_objective_tasks::id.eq(id))
+            .select(world_objectives::world_id)
+            .first(conn)
+            .optional()?,
+    })
+}
+
+/// Resolves every world-scoped id to its world: the worlds reached, keyed
+/// by world, each with the first id that led there; or the first id that
+/// leads nowhere (which reads, to the assistant, as outside the grant).
+pub fn resolve(
+    conn: &mut PgConnection,
+    ids: &Ids,
+) -> QueryResult<Result<BTreeMap<Uuid, String>, String>> {
+    let mut worlds = BTreeMap::new();
+    for (kind, id) in &ids.known {
+        if *kind == IdKind::AccountScoped {
+            continue;
+        }
+        match world_of(conn, *kind, *id)? {
+            Some(world) => {
+                worlds.entry(world).or_insert_with(|| id.to_string());
+            }
+            None => return Ok(Err(id.to_string())),
+        }
+    }
+    Ok(Ok(worlds))
+}
+
+#[cfg(test)]
+#[path = "reach_tests.rs"]
+mod tests;

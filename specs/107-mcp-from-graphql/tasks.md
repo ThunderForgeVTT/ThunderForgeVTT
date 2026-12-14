@@ -61,23 +61,23 @@ whole `assistants` slice runs once at the end (T083).
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T008 Migration `2026-12-14-100000-0000_assistant_connections` (data-model.md):
+- [x] T008 Migration `2026-12-14-100000-0000_assistant_connections` (data-model.md):
   - the tables `assistant_clients`, `assistant_consent_requests`, `assistant_connections`, `assistant_connection_worlds`, `assistant_auth_codes`, `assistant_tokens` and `assistant_calls`;
   - `world_assistant_capabilities` (four flags with their defaults, `updated_by`, `updated_at`);
   - `down.sql` reverses all of it.
 
   Run it, then regenerate `server/schema.rs` with diesel CLI 2.3.13. Add the Diesel models in `server/mcp/models.rs`.
-- [ ] T009 [P] Write `server/mcp/scopes.rs`: `SCOPES: &[(&str, &str)]`, the six scopes with the consent page's words (R9), and `parse_scopes`. Tests in `server/mcp/scopes_tests.rs`: unknown scopes are refused and duplicates collapse.
-- [ ] T010 [P] Declare `feature.ai_assistants` (Bool, default false, `FEATURES_GROUP`) in `server/settings/registry/declarations.rs`, and list it in `FEATURES` in `server/settings/features.rs` (not public). Also declare `mcp.calls_per_minute` (default 60) and `mcp.burst` (default 20). The features tests pass.
-- [ ] T011 Write failing tests in `server/mcp/access_tests.rs`. `may_connect` is false while the flag is off, false for a disabled account, and true otherwise.
-- [ ] T012 Implement `server/mcp/access.rs::may_connect(state, user_id)`, the single gate (FR-041). Its doc comment says that a later supporter or entitlement check replaces this body and nothing else. T011 passes.
-- [ ] T013 Write `server/mcp/grant.rs`:
+- [x] T009 [P] Write `server/mcp/scopes.rs`: `SCOPES: &[(&str, &str)]`, the six scopes with the consent page's words (R9), and `parse_scopes`. Tests in `server/mcp/scopes_tests.rs`: unknown scopes are refused and duplicates collapse.
+- [x] T010 [P] Declare `feature.ai_assistants` (Bool, default false, `FEATURES_GROUP`) in `server/settings/registry/declarations.rs`, and list it in `FEATURES` in `server/settings/features.rs` (not public). ~~Also declare `mcp.calls_per_minute` and `mcp.burst`~~: the registry has no integer kind, so the limits (60 a minute, bursts of 20) are constants in version 1 (research, the note before R6). The features tests pass.
+- [x] T011 Write failing tests in `server/mcp/access_tests.rs`. `may_connect` is false while the flag is off, false for a disabled account, and true otherwise.
+- [x] T012 Implement `server/mcp/access.rs::may_connect(state, user_id)`, the single gate (FR-041). Its doc comment says that a later supporter or entitlement check replaces this body and nothing else. T011 passes.
+- [x] T013 Write `server/mcp/grant.rs`:
   - `McpGrant { connection_id, user_id, client_name, scopes, worlds: Vec<WorldGrant { world_id, perspective, actor_id }> }`;
   - `McpCall` (the request data the executor sets);
   - `load_live_grant(conn, connection_id)`, which applies revocation, the 90-day idle limit (FR-024), and `world_capabilities(conn, world_id)` (defaults when no row; `players_write` read as false while `players_connect` is false), both behind the 5-second cache.
 
   Tests in `server/mcp/grant_tests.rs`.
-- [ ] T014 Add `EVENT_CODE_ASSISTANT_WROTE = 45` to `server/world_events.rs` with its doc comment and payload shape, and extend the event-code exhaustiveness test.
+- [x] T014 Add `EVENT_CODE_ASSISTANT_WROTE = 45` to `server/world_events.rs` with its doc comment and payload shape, and extend the event-code exhaustiveness test.
 
 **Checkpoint**: tables, scopes, the gate and grants exist; nothing is served yet.
 
@@ -103,7 +103,7 @@ whole `assistants` slice runs once at the end (T083).
   - queries are annotated read-only;
   - an executor error is an `isError` result;
   - output over `max_bytes` is cut with the standard footer.
-- [ ] T020 [P] [US1] Write failing tests in `server/mcp/reach_tests.rs` (R5):
+- [x] T020 [P] [US1] Write failing tests in `server/mcp/reach_tests.rs` (R5):
   - a `worldId` in the grant passes, and one outside it is refused, naming only the id sent;
   - `sceneId`, `actorId`, `loreEntryId`, `itemId`, `abilityId`, `objectiveId` and `taskId` resolve to their worlds, including inside input objects;
   - the world's capabilities (R10): a player's character perspective is refused while `players_connect` is off; a player's mutation is refused while `players_write` is off, with the "Game Master has not allowed" wording, and its queries still pass; a Game Master perspective is refused while `game_masters_connect` is off;

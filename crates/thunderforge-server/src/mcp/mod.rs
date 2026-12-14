@@ -1,0 +1,13 @@
+//! Spec 107: AI assistants through MCP.
+//!
+//! The generic part (an SDL in, MCP tools out, served by rmcp) lives in the
+//! `thunderforge-mcp` crate. What is ThunderForge's own lives here: the
+//! scopes a person grants, the one access gate, the grants a connection
+//! carries, and (as the stories land) reach, the executor, provenance and
+//! the OAuth stopgap.
+
+pub mod access;
+pub mod grant;
+pub mod models;
+pub mod reach;
+pub mod scopes;

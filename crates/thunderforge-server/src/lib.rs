@@ -81,6 +81,7 @@ pub mod lore_sync;
 pub mod mail;
 pub mod map_import;
 pub mod markdown;
+pub mod mcp;
 pub mod models;
 pub mod moderation;
 pub mod movement;

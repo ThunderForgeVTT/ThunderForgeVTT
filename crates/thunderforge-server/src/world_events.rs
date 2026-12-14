@@ -306,6 +306,12 @@ pub const EVENT_CODE_SCENE_TIME_CHANGED: i32 = 43;
 /// sub-task and no character: each client refetches its own view, which the
 /// server filters.
 pub const EVENT_CODE_OBJECTIVES_CHANGED: i32 = 44;
+/// Spec 107 (FR-020): an assistant wrote something in this world, on behalf
+/// of a member. Payload: `{"kind": <content kind>, "contentId": <id>,
+/// "client": <the client's registered name>}`. The person is the event's
+/// actor, as for any write; the content itself arrived through its own
+/// event, so this one only says how it came.
+pub const EVENT_CODE_ASSISTANT_WROTE: i32 = 45;
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

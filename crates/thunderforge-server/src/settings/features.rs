@@ -46,6 +46,10 @@ pub const DOWNLOAD_IN_PARTS: &str = "feature.download_in_parts";
 /// Bringing a character in from an exported sheet (spec 048).
 pub const SHEET_IMPORT: &str = "feature.sheet_import";
 
+/// Connecting an AI assistant through MCP (spec 107). Asked only through
+/// `mcp::access::may_connect`, the one gate.
+pub const AI_ASSISTANTS: &str = "feature.ai_assistants";
+
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
 pub struct Feature {
@@ -57,6 +61,10 @@ pub struct Feature {
 
 /// Every flag this instance has.
 pub const FEATURES: &[Feature] = &[
+    Feature {
+        key: AI_ASSISTANTS,
+        public: false,
+    },
     Feature {
         key: BOOK_IMPORT,
         public: false,

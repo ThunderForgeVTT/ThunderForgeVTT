@@ -27,7 +27,7 @@ const NONE: &[Validator] = &[];
 const MAIL_SECURITY: &[&str] = &["none", "starttls", "implicit"];
 const ACCESS_POLICIES: &[&str] = &["open", "invite_only", "closed"];
 
-pub(super) static DECLARATIONS: [SettingDeclaration; 43] = [
+pub(super) static DECLARATIONS: [SettingDeclaration; 44] = [
     // -- What kind of instance this is --------------------------------------
     //
     // First, and deliberately. Spec 052 US1/US2: what an operator is asked for
@@ -864,5 +864,25 @@ pub(super) static DECLARATIONS: [SettingDeclaration; 43] = [
         what_is_limited: "Players cannot bring a character in from a PDF.",
         group: "Features",
         since: "0.81",
+    },
+    // Spec 107 (FR-030, FR-041, research R10): off until the operator turns
+    // it on, so a self-hosted instance starts without assistants; the hosted
+    // instance sets it through its deployment's environment.
+    SettingDeclaration {
+        key: "feature.ai_assistants",
+        kind: Kind::Bool,
+        backing: Backing::Row,
+        env_var: Some("THUNDERFORGE_FEATURE_AI_ASSISTANTS"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: Some("false"),
+        validators: &[Validator::BoolLike],
+        capability: None,
+        what_to_set: "Whether members may connect an AI assistant (through MCP) to fill in lore, characters and other content, within what each world's Game Master allows.",
+        what_is_limited: "Nobody can connect an assistant. Connections already made stop working until it is turned back on.",
+        group: "Features",
+        since: "0.82",
     },
 ];

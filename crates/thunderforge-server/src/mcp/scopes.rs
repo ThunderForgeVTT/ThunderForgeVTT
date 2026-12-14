@@ -1,0 +1,65 @@
+//! The permissions a person grants an assistant (spec 107, research R9).
+//!
+//! The words are the consent page's: each says what the assistant may do,
+//! in the person's terms. A write scope implies nothing else; `world:read`
+//! is offered ticked. None of them reaches running the table (FR-033): no
+//! scope exists for turns, rolls, tokens, combat, scenes in play, objective
+//! progress or rewards, and the surface test keeps it that way.
+
+use std::collections::BTreeSet;
+
+pub const WORLD_READ: &str = "world:read";
+pub const LORE_WRITE: &str = "lore:write";
+pub const CHARACTERS_WRITE: &str = "characters:write";
+pub const ITEMS_WRITE: &str = "items:write";
+pub const OBJECTIVES_WRITE: &str = "objectives:write";
+pub const SOURCE_WRITE: &str = "source:write";
+
+/// Every scope, with what the consent page says it lets an assistant do.
+pub const SCOPES: &[(&str, &str)] = &[
+    (WORLD_READ, "read the worlds you chose, as you see them"),
+    (LORE_WRITE, "write and edit lore entries"),
+    (
+        CHARACTERS_WRITE,
+        "write and edit characters and NPCs you may edit",
+    ),
+    (ITEMS_WRITE, "write and edit items and abilities"),
+    (
+        OBJECTIVES_WRITE,
+        "write and edit objectives' words and sub-tasks (never progress or rewards)",
+    ),
+    (
+        SOURCE_WRITE,
+        "write into your collections, and give you a link to import a book",
+    ),
+];
+
+/// Whether a scope lets an assistant change anything.
+pub fn is_write(scope: &str) -> bool {
+    scope != WORLD_READ && is_known(scope)
+}
+
+pub fn is_known(scope: &str) -> bool {
+    SCOPES.iter().any(|(name, _)| *name == scope)
+}
+
+/// Parses OAuth's space-separated `scope` parameter. Duplicates collapse;
+/// an unknown scope refuses the whole request, naming it, rather than
+/// granting less than was asked without saying so.
+pub fn parse_scopes(raw: &str) -> Result<BTreeSet<String>, String> {
+    let mut scopes = BTreeSet::new();
+    for scope in raw.split_ascii_whitespace() {
+        if !is_known(scope) {
+            return Err(format!("unknown scope `{scope}`"));
+        }
+        scopes.insert(scope.to_owned());
+    }
+    if scopes.is_empty() {
+        return Err("no scope asked for".to_owned());
+    }
+    Ok(scopes)
+}
+
+#[cfg(test)]
+#[path = "scopes_tests.rs"]
+mod tests;
