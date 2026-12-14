@@ -162,7 +162,7 @@ whole `assistants` slice runs once at the end (T083).
 
   The resolvers live in `server/graphql/queries/*.rs`, `server/graphql/objectives.rs` and `server/graphql/world_views.rs`. Then improve any description that is unclear to an assistant in its doc comment (FR-002), and regenerate `apps/thunderforge/schema.graphql`.
 - [x] T035 [US1] Make the executor tests (T022) and the honesty test (T021) pass against the tagged schema.
-- [ ] T036 [US1] Write `apps/web/e2e/assistants-read.spec.ts`, on a 5e world and a Roll for Shoes world:
+- [x] T036 [US1] Write `apps/web/e2e/assistants-read.spec.ts`, on a 5e world and a Roll for Shoes world:
   - mint a GM connection with `world:read`;
   - `listTools` equals the `world:read` tags;
   - `worldLoreEntries` and `worldActors` match the lore and characters pages;
@@ -170,7 +170,8 @@ whole `assistants` slice runs once at the end (T083).
   - a bad argument gives a readable error naming it.
 
   Run `pnpm e2e:assistants:integration --only=e2e/assistants-read` and record the result here.
-- [ ] T037 [US1] Write ADR `docs/adrs/20261214-121-mcp_from_graphql_and_oauth.md` covering:
+  - **Result (2026-12-14):** 2/2 passed (5e 9.1 s, Roll for Shoes 22.5 s). The first runs failed with 404 because Vite proxied only `/api`; `/mcp`, the OAuth metadata and `/oauth` are now proxied as production serves them. Tool results are `data.<field>`, unwrapped.
+- [x] T037 [US1] Write ADR `docs/adrs/20261214-121-mcp_from_graphql_and_oauth.md` covering:
   - tools generated from `@mcp`, executed in process as the person with admin forced off;
   - the reach check;
   - the local authorisation server and its upstream proposal;
@@ -187,20 +188,21 @@ whole `assistants` slice runs once at the end (T083).
 **Goal**: every root field is classified, no deny-listed field is ever exposed, and every scope is explained.
 **Independent Test**: spec US6. An untagged new field fails the build; a tagged table-running field fails the build.
 
-- [ ] T038 [US6] Write failing tests in `server/graphql/mcp_surface_tests.rs`, modelled on `play_pause_surface_tests.rs` (R2):
+- [x] T038 [US6] Write failing tests in `server/graphql/mcp_surface_tests.rs`, modelled on `play_pause_surface_tests.rs` (R2):
   1. Every server query and mutation is tagged or in `NOT_EXPOSED`, exactly once, and failures name the field.
   2. No subscription is tagged.
   3. No tagged field is in `TABLE_RUNNING`, `DELETING` (including the name-prefix rule) or `ACCOUNT_AND_ADMIN`.
   4. Every scope used is in `SCOPES`.
   5. No tagged field has an `Upload` argument; every UUID argument of a tagged field is in `ID_KINDS`; every tagged mutation in a write scope has `writes`, or a result type with `id`.
-- [ ] T039 [US6] Write `server/graphql/mcp_surface_tables.rs` with `NOT_EXPOSED: &[(&str, &str)]` (field, reason), grouped with comments, plus `TABLE_RUNNING`, `DELETING` and `ACCOUNT_AND_ADMIN`:
+- [x] T039 [US6] Write `server/graphql/mcp_surface_tables.rs` with `NOT_EXPOSED: &[(&str, &str)]` (field, reason), grouped with comments, plus `TABLE_RUNNING`, `DELETING` and `ACCOUNT_AND_ADMIN`:
   - `TABLE_RUNNING` holds every field FR-033 names: turns, initiative and combat; rolls and rerolls; tokens and token links; shapes, walls, doors and lights in play; scene switching and scene time; play pause; chat; `setObjectiveStatus` and `settleObjectiveTask`; reward grants and revocations.
   - `ACCOUNT_AND_ADMIN` reuses `admin_surface_tests::ADMIN_ONLY` (make it `pub(crate)` there) and adds sessions, two-factor, invitations, membership and roles, consent and connections, and account and world deletion.
 
   Split into `mcp_surface_not_exposed.rs` with `#[path]` if the file nears 1000 lines. T038 passes.
-- [ ] T040 [US6] Add `mcp_not_exposed: &'static [(&'static str, &'static str)]` to `PackSurface` in `server/play_pause/surface.rs`. Fill it for every root field in `packs/systems/genie/server/src/session/play_pause_surface.rs` and `packs/systems/roll_for_shoes/server/src/settings/play_pause_surface.rs`; version 1 exposes no pack field.
-- [ ] T041 [US6] Write `app/mcp_surface_tests.rs`, the merged-schema twin of T038 and modelled on `app/play_pause_surface_tests.rs`. Server fields are held to the server's tables, and pack fields to their `PackSurface.mcp_not_exposed`.
-- [ ] T042 [US6] Add `apps/web/e2e/assistants-guard.spec.ts`. A connection holding every scope lists no tool named in a fixture of table-running and deleting fields (`rollDice`-like rolls, `moveToken`-like token moves, `setObjectiveStatus`, `settleObjectiveTask`, `deleteLoreEntry`), and calling one by name answers `unknown tool`. Run it alone and record the result.
+- [x] T040 [US6] Add `mcp_not_exposed: &'static [(&'static str, &'static str)]` to `PackSurface` in `server/play_pause/surface.rs`. Fill it for every root field in `packs/systems/genie/server/src/session/play_pause_surface.rs` and `packs/systems/roll_for_shoes/server/src/settings/play_pause_surface.rs`; version 1 exposes no pack field.
+- [x] T041 [US6] Write `app/mcp_surface_tests.rs`, the merged-schema twin of T038 and modelled on `app/play_pause_surface_tests.rs`. Server fields are held to the server's tables, and pack fields to their `PackSurface.mcp_not_exposed`.
+- [x] T042 [US6] Add `apps/web/e2e/assistants-guard.spec.ts`. A connection holding every scope lists no tool named in a fixture of table-running and deleting fields (`rollDice`-like rolls, `moveToken`-like token moves, `setObjectiveStatus`, `settleObjectiveTask`, `deleteLoreEntry`), and calling one by name answers `unknown tool`. Run it alone and record the result.
+  - **Result (2026-12-14):** 1/1 passed (4.2 s). T038–T041: 383 server root fields classified in 11 reason groups; 5 server and 1 app surface tests pass, and `admin_surface_tests` still does with `ADMIN_ONLY` made `pub(crate)`.
 
 **Checkpoint**: US1 + US6 can ship: the MVP.
 
@@ -213,7 +215,7 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Tests first
 
-- [ ] T043 [US2] Migration `2026-12-14-100001-0000_assistant_provenance`:
+- [x] T043 [US2] Migration `2026-12-14-100001-0000_assistant_provenance`:
   - `content_ai_provenance`, `content_ai_writes` and the `assistant_usage` view;
   - `world_lore_revisions.via_assistant_write_id`;
   - `down.sql`.

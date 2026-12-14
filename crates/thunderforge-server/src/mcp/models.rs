@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use crate::schema::{
     assistant_calls, assistant_clients, assistant_connection_worlds, assistant_connections,
-    assistant_tokens, world_assistant_capabilities,
+    assistant_tokens, content_ai_provenance, content_ai_writes, world_assistant_capabilities,
 };
 
 #[derive(Queryable, Selectable, Debug, Clone)]
@@ -117,4 +117,47 @@ pub struct WorldAssistantCapabilitiesRow {
 /// Postgres arrays may hold nulls; none of ours should, so nulls drop.
 pub fn strings(values: Vec<Option<String>>) -> Vec<String> {
     values.into_iter().flatten().collect()
+}
+
+/// The AI-assisted tag on one piece of content (US2).
+#[derive(Queryable, Selectable, Debug, Clone)]
+#[diesel(table_name = content_ai_provenance)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct ContentAiProvenance {
+    pub kind: String,
+    pub content_id: Uuid,
+    pub world_id: Option<Uuid>,
+    pub client_name: String,
+    pub assisted_for: Option<Uuid>,
+    pub last_client_name: String,
+    pub edited_by: Vec<Option<Uuid>>,
+    pub first_at: DateTime<Utc>,
+    pub last_assisted_at: DateTime<Utc>,
+    pub last_human_edit_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Insertable, Debug)]
+#[diesel(table_name = content_ai_provenance)]
+pub struct NewContentAiProvenance<'a> {
+    pub kind: &'a str,
+    pub content_id: Uuid,
+    pub world_id: Option<Uuid>,
+    pub client_name: &'a str,
+    pub assisted_for: Option<Uuid>,
+    pub last_client_name: &'a str,
+}
+
+/// One write an assistant made, appended and never changed.
+#[derive(Insertable, Debug)]
+#[diesel(table_name = content_ai_writes)]
+pub struct NewContentAiWrite<'a> {
+    pub kind: &'a str,
+    pub content_id: Uuid,
+    pub world_id: Option<Uuid>,
+    pub connection_id: Option<Uuid>,
+    pub user_id: Uuid,
+    pub client_name: &'a str,
+    pub tool: &'a str,
+    pub bytes: i32,
+    pub world_event_id: Option<i64>,
 }

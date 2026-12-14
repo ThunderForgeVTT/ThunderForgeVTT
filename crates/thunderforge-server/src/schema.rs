@@ -331,6 +331,43 @@ diesel::table! {
 }
 
 diesel::table! {
+    content_ai_provenance (kind, content_id) {
+        #[max_length = 32]
+        kind -> Varchar,
+        content_id -> Uuid,
+        world_id -> Nullable<Uuid>,
+        #[max_length = 100]
+        client_name -> Varchar,
+        assisted_for -> Nullable<Uuid>,
+        #[max_length = 100]
+        last_client_name -> Varchar,
+        edited_by -> Array<Nullable<Uuid>>,
+        first_at -> Timestamptz,
+        last_assisted_at -> Timestamptz,
+        last_human_edit_at -> Nullable<Timestamptz>,
+    }
+}
+
+diesel::table! {
+    content_ai_writes (id) {
+        id -> Int8,
+        #[max_length = 32]
+        kind -> Varchar,
+        content_id -> Uuid,
+        world_id -> Nullable<Uuid>,
+        connection_id -> Nullable<Uuid>,
+        user_id -> Uuid,
+        #[max_length = 100]
+        client_name -> Varchar,
+        #[max_length = 100]
+        tool -> Varchar,
+        bytes -> Int4,
+        world_event_id -> Nullable<Int8>,
+        at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     content_moderation_actions (id) {
         id -> Uuid,
         case_id -> Uuid,
@@ -1776,6 +1813,7 @@ diesel::table! {
         author_id -> Uuid,
         restored_from_revision_id -> Nullable<Uuid>,
         created_at -> Timestamp,
+        via_assistant_write_id -> Nullable<Int8>,
     }
 }
 
@@ -2168,6 +2206,12 @@ diesel::joinable!(attestations -> terms_versions (terms_version_id));
 diesel::joinable!(canvas_image_assets -> worlds (world_id));
 diesel::joinable!(compendium_entries -> compendiums (compendium_id));
 diesel::joinable!(content_adoptions -> worlds (destination_world_id));
+diesel::joinable!(content_ai_provenance -> users (assisted_for));
+diesel::joinable!(content_ai_provenance -> worlds (world_id));
+diesel::joinable!(content_ai_writes -> assistant_connections (connection_id));
+diesel::joinable!(content_ai_writes -> users (user_id));
+diesel::joinable!(content_ai_writes -> world_events (world_event_id));
+diesel::joinable!(content_ai_writes -> worlds (world_id));
 diesel::joinable!(feedback_attachments -> feedback_submissions (submission_id));
 diesel::joinable!(feedback_delivery_attempts -> feedback_submissions (submission_id));
 diesel::joinable!(feedback_submissions -> worlds (world_id));
@@ -2309,6 +2353,7 @@ diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
 diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
 diesel::joinable!(world_lore_permissions -> world_lore_entries (lore_entry_id));
+diesel::joinable!(world_lore_revisions -> content_ai_writes (via_assistant_write_id));
 diesel::joinable!(world_lore_revisions -> users (author_id));
 diesel::joinable!(world_lore_tags -> users (created_by));
 diesel::joinable!(world_lore_tags -> world_lore_entries (lore_entry_id));
@@ -2384,6 +2429,8 @@ diesel::allow_tables_to_appear_in_same_query!(
     compendium_entries,
     compendiums,
     content_adoptions,
+    content_ai_provenance,
+    content_ai_writes,
     content_moderation_actions,
     feedback_attachments,
     feedback_delivery_attempts,
