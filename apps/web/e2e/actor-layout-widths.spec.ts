@@ -68,7 +68,7 @@ const WIDTHS: { width: number; columns: number; capped: boolean }[] = [
   { width: 3840, columns: 2, capped: true },
 ];
 
-test("the actor view takes a column, then a rail beside the sheet, capped at 2640 px, with no sideways scroll", async ({
+test("the actor view takes a column, then a rail beside the sheet, in a frame capped at 2640 px, with no sideways scroll", async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -94,7 +94,9 @@ test("the actor view takes a column, then a rail beside the sheet, capped at 264
       await expect.poll(() => columns(page)).toBe(expected);
       await expectNoSidewaysScroll(page, "actor view");
 
-      const box = await page.getByTestId("actor-view").boundingBox();
+      // Spec 105: the world's frame holds the cap, its navigation included,
+      // and the actor view fills the frame's content column.
+      const box = await page.getByTestId("world-section-shell").boundingBox();
       expect(box).not.toBeNull();
       if (capped) {
         expect(Math.abs(box!.width - 2640)).toBeLessThanOrEqual(1);

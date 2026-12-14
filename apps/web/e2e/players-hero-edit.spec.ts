@@ -263,10 +263,12 @@ test.describe("A player edits their own hero from the Players screen", () => {
 
       // Their own card is drawn first, whatever order the roster is in.
       const own = player
+        .getByTestId("players-list")
         .locator('[data-testid^="player-card-"]')
         .filter({ has: build });
       const ownTop = (await own.boundingBox())!.y;
       const tops = await player
+        .getByTestId("players-list")
         .locator('[data-testid^="player-card-"]')
         .evaluateAll((cards) =>
           cards.map((card) => card.getBoundingClientRect().top),
@@ -325,10 +327,12 @@ test.describe("A player edits their own hero from the Players screen", () => {
       await expect(ask).toHaveCount(1, { timeout: 15_000 });
       await expect(ask).toHaveText("Ask your GM for a character.");
       const askingCard = empty
+        .getByTestId("players-list")
         .locator('[data-testid^="player-card-"]')
         .filter({ has: ask });
       const askingTop = (await askingCard.boundingBox())!.y;
       const emptyTops = await empty
+        .getByTestId("players-list")
         .locator('[data-testid^="player-card-"]')
         .evaluateAll((cards) =>
           cards.map((card) => card.getBoundingClientRect().top),

@@ -215,7 +215,8 @@ test.describe("Build look on an NPC's edit page (US3)", () => {
       { actorId },
     );
 
-    const listUrl = `/world/${worldId}/compendium?tab=npcs`;
+    // Spec 105 US6: the NPCs have their own page.
+    const listUrl = `/world/${worldId}/npcs`;
     await page.goto(listUrl);
     await expect(page.getByTestId(`npc-catalog-row-${actorId}`)).toBeVisible({
       timeout: 15_000,

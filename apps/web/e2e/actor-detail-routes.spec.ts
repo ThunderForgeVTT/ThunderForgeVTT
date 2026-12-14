@@ -208,15 +208,16 @@ test.describe("US4: Viewer can view but is redirected away from /edit", () => {
       await register(outsiderPage, freshCredentials("e2earoutesout"));
       await outsiderPage.waitForURL(/\/worlds\/create$/, { timeout: 15_000 });
 
-      await outsiderPage.goto(`/world/${worldId}/actor/${actorId}/view`);
-      await expect(outsiderPage.getByText("Actor not found")).toBeVisible({
-        timeout: 10_000,
+      // Spec 105: the world's frame wraps its actors, so a non-member is
+      // refused at the world and never learns whether the actor exists.
+      const refused = outsiderPage.getByRole("heading", {
+        name: "This world could not be opened.",
       });
+      await outsiderPage.goto(`/world/${worldId}/actor/${actorId}/view`);
+      await expect(refused).toBeVisible({ timeout: 10_000 });
 
       await outsiderPage.goto(`/world/${worldId}/actor/${actorId}/edit`);
-      await expect(outsiderPage.getByText("Actor not found")).toBeVisible({
-        timeout: 10_000,
-      });
+      await expect(refused).toBeVisible({ timeout: 10_000 });
     } finally {
       await outsiderContext.close();
     }

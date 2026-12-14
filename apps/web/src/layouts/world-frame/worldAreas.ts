@@ -229,6 +229,8 @@ function forPlayer(base: string, areas: WorldArea[]): WorldArea[] {
     by("items"),
     by("books"),
     by("abilities"),
+    // Spec 048: a Trusted Player manages content, so their queue stays.
+    by("brought"),
     by("settings"),
   ];
   return [...own, ...rest].filter((area): area is WorldArea => !!area);

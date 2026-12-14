@@ -44,6 +44,10 @@ describe("worldAreas", () => {
     expect(ids({ playerAskedForSettings: true })).toContain("settings");
   });
 
+  it("keeps the adopt queue for a Trusted Player who manages content", () => {
+    expect(ids({ managesContent: true })).toContain("brought");
+  });
+
   it("names abilities in the system's word", () => {
     const abilities = worldAreas({
       worldId: W,

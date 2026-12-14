@@ -138,7 +138,8 @@ test.describe("character", () => {
       page,
       `/world/${worldId}/actor/${actorId}/edit`,
       "actor-view-grid",
-      "actor-view",
+      // Spec 105: the frame spans the screen; the actor view fills its column.
+      "world-section-shell",
     );
   });
 });

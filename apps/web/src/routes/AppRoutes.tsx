@@ -540,6 +540,19 @@ export default function AppRoutes({
           between them keeps the page mounted. Play and join are outside the
           frame: play is the whole screen.
         */}
+        {/*
+          Spec 051 US1: outside the playfield, inside the ordinary layout, and
+          outside the world's frame (spec 105), so the notice is the first
+          thing on even a small screen. The header is how it goes elsewhere.
+        */}
+        <Route
+          path="/world/:id/paused"
+          element={
+            <RequireAuthenticated>
+              {renderLazyPage(<PlayPausedPage />, "Loading play status")}
+            </RequireAuthenticated>
+          }
+        />
         <Route
           path="/world/:id"
           element={
@@ -598,18 +611,6 @@ export default function AppRoutes({
               <ObjectiveDetailPage />,
               "Loading objective",
             )}
-          />
-          {/*
-            Spec 051 US1: outside the playfield, inside the ordinary layout. A
-            table sent here has left play; the header is how it goes elsewhere.
-          */}
-          <Route
-            path="paused"
-            element={
-              <RequireAuthenticated>
-                {renderLazyPage(<PlayPausedPage />, "Loading play status")}
-              </RequireAuthenticated>
-            }
           />
           {/* Spec 100 US2: staging is the overview now; the old address redirects. */}
           <Route

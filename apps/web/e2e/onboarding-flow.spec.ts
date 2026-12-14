@@ -104,8 +104,11 @@ test.describe("US1: zero-world registration goes straight to world creation, the
     });
     // The starter scene, by its own name. It used to be named after the world
     // and was found that way; FR-009f stopped that (see STARTER_SCENE_NAME).
+    // The scenes page names the active scene too, so look in its row.
     await expect(
-      page.getByRole("link", { name: STARTER_SCENE_NAME, exact: true }),
+      page
+        .locator('[data-testid^="scene-row-"]')
+        .getByRole("link", { name: STARTER_SCENE_NAME, exact: true }),
     ).toBeVisible({ timeout: 10_000 });
     await page.goBack();
     await page.waitForURL(/\/world\/[^/]+$/, { timeout: 10_000 });
