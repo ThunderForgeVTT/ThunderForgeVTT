@@ -271,6 +271,25 @@ export default defineConfig({
         target: backendOrigin,
         changeOrigin: true,
       },
+      // Spec 107: assistants connect to the instance's origin, which in
+      // production is the server itself. Dev and e2e take the same doors:
+      // the MCP endpoint, its OAuth metadata, and the OAuth endpoints.
+      "/mcp": {
+        target: backendOrigin,
+        changeOrigin: true,
+      },
+      "/.well-known/oauth-protected-resource": {
+        target: backendOrigin,
+        changeOrigin: true,
+      },
+      "/.well-known/oauth-authorization-server": {
+        target: backendOrigin,
+        changeOrigin: true,
+      },
+      "/oauth": {
+        target: backendOrigin,
+        changeOrigin: true,
+      },
     },
   },
 });
