@@ -98,7 +98,7 @@ mod tests {
                 "{read} is a tool: {tools:?}"
             );
         }
-        // 26 reads (T034) and 18 writes (T051).
-        assert_eq!(tools.len(), 44, "{tools:?}");
+        // 26 reads (T034), 18 writes (T051) and the import link (T077).
+        assert_eq!(tools.len(), 45, "{tools:?}");
     }
 }

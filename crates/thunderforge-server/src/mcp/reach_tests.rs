@@ -148,7 +148,13 @@ fn players_read_but_do_not_write_until_allowed() {
     let ids = collect_ids(&json!({ "actorId": actor.to_string() }));
     let read_only = reached(world, players_on(false), false);
     assert_eq!(
-        decide(&g, Some("actor"), &ids, None, &[read_only.clone()]),
+        decide(
+            &g,
+            Some("actor"),
+            &ids,
+            None,
+            std::slice::from_ref(&read_only)
+        ),
         Err(Refused::WritingNotAllowed)
     );
     assert_eq!(
@@ -204,7 +210,13 @@ fn a_game_masters_character_connection_writes_only_when_allowed_and_only_its_cha
 
     let reading_only = reached(world, WorldCapabilities::default(), true);
     assert_eq!(
-        decide(&g, Some("actor"), &own, None, &[reading_only.clone()]),
+        decide(
+            &g,
+            Some("actor"),
+            &own,
+            None,
+            std::slice::from_ref(&reading_only)
+        ),
         Err(Refused::WritingNotAllowed)
     );
     assert_eq!(decide(&g, None, &other, None, &[reading_only]), Ok(()));
@@ -215,11 +227,23 @@ fn a_game_masters_character_connection_writes_only_when_allowed_and_only_its_cha
         true,
     );
     assert_eq!(
-        decide(&g, Some("actor"), &own, None, &[allowed.clone()]),
+        decide(
+            &g,
+            Some("actor"),
+            &own,
+            None,
+            std::slice::from_ref(&allowed)
+        ),
         Ok(())
     );
     assert_eq!(
-        decide(&g, Some("actor"), &other, None, &[allowed.clone()]),
+        decide(
+            &g,
+            Some("actor"),
+            &other,
+            None,
+            std::slice::from_ref(&allowed)
+        ),
         Err(Refused::NotThisCharacter)
     );
     // Writes of anything but that character, even with it allowed: a lore
@@ -233,7 +257,7 @@ fn a_game_masters_character_connection_writes_only_when_allowed_and_only_its_cha
         ("", &own),
     ] {
         assert_eq!(
-            decide(&g, Some(kind), ids, None, &[allowed.clone()]),
+            decide(&g, Some(kind), ids, None, std::slice::from_ref(&allowed)),
             Err(Refused::NotThisCharacter),
             "{kind}"
         );

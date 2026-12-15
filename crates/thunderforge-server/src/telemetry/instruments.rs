@@ -408,6 +408,9 @@ mod tests {
         r.world_link_oauth_refusals.add(1, &none);
         r.base_maps_applied.add(1, &none);
         r.rolls_cleared.add(1, &none);
+        r.mcp_calls.add(1, &none);
+        r.mcp_oauth.add(1, &none);
+        r.mcp_rate_limited.add(1, &none);
         r.map_import_perimeter_walls.record(0.0, &none);
         let seen = m.collect();
         for (name, kind, _) in INSTRUMENTS {

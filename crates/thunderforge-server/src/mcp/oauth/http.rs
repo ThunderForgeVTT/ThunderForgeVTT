@@ -184,6 +184,9 @@ fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
         .into_response()
 }
 
+// The error is the response the handler answers with, at once and never
+// carried further, so boxing it would only add a step.
+#[allow(clippy::result_large_err)]
 async fn blocking<T: Send + 'static>(
     oauth: &OAuth,
     work: impl FnOnce(&mut PgConnection) -> T + Send + 'static,

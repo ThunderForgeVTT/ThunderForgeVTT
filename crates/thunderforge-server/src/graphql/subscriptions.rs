@@ -260,9 +260,7 @@ impl SubscriptionRoot {
                     if let Ok(event) = &item
                         && event.event_code == crate::world_events::EVENT_CODE_ASSISTANT_WROTE
                     {
-                        let Some((state, (user_id, is_admin))) = state.zip(watcher) else {
-                            return None;
-                        };
+                        let (state, (user_id, is_admin)) = state.zip(watcher)?;
                         let runs = crate::auth::world_membership::is_dm_of_world(
                             &state, user_id, is_admin, world_uuid,
                         )

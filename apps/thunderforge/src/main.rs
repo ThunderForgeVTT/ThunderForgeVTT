@@ -654,7 +654,7 @@ async fn run() {
     // Spec 105 (R6): a request that sees the world as a player changes nothing.
     .extension(thunderforge_server::auth::viewer::ViewAsGuard)
     // Spec 107: a person's own edit to AI-assisted content joins its tag.
-    .extension(thunderforge_server::mcp::provenance_extension::HumanEdits::default())
+    .extension(thunderforge_server::mcp::provenance_extension::HumanEdits)
     .finish();
 
     thunderforge_server::auth::ensure_admin_bootstrap_code(&app_state)

@@ -15,7 +15,7 @@ use crate::test_support::{
 };
 
 fn schema() -> Schema<LoreQuery, EmptyMutation, EmptySubscription> {
-    Schema::build(LoreQuery::default(), EmptyMutation, EmptySubscription)
+    Schema::build(LoreQuery, EmptyMutation, EmptySubscription)
         .data(test_app_state())
         .data(crate::mcp::ai_tag::loader(test_app_state()))
         .finish()

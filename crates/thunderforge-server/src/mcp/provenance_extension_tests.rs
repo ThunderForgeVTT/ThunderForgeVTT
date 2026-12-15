@@ -19,9 +19,9 @@ use crate::test_support::{
 type TestSchema = Schema<LoreQuery, LoreMutation, EmptySubscription>;
 
 fn schema() -> TestSchema {
-    Schema::build(LoreQuery::default(), LoreMutation, EmptySubscription)
+    Schema::build(LoreQuery, LoreMutation, EmptySubscription)
         .data(test_app_state())
-        .extension(HumanEdits::default())
+        .extension(HumanEdits)
         .finish()
 }
 

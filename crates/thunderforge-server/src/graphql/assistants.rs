@@ -88,7 +88,7 @@ pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec
             characters,
         });
     }
-    choices.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    choices.sort_by_key(|c| c.name.to_lowercase());
     Ok(choices)
 }
 
