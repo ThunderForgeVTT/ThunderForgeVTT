@@ -173,6 +173,9 @@ pub mod backlinks;
 /// Spec 106 US6: where an item came from.
 pub mod inventory_origins;
 pub mod lore_destination;
+pub mod lore_imagery;
+pub mod lore_reader;
+pub mod lore_wiki;
 pub mod mutations_world_images;
 /// Spec 106 US5: the objectives' activity log.
 pub mod objective_log;
@@ -475,6 +478,8 @@ pub struct QueryRoot(
     mutations_play_field::PlayFieldQuery,
     mutations_sessions::SessionQuery,
     LoreQuery,
+    // Spec 108 US2: previews, upkeep and unlinked mentions.
+    lore_wiki::LoreWikiQuery,
     LorePermissionQuery,
     // Spec 034: the world's repository connection, its runs, and whether this
     // instance can offer the feature at all.
@@ -608,6 +613,10 @@ pub struct MutationRoot(
     objectives::ObjectivesMutation,
     rewards::RewardsMutation,
     mutations_lore_tree::LoreTreeMutation,
+    // Spec 108 US1: an entry's cover, lead image and drop cap.
+    lore_imagery::LoreImageryMutation,
+    // Spec 108 US2: aliases, and mentions made links.
+    lore_wiki::LoreWikiMutation,
     LoreSyncMutation,
     AbilityMutation,
     AbilityPermissionMutation,

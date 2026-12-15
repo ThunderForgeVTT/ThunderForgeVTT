@@ -866,6 +866,27 @@ type AppMutationRoot {
 	"""
 	removeLoreTag(input: LoreTagInput!): [String!]! @mcp(scope: "content:delete")
 	"""
+	Set an entry's cover and its focal point, its lead image and
+	caption, and its drop cap, from images already uploaded to the
+	entry. A field left out stays as it is; an image set to null is
+	taken off.
+	"""
+	setLoreEntryImagery(input: LoreEntryImageryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Give an entry another name links may use. Refused when another
+	entry has it as a title or an alias.
+	"""
+	addLoreAlias(loreEntryId: UUID!, alias: String!): LoreAlias! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Take an alias off its entry.
+	"""
+	removeLoreAlias(aliasId: UUID!): Boolean!
+	"""
+	Make one unlinked mention a link, as a revision of the entry that
+	mentions. Returns that entry.
+	"""
+	linkLoreMention(input: LinkLoreMentionInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
 	Begin the grant. Returns where to send the user and what they must be
 	shown before going (FR-036, FR-036e).
 	"""
@@ -1880,6 +1901,22 @@ type AppQueryRoot {
 	Full revision history for a lore entry, newest first (FR-017).
 	"""
 	loreEntryRevisions(loreEntryId: UUID!): [GraphQLLoreRevision!]! @mcp(scope: "world:read")
+	"""
+	A lore entry's title, cover and opening lines, for the preview a
+	link shows. Null when the caller may not see the entry.
+	"""
+	loreLinkPreview(worldId: UUID!, loreEntryId: UUID!): LoreLinkPreview @mcp(scope: "world:read")
+	"""
+	What the world's lore needs, for whoever runs it: titles links ask
+	for that nothing has, entries nothing links to or from, drafts left
+	for 30 days, and titles used twice.
+	"""
+	loreUpkeep(worldId: UUID!): LoreUpkeep! @mcp(scope: "world:read")
+	"""
+	Entries naming this one (by title or alias) without linking to it,
+	for whoever runs the world.
+	"""
+	loreUnlinkedMentions(loreEntryId: UUID!): [LoreMention!]! @mcp(scope: "world:read")
 	"""
 	FR-003: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full world-member roster (contracts/lore-permissions.md).
 	"""
@@ -4742,7 +4779,6 @@ type GraphQLLoreEntry {
 	worldId: UUID!
 	title: String!
 	slug: String!
-	content: String!
 	currentRevisionId: UUID
 	createdBy: UUID!
 	createdAt: NaiveDateTime!
@@ -4770,6 +4806,10 @@ type GraphQLLoreEntry {
 	"""
 	moderationCaseId: UUID
 	"""
+	Spec 108 (US1): the opening paragraph's first letter set large.
+	"""
+	dropCap: Boolean!
+	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
 	aiAssisted: AiAssistedTag
@@ -4786,6 +4826,11 @@ type GraphQLLoreEntry {
 	"""
 	shownTo: [Reveal!]!
 	"""
+	The entry's Markdown as the caller may see it: without the secrets
+	they may not see (spec 108, FR-028).
+	"""
+	content: String!
+	"""
 	Server-rendered, sanitized GFM HTML for `content`, with resolved
 	in-text links substituted in as real anchors/broken-link spans
 	(FR-004, FR-005, FR-007).
@@ -4801,6 +4846,20 @@ type GraphQLLoreEntry {
 	of any kind.
 	"""
 	backlinks: [Backlink!]!
+	"""
+	Spec 108 (US1): the cover across the top of the entry. Served at
+	the entry's own image route, so whoever may not see the entry gets
+	nothing (FR-008).
+	"""
+	cover: LoreImage
+	"""
+	Spec 108 (US1): the image the opening paragraph wraps around.
+	"""
+	lead: LoreLeadImage
+	"""
+	Spec 108 (FR-015): the other names links may use for this entry.
+	"""
+	aliases: [LoreAlias!]!
 	"""
 	Spec 031 (FR-038): this entry's tags, normalised and alphabetical.
 	
@@ -4898,7 +4957,6 @@ in save time (FR-016/017/018).
 type GraphQLLoreRevision {
 	id: UUID!
 	loreEntryId: UUID!
-	contentMarkdown: String!
 	authorId: UUID!
 	restoredFromRevisionId: UUID
 	createdAt: NaiveDateTime!
@@ -4906,6 +4964,10 @@ type GraphQLLoreRevision {
 	Made by an assistant's write (spec 107).
 	"""
 	viaAssistant: Boolean!
+	"""
+	The revision's Markdown as the caller may see it (spec 108).
+	"""
+	contentMarkdown: String!
 	"""
 	Re-rendered on read for this specific historical revision
 	(contracts/lore-revisions.md) - resolves in-text links against
@@ -6534,6 +6596,43 @@ enum LinkKind {
 	OBJECTIVE
 }
 
+input LinkLoreMentionInput {
+	sourceEntryId: UUID!
+	targetEntryId: UUID!
+	occurrence: Int!
+	expectedCurrentRevisionId: UUID
+}
+
+"""
+Another name for a lore entry.
+"""
+type LoreAlias {
+	id: UUID!
+	alias: String!
+}
+
+"""
+Entries sharing one title.
+"""
+type LoreDuplicateTitle {
+	title: String!
+	entries: [GraphQLLoreEntry!]!
+}
+
+"""
+What to change about an entry's look. A field left out stays as it is;
+an image set to null is taken off the entry.
+"""
+input LoreEntryImageryInput {
+	loreEntryId: UUID!
+	coverAssetId: UUID
+	coverFocalX: Float
+	coverFocalY: Float
+	leadAssetId: UUID
+	leadCaption: String
+	dropCap: Boolean
+}
+
 """
 Something the mirror could not represent (FR-013, FR-037).
 
@@ -6554,12 +6653,62 @@ type LoreFidelityNote {
 }
 
 """
+An entry's cover.
+"""
+type LoreImage {
+	assetId: UUID!
+	url: String!
+	thumbnailUrl: String!
+	"""
+	The focal point, 0 (left) to 1 (right).
+	"""
+	focalX: Float!
+	"""
+	The focal point, 0 (top) to 1 (bottom).
+	"""
+	focalY: Float!
+}
+
+"""
 What a proposal would do.
 """
 enum LoreIncomingKind {
 	UPDATE
 	NEW_ENTRY
 	DELETION
+}
+
+"""
+The image beside an entry's opening paragraph.
+"""
+type LoreLeadImage {
+	assetId: UUID!
+	url: String!
+	thumbnailUrl: String!
+	caption: String
+}
+
+"""
+What a reader sees of a link's target before following it.
+"""
+type LoreLinkPreview {
+	loreEntryId: UUID!
+	title: String!
+	excerpt: String!
+	cover: LoreImage
+}
+
+"""
+An entry naming another without linking to it.
+"""
+type LoreMention {
+	sourceEntry: GraphQLLoreEntry!
+	"""
+	Which unlinked mention in the source's text, counting from 0.
+	"""
+	occurrence: Int!
+	sentence: String!
+	expectedRevisionId: UUID
 }
 
 """
@@ -6672,6 +6821,30 @@ enum LoreSyncState {
 input LoreTagInput {
 	loreEntryId: UUID!
 	tag: String!
+}
+
+"""
+The Game Master's view of what a world's lore needs.
+"""
+type LoreUpkeep {
+	wanted: [LoreWantedTitle!]!
+	"""
+	Entries nothing links to and that link to nothing.
+	"""
+	orphans: [GraphQLLoreEntry!]!
+	"""
+	Hidden drafts not edited for 30 days.
+	"""
+	staleDrafts: [GraphQLLoreEntry!]!
+	duplicateTitles: [LoreDuplicateTitle!]!
+}
+
+"""
+A title links ask for that no entry or alias has yet.
+"""
+type LoreWantedTitle {
+	title: String!
+	askedBy: [GraphQLLoreEntry!]!
 }
 
 type MailAvailability {

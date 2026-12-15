@@ -105,6 +105,8 @@ mod tests {
         // `assistantWorlds` first, and 15 writes (planned rewards and
         // inventory quantities among them); and 12 removals under
         // `content:delete`.
-        assert_eq!(tools.len(), 80, "{tools:?}");
+        // Spec 108: 3 reads (previews, upkeep, mentions) and 3 writes
+        // (imagery, aliases, mentions made links).
+        assert_eq!(tools.len(), 86, "{tools:?}");
     }
 }

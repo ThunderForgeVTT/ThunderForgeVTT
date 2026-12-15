@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { LoreThumb } from "@/pages/world/lore/LoreCover";
 import { Link } from "react-router-dom";
 import { searchLore } from "@/api/lore";
 import { Badge } from "@thunderforge/ui/badge.tsx";
@@ -88,6 +89,7 @@ export function LoreSearch({ worldId, query, onQueryChange }: LoreSearchProps) {
                 data-testid={`lore-search-hit-${entry.id}`}
               >
                 <span className="flex flex-wrap items-center gap-2 font-medium">
+                  <LoreThumb cover={entry.cover} />
                   <span className="min-w-0 break-words">{entry.title}</span>
                   {entry.hidden ? (
                     <Badge variant="outline">Hidden from players</Badge>

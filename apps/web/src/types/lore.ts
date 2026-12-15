@@ -7,6 +7,25 @@ export type LoreLinkSourceRecord = {
   slug: string;
 };
 
+/** Spec 108 (US1): an entry's cover and the point every crop keeps. */
+export type LoreCoverRecord = {
+  assetId: string;
+  url: string;
+  thumbnailUrl: string;
+  /** 0 (left) to 1 (right). */
+  focalX: number;
+  /** 0 (top) to 1 (bottom). */
+  focalY: number;
+};
+
+/** Spec 108 (US1): the image beside the opening paragraph. */
+export type LoreLeadRecord = {
+  assetId: string;
+  url: string;
+  thumbnailUrl: string;
+  caption: string | null;
+};
+
 export type LoreEntryRecord = {
   /** Spec 107: on the detail read only. */
   aiAssisted?: AiAssistedTagData | null;
@@ -34,6 +53,12 @@ export type LoreEntryRecord = {
   /** Spec 105 (R4): hidden from players unless shown to them. Only someone
    * who may see a hidden entry ever receives one. */
   hidden?: boolean;
+  /** Spec 108 (US1). */
+  cover?: LoreCoverRecord | null;
+  lead?: LoreLeadRecord | null;
+  dropCap?: boolean;
+  /** Spec 108 (FR-015): other names links may use. */
+  aliases?: { id: string; alias: string }[];
 };
 
 /** Spec 105 (FR-008): one search result, with plain text around the match. */

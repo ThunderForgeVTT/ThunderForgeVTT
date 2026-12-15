@@ -19,6 +19,9 @@ pub struct GraphQLLoreEntry {
     pub world_id: uuid::Uuid,
     pub title: String,
     pub slug: String,
+    /// The stored Markdown, every secret included. Readers get `content`,
+    /// which leaves out the secrets they may not see (spec 108, FR-028).
+    #[graphql(skip)]
     pub content: String,
     pub current_revision_id: Option<uuid::Uuid>,
     pub created_by: uuid::Uuid,
@@ -38,6 +41,10 @@ pub struct GraphQLLoreEntry {
     pub moderated: bool,
     /// The disabling case's id, present only on a moderation placeholder.
     pub moderation_case_id: Option<uuid::Uuid>,
+    /// Spec 108 (US1): the opening paragraph's first letter set large.
+    pub drop_cap: bool,
+    #[graphql(skip)]
+    pub imagery: crate::graphql::lore_imagery::Imagery,
 }
 
 #[async_graphql::ComplexObject]
@@ -84,6 +91,17 @@ impl GraphQLLoreEntry {
         .await
     }
 
+    /// The entry's Markdown as the caller may see it: without the secrets
+    /// they may not see (spec 108, FR-028).
+    #[graphql(name = "content")]
+    async fn reader_content(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<String> {
+        crate::graphql::lore_reader::content_for_caller(ctx, self.world_id, self.id, &self.content)
+            .await
+    }
+
     /// Server-rendered, sanitized GFM HTML for `content`, with resolved
     /// in-text links substituted in as real anchors/broken-link spans
     /// (FR-004, FR-005, FR-007).
@@ -92,10 +110,17 @@ impl GraphQLLoreEntry {
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<String> {
         let may_edit = self.may_edit(ctx).await?;
+        let content = crate::graphql::lore_reader::content_for_caller(
+            ctx,
+            self.world_id,
+            self.id,
+            &self.content,
+        )
+        .await?;
         crate::graphql::queries::lore::render_lore_content(
             ctx,
             self.world_id,
-            &self.content,
+            &content,
             crate::graphql::queries::lore::LinksFrom::Stored(
                 crate::markdown::links::LinkSource::LoreEntry(self.id),
             ),
@@ -133,6 +158,40 @@ impl GraphQLLoreEntry {
             crate::markdown::links::LinkTarget::LoreEntry(self.id),
         )
         .await
+    }
+
+    /// Spec 108 (US1): the cover across the top of the entry. Served at
+    /// the entry's own image route, so whoever may not see the entry gets
+    /// nothing (FR-008).
+    async fn cover(&self) -> Option<crate::graphql::lore_imagery::LoreImage> {
+        self.imagery.cover()
+    }
+
+    /// Spec 108 (US1): the image the opening paragraph wraps around.
+    async fn lead(&self) -> Option<crate::graphql::lore_imagery::LoreLeadImage> {
+        self.imagery.lead()
+    }
+
+    /// Spec 108 (FR-015): the other names links may use for this entry.
+    async fn aliases(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Vec<crate::graphql::lore_wiki::GraphQLLoreAlias>> {
+        if self.moderated {
+            return Ok(Vec::new());
+        }
+        let state = crate::graphql::app_state(ctx)?;
+        let mut conn = state
+            .db_pool
+            .get()
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        let entry_id = self.id;
+        tokio::task::spawn_blocking(move || {
+            crate::graphql::lore_wiki::aliases_of(&mut conn, entry_id)
+        })
+        .await
+        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| async_graphql::Error::new("Failed to load aliases"))
     }
 
     /// Spec 031 (FR-038): this entry's tags, normalised and alphabetical.
@@ -196,6 +255,14 @@ impl From<LoreEntry> for GraphQLLoreEntry {
             hidden: row.hidden,
             moderated: false,
             moderation_case_id: None,
+            drop_cap: row.drop_cap,
+            imagery: crate::graphql::lore_imagery::Imagery {
+                cover_asset_id: row.cover_asset_id,
+                cover_focal_x: row.cover_focal_x,
+                cover_focal_y: row.cover_focal_y,
+                lead_asset_id: row.lead_asset_id,
+                lead_caption: row.lead_caption,
+            },
         }
     }
 }
@@ -207,6 +274,9 @@ impl From<LoreEntry> for GraphQLLoreEntry {
 pub struct GraphQLLoreRevision {
     pub id: uuid::Uuid,
     pub lore_entry_id: uuid::Uuid,
+    /// The revision's stored Markdown; readers get `contentMarkdown`,
+    /// without the secrets they may not see (spec 108, FR-028).
+    #[graphql(skip)]
     pub content_markdown: String,
     pub author_id: uuid::Uuid,
     pub restored_from_revision_id: Option<uuid::Uuid>,
@@ -235,6 +305,26 @@ impl GraphQLLoreRevision {
         Ok(via.is_some())
     }
 
+    /// The revision's Markdown as the caller may see it (spec 108).
+    #[graphql(name = "contentMarkdown")]
+    async fn reader_content_markdown(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<String> {
+        if !self.content_markdown.contains(":::secret") {
+            return Ok(self.content_markdown.clone());
+        }
+        let world_id =
+            crate::graphql::queries::lore::world_id_for_lore_entry(ctx, self.lore_entry_id).await?;
+        crate::graphql::lore_reader::content_for_caller(
+            ctx,
+            world_id,
+            self.lore_entry_id,
+            &self.content_markdown,
+        )
+        .await
+    }
+
     /// Re-rendered on read for this specific historical revision
     /// (contracts/lore-revisions.md) - resolves in-text links against
     /// the world's current entries/actors (a past revision's links are
@@ -245,12 +335,19 @@ impl GraphQLLoreRevision {
     ) -> async_graphql::Result<String> {
         let world_id =
             crate::graphql::queries::lore::world_id_for_lore_entry(ctx, self.lore_entry_id).await?;
+        let content = crate::graphql::lore_reader::content_for_caller(
+            ctx,
+            world_id,
+            self.lore_entry_id,
+            &self.content_markdown,
+        )
+        .await?;
         // A past revision's links are not stored; its entry's are the
         // nearest the writer's view is known.
         crate::graphql::queries::lore::render_lore_content(
             ctx,
             world_id,
-            &self.content_markdown,
+            &content,
             crate::graphql::queries::lore::LinksFrom::Stored(
                 crate::markdown::links::LinkSource::LoreEntry(self.lore_entry_id),
             ),

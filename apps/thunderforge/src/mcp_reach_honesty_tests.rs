@@ -57,6 +57,7 @@ fn ungranted_ids(
         (IdKind::Objective, Uuid::new_v4()),
         (IdKind::Task, Uuid::new_v4()),
         (IdKind::LoreRevision, Uuid::new_v4()),
+        (IdKind::LoreImage, Uuid::new_v4()),
         (IdKind::ItemEffect, Uuid::new_v4()),
         (IdKind::AbilityEffect, Uuid::new_v4()),
         (IdKind::PlannedReward, Uuid::new_v4()),

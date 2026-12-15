@@ -188,6 +188,8 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("removeItemPermission", R2),
     ("removeKeptAddition", R2),
     ("removeLorePermission", R2),
+    // Spec 108: a tool under content:delete once spec 107's removal scope is here (T056).
+    ("removeLoreAlias", R2),
     ("removeShelfCollectionEntry", R2),
     ("removeWorldImage", R2),
     // Uploads a file: an assistant sends no files.

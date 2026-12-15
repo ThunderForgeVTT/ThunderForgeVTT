@@ -138,7 +138,8 @@ pub async fn create_lore_entry_impl(
         ));
     }
 
-    let content = input.content.clone().unwrap_or_default();
+    let content =
+        crate::markdown::blocks::assign_secret_keys(&input.content.clone().unwrap_or_default());
     if content.len() > MAX_LORE_CONTENT_BYTES {
         return Err(LoreWriteError::TooLarge);
     }
@@ -280,6 +281,18 @@ pub async fn update_lore_entry_impl(
                 if existing.current_revision_id != input.expected_current_revision_id {
                     return Err(LoreWriteError::Conflict);
                 }
+                // Spec 108 (R2): secrets get their keys, and a writer who
+                // could not see a secret cannot delete it by saving.
+                let sight = crate::graphql::lore_reader::SecretSight::for_viewer(
+                    conn,
+                    &crate::auth::viewer::Viewer::caller(user_id, is_admin),
+                    existing.world_id,
+                );
+                let content = &crate::markdown::blocks::keep_unseen_secrets(
+                    &existing.content,
+                    &crate::markdown::blocks::assign_secret_keys(content),
+                    |key| sight.sees(entry_id, key),
+                );
 
                 let revision_id = Uuid::now_v7();
                 diesel::insert_into(world_lore_revisions::table)

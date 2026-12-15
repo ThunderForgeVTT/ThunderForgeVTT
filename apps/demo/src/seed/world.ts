@@ -373,7 +373,35 @@ export function buildSeed(maps: MapListing[], base: string): DemoState {
 
   state.world.activeSceneId =
     (state.scenes[0]?.sceneId as string | undefined) ?? null;
+  dressTheGrassyPath(state);
   return state;
+}
+
+/**
+ * Spec 108 (US1): the road's entry opens like a book, with a cover and a
+ * lead image drawn from the demo's own maps (credited, as every use of
+ * them is), so the layout suite measures the book look at every width.
+ */
+function dressTheGrassyPath(state: DemoState): void {
+  const entry = state.lore.find((e) => e.slug === "the-grassy-path");
+  const [first, second] = state.scenes
+    .map((scene) => scene.previewUrl as string | null)
+    .filter((url): url is string => !!url);
+  if (!entry || !first) return;
+  entry.cover = {
+    assetId: seedId(14, 1),
+    url: first,
+    thumbnailUrl: first,
+    focalX: 0.5,
+    focalY: 0.4,
+  };
+  entry.lead = {
+    assetId: seedId(14, 2),
+    url: second ?? first,
+    thumbnailUrl: second ?? first,
+    caption: MAP_CREDIT_LINE,
+  };
+  entry.dropCap = true;
 }
 
 /**

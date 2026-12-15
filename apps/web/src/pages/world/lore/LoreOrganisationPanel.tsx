@@ -1,3 +1,4 @@
+import { LoreThumb } from "@/pages/world/lore/LoreCover";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link } from "react-router-dom";
@@ -190,6 +191,7 @@ export function LoreOrganisationPanel({
         <span className="text-muted-foreground">/</span>
         <span className="font-medium">{entry.title}</span>
       </nav>
+      <SectionNav worldId={worldId} entries={entries} entry={entry} />
 
       {canEdit ? (
         <Field label="Files under" htmlFor="lore-parent-select">
@@ -328,5 +330,82 @@ export function LoreOrganisationPanel({
         )}
       </div>
     </Card>
+  );
+}
+
+/**
+ * Spec 108 (FR-011, FR-012): the entries filed under this one, and the
+ * entries before and after it among its siblings, alphabetical as the
+ * tree is. Built from the list the reader already holds, so it shows only
+ * what they may see.
+ */
+function SectionNav({
+  worldId,
+  entries,
+  entry,
+}: {
+  worldId: string;
+  entries: readonly LoreEntryRecord[];
+  entry: LoreEntryRecord;
+}) {
+  const byTitle = (a: LoreEntryRecord, b: LoreEntryRecord) =>
+    a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
+  const children = entries.filter((e) => e.parentId === entry.id).sort(byTitle);
+  const siblings = entries
+    .filter((e) => (e.parentId ?? null) === (entry.parentId ?? null))
+    .sort(byTitle);
+  const at = siblings.findIndex((e) => e.id === entry.id);
+  const previous = at > 0 ? siblings[at - 1] : null;
+  const next = at >= 0 && at < siblings.length - 1 ? siblings[at + 1] : null;
+  const href = (id: string) => `/world/${worldId}/lore/${id}/view`;
+  return (
+    <>
+      {children.length > 0 ? (
+        <section aria-label="In this section" data-testid="lore-children">
+          <h2 className="mb-1 text-sm font-semibold">In this section</h2>
+          <ul className="grid gap-1 text-sm sm:grid-cols-2">
+            {children.map((child) => (
+              <li key={child.id} className="flex min-w-0 items-center gap-2">
+                <LoreThumb cover={child.cover} />
+                <Link
+                  to={href(child.id)}
+                  className="truncate text-primary hover:underline"
+                >
+                  {child.title}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {previous || next ? (
+        <nav
+          aria-label="Neighbouring entries"
+          className="flex flex-wrap justify-between gap-2 text-sm"
+          data-testid="lore-siblings"
+        >
+          {previous ? (
+            <Link
+              to={href(previous.id)}
+              rel="prev"
+              className="text-primary hover:underline"
+            >
+              ← {previous.title}
+            </Link>
+          ) : (
+            <span />
+          )}
+          {next ? (
+            <Link
+              to={href(next.id)}
+              rel="next"
+              className="text-primary hover:underline"
+            >
+              {next.title} →
+            </Link>
+          ) : null}
+        </nav>
+      ) : null}
+    </>
   );
 }

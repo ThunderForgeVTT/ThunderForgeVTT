@@ -114,6 +114,19 @@ pub fn resolve_title(
     {
         return Ok(Some(LinkTarget::LoreEntry(id)));
     }
+    // Spec 108 (FR-015): another name for an entry, right after titles.
+    let aliased = crate::schema::world_lore_aliases::table
+        .inner_join(world_lore_entries::table)
+        .filter(crate::schema::world_lore_aliases::world_id.eq(world_id))
+        .filter(crate::schema::world_lore_aliases::alias.ilike(title))
+        .select((world_lore_entries::id, world_lore_entries::hidden))
+        .load::<(Uuid, bool)>(conn)?;
+    if let Some((id, _)) = aliased
+        .into_iter()
+        .find(|(id, hidden)| reader.sees_lore(*id, *hidden))
+    {
+        return Ok(Some(LinkTarget::LoreEntry(id)));
+    }
     let actors = world_actors::table
         .filter(world_actors::world_id.eq(world_id))
         .filter(world_actors::label.ilike(title))
@@ -489,6 +502,13 @@ pub fn render_links(
             Some(target) => reader.sees(conn, target)?,
             None => None,
         };
+        // Spec 108 (FR-013): a red link only where nothing by that name
+        // exists at all; a link whose writer could not see its target is
+        // not an invitation to write it twice.
+        let wanted = link.href.is_none()
+            && reader.runs_world()
+            && resolve_title(conn, world_id, &link.raw_title, &LinkReader::game_master())?
+                .is_none();
         let replacement = match (seen, link.href.as_ref()) {
             (Some(true), Some(href)) => {
                 format!(
@@ -498,6 +518,12 @@ pub fn render_links(
             }
             // Hidden from this reader: the author's words, no target.
             (Some(false), _) => words,
+            // Spec 108 (FR-013): leads nowhere yet, for whoever may write
+            // the entry it asks for: one click creates it.
+            (None, None) if wanted => format!(
+                "<a class=\"lore-link-missing\" href=\"#\" data-title=\"{}\" title=\"Not yet written\">{words}</a>",
+                html_escape(&link.raw_title)
+            ),
             // Leads nowhere.
             _ if show_broken => format!(
                 "<span class=\"lore-link-broken\" title=\"This link leads nowhere\">{words}</span>"

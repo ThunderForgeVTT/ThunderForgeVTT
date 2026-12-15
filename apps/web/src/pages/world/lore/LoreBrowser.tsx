@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { LoreThumb } from "@/pages/world/lore/LoreCover";
 import { Link, useSearchParams } from "react-router-dom";
 import { Badge } from "@thunderforge/ui/badge.tsx";
 import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
@@ -120,6 +121,7 @@ export function LoreBrowser({ worldId, entries }: LoreBrowserProps) {
           ) : (
             <span aria-hidden="true" className="size-6 shrink-0" />
           )}
+          <LoreThumb cover={node.entry.cover} className="size-6" />
           {entryLink(node.entry)}
           {hiddenBadge(node.entry)}
           {hasChildren ? (
@@ -195,6 +197,7 @@ export function LoreBrowser({ worldId, entries }: LoreBrowserProps) {
           <ol className="grid gap-2">
             {recent.map((entry) => (
               <li key={entry.id} className="flex min-w-0 items-center gap-2">
+                <LoreThumb cover={entry.cover} />
                 {entryLink(entry)}
                 {hiddenBadge(entry)}
               </li>

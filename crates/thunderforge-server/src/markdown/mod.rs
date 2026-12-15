@@ -11,6 +11,7 @@
 //! with `type`/`checked`/`disabled` (needed for task-list checkboxes,
 //! which ammonia's default allowlist does not include at all).
 
+pub mod blocks;
 pub mod link_reader;
 pub mod links;
 pub mod slug;
@@ -30,7 +31,15 @@ pub fn render_to_safe_html(markdown: &str) -> String {
     // `unsafe_` intentionally left at its default `false` — raw HTML in
     // user-authored Markdown must never pass through unescaped.
 
-    let raw_html = comrak::markdown_to_html(markdown, &options);
+    // Spec 108: headings carry ids, for the table of contents.
+    options.extension.header_id_prefix = Some("h-".to_string());
+    options.extension.header_id_prefix_in_href = true;
+
+    // Spec 108 (research R2): document and secret blocks become tokens that
+    // render as paragraphs, and their wrappers after sanitizing. Whoever
+    // calls this has already removed the secrets the reader may not see.
+    let (markdown, block_opens) = blocks::tokenize(markdown);
+    let raw_html = comrak::markdown_to_html(&markdown, &options);
 
     // Declared before `builder` so they're dropped *after* it (Rust drops
     // locals in reverse declaration order) — `Builder<'a>` borrows these,
@@ -43,8 +52,12 @@ pub fn render_to_safe_html(markdown: &str) -> String {
     builder.add_tags(&extra_tags);
     builder.add_generic_attributes(&extra_generic_attrs);
     builder.add_tag_attributes("input", &input_attrs);
+    for heading in ["h1", "h2", "h3", "h4", "h5", "h6"] {
+        builder.add_tag_attributes(heading, &["id"]);
+    }
 
-    builder.clean(&raw_html).to_string()
+    let clean = builder.clean(&raw_html).to_string();
+    blocks::untokenize(&clean, &block_opens)
 }
 
 #[cfg(test)]

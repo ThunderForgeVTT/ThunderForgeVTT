@@ -154,7 +154,7 @@ test.describe("objectives: links", () => {
       await test.step("a deleted objective's link stays words, marked for the Game Master", async () => {
         await page.goto(`/world/${worldId}/item/${itemId}/view`);
         const text = page.getByTestId("item-description-text");
-        await expect(text.locator(".lore-link-broken")).toContainText(title, {
+        await expect(text.locator(".lore-link-missing")).toContainText(title, {
           timeout: 15_000,
         });
         await expect(text.locator(`a[href="${href}"]`)).toHaveCount(0);

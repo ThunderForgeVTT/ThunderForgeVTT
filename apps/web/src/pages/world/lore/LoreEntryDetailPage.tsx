@@ -2,7 +2,13 @@ import { useEffect, useState } from "react";
 import { LoreHiddenAndShown } from "@/pages/world/reveals/LoreHiddenAndShown";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
-import { deleteLoreEntry, getLoreEntry, updateLoreEntry } from "@/api/lore";
+import {
+  createLoreEntry,
+  deleteLoreEntry,
+  getLoreEntry,
+  moveLoreEntry,
+  updateLoreEntry,
+} from "@/api/lore";
 import { getWorld } from "@/api/world";
 import { SEO } from "@/components/seo/SEO";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
@@ -16,8 +22,15 @@ import { ModeratedContentBanner } from "@/components/world/ModeratedContentBanne
 import { useWorldRole } from "@/hooks/useWorldRole";
 import { LazyLoreMarkdownEditor } from "@/pages/world/lore/LazyLoreMarkdownEditor";
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
+import { LoreCover } from "@/pages/world/lore/LoreCover";
+import { LoreImageryEditor } from "@/pages/world/lore/LoreImageryEditor";
 import { LoreOrganisationPanel } from "@/pages/world/lore/LoreOrganisationPanel";
 import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
+import {
+  LoreAliasesEditor,
+  LoreContents,
+  LoreUnlinkedMentions,
+} from "@/pages/world/lore/LoreWikiPanels";
 import type { LoreEntryRecord } from "@/types/lore";
 import type { WorldRecord } from "@/types/world";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
@@ -203,6 +216,14 @@ export default function LoreEntryDetailPage({
     setTimeout(() => setCopyStatus(null), 3000);
   };
 
+  // Spec 108 (FR-013): a red link writes the entry it asks for, filed
+  // under the entry that asked and hidden until the Game Master shows it.
+  const writeMissing = async (title: string) => {
+    const made = await createLoreEntry({ worldId, title, hidden: true });
+    await moveLoreEntry(made.id, entry.id).catch(() => undefined);
+    navigate(`/world/${worldId}/lore/${made.id}/edit`);
+  };
+
   return (
     <>
       <SEO
@@ -221,12 +242,28 @@ export default function LoreEntryDetailPage({
           Back to compendium
         </Button>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
+        {/* Spec 108 (US1): the cover, with the title set over its foot. */}
+        {entry.cover ? (
+          <LoreCover cover={entry.cover}>
             <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
               Lore entry
             </p>
-            <h1 className="text-2xl font-semibold">{entry.title}</h1>
+            <h1 className="text-2xl font-semibold text-balance sm:text-4xl">
+              {entry.title}
+            </h1>
+          </LoreCover>
+        ) : null}
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {entry.cover ? null : (
+              <>
+                <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">
+                  Lore entry
+                </p>
+                <h1 className="text-2xl font-semibold">{entry.title}</h1>
+              </>
+            )}
             {entry.aiAssisted ? (
               <AiAssistedTag tag={entry.aiAssisted} className="mt-1" />
             ) : null}
@@ -276,50 +313,95 @@ export default function LoreEntryDetailPage({
           <StatusBadge variant="info">{copyStatus}</StatusBadge>
         ) : null}
 
-        <Card className="grid gap-4 p-6">
-          {mode === "edit" ? (
-            <>
-              <Field label="Title" htmlFor="lore-entry-title">
-                <Input
-                  id="lore-entry-title"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                />
-              </Field>
-              <Field label="Content" htmlFor="lore-entry-content">
-                <LazyLoreMarkdownEditor
-                  loreEntryId={entry.id}
-                  worldId={worldId}
-                  value={content}
-                  onChange={setContent}
-                  disabled={isSaving}
-                />
-              </Field>
-              <div className="flex gap-3">
-                <Button onClick={() => void handleSave()} disabled={isSaving}>
-                  {isSaving ? "Saving..." : "Save"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  onClick={() =>
-                    navigate(`/world/${worldId}/lore/${entry.id}/view`)
-                  }
-                >
-                  Cancel
-                </Button>
-              </div>
-              {status ? (
-                <StatusBadge
-                  variant={status === "Saved." ? "success" : "danger"}
-                >
-                  {status}
-                </StatusBadge>
-              ) : null}
-            </>
-          ) : (
-            <LoreMarkdownRenderer html={entry.renderedHtml} />
+        <div
+          className={
+            mode === "edit"
+              ? "grid min-w-0"
+              : "grid min-w-0 gap-6 lg:-mr-60 lg:grid-cols-[minmax(0,1fr)_13rem]"
+          }
+        >
+          {mode === "edit" ? null : (
+            <div className="lg:order-last">
+              <LoreContents html={entry.renderedHtml} />
+            </div>
           )}
-        </Card>
+          <Card className="grid min-w-0 gap-4 p-6">
+            {mode === "edit" ? (
+              <>
+                <Field label="Title" htmlFor="lore-entry-title">
+                  <Input
+                    id="lore-entry-title"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                  />
+                </Field>
+                <Field label="Content" htmlFor="lore-entry-content">
+                  <LazyLoreMarkdownEditor
+                    loreEntryId={entry.id}
+                    worldId={worldId}
+                    value={content}
+                    onChange={setContent}
+                    disabled={isSaving}
+                  />
+                </Field>
+                <div className="flex gap-3">
+                  <Button onClick={() => void handleSave()} disabled={isSaving}>
+                    {isSaving ? "Saving..." : "Save"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      navigate(`/world/${worldId}/lore/${entry.id}/view`)
+                    }
+                  >
+                    Cancel
+                  </Button>
+                </div>
+                {status ? (
+                  <StatusBadge
+                    variant={status === "Saved." ? "success" : "danger"}
+                  >
+                    {status}
+                  </StatusBadge>
+                ) : null}
+              </>
+            ) : (
+              <LoreMarkdownRenderer
+                html={entry.renderedHtml}
+                lead={entry.lead}
+                dropCap={entry.dropCap}
+                worldId={worldId}
+                onWriteMissing={canEdit ? writeMissing : undefined}
+              />
+            )}
+          </Card>
+        </div>
+
+        {canEdit && mode === "edit" ? (
+          <LoreAliasesEditor
+            loreEntryId={entry.id}
+            aliases={entry.aliases ?? []}
+            onChange={(aliases) => setEntry({ ...entry, aliases })}
+          />
+        ) : null}
+
+        {isDm && mode !== "edit" ? (
+          <LoreUnlinkedMentions
+            worldId={worldId}
+            loreEntryId={entry.id}
+            refreshKey={[
+              entry.title,
+              ...(entry.aliases ?? []).map((a) => a.alias),
+            ].join("|")}
+          />
+        ) : null}
+
+        {mode === "edit" ? (
+          <LoreImageryEditor
+            entry={entry}
+            onEntryChanged={(updated) => setEntry({ ...entry, ...updated })}
+          />
+        ) : null}
 
         {/* Spec 031 (T072, FR-038): where this entry files, what it is
             tagged, and the tree it belongs to. Above the backlinks because

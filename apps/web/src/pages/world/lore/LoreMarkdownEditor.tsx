@@ -13,6 +13,14 @@ import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { useTheme } from "@/hooks/theme-context";
 import type { LoreLinkTargetKind } from "@/types/lore";
 
+/** Spec 108: the blocks an entry can hold, offered after `:::`. */
+const LORE_BLOCKS: { kind: string; detail: string }[] = [
+  { kind: "letter", detail: "An in-world letter" },
+  { kind: "notice", detail: "A notice pinned to a board" },
+  { kind: "handout", detail: "A handout for the table" },
+  { kind: "secret", detail: "Only the Game Master sees it, until revealed" },
+];
+
 /** Spec 025 (T003): a total map, replacing a binary ternary that labelled every
  * non-lore candidate "Actor" — so item candidates (returned by the backend
  * since spec 013) displayed as "Actor" in the `[[` autocomplete. A map also
@@ -146,6 +154,33 @@ export function LoreMarkdownEditor({
       return { from: match.from + 2, options };
     };
 
+    // Spec 108 (FR-006, FR-026): `:::` at the start of a line offers the
+    // blocks the entry can hold, and writes the whole fence.
+    const blockCompletionSource = (
+      context: CompletionContext,
+    ): CompletionResult | null => {
+      const match = context.matchBefore(/^:::[a-z]*/m);
+      if (!match) {
+        return null;
+      }
+      const line = context.state.doc.lineAt(match.from);
+      if (line.from !== match.from) {
+        return null;
+      }
+      const options: Completion[] = LORE_BLOCKS.map((block) => ({
+        label: `:::${block.kind}`,
+        detail: block.detail,
+        apply: (view: EditorView, _c: Completion, from: number, to: number) => {
+          const text = `:::${block.kind}\n\n:::`;
+          view.dispatch({
+            changes: { from, to, insert: text },
+            selection: { anchor: from + block.kind.length + 4 },
+          });
+        },
+      }));
+      return { from: match.from, options };
+    };
+
     return [
       markdown(),
       // Prose wraps at the editor's edge. Unwrapped, one long paragraph set
@@ -160,7 +195,9 @@ export function LoreMarkdownEditor({
           color: "color-mix(in srgb, var(--foreground) 72%, transparent)",
         },
       }),
-      autocompletion({ override: [loreLinkCompletionSource] }),
+      autocompletion({
+        override: [loreLinkCompletionSource, blockCompletionSource],
+      }),
       EditorView.domEventHandlers({
         paste(event, view) {
           const items = Array.from(event.clipboardData?.items ?? []);
@@ -213,7 +250,7 @@ export function LoreMarkdownEditor({
           closeBrackets: false,
           autocompletion: false,
         }}
-        placeholder="Write this entry's lore using Markdown — tables, task lists, code blocks, `[[Other Entry]]` links, and pasted images are all supported."
+        placeholder="Write this entry's lore using Markdown — tables, task lists, code blocks, `[[Other Entry]]` links, pasted images, and `:::letter`, `:::notice`, `:::handout` and `:::secret` blocks are all supported."
       />
 
       {isUploading ? (

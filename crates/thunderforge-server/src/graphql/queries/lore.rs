@@ -362,6 +362,13 @@ pub async fn lore_entry_for(
                 // of the placeholder is that none of that is disclosed.
                 parent_id: None,
                 hidden: row.hidden,
+                // A placeholder shows none of the removed entry's images.
+                cover_asset_id: None,
+                cover_focal_x: 0.5,
+                cover_focal_y: 0.5,
+                lead_asset_id: None,
+                lead_caption: None,
+                drop_cap: false,
             },
             case_id,
         )));

@@ -14,7 +14,13 @@ import { GraphQLError } from "graphql";
 import { DEMO_PLAYER, DEMO_USER } from "../../seed/world";
 import { viewerIsGm, viewerUser, visibleActors } from "../actors";
 import { now } from "../events";
-import { entriesLinkingTo, renderLore, slugFor, type LinkKind } from "../lore";
+import {
+  contentForReader,
+  entriesLinkingTo,
+  renderLore,
+  slugFor,
+  type LinkKind,
+} from "../lore";
 import { revealsOf, shownToPlayer } from "../reveals";
 import { demoState, markChanged, type DemoState, type Row } from "../state";
 
@@ -79,13 +85,19 @@ export function loreView(state: DemoState, entry: Row): Row {
     worldId: entry.worldId,
     title: entry.title,
     slug: entry.slug,
-    content: entry.content,
+    content: contentForReader(String(entry.content ?? ""), gm),
     currentRevisionId: entry.currentRevisionId ?? null,
     createdBy: entry.createdBy,
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     parentId: entry.parentId ?? null,
     hidden: Boolean(entry.hidden),
+    // Spec 108 (US1).
+    cover: entry.cover ?? null,
+    lead: entry.lead ?? null,
+    dropCap: Boolean(entry.dropCap),
+    // Spec 108 (US2).
+    aliases: [...((entry.aliases as Row[] | undefined) ?? [])],
     moderated: false,
     moderationCaseId: null,
     tags: [...((entry.tags as string[] | undefined) ?? [])].sort(),
@@ -201,6 +213,33 @@ export const loreQueries: Record<string, Handler> = {
         href: `/world/${String(worldId)}/lore/${String(entry.id)}/view`,
       }));
   },
+  // Spec 108 (FR-017): a link's preview, only of what the reader sees.
+  loreLinkPreview: ({ loreEntryId }) => {
+    const state = demoState();
+    const gm = viewerIsGm(state);
+    const entry = visibleLore(state).find((e) => e.id === loreEntryId);
+    if (!entry) return null;
+    const words = contentForReader(String(entry.content ?? ""), gm)
+      .replace(/^:::.*$/gm, "")
+      .replace(/\[\[([^\]|]*\|)?([^\]]*)\]\]/g, "$2")
+      .replace(/[#*_>`]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    return {
+      loreEntryId: entry.id,
+      title: entry.title,
+      excerpt: words.length > 240 ? `${words.slice(0, 240).trimEnd()}…` : words,
+      cover: entry.cover ?? null,
+    };
+  },
+  // Spec 108: the demo's lore is tidy; upkeep and mentions have nothing.
+  loreUpkeep: () => ({
+    wanted: [],
+    orphans: [],
+    staleDrafts: [],
+    duplicateTitles: [],
+  }),
+  loreUnlinkedMentions: () => [],
   worldLoreEntries: () => {
     const state = demoState();
     return [...visibleLore(state)]

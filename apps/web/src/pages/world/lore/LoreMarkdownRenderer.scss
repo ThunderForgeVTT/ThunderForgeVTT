@@ -121,3 +121,99 @@
     @apply cursor-help rounded border border-dashed border-destructive/50 px-1 text-destructive no-underline;
   }
 }
+
+// Spec 108 (US1): a book's first page.
+.lore-book {
+  .lore-lead {
+    @apply mb-4;
+
+    img {
+      @apply w-full rounded-lg object-cover shadow-md;
+    }
+
+    figcaption {
+      @apply mt-1.5 text-xs text-muted-foreground italic;
+    }
+
+    // Beside the opening only where the text column stays a readable
+    // measure; above it, full width, anywhere narrower.
+    @media (min-width: 40rem) {
+      @apply float-left mr-6 mb-3 w-[min(40%,18rem)];
+    }
+  }
+
+  // The first heading, and any set-apart block, starts below the image.
+  .lore-markdown > :is(h1, h2, h3, h4, aside, table, pre, hr) {
+    clear: both;
+  }
+}
+
+.lore-drop-cap > p:first-child::first-letter {
+  float: left;
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 3.6em;
+  line-height: 0.82;
+  font-weight: 600;
+  @apply mt-1.5 mr-2 text-primary;
+}
+
+// Spec 108 (US1): in-world documents, set apart as what they are.
+.lore-markdown {
+  .lore-doc {
+    max-width: 62ch;
+    @apply relative my-5 rounded-md border px-5 py-4 shadow-sm;
+
+    > * + * {
+      @apply mt-2;
+    }
+  }
+
+  // A letter: paper and a hand, not the Game Master's prose.
+  .lore-doc-letter {
+    font-family: ui-serif, Georgia, "Times New Roman", serif;
+    @apply border-amber-900/20 bg-amber-50 text-stone-800 italic dark:border-amber-200/15 dark:bg-amber-950/30 dark:text-amber-50;
+  }
+
+  // A notice: pinned to a board, set in capitals for its heading line.
+  .lore-doc-notice {
+    @apply border-2 border-stone-400/60 bg-stone-100 text-stone-900 dark:border-stone-500/50 dark:bg-stone-800/60 dark:text-stone-50;
+
+    &::before {
+      content: "";
+      @apply absolute -top-2 left-1/2 size-3.5 -translate-x-1/2 rounded-full bg-destructive shadow;
+    }
+
+    > :first-child {
+      @apply font-semibold tracking-wide uppercase;
+    }
+  }
+
+  // A handout: cut out to give to the table.
+  .lore-doc-handout {
+    @apply border-2 border-dashed border-primary/50 bg-primary/5;
+
+    &::before {
+      content: "Handout";
+      @apply absolute -top-2.5 left-3 bg-card px-1.5 text-[0.65rem] font-semibold tracking-widest text-primary uppercase;
+    }
+  }
+
+  // Seen only by those who run the world (and players it was shown to).
+  .lore-secret {
+    @apply my-4 rounded-md border border-dashed border-destructive/50 bg-destructive/5 px-4 py-3;
+
+    &::before {
+      content: "Secret";
+      @apply mb-1 block text-[0.65rem] font-semibold tracking-widest text-destructive uppercase;
+    }
+  }
+}
+
+// Spec 108 (FR-006): a document says it opens on its own.
+.lore-markdown .lore-doc {
+  cursor: zoom-in;
+
+  &:hover {
+    @apply ring-2 ring-primary/30;
+  }
+}

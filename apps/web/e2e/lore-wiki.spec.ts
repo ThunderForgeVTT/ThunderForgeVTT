@@ -301,7 +301,8 @@ test.describe("US2: correlate lore entries with each other and with actors", () 
     const rendered = page.getByTestId("lore-markdown-rendered");
     await expect(rendered.getByText(entryBTitle)).toBeVisible();
     await expect(rendered.getByText(npcName)).toBeVisible();
-    await expect(rendered.locator(".lore-link-broken")).toContainText(
+    // Spec 108 (FR-013): a red link the Game Master can write.
+    await expect(rendered.locator(".lore-link-missing")).toContainText(
       "Totally Nonexistent Title",
     );
 

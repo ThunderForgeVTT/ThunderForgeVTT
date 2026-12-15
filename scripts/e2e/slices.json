@@ -735,7 +735,7 @@
     },
     {
       "name": "lore",
-      "summary": "The lore wiki and its git sync (specs/012-lore-wiki, specs/034-lore-git-sync); lore-repository-sync runs in the GitHub-apps lane",
+      "summary": "The lore wiki, its book look and wiki structure, and its git sync (specs/012-lore-wiki, specs/108-lore-wiki, specs/034-lore-git-sync); lore-repository-sync runs in the GitHub-apps lane",
       "own": ["lore-"],
       "neighbours": [],
       "paths": [
@@ -749,6 +749,7 @@
         "scripts/github-stub.mjs",
         "crates/thunderforge-engine/src/plugins/lore_link.rs",
         "crates/thunderforge-server/src/assets_serve/lore.rs",
+        "crates/thunderforge-server/src/graphql/lore_*.rs",
         "crates/thunderforge-server/src/graphql/mutations_lore*.rs",
         "crates/thunderforge-server/src/graphql/queries/{lore,lore_sync}.rs",
         "crates/thunderforge-server/src/graphql/types_lore.rs",

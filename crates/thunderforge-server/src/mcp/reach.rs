@@ -35,6 +35,8 @@ pub enum IdKind {
     Objective,
     Task,
     LoreRevision,
+    /// Spec 108: an image uploaded to a lore entry (cover or lead).
+    LoreImage,
     ItemEffect,
     AbilityEffect,
     PlannedReward,
@@ -56,6 +58,9 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("npcId", IdKind::Actor),
     ("characterId", IdKind::Actor),
     ("loreEntryId", IdKind::LoreEntry),
+    // Spec 108: `linkLoreMention`'s two entries.
+    ("sourceEntryId", IdKind::LoreEntry),
+    ("targetEntryId", IdKind::LoreEntry),
     ("placeLoreEntryId", IdKind::LoreEntry),
     ("entryId", IdKind::LoreEntry),
     ("itemId", IdKind::Item),
@@ -85,6 +90,9 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
 pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("moveLoreEntry", "parentId", IdKind::LoreEntry),
     ("restoreLoreRevision", "revisionId", IdKind::LoreRevision),
+    // Spec 108: a cover or lead is an image already on the entry.
+    ("setLoreEntryImagery", "coverAssetId", IdKind::LoreImage),
+    ("setLoreEntryImagery", "leadAssetId", IdKind::LoreImage),
     ("updateItemEffect", "effectId", IdKind::ItemEffect),
     ("updateAbilityEffect", "effectId", IdKind::AbilityEffect),
     ("reorderObjectives", "ids", IdKind::Objective),
@@ -388,6 +396,16 @@ pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<
                     .on(world_lore_entries::id.eq(world_lore_revisions::lore_entry_id)),
             )
             .filter(world_lore_revisions::id.eq(id))
+            .select(world_lore_entries::world_id)
+            .first(conn)
+            .optional()?,
+        // Explicit: entries point back at their cover and lead images, so
+        // diesel generates no joinable between the two tables.
+        IdKind::LoreImage => crate::schema::world_lore_image_assets::table
+            .inner_join(world_lore_entries::table.on(
+                world_lore_entries::id.eq(crate::schema::world_lore_image_assets::lore_entry_id),
+            ))
+            .filter(crate::schema::world_lore_image_assets::id.eq(id))
             .select(world_lore_entries::world_id)
             .first(conn)
             .optional()?,

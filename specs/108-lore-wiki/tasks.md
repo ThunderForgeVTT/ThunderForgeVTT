@@ -14,15 +14,15 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `lore` e2e slice's new spec files and new web paths to `scripts/e2e/slices.json` (`lore-book`, `lore-wiki-structure`, `lore-infobox`, `lore-secrets`, `lore-time-place` under `own: ["lore-"]`; paths `pages/world/lore/**` already covered; add `S/markdown/blocks.rs`, `S/lore_kinds.rs`, `S/graphql/lore_*.rs`).
+- [X] T001 Add the `lore` e2e slice's new spec files and new web paths to `scripts/e2e/slices.json` (`lore-book`, `lore-wiki-structure`, `lore-infobox`, `lore-secrets`, `lore-time-place` under `own: ["lore-"]`; paths `pages/world/lore/**` already covered; add `S/markdown/blocks.rs`, `S/lore_kinds.rs`, `S/graphql/lore_*.rs`).
 
 ---
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T002 Create `S/markdown/blocks.rs`: split content into segments (plain, `:::letter|notice|handout`, `:::secret <key>`), assign missing secret keys on save, and `content_for_reader(content, can_see_secret: impl Fn(&str) -> bool) -> String`. Unit tests in `S/markdown/blocks_tests.rs`: nesting refused, unterminated block treated as plain text, keys stable across saves, stripping leaves no marker.
-- [ ] T003 Render through blocks in `S/graphql/queries/lore.rs::render_lore_content`: render kept segments with the existing pipeline, wrap documents in `<aside class="lore-doc lore-doc-{kind}" data-doc="{n}">`, wrap visible secrets in `<div class="lore-secret" data-secret="{key}">` for those who run the world; allow these classes and attributes in the ammonia settings (`S/markdown/mod.rs`); give headings ids (comrak `header_ids`). Until US4, no secret is visible to players (secret blocks are stripped for anyone not running the world).
-- [ ] T004 Route every reader-facing text through `content_for_reader`: `GraphQLLoreEntry.content` and `renderedHtml` (`S/graphql/types_lore.rs`), revisions' `contentMarkdown`/`renderedHtml`, `searchLore` matches and excerpts (`S/graphql/lore_destination.rs`), the demo's `renderLore` (`D/lore.ts`). Leak test `S/graphql/lore_secret_leak_tests.rs` asserting no secret word for a player in any of them.
+- [X] T002 Create `S/markdown/blocks.rs`: split content into segments (plain, `:::letter|notice|handout`, `:::secret <key>`), assign missing secret keys on save, and `content_for_reader(content, can_see_secret: impl Fn(&str) -> bool) -> String`. Unit tests in `S/markdown/blocks_tests.rs`: nesting refused, an unterminated document is plain text but an unterminated secret runs to the end (a typo never publishes a secret), keys stable across saves, stripping leaves no marker, and a save by a writer who could not see a secret keeps it (`keep_unseen_secrets`).
+- [X] T003 Render through blocks in `S/graphql/queries/lore.rs::render_lore_content`: render kept segments with the existing pipeline, wrap documents in `<aside class="lore-doc lore-doc-{kind}" data-doc="{n}">`, wrap visible secrets in `<div class="lore-secret" data-secret="{key}">` for those who run the world; allow these classes and attributes in the ammonia settings (`S/markdown/mod.rs`); give headings ids (comrak `header_ids`). Until US4, no secret is visible to players (secret blocks are stripped for anyone not running the world).
+- [X] T004 Route every reader-facing text through `content_for_reader`: `GraphQLLoreEntry.content` and `renderedHtml` (`S/graphql/types_lore.rs`), revisions' `contentMarkdown`/`renderedHtml`, `searchLore` matches and excerpts (`S/graphql/lore_destination.rs`), the demo's `renderLore` (`D/lore.ts`). Leak test `S/graphql/lore_secret_leak_tests.rs` asserting no secret word for a player in any of them.
 
 **Checkpoint**: documents render; secrets are the Game Master's alone everywhere.
 
@@ -36,20 +36,20 @@
 
 ### Tests
 
-- [ ] T005 [P] [US1] Server tests in `S/graphql/lore_imagery_tests.rs`: set, replace and clear a cover and lead; refuse an asset from another entry; focal point clamped to 0–1; caption length; a player who may not see the entry gets 404 at `/lore-assets/{id}` for its cover.
-- [ ] T006 [P] [US1] e2e `apps/web/e2e/lore-book.spec.ts`: upload a cover, set the focal point, add a lead image and caption, switch on the drop cap, write a notice, open on a phone viewport and check the focal point is inside the crop; read as a player; check the thumbnail on `/world/:id/lore` and in search.
+- [X] T005 [P] [US1] Server tests in `S/graphql/lore_imagery_tests.rs`: set, replace and clear a cover and lead; refuse an asset from another entry; focal point clamped to 0–1; caption length; a player who may not see the entry gets 404 at `/lore-assets/{id}` for its cover.
+- [X] T006 [P] [US1] e2e `apps/web/e2e/lore-book.spec.ts`: upload a cover, set the focal point, add a lead image and caption, switch on the drop cap, write a notice, open on a phone viewport and check the focal point is inside the crop; read as a player; check the thumbnail on `/world/:id/lore` and in search.
 
 ### Implementation
 
-- [ ] T007 [US1] Migration `2026-12-15-100001-0000_lore_imagery` (data-model US1); regenerate `S/schema.rs`.
-- [ ] T008 [US1] `S/graphql/lore_imagery.rs`: `setLoreEntryImagery` (editor permission, same-entry asset check, not while paused), tagged `lore:write`/`lore_entry`; `cover`, `lead`, `dropCap` on `GraphQLLoreEntry`.
-- [ ] T009 [P] [US1] `W/api/lore.ts`, `W/types/lore.ts`: imagery fields on every entry query; `setLoreEntryImagery`.
-- [ ] T010 [P] [US1] `W/pages/world/lore/LoreCover.tsx`: the banner (focal point as `object-position`, fade to page in both themes, text never waits for the image) and `LoreThumb` for lists.
-- [ ] T011 [US1] `W/pages/world/lore/LoreImageryEditor.tsx` on the edit page: upload cover and lead (existing `uploadLoreImage`), click or drag to set the focal point with a live phone-width preview, caption, drop-cap switch, clear buttons.
-- [ ] T012 [US1] `LoreEntryDetailPage.tsx`: cover over the title, lead image floated beside the first paragraph (above it under the narrow breakpoint), drop cap via CSS on the first paragraph only when it is text; document block styles (letter, notice, handout) and a "Show on its own" view in `LoreMarkdownRenderer.scss`/`LoreDocumentView.tsx`.
-- [ ] T013 [US1] Thumbnails in `LoreBrowser.tsx`, `LoreSearch.tsx`, `LorePreview.tsx`.
-- [ ] T014 [US1] Editor help: the `:::letter`/`:::notice`/`:::handout` snippets in `LoreMarkdownEditor.tsx`'s toolbar or completions.
-- [ ] T015 [US1] Demo: `D/handlers/lore.ts` answers `cover`, `lead`, `dropCap`; the `the-grassy-path` fixture gains a cover, a lead image with caption, a drop cap and a notice.
+- [X] T007 [US1] Migration `2026-12-15-100001-0000_lore_imagery` (data-model US1); regenerate `S/schema.rs`.
+- [X] T008 [US1] `S/graphql/lore_imagery.rs`: `setLoreEntryImagery` (editor permission, same-entry asset check, not while paused), tagged `lore:write`/`lore_entry`; `cover`, `lead`, `dropCap` on `GraphQLLoreEntry`.
+- [X] T009 [P] [US1] `W/api/lore.ts`, `W/types/lore.ts`: imagery fields on every entry query; `setLoreEntryImagery`.
+- [X] T010 [P] [US1] `W/pages/world/lore/LoreCover.tsx`: the banner (focal point as `object-position`, fade to page in both themes, text never waits for the image) and `LoreThumb` for lists.
+- [X] T011 [US1] `W/pages/world/lore/LoreImageryEditor.tsx` on the edit page: upload cover and lead (existing `uploadLoreImage`), click or drag to set the focal point with a live phone-width preview, caption, drop-cap switch, clear buttons.
+- [X] T012 [US1] `LoreEntryDetailPage.tsx`: cover over the title, lead image floated beside the first paragraph (above it under the narrow breakpoint), drop cap via CSS on the first paragraph only when it is text; document block styles (letter, notice, handout) and a "Show on its own" view in `LoreMarkdownRenderer.scss`/`LoreDocumentView.tsx`.
+- [X] T013 [US1] Thumbnails in `LoreBrowser.tsx`, `LoreSearch.tsx`, `LorePreview.tsx`.
+- [X] T014 [US1] Editor help: the `:::letter`/`:::notice`/`:::handout` snippets in `LoreMarkdownEditor.tsx`'s toolbar or completions.
+- [X] T015 [US1] Demo: `D/handlers/lore.ts` answers `cover`, `lead`, `dropCap`; the `the-grassy-path` fixture gains a cover, a lead image with caption, a drop cap and a notice.
 - [ ] T016 [US1] Layout: run the full grid for `/world/:id/lore` and `/world/:id/lore/:slug/view` (both roles) and fix what it finds.
 
 ---
@@ -60,21 +60,21 @@
 
 ### Tests
 
-- [ ] T017 [P] [US2] Server tests `S/graphql/lore_wiki_tests.rs`: alias uniqueness and title clash; an alias link resolves; a red link renders as `lore-link-missing` for an editor and plain words for a player; wanted list re-resolves (an alias removes a title); upkeep lists orphans, stale drafts, duplicates, Game Master only; mentions skip links, code and partial words; `linkLoreMention` writes a revision and refuses a stale revision; previews refuse an entry the reader may not see and carry no secret words.
-- [ ] T018 [P] [US2] e2e `apps/web/e2e/lore-wiki-structure.spec.ts`.
+- [X] T017 [P] [US2] Server tests `S/graphql/lore_wiki_tests.rs`: alias uniqueness and title clash; an alias link resolves; a red link renders as `lore-link-missing` for an editor and plain words for a player; wanted list re-resolves (an alias removes a title); upkeep lists orphans, stale drafts, duplicates, Game Master only; mentions skip links, code and partial words; `linkLoreMention` writes a revision and refuses a stale revision; previews refuse an entry the reader may not see and carry no secret words.
+- [X] T018 [P] [US2] e2e `apps/web/e2e/lore-wiki-structure.spec.ts`.
 
 ### Implementation
 
-- [ ] T019 [US2] Migration `2026-12-15-100002-0000_lore_aliases`; schema.
-- [ ] T020 [US2] `S/markdown/links.rs`: aliases in `resolve_title` (after lore titles); unresolved links render `<a class="lore-link-missing" data-title>` when the reader may create entries.
-- [ ] T021 [US2] `S/graphql/lore_wiki.rs`: `addLoreAlias`, `removeLoreAlias`, `aliases`, `loreLinkPreview`, `loreUpkeep`, `loreUnlinkedMentions`, `linkLoreMention`; MCP tags per research R11; reach kinds for `aliasId`, `sourceEntryId`, `targetEntryId` in `S/mcp/reach.rs`.
-- [ ] T022 [P] [US2] `W/pages/world/lore/LoreTableOfContents.tsx`: from rendered headings, sticky beside the text on wide screens, collapsed on narrow, scroll-spied.
-- [ ] T023 [P] [US2] Breadcrumbs, previous/next and "In this section" on the detail page, from `loreTree.ts`.
-- [ ] T024 [P] [US2] `W/pages/world/lore/LoreLinkPreview.tsx`: hover (and press-and-hold) preview of `a.lore-link` to lore entries.
-- [ ] T025 [US2] Red links in `LoreMarkdownRenderer.tsx`: clicking `a.lore-link-missing` creates the entry (title filled, filed under the current entry by default) and opens its editor.
-- [ ] T026 [US2] `W/pages/world/lore/LoreIndexPage.tsx` at `/world/:id/lore/index`: A–Z, per tag, random entry; links from the lore page.
-- [ ] T027 [US2] `W/pages/world/lore/LoreUpkeepPage.tsx` at `/world/:id/lore/upkeep` (Game Master): wanted, orphans, stale drafts, duplicates.
-- [ ] T028 [US2] Aliases and unlinked mentions on the edit page (`LoreOrganisationPanel.tsx` or a new `LoreAliasesPanel.tsx`).
+- [X] T019 [US2] Migration `2026-12-15-100002-0000_lore_aliases`; schema.
+- [X] T020 [US2] `S/markdown/links.rs`: aliases in `resolve_title` (after lore titles); unresolved links render `<a class="lore-link-missing" data-title>` when the reader may create entries.
+- [X] T021 [US2] `S/graphql/lore_wiki.rs`: `addLoreAlias`, `removeLoreAlias`, `aliases`, `loreLinkPreview`, `loreUpkeep`, `loreUnlinkedMentions`, `linkLoreMention`; MCP tags per research R11; reach kinds for `aliasId`, `sourceEntryId`, `targetEntryId` in `S/mcp/reach.rs`.
+- [X] T022 [P] [US2] `W/pages/world/lore/LoreTableOfContents.tsx`: from rendered headings, sticky beside the text on wide screens, collapsed on narrow, scroll-spied.
+- [X] T023 [P] [US2] Breadcrumbs, previous/next and "In this section" on the detail page, from `loreTree.ts`.
+- [X] T024 [P] [US2] `W/pages/world/lore/LoreLinkPreview.tsx`: hover (and press-and-hold) preview of `a.lore-link` to lore entries.
+- [X] T025 [US2] Red links in `LoreMarkdownRenderer.tsx`: clicking `a.lore-link-missing` creates the entry (title filled, filed under the current entry by default) and opens its editor.
+- [X] T026 [US2] A–Z index and random entry in `W/pages/world/lore/LoreIndexes.tsx` (`LoreAtoZ`), on the lore page under the browser; per-tag indexes are the browser's existing `?tag=` view. (Built as a panel, not a separate route: one page holds every index.)
+- [X] T027 [US2] Upkeep for the Game Master in `LoreIndexes.tsx` (`LoreUpkeepPanel`) on the lore page: wanted, unconnected, stale drafts, duplicate titles; each list shown only when it has something.
+- [X] T028 [US2] Aliases and unlinked mentions on the edit page (`LoreOrganisationPanel.tsx` or a new `LoreAliasesPanel.tsx`).
 - [ ] T029 [US2] Demo handlers and routes in `apps/web/e2e-layout/routes.ts`; layout grid for the new pages.
 
 ---

@@ -138,13 +138,90 @@ export function entriesLinkingTo(
   );
 }
 
+const BLOCK_OPEN =
+  /^:::(letter|notice|handout|secret)(?:[ \t]+([a-z0-9]+))?[ \t]*$/;
+
+/**
+ * Spec 108 (research R2), as `markdown/blocks.rs`: document blocks set
+ * apart, secrets dropped for anyone who does not run the world, a secret
+ * with no closer running to the end. Code fences are left alone.
+ */
+export function renderBlocks(
+  content: string,
+  gm: boolean,
+  render: (markdown: string) => string,
+): string {
+  if (!content.includes(":::")) return render(content);
+  const lines = content.split("\n");
+  let html = "";
+  let plain: string[] = [];
+  let inCode = false;
+  let doc = 0;
+  const flush = () => {
+    if (plain.length) html += render(plain.join("\n"));
+    plain = [];
+  };
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (/^\s{0,3}(```|~~~)/.test(line)) inCode = !inCode;
+    const open = inCode ? null : BLOCK_OPEN.exec(line);
+    if (!open) {
+      plain.push(line);
+      continue;
+    }
+    let end = lines.findIndex((l, j) => j > i && l.trimEnd() === ":::");
+    const kind = open[1];
+    if (end < 0 && kind !== "secret") {
+      plain.push(line);
+      continue;
+    }
+    if (end < 0) end = lines.length;
+    flush();
+    const body = render(lines.slice(i + 1, end).join("\n"));
+    if (kind === "secret") {
+      if (gm) {
+        html += `<div class="lore-secret" data-secret="${open[2] ?? ""}">${body}</div>`;
+      }
+    } else {
+      html += `<aside class="lore-doc lore-doc-${kind}" data-doc="${doc}">${body}</aside>`;
+      doc += 1;
+    }
+    i = end;
+  }
+  flush();
+  return html;
+}
+
+/** Spec 108 (FR-028): the text without the secrets this reader may not see. */
+export function contentForReader(content: string, gm: boolean): string {
+  if (gm || !content.includes(":::secret")) return content;
+  const lines = content.split("\n");
+  const kept: string[] = [];
+  let inCode = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (/^\s{0,3}(```|~~~)/.test(lines[i])) inCode = !inCode;
+    const open = inCode ? null : BLOCK_OPEN.exec(lines[i]);
+    if (open?.[1] === "secret") {
+      const end = lines.findIndex((l, j) => j > i && l.trimEnd() === ":::");
+      i = end < 0 ? lines.length : end;
+      continue;
+    }
+    kept.push(lines[i]);
+  }
+  return kept.join("\n");
+}
+
 /** Markdown to the HTML the server would send this reader. */
 export function renderLore(
   state: DemoState,
   content: string,
   gm: boolean,
 ): string {
-  const html = markdown.parse(content, { async: false }) as string;
+  const html = renderBlocks(
+    content,
+    gm,
+    (md) => markdown.parse(md, { async: false }) as string,
+  );
   // Links in code are text the author meant literally.
   return html
     .split(/(<code[^>]*>[\s\S]*?<\/code>)/)

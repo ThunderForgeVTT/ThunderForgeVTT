@@ -170,7 +170,10 @@ fn a_link_written_before_its_target_resolves_once_the_target_exists() {
         &LinkReader::game_master(),
         true,
     );
-    assert!(editor.contains("lore-link-broken"), "{editor}");
+    // Spec 108 (FR-013): for whoever runs the world, a red link that
+    // creates the entry it asks for.
+    assert!(editor.contains("lore-link-missing"), "{editor}");
+    assert!(editor.contains("data-title=\"Old Roads\""), "{editor}");
     let reader = read(
         &mut conn,
         t.world_id,

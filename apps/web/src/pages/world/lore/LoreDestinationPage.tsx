@@ -12,6 +12,7 @@ import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
 import { WorldMapViewer } from "@/pages/world/lore/WorldMapViewer";
 import type { LoreEntryRecord } from "@/types/lore";
 import { LoreBrowser } from "./LoreBrowser";
+import { LoreAtoZ, LoreUpkeepPanel } from "./LoreIndexes";
 import { LoreSearch } from "./LoreSearch";
 import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
 
@@ -129,8 +130,13 @@ export default function LoreDestinationPage() {
       ) : entries === null ? (
         <Loader label="Loading lore" />
       ) : query.trim() ? null : (
-        <LoreBrowser worldId={worldId} entries={lore} />
+        <>
+          <LoreBrowser worldId={worldId} entries={lore} />
+          <LoreAtoZ worldId={worldId} entries={lore} />
+        </>
       )}
+
+      {isGm && entries ? <LoreUpkeepPanel worldId={worldId} /> : null}
 
       {isGm ? (
         <form

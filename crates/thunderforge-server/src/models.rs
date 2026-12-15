@@ -1442,6 +1442,17 @@ pub struct LoreEntry {
     /// they hold an explicit grant on it. Last, after `parent_id`, for the
     /// same column-order reason.
     pub hidden: bool,
+    /// Spec 108 (US1): the cover, one of the entry's own lore images, and
+    /// the point of it every crop keeps in frame (0 to 1 across and down).
+    pub cover_asset_id: Option<uuid::Uuid>,
+    pub cover_focal_x: f32,
+    pub cover_focal_y: f32,
+    /// Spec 108 (US1): the image beside the opening paragraph, and its
+    /// caption.
+    pub lead_asset_id: Option<uuid::Uuid>,
+    pub lead_caption: Option<String>,
+    /// Spec 108 (US1): the opening paragraph's first letter set large.
+    pub drop_cap: bool,
 }
 
 /// New lore entry for insertion.

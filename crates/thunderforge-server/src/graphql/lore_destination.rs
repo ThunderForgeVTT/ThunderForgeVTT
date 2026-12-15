@@ -48,7 +48,11 @@ pub fn plain_text(markdown: &str) -> String {
     static LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("link pattern")
     });
-    let text = WIKI.replace_all(markdown, |caps: &regex::Captures| {
+    // Spec 108: block fences (`:::letter`, `:::`) are no words.
+    static FENCE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?m)^:::.*$").expect("fence pattern"));
+    let markdown = FENCE.replace_all(markdown, "");
+    let text = WIKI.replace_all(&markdown, |caps: &regex::Captures| {
         caps.get(2)
             .unwrap_or_else(|| caps.get(1).expect("title"))
             .as_str()
@@ -145,13 +149,32 @@ pub async fn search_lore_impl(
     // Spec 015: a disabled entry is no hit at all, as in every list.
     let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
     let rows = retain_visible_lore(state, viewer, world_id, rows).await?;
+    // Spec 108 (FR-028): match and excerpt only the words this reader may
+    // see; an entry found only by a secret's words is no hit for them.
+    let sight = {
+        let mut conn = state
+            .db_pool
+            .get()
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        tokio::task::spawn_blocking(move || {
+            crate::graphql::lore_reader::SecretSight::for_viewer(&mut conn, &viewer, world_id)
+        })
+        .await
+        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    };
+    let needle = query.trim().to_lowercase();
     Ok(rows
         .into_iter()
-        .take(MAX_SEARCH_HITS)
-        .map(|entry| {
-            let excerpt = excerpt_around(&plain_text(&entry.content), query);
-            (entry, excerpt)
+        .filter_map(|entry| {
+            let content = sight.content(entry.id, &entry.content);
+            let found = entry.title.to_lowercase().contains(&needle)
+                || content.to_lowercase().contains(&needle);
+            found.then(|| {
+                let excerpt = excerpt_around(&plain_text(&content), query);
+                (entry, excerpt)
+            })
         })
+        .take(MAX_SEARCH_HITS)
         .collect())
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { LoreThumb } from "@/pages/world/lore/LoreCover";
 import { Link } from "react-router-dom";
 import { getWorldLoreEntries } from "@/api/lore";
 import { COMPENDIUM_OVERVIEW_SLUG } from "@/api/compendiumOverview";
@@ -70,6 +71,7 @@ export function LorePreview({ worldId }: { worldId: string }) {
                 className="flex min-w-0 items-center gap-2 rounded-lg border border-border p-3 transition-colors hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
                 data-testid={`lore-preview-entry-${entry.id}`}
               >
+                <LoreThumb cover={entry.cover} size="md" />
                 <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                   {entry.title}
                 </span>

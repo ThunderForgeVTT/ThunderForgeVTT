@@ -1759,6 +1759,17 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_lore_aliases (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        lore_entry_id -> Uuid,
+        alias -> Text,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     world_lore_entries (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -1771,6 +1782,12 @@ diesel::table! {
         updated_at -> Timestamp,
         parent_id -> Nullable<Uuid>,
         hidden -> Bool,
+        cover_asset_id -> Nullable<Uuid>,
+        cover_focal_x -> Float4,
+        cover_focal_y -> Float4,
+        lead_asset_id -> Nullable<Uuid>,
+        lead_caption -> Nullable<Text>,
+        drop_cap -> Bool,
     }
 }
 
@@ -2365,10 +2382,12 @@ diesel::joinable!(world_item_shares -> world_items (item_id));
 diesel::joinable!(world_items -> users (created_by));
 diesel::joinable!(world_items -> worlds (world_id));
 diesel::joinable!(world_live_play -> worlds (world_id));
+diesel::joinable!(world_lore_aliases -> users (created_by));
+diesel::joinable!(world_lore_aliases -> world_lore_entries (lore_entry_id));
+diesel::joinable!(world_lore_aliases -> worlds (world_id));
 diesel::joinable!(world_lore_entries -> users (created_by));
 diesel::joinable!(world_lore_entries -> worlds (world_id));
 diesel::joinable!(world_lore_image_assets -> users (uploaded_by));
-diesel::joinable!(world_lore_image_assets -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
 diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
@@ -2540,6 +2559,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_item_shares,
     world_items,
     world_live_play,
+    world_lore_aliases,
     world_lore_entries,
     world_lore_image_assets,
     world_lore_links,

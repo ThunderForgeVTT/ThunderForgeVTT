@@ -4,6 +4,7 @@ import {
   postGraphQLMultipart,
 } from "@/api/graphqlClient";
 import type {
+  LoreCoverRecord,
   LoreEntryRecord,
   LoreSearchHitRecord,
   LoreImageAssetRecord,
@@ -13,6 +14,8 @@ import type {
 } from "@/types/lore";
 import type { ActorPermissionLevel } from "@/types/actor";
 import { AI_ASSISTED_FIELDS } from "./aiAssisted";
+
+const COVER_FIELDS = "assetId url thumbnailUrl focalX focalY";
 
 const LORE_ENTRY_FIELDS = `
   id
@@ -31,6 +34,10 @@ const LORE_ENTRY_FIELDS = `
   parentId
   hidden
   tags
+  dropCap
+  aliases { id alias }
+  cover { ${COVER_FIELDS} }
+  lead { assetId url thumbnailUrl caption }
   linkedFrom {
     id
     title
@@ -105,6 +112,7 @@ export function searchLore(
             tags
             hidden
             updatedAt
+            cover { ${COVER_FIELDS} }
           }
         }
       }
@@ -391,4 +399,163 @@ export async function uploadLoreImage(
     uploadLoreImage: LoreImageAssetRecord;
   }>(mutation, { loreEntryId }, file, "file");
   return data.uploadLoreImage;
+}
+
+export type LoreEntryImageryInput = {
+  loreEntryId: string;
+  /** Omit to keep; `null` takes the cover off. */
+  coverAssetId?: string | null;
+  coverFocalX?: number;
+  coverFocalY?: number;
+  /** Omit to keep; `null` takes the lead image off. */
+  leadAssetId?: string | null;
+  leadCaption?: string | null;
+  dropCap?: boolean;
+};
+
+/**
+ * Spec 108 (US1): an entry's cover and focal point, lead image and caption,
+ * and drop cap, from images already uploaded to the entry.
+ */
+export function setLoreEntryImagery(
+  input: LoreEntryImageryInput,
+): Promise<LoreEntryRecord> {
+  return postGraphQL<{ setLoreEntryImagery: LoreEntryRecord }>(
+    `
+      mutation SetLoreEntryImagery($input: LoreEntryImageryInput!) {
+        setLoreEntryImagery(input: $input) {
+          ${LORE_ENTRY_FIELDS}
+        }
+      }
+    `,
+    { input },
+  ).then((data) => data.setLoreEntryImagery);
+}
+
+/** Spec 108 (US2): one other name a link may use for an entry. */
+export type LoreAliasRecord = { id: string; alias: string };
+
+export function addLoreAlias(
+  loreEntryId: string,
+  alias: string,
+): Promise<LoreAliasRecord> {
+  return postGraphQL<{ addLoreAlias: LoreAliasRecord }>(
+    `
+      mutation AddLoreAlias($loreEntryId: UUID!, $alias: String!) {
+        addLoreAlias(loreEntryId: $loreEntryId, alias: $alias) { id alias }
+      }
+    `,
+    { loreEntryId, alias },
+  ).then((data) => data.addLoreAlias);
+}
+
+export function removeLoreAlias(aliasId: string): Promise<boolean> {
+  return postGraphQL<{ removeLoreAlias: boolean }>(
+    `
+      mutation RemoveLoreAlias($aliasId: UUID!) {
+        removeLoreAlias(aliasId: $aliasId)
+      }
+    `,
+    { aliasId },
+  ).then((data) => data.removeLoreAlias);
+}
+
+export type LoreLinkPreviewRecord = {
+  loreEntryId: string;
+  title: string;
+  excerpt: string;
+  cover: LoreCoverRecord | null;
+};
+
+/** Spec 108 (FR-017): what a link shows before it is followed. */
+export function getLoreLinkPreview(
+  worldId: string,
+  loreEntryId: string,
+): Promise<LoreLinkPreviewRecord | null> {
+  return postGraphQL<{ loreLinkPreview: LoreLinkPreviewRecord | null }>(
+    `
+      query LoreLinkPreview($worldId: UUID!, $loreEntryId: UUID!) {
+        loreLinkPreview(worldId: $worldId, loreEntryId: $loreEntryId) {
+          loreEntryId
+          title
+          excerpt
+          cover { ${COVER_FIELDS} }
+        }
+      }
+    `,
+    { worldId, loreEntryId },
+  ).then((data) => data.loreLinkPreview);
+}
+
+type UpkeepEntry = Pick<
+  LoreEntryRecord,
+  "id" | "title" | "hidden" | "updatedAt"
+>;
+
+export type LoreUpkeepRecord = {
+  wanted: { title: string; askedBy: UpkeepEntry[] }[];
+  orphans: UpkeepEntry[];
+  staleDrafts: UpkeepEntry[];
+  duplicateTitles: { title: string; entries: UpkeepEntry[] }[];
+};
+
+/** Spec 108 (FR-014, FR-019): what the world's lore needs. Game Master only. */
+export function getLoreUpkeep(worldId: string): Promise<LoreUpkeepRecord> {
+  const entry = "id title hidden updatedAt";
+  return postGraphQL<{ loreUpkeep: LoreUpkeepRecord }>(
+    `
+      query LoreUpkeep($worldId: UUID!) {
+        loreUpkeep(worldId: $worldId) {
+          wanted { title askedBy { ${entry} } }
+          orphans { ${entry} }
+          staleDrafts { ${entry} }
+          duplicateTitles { title entries { ${entry} } }
+        }
+      }
+    `,
+    { worldId },
+  ).then((data) => data.loreUpkeep);
+}
+
+export type LoreMentionRecord = {
+  sourceEntry: Pick<LoreEntryRecord, "id" | "title">;
+  occurrence: number;
+  sentence: string;
+  expectedRevisionId: string | null;
+};
+
+/** Spec 108 (FR-016): entries naming this one without linking. */
+export function getLoreUnlinkedMentions(
+  loreEntryId: string,
+): Promise<LoreMentionRecord[]> {
+  return postGraphQL<{ loreUnlinkedMentions: LoreMentionRecord[] }>(
+    `
+      query LoreUnlinkedMentions($loreEntryId: UUID!) {
+        loreUnlinkedMentions(loreEntryId: $loreEntryId) {
+          sourceEntry { id title }
+          occurrence
+          sentence
+          expectedRevisionId
+        }
+      }
+    `,
+    { loreEntryId },
+  ).then((data) => data.loreUnlinkedMentions);
+}
+
+/** Spec 108 (FR-016): one mention made a link, as a revision of its entry. */
+export function linkLoreMention(input: {
+  sourceEntryId: string;
+  targetEntryId: string;
+  occurrence: number;
+  expectedCurrentRevisionId: string | null;
+}): Promise<{ id: string }> {
+  return postGraphQL<{ linkLoreMention: { id: string } }>(
+    `
+      mutation LinkLoreMention($input: LinkLoreMentionInput!) {
+        linkLoreMention(input: $input) { id }
+      }
+    `,
+    { input },
+  ).then((data) => data.linkLoreMention);
 }
