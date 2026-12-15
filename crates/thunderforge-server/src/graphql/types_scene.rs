@@ -257,6 +257,14 @@ pub struct GraphQLWorldActor {
 
 #[async_graphql::ComplexObject]
 impl GraphQLWorldActor {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::Actor, self.id).await
+    }
+
     /// Spec 044 B6: whether the caller may change this actor's portrait and
     /// token — the same answer `uploadActorImage` would give them. A client
     /// shows "Build look" on this and on nothing else.

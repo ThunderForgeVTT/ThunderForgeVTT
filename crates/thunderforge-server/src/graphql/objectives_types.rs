@@ -80,7 +80,7 @@ impl GraphQLTaskStatus {
 }
 
 #[derive(SimpleObject, Clone, Debug)]
-#[graphql(name = "ObjectiveTask")]
+#[graphql(name = "ObjectiveTask", complex)]
 pub struct GraphQLObjectiveTask {
     pub id: Uuid,
     pub objective_id: Uuid,
@@ -100,7 +100,7 @@ pub struct GraphQLObjectiveTask {
 }
 
 #[derive(SimpleObject, Clone, Debug)]
-#[graphql(name = "Objective")]
+#[graphql(name = "Objective", complex)]
 pub struct GraphQLObjective {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -372,4 +372,27 @@ pub fn objectives_view(
     rows.into_iter()
         .map(|o| objective_view(conn, view, o, &tasks))
         .collect()
+}
+
+#[async_graphql::ComplexObject]
+impl GraphQLObjectiveTask {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::ObjectiveTask, self.id)
+            .await
+    }
+}
+
+#[async_graphql::ComplexObject]
+impl GraphQLObjective {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::Objective, self.id).await
+    }
 }

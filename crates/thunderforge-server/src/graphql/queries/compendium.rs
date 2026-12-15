@@ -138,7 +138,7 @@ impl From<Compendium> for GraphQLCompendium {
 /// only say which book it came from by being looked up somewhere else is an
 /// entry that will be shown without saying it.
 #[derive(SimpleObject, Debug, Clone)]
-#[graphql(name = "CompendiumEntry")]
+#[graphql(name = "CompendiumEntry", complex)]
 pub struct GraphQLCompendiumEntry {
     pub id: Uuid,
     pub compendium_id: Uuid,
@@ -403,3 +403,16 @@ pub(crate) fn decode_cursor(cursor: &str) -> GraphQLResult<Uuid> {
 #[cfg(test)]
 #[path = "compendium_tests.rs"]
 mod compendium_tests;
+
+/// Spec 107: an entry an assistant wrote onto a shelf carries the tag.
+#[async_graphql::ComplexObject]
+impl GraphQLCompendiumEntry {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::CollectionEntry, self.id)
+            .await
+    }
+}

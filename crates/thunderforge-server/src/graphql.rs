@@ -350,6 +350,11 @@ mod subscription_release_tests;
 #[path = "graphql/play_pause_surface_tests.rs"]
 mod play_pause_surface_tests;
 
+/// Spec 107 T052: `aiAssisted` goes wherever the content goes.
+#[cfg(test)]
+#[path = "graphql/ai_assisted_tests.rs"]
+mod ai_assisted_tests;
+
 /// Spec 107 US6: every root field is an assistant tool or says why not, and
 /// nothing that runs the table, deletes or administers is one.
 #[cfg(test)]

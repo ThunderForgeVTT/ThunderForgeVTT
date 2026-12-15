@@ -7,6 +7,7 @@
 //! the OAuth stopgap.
 
 pub mod access;
+pub mod ai_tag;
 pub mod audit;
 pub mod debug_mint;
 pub mod directive;

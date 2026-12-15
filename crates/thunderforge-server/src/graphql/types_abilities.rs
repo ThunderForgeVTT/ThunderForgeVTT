@@ -230,6 +230,14 @@ impl GraphQLAbility {
 
 #[async_graphql::ComplexObject]
 impl GraphQLAbility {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::Ability, self.id).await
+    }
+
     /// Spec 105 (FR-022): every text linking to this ability that the
     /// reader may see.
     async fn backlinks(

@@ -42,6 +42,14 @@ pub struct GraphQLLoreEntry {
 
 #[async_graphql::ComplexObject]
 impl GraphQLLoreEntry {
+    /// Written through an AI assistant connection, if it was (spec 107).
+    async fn ai_assisted(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::mcp::ai_tag::AiAssistedTag>> {
+        crate::mcp::ai_tag::ai_assisted(ctx, crate::mcp::provenance::Kind::LoreEntry, self.id).await
+    }
+
     /// Effective Viewer/Editor/Owner level the calling user holds on this
     /// entry: DM of the entry's world always resolves to Owner;
     /// otherwise the caller's explicit `world_lore_permissions` row, else
@@ -207,6 +215,26 @@ pub struct GraphQLLoreRevision {
 
 #[async_graphql::ComplexObject]
 impl GraphQLLoreRevision {
+    /// Made by an assistant's write (spec 107).
+    async fn via_assistant(&self, ctx: &async_graphql::Context<'_>) -> async_graphql::Result<bool> {
+        use crate::schema::world_lore_revisions;
+        use diesel::prelude::*;
+        let state = ctx.data::<crate::state::AppState>()?;
+        let mut conn = state.db_pool.get()?;
+        let id = self.id;
+        let via: Option<i64> = tokio::task::spawn_blocking(move || {
+            world_lore_revisions::table
+                .find(id)
+                .select(world_lore_revisions::via_assistant_write_id)
+                .first::<Option<i64>>(&mut conn)
+                .optional()
+                .map(Option::flatten)
+        })
+        .await
+        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))??;
+        Ok(via.is_some())
+    }
+
     /// Re-rendered on read for this specific historical revision
     /// (contracts/lore-revisions.md) - resolves in-text links against
     /// the world's current entries/actors (a past revision's links are

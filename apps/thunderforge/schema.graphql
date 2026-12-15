@@ -226,6 +226,29 @@ enum Advantage {
 }
 
 """
+Written through an assistant connection.
+"""
+type AiAssistedTag {
+	"""
+	The client that first wrote it, as it named itself.
+	"""
+	client: String!
+	"""
+	The latest client, when another has written since.
+	"""
+	lastClient: String
+	"""
+	Whom it was written for; null once that account is gone.
+	"""
+	assistedFor: UserSummary
+	"""
+	People who edited it afterwards, oldest first.
+	"""
+	editedBy: [UserSummary!]!
+	firstAt: DateTime!
+}
+
+"""
 Everything mutable, same shape.
 """
 type AppMutationRoot {
@@ -2595,6 +2618,10 @@ type CompendiumEntry {
 	review so a suspect entry stays visibly suspect on the shelf).
 	"""
 	suspect: Boolean!
+	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
 }
 
 """
@@ -3275,6 +3302,10 @@ type GraphQLAbility {
 	with (`two_handed`). Always empty for an ability.
 	"""
 	properties: [String!]!
+	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
 	"""
 	Spec 105 (FR-022): every text linking to this ability that the
 	reader may see.
@@ -4404,6 +4435,10 @@ type GraphQLItem {
 	"""
 	properties: [String!]!
 	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
+	"""
 	Spec 105 (FR-022): every text linking to this item that the reader
 	may see.
 	"""
@@ -4564,6 +4599,10 @@ type GraphQLLoreEntry {
 	"""
 	moderationCaseId: UUID
 	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
+	"""
 	Effective Viewer/Editor/Owner level the calling user holds on this
 	entry: DM of the entry's world always resolves to Owner;
 	otherwise the caller's explicit `world_lore_permissions` row, else
@@ -4692,6 +4731,10 @@ type GraphQLLoreRevision {
 	authorId: UUID!
 	restoredFromRevisionId: UUID
 	createdAt: NaiveDateTime!
+	"""
+	Made by an assistant's write (spec 107).
+	"""
+	viaAssistant: Boolean!
 	"""
 	Re-rendered on read for this specific historical revision
 	(contracts/lore-revisions.md) - resolves in-text links against
@@ -5959,6 +6002,10 @@ type GraphQLWorldActor {
 	"""
 	artLocked: Boolean!
 	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
+	"""
 	Spec 044 B6: whether the caller may change this actor's portrait and
 	token — the same answer `uploadActorImage` would give them. A client
 	shows "Build look" on this and on nothing else.
@@ -6580,6 +6627,10 @@ type Objective {
 	grants: [RewardGrant!]!
 	createdAt: DateTime!
 	updatedAt: DateTime!
+	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
 }
 
 input ObjectiveInput {
@@ -6663,6 +6714,10 @@ type ObjectiveTask {
 	Shown to the reader's character alone.
 	"""
 	secret: Boolean!
+	"""
+	Written through an AI assistant connection, if it was (spec 107).
+	"""
+	aiAssisted: AiAssistedTag
 }
 
 input ObjectiveTaskInput {
