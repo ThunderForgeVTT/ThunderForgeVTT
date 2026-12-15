@@ -45,6 +45,7 @@ import {
   useRememberWorldChrome,
 } from "@/hooks/world-chrome-context";
 import { ActiveSystemCard } from "@/pages/world/settings/ActiveSystemCard";
+import { AssistantsCard } from "@/pages/world/settings/AssistantsCard";
 import { AuthoringToolGrantsCard } from "@/pages/world/settings/AuthoringToolGrantsCard";
 import { CompendiumOverviewSettingsCard } from "@/pages/world/settings/CompendiumOverviewSettingsCard";
 import { GameMastersSideOfTheTable } from "@/pages/world/settings/GameMastersSideOfTheTable";
@@ -619,6 +620,8 @@ export function WorldSystemSettingsSection({ worldId }: { worldId: string }) {
                 player who reached this markup would still be refused by
                 `is_dm_of_world` on the write. */}
         {isGm ? <AuthoringToolGrantsCard worldId={worldId} /> : null}
+        {/* Spec 107 FR-027: what assistants may do here. */}
+        {isGm && !IN_DEMO ? <AssistantsCard worldId={worldId} /> : null}
 
         {/* Spec 034 (T035). Owner-only rather than `isGm`, matching the
                 authority every mutation behind it requires (FR-002): a GM shown

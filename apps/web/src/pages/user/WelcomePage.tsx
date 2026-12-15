@@ -228,6 +228,16 @@ export default function WelcomePage() {
                 </Button>
               </Card>
               <Card surface="stone" className="grid gap-3 p-6">
+                <h3 className="text-lg font-semibold">Connected assistants</h3>
+                <p className="text-muted-foreground">
+                  The AI assistants you have let reach your worlds, what they
+                  did, and a way to disconnect each.
+                </p>
+                <Button asChild variant="secondary">
+                  <Link to="/settings/assistants">Connected assistants</Link>
+                </Button>
+              </Card>
+              <Card surface="stone" className="grid gap-3 p-6">
                 <h3 className="text-lg font-semibold">Your data</h3>
                 <p className="text-muted-foreground">
                   Download everything this account holds, or delete the account.

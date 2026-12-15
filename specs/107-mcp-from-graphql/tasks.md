@@ -269,6 +269,7 @@ whole `assistants` slice runs once at the end (T083).
   - a paused world refuses with its reason.
 
   Run it alone and record the result.
+  - *As built (2026-12-14):* 3 passed in 1.5 min, alone (`--only=assistants-connect`). The fixture `connectThroughConsent` registers with no cookies, as a stock client does, drives the real consent page, and answers the client's redirect in Playwright. The two "within 5 s" checks poll for 6 s, the grant cache's 5 s plus a margin. The consent form's rules are in `pages/user/assistants/consentForm.ts` (7 vitests) and the card's dependent switch in `pages/world/settings/assistantCapabilities.ts` (4 vitests, in `AssistantsCard.test.tsx` as the task names it). The settings page is linked from the welcome page's account cards, where security and standing are.
   - *Result (2026-12-14):* 2 passed (5e, Roll for Shoes), 1.3 min, first run. Live arrival needed `useAssistantWrites` (`web/pages/world/useAssistantWrites.ts`): the lore, NPC, item and ability lists read again when code 45 names their kind, since those pages loaded once and never refreshed. The human edit is a title edit; the "pasted text" case is a person's own `createLoreEntry` with AI-sounding text.
 
 - **Done (owner: "filter it like gm rolls"):** the code-45 event reaches whoever runs the world, and anyone else only if their own read of the content would succeed (`mcp/write_event_sight.rs`, asked of the read paths). Catch-up after a reconnect replays none to non-GMs, as it already withholds GM-only rolls. Tests: `mcp/write_event_sight_tests.rs` (hidden draft, GM-only ability, unrevealed objective withheld; open lore, ability and item reach).
@@ -321,17 +322,17 @@ whole `assistants` slice runs once at the end (T083).
 
   Delete connection worlds where membership ends and where a claim is released, in `server/graphql/mutations_invites_membership.rs` and `server/graphql/mutations_actor_claims.rs`. Add an idle sweep (90 days) and an `assistant_calls` prune (90 days) to `server/background.rs`. T059 passes.
   - *As built (2026-12-14):* `mcp/ending.rs` holds `revoke_all`, `forget_world`, `forget_character` and the daily `sweep`, each called inside the caller's transaction: `end_all_sessions` (`signed_out_everywhere`), the password change (`password_changed`), a termination that disables the account (`suspended`), `remove_member_impl`, and `revoke_claim_access`, which every claim release goes through. The sweep is spawned from the app beside the session cleanup. Account deletion cascades through the foreign keys. 7 tests; the termination hook is covered by reading, since opening a termination needs a strike ladder, and the access gate already refuses a disabled account's calls.
-- [ ] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world as the server offers them, a note on worlds where writing is not allowed ("its Game Master has not allowed assistants to write here"), and the scope words shown.
-- [ ] T065 [US3] Build `web/pages/user/ConnectAssistantPage.tsx` at `/connect/assistant`:
+- [x] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world as the server offers them, a note on worlds where writing is not allowed ("its Game Master has not allowed assistants to write here"), and the scope words shown.
+- [x] T065 [US3] Build `web/pages/user/ConnectAssistantPage.tsx` at `/connect/assistant`:
   - it names the client and the redirect host;
   - it offers worlds with their perspectives and the scopes with their words;
   - approve and decline go to the returned URL;
   - sign-in comes first, returning here, two-factor included.
 
   Add the route in `web/routes/AppRoutes.tsx` (lazy, `RequireAuthenticated`) and its loader in `web/routes/pageLoaders.ts`. Add `web/api/assistants.ts` and `web/types/assistants.ts`. T064 passes.
-- [ ] T066 [US3] Build `web/pages/user/AssistantsSettingsPage.tsx` at `/settings/assistants`. Each connection shows its client, worlds and roles, scopes, when it was made, when it was last used, its recent calls (paged), its usage, and a Revoke button with confirmation. Link it from the account settings navigation, and add the route.
-- [ ] T067 [US3] Build `web/pages/world/settings/AssistantsCard.tsx` for the Owner and Game Masters. It shows the four capabilities with their defaults and their consequences stated ("players' assistants can read what their player sees"; "turning this off ends those assistants' access to this world"). Players' writing is disabled while players' connecting is off. It shows who changed them last. Add it to the world settings page, and a vitest for the dependent toggle in `web/pages/world/settings/AssistantsCard.test.tsx`.
-- [ ] T068 [US3] Write `apps/web/e2e/assistants-connect.spec.ts`:
+- [x] T066 [US3] Build `web/pages/user/AssistantsSettingsPage.tsx` at `/settings/assistants`. Each connection shows its client, worlds and roles, scopes, when it was made, when it was last used, its recent calls (paged), its usage, and a Revoke button with confirmation. Link it from the account settings navigation, and add the route.
+- [x] T067 [US3] Build `web/pages/world/settings/AssistantsCard.tsx` for the Owner and Game Masters. It shows the four capabilities with their defaults and their consequences stated ("players' assistants can read what their player sees"; "turning this off ends those assistants' access to this world"). Players' writing is disabled while players' connecting is off. It shows who changed them last. Add it to the world settings page, and a vitest for the dependent toggle in `web/pages/world/settings/AssistantsCard.test.tsx`.
+- [x] T068 [US3] Write `apps/web/e2e/assistants-connect.spec.ts`:
   - `mcpClient` registers, follows `/oauth/authorize`, and Playwright approves on the consent page (one world, GM, `world:read` + `lore:write`);
   - the token exchange succeeds, and `listTools` holds only read and lore tools;
   - an item tool called by name is `unknown tool`;

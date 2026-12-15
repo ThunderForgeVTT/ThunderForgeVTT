@@ -71,6 +71,8 @@ const SharedCollectionPage = lazy(pageLoaders.sharedCollection);
 const InstanceInvitePage = lazy(pageLoaders.instanceInvite);
 const WorldCollectionsPage = lazy(pageLoaders.worldCollections);
 const StorageSettingsPage = lazy(pageLoaders.storageSettings);
+const ConnectAssistantPage = lazy(pageLoaders.connectAssistant);
+const AssistantsSettingsPage = lazy(pageLoaders.assistantsSettings);
 const FeedbackSettingsPage = lazy(
   retryImport(() => import("@/pages/user/FeedbackSettingsPage")),
 );
@@ -807,6 +809,33 @@ export default function AppRoutes({
           Spec 028 US5. Any signed-in user, not just an admin: the cache is on
           their own machine and the disk space is theirs to reclaim.
         */}
+        {/*
+          Spec 107 US3. Where the authorisation server sends a person to
+          consent to an assistant; signing in first returns here with the
+          request id. And the list of the assistants they have connected.
+        */}
+        <Route
+          path="/connect/assistant"
+          element={
+            <RequireAuthenticated>
+              {renderLazyPage(
+                <ConnectAssistantPage />,
+                "Loading the assistant's request",
+              )}
+            </RequireAuthenticated>
+          }
+        />
+        <Route
+          path="/settings/assistants"
+          element={
+            <RequireAuthenticated>
+              {renderLazyPage(
+                <AssistantsSettingsPage />,
+                "Loading connected assistants",
+              )}
+            </RequireAuthenticated>
+          }
+        />
         <Route
           path="/settings/storage"
           element={
