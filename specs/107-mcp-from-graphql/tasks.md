@@ -271,7 +271,7 @@ whole `assistants` slice runs once at the end (T083).
   Run it alone and record the result.
   - *Result (2026-12-14):* 2 passed (5e, Roll for Shoes), 1.3 min, first run. Live arrival needed `useAssistantWrites` (`web/pages/world/useAssistantWrites.ts`): the lore, NPC, item and ability lists read again when code 45 names their kind, since those pages loaded once and never refreshed. The human edit is a title edit; the "pasted text" case is a person's own `createLoreEntry` with AI-sounding text.
 
-- **Owed (found building T055):** the code-45 event goes to every member's subscription, as all non-roll events do. For hidden lore or a GM-only ability that tells a player an opaque content id, its kind and the client's name, though never the content. A fix would mirror spec 081's GM-only roll filtering (`graphql/subscriptions.rs`): send non-GM watchers `{kind}` only, or nothing for hidden content. Raised with the owner.
+- **Done (owner: "filter it like gm rolls"):** the code-45 event reaches whoever runs the world, and anyone else only if their own read of the content would succeed (`mcp/write_event_sight.rs`, asked of the read paths). Catch-up after a reconnect replays none to non-GMs, as it already withholds GM-only rolls. Tests: `mcp/write_event_sight_tests.rs` (hidden draft, GM-only ability, unrevealed objective withheld; open lore, ability and item reach).
 
 **Checkpoint**: writes are tagged everywhere they show.
 

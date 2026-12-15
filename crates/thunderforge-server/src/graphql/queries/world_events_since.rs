@@ -180,9 +180,14 @@ pub(crate) fn catch_up(
             );
         }
         if withheld {
+            // Spec 107: nor an assistant's write. Live, one reaches a player
+            // who may read what was written; in catch-up it is only a nudge
+            // to read again, which reconnecting already does, so a player
+            // catches up on none rather than on a per-event check.
             query.filter(diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
-                "NOT (event_code = {} AND token_event->>'visibility' = 'gm_only')",
-                crate::world_events::EVENT_CODE_ROLL_MADE
+                "NOT (event_code = {} AND token_event->>'visibility' = 'gm_only') AND event_code <> {}",
+                crate::world_events::EVENT_CODE_ROLL_MADE,
+                crate::world_events::EVENT_CODE_ASSISTANT_WROTE
             )))
         } else {
             query

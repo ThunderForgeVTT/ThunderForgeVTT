@@ -254,6 +254,31 @@ impl SubscriptionRoot {
                     {
                         return None;
                     }
+                    // Spec 107: an assistant's write reaches whoever runs the
+                    // world, and anyone else only if they may read what was
+                    // written; asked only of these events.
+                    if let Ok(event) = &item
+                        && event.event_code == crate::world_events::EVENT_CODE_ASSISTANT_WROTE
+                    {
+                        let Some((state, (user_id, is_admin))) = state.zip(watcher) else {
+                            return None;
+                        };
+                        let runs = crate::auth::world_membership::is_dm_of_world(
+                            &state, user_id, is_admin, world_uuid,
+                        )
+                        .await
+                        .unwrap_or(false);
+                        let reaches = runs
+                            || crate::mcp::write_event_sight::reaches_player(
+                                &state,
+                                user_id,
+                                is_admin,
+                                world_uuid,
+                                event.token_event.as_ref().map(|json| &json.0),
+                            )
+                            .await;
+                        return reaches.then_some(item);
+                    }
                     let withheld = match &item {
                         Ok(event) => !crate::world_events::roll_event_reaches(
                             event.event_code,

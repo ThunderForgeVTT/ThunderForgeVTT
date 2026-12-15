@@ -21,6 +21,7 @@ pub mod provenance_extension;
 pub mod rate;
 pub mod reach;
 pub mod scopes;
+pub mod write_event_sight;
 
 /// The generic half, for the app and its tests.
 pub use thunderforge_mcp as tools;
