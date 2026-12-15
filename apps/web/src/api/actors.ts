@@ -9,6 +9,8 @@ import type {
   ActorPermissionRecord,
   WorldActorRecord,
 } from "@/types/actor";
+import { AI_ASSISTED_FIELDS } from "./aiAssisted";
+import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
 export const WORLD_ACTOR_FIELDS = `
   id
@@ -539,4 +541,31 @@ export function removeActorImage(
     `,
     { actorId, role },
   ).then((data) => data.removeActorImage);
+}
+
+/**
+ * Spec 107 FR-013: whether one actor was written through an assistant. As
+ * with its description, there is no single-actor read, so this asks the
+ * roster for that field alone.
+ */
+export async function getActorAiAssisted(
+  worldId: string,
+  actorId: string,
+): Promise<AiAssistedTagData | null> {
+  const data = await postGraphQL<{
+    worldActors: { id: string; aiAssisted: AiAssistedTagData | null }[];
+  }>(
+    `
+      query ActorAiAssisted($worldId: UUID!) {
+        worldActors(worldId: $worldId) {
+          id
+          ${AI_ASSISTED_FIELDS}
+        }
+      }
+    `,
+    { worldId },
+  );
+  return (
+    data.worldActors.find((actor) => actor.id === actorId)?.aiAssisted ?? null
+  );
 }

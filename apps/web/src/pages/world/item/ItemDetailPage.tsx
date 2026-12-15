@@ -35,6 +35,7 @@ import { playRefusalText } from "@/api/notAdopted";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 import { DescriptionText } from "@/pages/world/links/DescriptionText";
 import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 export interface ItemDetailPageProps {
   mode: "view" | "edit";
@@ -278,6 +279,9 @@ export default function ItemDetailPage({ mode }: ItemDetailPageProps) {
               Item
             </p>
             <h1 className="text-2xl font-semibold">{item.name}</h1>
+            {item.aiAssisted ? (
+              <AiAssistedTag tag={item.aiAssisted} className="mt-1" />
+            ) : null}
           </div>
           {/* Share/Copy controls (US5) */}
           <div className="flex gap-2">

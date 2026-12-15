@@ -14,6 +14,8 @@
 import { postGraphQL } from "@/api/graphqlClient";
 import type { Compendium } from "@/api/compendium";
 import type { ReadValue } from "@/engine/sdk/ReadValue";
+import { AI_ASSISTED_FIELDS } from "@/api/aiAssisted";
+import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
 /** One book on the shelf, with when it was read in. */
 export interface LibraryBook extends Compendium {
@@ -24,6 +26,8 @@ export interface LibraryBook extends Compendium {
 
 /** One entry, naming the book it came from and the page it was on (FR-043). */
 export interface LibraryEntry {
+  /** Spec 107: written onto a shelf through an assistant. */
+  aiAssisted?: AiAssistedTagData | null;
   id: string;
   compendiumId: string;
   bookTitle: string;
@@ -123,6 +127,7 @@ export async function entriesOf(
            fieldValues
            proseText
            suspect
+           ${AI_ASSISTED_FIELDS}
          }
        }
      }`,

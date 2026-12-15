@@ -1,5 +1,6 @@
 import type { RevealRecord } from "@/types/reveals";
 import type { PlannedRewardRecord, RewardGrantRecord } from "@/types/rewards";
+import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
 /** Spec 106: an objective's state, as the Game Master settles it. */
 export type ObjectiveStatus = "ACTIVE" | "COMPLETED" | "FAILED";
@@ -14,6 +15,8 @@ export interface ObjectiveLink {
 }
 
 export interface ObjectiveTaskRecord {
+  /** Spec 107. */
+  aiAssisted?: AiAssistedTagData | null;
   id: string;
   objectiveId: string;
   title: string;
@@ -31,6 +34,8 @@ export interface ObjectiveTaskRecord {
 }
 
 export interface ObjectiveRecord {
+  /** Spec 107. */
+  aiAssisted?: AiAssistedTagData | null;
   id: string;
   worldId: string;
   title: string;

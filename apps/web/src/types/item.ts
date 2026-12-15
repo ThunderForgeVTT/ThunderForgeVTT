@@ -1,4 +1,5 @@
 import type { ActorPermissionLevel, LoreLinkSourceRecord } from "@/types/actor";
+import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
 export type { ActorPermissionLevel };
 
@@ -16,6 +17,8 @@ export type ItemEffectRecord = {
 };
 
 export type WorldItemRecord = {
+  /** Spec 107: on the detail read only. */
+  aiAssisted?: AiAssistedTagData | null;
   id: string;
   worldId: string;
   name: string;

@@ -5,6 +5,7 @@ import type {
   ItemPermissionRecord,
   WorldItemRecord,
 } from "@/types/item";
+import { AI_ASSISTED_FIELDS } from "./aiAssisted";
 
 const ITEM_EFFECT_FIELDS = `
   id
@@ -102,6 +103,7 @@ export function getItem(itemId: string): Promise<WorldItemWithPrice> {
       query Item($itemId: UUID!) {
         item(itemId: $itemId) {
           ${WORLD_ITEM_FIELDS}
+          ${AI_ASSISTED_FIELDS}
           descriptionHtml
           carriedBy {
             kind

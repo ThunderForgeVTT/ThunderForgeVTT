@@ -21,6 +21,7 @@ import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
 import type { LoreEntryRecord } from "@/types/lore";
 import type { WorldRecord } from "@/types/world";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 export interface LoreEntryDetailPageProps {
   mode: "view" | "edit";
@@ -226,6 +227,9 @@ export default function LoreEntryDetailPage({
               Lore entry
             </p>
             <h1 className="text-2xl font-semibold">{entry.title}</h1>
+            {entry.aiAssisted ? (
+              <AiAssistedTag tag={entry.aiAssisted} className="mt-1" />
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {canEdit && mode === "view" ? (

@@ -42,6 +42,7 @@ import {
 } from "@/abilities/vocabulary";
 import { playRefusalText } from "@/api/notAdopted";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 export interface AbilityDetailPageProps {
   mode: "view" | "edit";
@@ -353,6 +354,9 @@ export default function AbilityDetailPage({ mode }: AbilityDetailPageProps) {
                 </span>
               ) : null}
             </h1>
+            {ability.aiAssisted ? (
+              <AiAssistedTag tag={ability.aiAssisted} className="mt-1" />
+            ) : null}
           </div>
           <div className="flex gap-2">
             {canEdit && mode === "view" ? (

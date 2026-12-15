@@ -7,6 +7,7 @@ import type {
   ObjectiveTaskRecord,
   ObjectiveTaskStatus,
 } from "@/types/objectives";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 const MARK: Record<ObjectiveTaskStatus, string> = {
   OPEN: "○",
@@ -60,6 +61,12 @@ export function ObjectiveTaskRow({
         >
           {task.title}
         </span>
+        {task.aiAssisted ? (
+          <AiAssistedTag
+            tag={task.aiAssisted}
+            data-testid="objective-task-ai-assisted"
+          />
+        ) : null}
         <span className="text-xs text-muted-foreground">
           {[
             task.status === "CLEARED" && "Done",

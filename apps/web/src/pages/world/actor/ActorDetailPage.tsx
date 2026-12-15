@@ -13,6 +13,7 @@ import { isClaimChanged } from "@/api/actorClaims";
 import { createActorShareLink, revokeActorShareLink } from "@/api/actorShares";
 import {
   getActor,
+  getActorAiAssisted,
   setActorAvailability,
   setActorArtLocked,
   setActorUnique,
@@ -55,6 +56,8 @@ import { resolveActorSheet } from "@/pages/world/actor/systemActorSheets";
 import type { WorldActorRecord } from "@/types/actor";
 import type { WorldRecord } from "@/types/world";
 import { DescriptionEditor } from "@/pages/world/links/DescriptionEditor";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
+import type { AiAssistedTagData } from "@thunderforge/ui/ai-assisted-label.ts";
 
 export interface ActorDetailPageProps {
   mode: "view" | "edit";
@@ -79,6 +82,22 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
   const [world, setWorld] = useState<WorldRecord | null>(null);
   const [actor, setActor] = useState<WorldActorRecord | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  // Spec 107 FR-013: read beside the actor, and again on each mode change,
+  // so an edit made here shows its editor when the page returns to view.
+  const [aiAssisted, setAiAssisted] = useState<AiAssistedTagData | null>(null);
+  useEffect(() => {
+    let active = true;
+    getActorAiAssisted(worldId, actorId)
+      .then((tag) => {
+        if (active) setAiAssisted(tag);
+      })
+      .catch(() => {
+        if (active) setAiAssisted(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [worldId, actorId, mode]);
   const [label, setLabel] = useState("");
   const [description, setDescription] = useState("");
   const [isNpc, setIsNpc] = useState(true);
@@ -468,6 +487,9 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
               {actor.isNpc ? "NPC" : "Player Character"}
             </p>
             <h1 className="text-2xl font-semibold">{actor.label}</h1>
+            {aiAssisted ? (
+              <AiAssistedTag tag={aiAssisted} className="mt-1" />
+            ) : null}
           </div>
           <div className="flex gap-2">
             {canEdit && mode === "view" ? (

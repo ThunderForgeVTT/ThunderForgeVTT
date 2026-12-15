@@ -11,6 +11,7 @@ import {
   type LibraryBook,
   type LibraryEntry,
 } from "./library";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 /**
  * Everything that came out of one book, by kind (spec 049 FR-042, FR-043).
@@ -191,6 +192,9 @@ export function BookBrowser({ compendiumId }: BookBrowserProps) {
                   </span>
                 )}
               </summary>
+              {entry.aiAssisted ? (
+                <AiAssistedTag tag={entry.aiAssisted} className="mt-2" />
+              ) : null}
               <dl className="mt-2 grid grid-cols-2 gap-1 text-sm">
                 {Object.entries(entry.fieldValues).map(([field, value]) => (
                   <div key={field} className="contents">

@@ -187,6 +187,13 @@ export default function LoreRevisionHistory() {
                   {revision.restoredFromRevisionId
                     ? "Restored revision"
                     : "Edit"}
+                  {/* Spec 107: a plain mark, as the row is itself a button. */}
+                  {revision.viaAssistant ? (
+                    <span data-testid="lore-revision-via-assistant">
+                      {" "}
+                      · via an AI assistant
+                    </span>
+                  ) : null}
                 </p>
               </button>
             ))}

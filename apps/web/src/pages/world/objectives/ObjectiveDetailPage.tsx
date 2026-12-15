@@ -25,6 +25,7 @@ import { ObjectiveTaskRow } from "./ObjectiveTaskRow";
 import { ObjectiveLogList } from "./ObjectiveLogList";
 import { RewardsCard } from "./RewardsCard";
 import { useObjectivesChanged } from "./useObjectives";
+import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 
 const STATUS_WORDS: Record<ObjectiveStatus, string> = {
   ACTIVE: "Active",
@@ -119,6 +120,9 @@ export default function ObjectiveDetailPage() {
         <h2 className="text-2xl font-semibold" data-testid="objective-title">
           {objective.title}
         </h2>
+        {objective.aiAssisted ? (
+          <AiAssistedTag tag={objective.aiAssisted} className="w-fit" />
+        ) : null}
         <p className="flex flex-wrap gap-3 text-sm text-muted-foreground">
           <span data-testid="objective-status">
             {STATUS_WORDS[objective.status]}

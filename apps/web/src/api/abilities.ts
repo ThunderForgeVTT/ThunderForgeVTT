@@ -7,6 +7,7 @@ import type {
   AbilityPermissionRecord,
   WorldAbilityRecord,
 } from "@/types/ability";
+import { AI_ASSISTED_FIELDS } from "./aiAssisted";
 
 /**
  * Spec 025 (T024): the Ability GraphQL client.
@@ -84,6 +85,7 @@ export function getAbility(abilityId: string): Promise<WorldAbilityRecord> {
       query Ability($abilityId: UUID!) {
         ability(abilityId: $abilityId) {
           ${WORLD_ABILITY_FIELDS}
+          ${AI_ASSISTED_FIELDS}
         }
       }
     `,

@@ -7,6 +7,7 @@ import type {
   ObjectiveTaskInput,
   ObjectiveTaskStatus,
 } from "@/types/objectives";
+import { AI_ASSISTED_FIELDS } from "./aiAssisted";
 
 /** Spec 106: `world_events` code 44, a nudge to read the objectives again. */
 export const OBJECTIVES_CHANGED_EVENT_CODE = 44;
@@ -39,8 +40,10 @@ export const OBJECTIVE_FIELDS = `
     position
     shownTo { ${REVEAL_FIELDS} }
     secret
+    ${AI_ASSISTED_FIELDS}
   }
   shownTo { ${REVEAL_FIELDS} }
+  ${AI_ASSISTED_FIELDS}
   secret
   rewards { ${PLANNED_REWARD_FIELDS} }
   grants { ${REWARD_GRANT_FIELDS} }

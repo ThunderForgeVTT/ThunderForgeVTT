@@ -12,6 +12,7 @@ import type {
   LoreRevisionRecord,
 } from "@/types/lore";
 import type { ActorPermissionLevel } from "@/types/actor";
+import { AI_ASSISTED_FIELDS } from "./aiAssisted";
 
 const LORE_ENTRY_FIELDS = `
   id
@@ -69,6 +70,7 @@ export function getLoreEntry(
       query LoreEntry($worldId: UUID!, $slug: String!) {
         loreEntry(worldId: $worldId, slug: $slug) {
           ${LORE_ENTRY_FIELDS}
+          ${AI_ASSISTED_FIELDS}
         }
       }
     `,
@@ -285,6 +287,7 @@ export function getLoreEntryRevisions(
           authorId
           restoredFromRevisionId
           createdAt
+          viaAssistant
         }
       }
     `,
