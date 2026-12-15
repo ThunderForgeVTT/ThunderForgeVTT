@@ -104,6 +104,51 @@ fn redirects_are_https_loopback_or_a_private_scheme_never_a_wildcard() {
     }
 }
 
+/// RFC 8252 §7.3: a loopback redirect matches on any port. Claude Code
+/// registers `http://localhost/callback` and returns to a port it picked.
+#[test]
+fn a_loopback_redirect_matches_any_port_and_nothing_else_loosens() {
+    for (registered, requested) in [
+        (
+            "http://localhost/callback",
+            "http://localhost:52578/callback",
+        ),
+        (
+            "http://127.0.0.1/callback",
+            "http://127.0.0.1:4000/callback",
+        ),
+        ("http://localhost:3000/cb", "http://localhost:3001/cb"),
+        ("https://app.example/cb", "https://app.example/cb"),
+    ] {
+        assert!(
+            redirect_matches(registered, requested),
+            "{registered} ~ {requested}"
+        );
+    }
+    for (registered, requested) in [
+        (
+            "http://localhost/callback",
+            "http://127.0.0.1:52578/callback",
+        ),
+        ("http://localhost/callback", "http://localhost:52578/other"),
+        (
+            "http://localhost/callback",
+            "http://localhost:52578/callback?x=1",
+        ),
+        (
+            "http://localhost/callback",
+            "http://evil.example:52578/callback",
+        ),
+        ("https://app.example/cb", "https://app.example:8443/cb"),
+        ("https://app.example/cb", "https://app.example/cb2"),
+    ] {
+        assert!(
+            !redirect_matches(registered, requested),
+            "{registered} !~ {requested}"
+        );
+    }
+}
+
 #[test]
 fn registration_refuses_confidential_clients_and_bad_redirects() {
     let mut conn = try_test_connection().expect("db");

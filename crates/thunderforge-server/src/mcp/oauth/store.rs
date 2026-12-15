@@ -56,6 +56,31 @@ pub fn check_redirect(uri: &str) -> Result<(), String> {
     }
 }
 
+/// Whether a requested redirect URI is one the client registered.
+///
+/// Exact, except that an `http` loopback redirect matches whatever port it
+/// asks for (RFC 8252 §7.3): a native client listens on a port it picks at
+/// run time, so it registers `http://localhost/callback` and returns to
+/// `http://localhost:52578/callback`. Scheme, host, path and query must still
+/// match.
+pub fn redirect_matches(registered: &str, requested: &str) -> bool {
+    if registered == requested {
+        return true;
+    }
+    let (Ok(reg), Ok(req)) = (url::Url::parse(registered), url::Url::parse(requested)) else {
+        return false;
+    };
+    let loopback = |u: &url::Url| {
+        u.scheme() == "http" && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+    };
+    loopback(&reg)
+        && loopback(&req)
+        && reg.host_str() == req.host_str()
+        && reg.path() == req.path()
+        && reg.query() == req.query()
+        && req.fragment().is_none()
+}
+
 /// A registration request (RFC 7591), as far as it is read.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 pub struct Registration {
@@ -209,7 +234,7 @@ pub fn begin(
         .redirect_uris
         .iter()
         .flatten()
-        .any(|u| *u == redirect_uri)
+        .any(|u| redirect_matches(u, &redirect_uri))
     {
         return Err(AuthorizeError::Page(
             "the redirect URI is not one this client registered".to_owned(),
