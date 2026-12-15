@@ -232,11 +232,12 @@ whole `assistants` slice runs once at the end (T083).
   - one on an unassisted entry records nothing;
   - an MCP call is not counted as a human edit;
   - a failed mutation records nothing.
-- [ ] T046 [P] [US2] Extend `server/mcp/executor_tests.rs`:
+- [x] T046 [P] [US2] Extend `server/mcp/executor_tests.rs`:
   - a write call creates content, provenance and event 45;
   - a write refused by play pause returns the pause's reason and records nothing;
   - a player's write of Game Master-only lore is refused with the app's wording.
   - *Progress (2026-12-14):* the first two cases (a probe write tagged `lore:write`, and a refused write recording nothing) pass in `executor_tests.rs`. The pause and Game Master-only cases need the real resolvers, so they are written against the merged schema once T051 tags them.
+  - *Done:* `apps/thunderforge/src/mcp_write_refusals_tests.rs`, against the merged schema. A paused world refuses `createLoreEntry` with the words a person reads; a player's assistant is refused a hidden draft by the capability gate while players' assistants are off, and by the lore resolver in the player's own words once they are on. Each refusal leaves no tag, no write and no event 45.
 
 ### Implementation
 

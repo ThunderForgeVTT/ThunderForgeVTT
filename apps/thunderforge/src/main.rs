@@ -16,6 +16,9 @@ mod mcp_reach_honesty_tests;
 /// Spec 107 T041: the merged schema holds to the assistant surface.
 #[cfg(test)]
 mod mcp_surface_tests;
+/// Spec 107 T046: an assistant's write is refused as a person's would be.
+#[cfg(test)]
+mod mcp_write_refusals_tests;
 /// Spec 051 T074: the merged schema's root fields, packs' included, are each
 /// gated against a paused world or say why not.
 #[cfg(test)]
