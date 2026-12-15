@@ -57,6 +57,7 @@ pub use helpers::{
 pub mod actor_conditions;
 // Spec 107 US3: consent, connected assistants, world capabilities.
 pub mod assistants;
+pub mod assistants_report;
 pub mod exploration;
 pub mod queries;
 pub mod scene_time;
@@ -398,6 +399,8 @@ pub struct QueryRoot(
     PresenceQuery,
     // Spec 107 US3: consent requests and the person's connected assistants.
     assistants::AssistantQuery,
+    // Spec 107 T083: the operator's report of assistants' writing.
+    assistants_report::AssistantReportQuery,
     // Spec 105 US3: `myCharacters`.
     world_views::WorldViewsQuery,
     // Spec 105 US4: `actorKnowledge`.

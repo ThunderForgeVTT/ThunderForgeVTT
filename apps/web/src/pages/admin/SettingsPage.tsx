@@ -75,6 +75,10 @@ const ReadinessPanel = lazyNamed(
   () => import("./components/ReadinessPanel"),
   "ReadinessPanel",
 );
+const AssistantsUsagePanel = lazyNamed(
+  () => import("./components/AssistantsUsagePanel"),
+  "AssistantsUsagePanel",
+);
 const TelemetryPanel = lazyNamed(
   () => import("./TelemetryPanel"),
   "TelemetryPanel",
@@ -332,6 +336,8 @@ export default function SettingsPage() {
               onRefresh={refreshDiskUsage}
               isRefreshing={isRefreshingDisk}
             />
+            {/* Spec 107 T083 (SC-010): assistants' writing, per account. */}
+            <AssistantsUsagePanel />
           </Card>
         )),
       security: () =>

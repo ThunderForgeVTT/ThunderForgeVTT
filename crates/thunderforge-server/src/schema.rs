@@ -201,6 +201,20 @@ diesel::table! {
 }
 
 diesel::table! {
+    assistant_import_links (token_hash) {
+        token_hash -> Bytea,
+        connection_id -> Uuid,
+        user_id -> Uuid,
+        world_id -> Uuid,
+        expires_at -> Timestamptz,
+        used_at -> Nullable<Timestamptz>,
+        compendium_id -> Nullable<Uuid>,
+        bytes -> Nullable<Int8>,
+        created_at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     assistant_tokens (token_hash) {
         token_hash -> Bytea,
         connection_id -> Uuid,
@@ -2203,6 +2217,10 @@ diesel::joinable!(assistant_connection_worlds -> worlds (world_id));
 diesel::joinable!(assistant_connections -> assistant_clients (client_id));
 diesel::joinable!(assistant_consent_requests -> assistant_clients (client_id));
 diesel::joinable!(assistant_consent_requests -> users (user_id));
+diesel::joinable!(assistant_import_links -> assistant_connections (connection_id));
+diesel::joinable!(assistant_import_links -> compendiums (compendium_id));
+diesel::joinable!(assistant_import_links -> users (user_id));
+diesel::joinable!(assistant_import_links -> worlds (world_id));
 diesel::joinable!(assistant_tokens -> assistant_connections (connection_id));
 diesel::joinable!(attestations -> terms_versions (terms_version_id));
 diesel::joinable!(canvas_image_assets -> worlds (world_id));
@@ -2423,6 +2441,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     assistant_connection_worlds,
     assistant_connections,
     assistant_consent_requests,
+    assistant_import_links,
     assistant_tokens,
     attestations,
     auth_security_settings,

@@ -135,3 +135,28 @@ export async function setWorldAssistantCapabilities(
   );
   return data.setWorldAssistantCapabilities;
 }
+
+/** Spec 107 T083 (SC-010): one account's assistant writing in one month. */
+export interface AssistantAccountUsage {
+  user: { id: string; username: string; displayName: string };
+  month: string;
+  contentWrites: number;
+  bytesWritten: number;
+}
+
+/** Administrators only: what assistants wrote, per account and month. */
+export async function getAssistantUsageByAccount(
+  months = 3,
+): Promise<AssistantAccountUsage[]> {
+  const data = await postGraphQL<{
+    assistantUsageByAccount: AssistantAccountUsage[];
+  }>(
+    `query AssistantUsageByAccount($months: Int!) {
+      assistantUsageByAccount(months: $months) {
+        user { id username displayName } month contentWrites bytesWritten
+      }
+    }`,
+    { months },
+  );
+  return data.assistantUsageByAccount;
+}

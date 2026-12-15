@@ -253,6 +253,15 @@ Everything mutable, same shape.
 """
 type AppMutationRoot {
 	"""
+	Opens an import link, once, for the person it was made for.
+	"""
+	redeemAssistantImportLink(token: String!): AssistantImportRedeemed!
+	"""
+	Records the book an opened import link led to, so its size counts in
+	the connection's usage. `false` when nothing was recorded.
+	"""
+	attributeAssistantImport(token: String!, compendiumId: UUID!): Boolean!
+	"""
 	Approves a consent request; the URL to send the person back to.
 	"""
 	approveAssistantConsent(id: UUID!, worlds: [AssistantWorldGrantInput!]!, scopes: [String!]!): String!
@@ -1331,6 +1340,12 @@ type AppQueryRoot {
 	"""
 	worldPresence(worldId: UUID!): [GraphQLPresence!]!
 	"""
+	A link to import a book (a PDF, read in the person's own browser) for
+	this world. Hand it to the person: it works for them alone, once,
+	within 30 minutes. Read the book afterwards with `compendiumEntries`.
+	"""
+	assistantImportLink(worldId: UUID!): AssistantImportLink! @mcp(scope: "source:write")
+	"""
 	A consent request waiting for the signed-in person; null once it is
 	expired, decided or opened by someone else.
 	"""
@@ -1339,6 +1354,12 @@ type AppQueryRoot {
 	The person's connected assistants.
 	"""
 	myAssistantConnections: [AssistantConnection!]!
+	"""
+	What assistants wrote, per account and month, for the operator.
+	Administrators only. `months` counts back from this one (1 to 24,
+	default 3).
+	"""
+	assistantUsageByAccount(months: Int! = 3): [AssistantAccountUsage!]!
 	"""
 	Spec 105 (FR-016): the characters the reader holds in this world, the
 	claimed one first.
@@ -2257,6 +2278,25 @@ type AppQueryRoot {
 	rollForShoesTableDifficulty(worldId: UUID!): RollForShoesTableDifficulty!
 }
 
+"""
+One account's assistant writing in one month.
+"""
+type AssistantAccountUsage {
+	user: UserSummary!
+	"""
+	`YYYY-MM`, in UTC.
+	"""
+	month: String!
+	"""
+	Content written through assistants (lore, characters, items, ...).
+	"""
+	contentWrites: Int!
+	"""
+	Bytes of that content plus books imported through assistant links.
+	"""
+	bytesWritten: Int!
+}
+
 type AssistantCall {
 	tool: String!
 	outcome: String!
@@ -2299,6 +2339,28 @@ type AssistantConsentRequest {
 	requestedScopes: [AssistantScope!]!
 	worlds: [AssistantWorldChoice!]!
 	expiresAt: DateTime!
+}
+
+"""
+A link into the book import, for the assistant to hand its person (R14).
+"""
+type AssistantImportLink {
+	"""
+	Where the person opens it, signed in as themselves.
+	"""
+	url: String!
+	expiresAt: DateTime!
+}
+
+"""
+What an opened import link leads to.
+"""
+type AssistantImportRedeemed {
+	"""
+	The world to switch the imported book on in.
+	"""
+	worldId: UUID!
+	worldName: String!
 }
 
 enum AssistantPerspective {

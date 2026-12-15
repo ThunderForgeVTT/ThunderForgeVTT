@@ -50,7 +50,7 @@ where
 
     let server = GraphQlToolServer::new(
         surface,
-        Arc::new(ThunderForgeExecutor::new(state.clone(), schema)),
+        Arc::new(ThunderForgeExecutor::new(state.clone(), schema).with_origin(&origin)),
     )
     .with_filter(Arc::new(GrantedScopes))
     .with_instructions(Arc::new(Instructions {

@@ -62,6 +62,9 @@ pub struct Recorders {
     pub world_link_oauth_refusals: Counter<u64>,
     pub base_maps_applied: Counter<u64>,
     pub rolls_cleared: Counter<u64>,
+    pub mcp_calls: Counter<u64>,
+    pub mcp_oauth: Counter<u64>,
+    pub mcp_rate_limited: Counter<u64>,
     pub map_import_perimeter_walls: Histogram<f64>,
 }
 
@@ -88,6 +91,9 @@ impl Recorders {
             world_link_oauth_refusals: counter("thunderforge.world_links.oauth_refused"),
             base_maps_applied: counter("thunderforge.base_maps.applied"),
             rolls_cleared: counter("thunderforge.rolls.cleared"),
+            mcp_calls: counter("thunderforge.mcp.calls"),
+            mcp_oauth: counter("thunderforge.mcp.oauth"),
+            mcp_rate_limited: counter("thunderforge.mcp.rate_limited"),
             // A count of walls, not a time: a bucket per count up to 8.
             map_import_perimeter_walls: meter
                 .f64_histogram("thunderforge.map_import.perimeter_walls")

@@ -502,3 +502,100 @@ async fn a_game_masters_character_write_answers_its_id_alone_and_is_tagged() {
     .unwrap_err();
     assert!(matches!(&refused, ToolError::Refused(t) if t.contains("only its own character")));
 }
+
+/// Spec 107 T082 (R13): a call's span carries the tool's name and the
+/// outcome, both on the anonymous tier's list, and nothing else: no world,
+/// person, connection or argument.
+#[tokio::test]
+async fn a_calls_span_names_the_tool_and_outcome_and_nothing_more() {
+    use std::sync::{Arc, Mutex};
+    use tracing::field::{Field, Visit};
+    use tracing_subscriber::layer::{Context as LayerContext, Layer, SubscriberExt};
+
+    type Fields = Vec<(String, String)>;
+    #[derive(Clone, Default)]
+    struct Capture(Arc<Mutex<Vec<(&'static str, Fields)>>>);
+    struct Collect<'a>(&'a mut Fields);
+    impl Visit for Collect<'_> {
+        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+            self.0.push((field.name().to_owned(), format!("{value:?}")));
+        }
+        fn record_str(&mut self, field: &Field, value: &str) {
+            self.0.push((field.name().to_owned(), value.to_owned()));
+        }
+    }
+    impl<S: tracing::Subscriber> Layer<S> for Capture {
+        fn on_new_span(
+            &self,
+            attrs: &tracing::span::Attributes<'_>,
+            _: &tracing::span::Id,
+            _: LayerContext<'_, S>,
+        ) {
+            let mut fields = Vec::new();
+            attrs.record(&mut Collect(&mut fields));
+            self.0
+                .lock()
+                .unwrap()
+                .push((attrs.metadata().name(), fields));
+        }
+        fn on_record(
+            &self,
+            _: &tracing::span::Id,
+            values: &tracing::span::Record<'_>,
+            _: LayerContext<'_, S>,
+        ) {
+            let mut all = self.0.lock().unwrap();
+            if let Some((_, fields)) = all.iter_mut().rev().find(|(n, _)| *n == "mcp.tool_call") {
+                values.record(&mut Collect(fields));
+            }
+        }
+    }
+
+    let t = table(&mut conn(), false);
+    let capture = Capture::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
+    call(
+        &executor(),
+        &t.grant,
+        "worldLoreEntries",
+        json!({ "worldId": t.world.to_string() }),
+    )
+    .await
+    .expect("the call runs");
+
+    let all = capture.0.lock().unwrap();
+    let spans: Vec<_> = all.iter().filter(|(n, _)| *n == "mcp.tool_call").collect();
+    assert_eq!(spans.len(), 1, "one span per call");
+    let fields = &spans[0].1;
+    let keys: BTreeSet<&str> = fields.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, BTreeSet::from(["outcome", "tool"]));
+    for key in &keys {
+        assert!(
+            thunderforge_telemetry_policy::ANONYMOUS_SPAN_ATTRIBUTES.contains(key),
+            "{key} is not on the anonymous tier's list"
+        );
+    }
+    assert!(fields.contains(&("tool".into(), "worldLoreEntries".into())));
+    assert!(fields.contains(&("outcome".into(), "ok".into())));
+    for (_, value) in fields {
+        for id in [t.world, t.user, t.grant.connection_id] {
+            assert!(!value.contains(&id.to_string()), "an id in {value}");
+        }
+    }
+}
+
+/// The OAuth counter's endpoint label comes from a fixed set, never the
+/// path as sent.
+#[test]
+fn an_oauth_endpoint_is_one_of_a_fixed_set() {
+    use crate::mcp::oauth::http::endpoint_of;
+    assert_eq!(endpoint_of("/oauth/token"), "token");
+    assert_eq!(endpoint_of("/oauth/authorize"), "authorize");
+    assert_eq!(endpoint_of("/oauth/register"), "register");
+    assert_eq!(endpoint_of("/oauth/revoke"), "revoke");
+    assert_eq!(
+        endpoint_of(&format!("/oauth/token/{}", Uuid::now_v7())),
+        "metadata"
+    );
+}

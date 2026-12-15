@@ -95,7 +95,43 @@ pub fn router(oauth: OAuth) -> Router {
         .layer(axum::middleware::from_fn(
             crate::auth_middleware::rate_limit_auth_requests,
         ))
+        .layer(axum::middleware::from_fn(count))
         .with_state(Arc::new(oauth))
+}
+
+/// Spec 107 (R13): counts each request by endpoint and outcome. The
+/// endpoint is one of a fixed set, never the path as sent.
+async fn count(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let endpoint = endpoint_of(request.uri().path());
+    let response = next.run(request).await;
+    if let Some(r) = crate::telemetry::instruments::recorders() {
+        let status = response.status();
+        let outcome = if status.is_server_error() {
+            "error"
+        } else if status.is_client_error() {
+            "refused"
+        } else {
+            "ok"
+        };
+        r.mcp_oauth.add(
+            1,
+            &[
+                opentelemetry::KeyValue::new("endpoint", endpoint),
+                opentelemetry::KeyValue::new("outcome", outcome),
+            ],
+        );
+    }
+    response
+}
+
+pub(crate) fn endpoint_of(path: &str) -> &'static str {
+    match path {
+        "/oauth/register" => "register",
+        "/oauth/authorize" => "authorize",
+        "/oauth/token" => "token",
+        "/oauth/revoke" => "revoke",
+        _ => "metadata",
+    }
 }
 
 async fn switched_off(

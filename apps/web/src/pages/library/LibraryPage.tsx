@@ -19,6 +19,7 @@ import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import type { SeoConfig } from "@/types/seo";
 import { BookBrowser } from "./BookBrowser";
 import { CollectionVersions } from "./CollectionVersions";
+import { useAssistantImport } from "./AssistantImport";
 import { ImportBook } from "./ImportBook";
 import { NewCollection } from "./NewCollection";
 import { myLibrary, type LibraryBook } from "./library";
@@ -54,6 +55,7 @@ export const libraryPageSeo: SeoConfig = {
 export function LibraryPage() {
   const { compendiumId } = useParams<{ compendiumId: string }>();
   const mayImport = useFeatureFlag(FEATURE_BOOK_IMPORT);
+  const assistantImport = useAssistantImport(mayImport);
   const [shelf, setShelf] = useState<LibraryBook[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<RemovalReport | null>(null);
@@ -106,7 +108,15 @@ export function LibraryPage() {
             </p>
           </header>
 
-          {mayImport && <ImportBook onImported={read} />}
+          {assistantImport.view}
+          {mayImport && (
+            <ImportBook
+              onImported={(book) => {
+                read();
+                assistantImport.imported(book);
+              }}
+            />
+          )}
           <NewCollection onCreated={read} />
 
           {downloaded && (

@@ -27,12 +27,13 @@ whole `assistants` slice runs once at the end (T083).
 
 ## Phase 1: Setup
 
-- [ ] T001 Add dependencies:
+- [x] T001 Add dependencies:
   - `rmcp` (the shared workspace's range, ≥ 3.12, features `server`, `macros`, `transport-streamable-http-server`, `schemars`);
   - `mbr-mcp-http` and `mbr-mcp-core` by git tag from `https://github.com/mbround18/mbround18-shared`, the latest tag (`git -C ~/development/mbround18-crates tag --sort=-v:refname | head -1`) that contains both crates;
   - dev-dependencies `mbr-mcp-testkit` and `mbr-testkit-http`.
 
   Add them to `crates/thunderforge-server/Cargo.toml` and `apps/thunderforge/Cargo.toml`. Never use a `path` or `branch` dependency. `cargo check -p thunderforge` passes.
+  - *As built (2026-12-14, ticked late):* `rmcp` (≥ 3.12.1, < 4), `mbr-mcp-core` and `mbr-mcp-http` at `v0.2.0` (still the latest shared tag), and dev-dependencies `mbr-mcp-testkit` and `mbr-testkit-http`, in `thunderforge-server` and `thunderforge-mcp`. The app takes none: it calls `mcp::mount::mount`, so it needs no MCP crate of its own (see T034).
 - [x] T002 Create the crate `crates/thunderforge-mcp`:
   - `Cargo.toml`: edition 2024; depends on async-graphql (`parser` only), rmcp, `mbr-mcp-core`, serde_json, async-trait.
   - `src/lib.rs` starts with the module doc `// TODO(shared): mcp-tools-from-graphql` and links `~/development/mbround18-crates/specs/inbox/2026-12-14-mcp-tools-from-graphql.md`.
@@ -366,7 +367,7 @@ whole `assistants` slice runs once at the end (T083).
   - *As built (2026-12-14):* `reach::decide` takes the tool's `writes` kind, not a flag. A Game Master's character write passes only when it writes `actor`, names an actor, and names only that character: a lore entry, an item, a new actor and an NPC are refused, as the tests now show. Before this a write with no `actorId` (a lore entry) passed with `gm_character_write` on. A player's writes are not narrowed to their character, per the research note settled earlier (R5); the resolvers bound them. The executor answers such a write with `{id, written}` alone (R6), tested in `executor_tests.rs`.
 - [x] T073 [US4] Write the player leak test `app/mcp_player_leak_tests.rs`. A world with players' assistants turned on holds hidden lore, a hidden NPC, a hidden objective with a hidden sub-task, an unknown reward, a Game Master-only ability and an unshown item. Every `world:read` tool called through a player's connection returns none of them by title, count or id (SC-004). The tool list is read from the merged schema.
   - *As built (2026-12-14):* `server/mcp/player_leak_tests.rs`, not in the app crate: the packs add no `world:read` tools and these fixtures fill the core schema. Runs for a player's connection and for a Game Master's character connection, with no rate limit (the default limit had refused the later tools, which then passed unread), and fails on any marker title, hidden id, or non-null answer to a by-id read of hidden content; a third test proves the fixture by the Game Master's own connection seeing all of it, and the character connection still sees itself and the party. An item has no hidden state (the catalog is open to members), so "an unshown item" is not in it.
-- [ ] T074 [US4] Write `apps/web/e2e/assistants-player.spec.ts`, on 5e and Roll for Shoes:
+- [x] T074 [US4] Write `apps/web/e2e/assistants-player.spec.ts`, on 5e and Roll for Shoes:
   - a player connects as their character (through the consent page);
   - reads show only what was shown, and a reveal then a withdrawal is followed;
   - writing their own character succeeds and is tagged "for <player>";
@@ -375,6 +376,7 @@ whole `assistants` slice runs once at the end (T083).
   - a GM-as-character connection reads the player view; its writes are refused until the Game Master turns on Game Masters' character writing, after which it writes that character's backstory (tagged) but not an NPC.
 
   Run it alone and record the result.
+  - *As built (2026-12-14):* passes alone on 5e and Roll for Shoes (2 passed; 9 s and 22 s). A Game Master's character is one they made and play, a player character nobody has claimed: a Game Master never claims (`claimActor` refuses "The GM does not claim characters"), so the consent page now offers those (`own_characters`) rather than claims to someone who runs the world. The tag is checked by `assistedFor.username` and on the actor page.
 
 ---
 
@@ -383,27 +385,32 @@ whole `assistants` slice runs once at the end (T083).
 **Goal**: a one-time link into the browser book import; text material written into collections.
 **Independent Test**: spec US5.
 
-- [ ] T075 [US5] Migration `2026-12-14-100002-0000_assistant_import_links` (data-model.md), with `down.sql`. Regenerate `server/schema.rs`.
-- [ ] T076 [P] [US5] Write failing tests in `server/mcp/import_link_tests.rs`:
+- [x] T075 [US5] Migration `2026-12-14-100002-0000_assistant_import_links` (data-model.md), with `down.sql`. Regenerate `server/schema.rs`.
+  - *As built (2026-12-14):* `2026-12-14-100004-0000_assistant_import_links` (`100002` was taken by `assistant_provenance_forget`), with a `bytes` column: the book's size is measured on the server when it is recorded. `schema.rs` edited by hand, as before.
+- [x] T076 [P] [US5] Write failing tests in `server/mcp/import_link_tests.rs`:
   - `assistantImportLink` works only through MCP with `source:write` and passes the reach check;
   - the link works for its person only, once, for 30 minutes;
   - redeeming it marks the import with the connection;
   - the imported book's bytes count in that account's assistant usage.
-- [ ] T077 [US5] Implement `server/mcp/import_link.rs` and the `assistantImportLink` query (tagged `source:write`) in `server/graphql/assistants.rs`. Add a `redeemAssistantImportLink(token)` mutation in `NOT_EXPOSED` that the library page calls, attributing the import (`compendium_id`) when the book is recorded, in `server/graphql/mutations_library.rs`. T076 passes.
-- [ ] T078 [US5] In `web/pages/library/LibraryPage.tsx` and `web/pages/library/ImportBook.tsx`, read `?import=<token>&world=<id>`, redeem it, open the book import with the world chosen for switching the book on afterwards, and show a plain refusal for an expired or foreign link. Add vitest tests in `web/pages/library/importLink.test.ts`.
-- [ ] T079 [US5] Write `apps/web/e2e/assistants-source.spec.ts`:
+  - *As built (2026-12-14):* 3 tests pass: the link opens once, for its person, within 30 minutes (someone else's reads as unknown); attribution needs the link opened, a book the person owns, and happens once, recording the book's bytes, which appear in the connection's usage in all and this month; the tool is `source:write`, refused outside the grant and without the scope, and a session (no `McpCall`) is told "Only an assistant asks for an import link."
+- [x] T077 [US5] Implement `server/mcp/import_link.rs` and the `assistantImportLink` query (tagged `source:write`) in `server/graphql/assistants.rs`. Add a `redeemAssistantImportLink(token)` mutation in `NOT_EXPOSED` that the library page calls, attributing the import (`compendium_id`) when the book is recorded, in `server/graphql/mutations_library.rs`. T076 passes.
+  - *As built (2026-12-14):* two `NOT_EXPOSED` mutations rather than one: `redeemAssistantImportLink(token)` claims the link on arrival, `attributeAssistantImport(token, compendiumId)` records the book after the ordinary import, so the import mutation is untouched. Both are in the pause table's `NOT_WORLD_SCOPED` (switching the book on stays gated). The executor carries the public origin (`with_origin`, `PublicOrigin`) so the URL is whole.
+- [x] T078 [US5] In `web/pages/library/LibraryPage.tsx` and `web/pages/library/ImportBook.tsx`, read `?import=<token>&world=<id>`, redeem it, open the book import with the world chosen for switching the book on afterwards, and show a plain refusal for an expired or foreign link. Add vitest tests in `web/pages/library/importLink.test.ts`.
+  - *As built (2026-12-14):* `AssistantImport.tsx` (`useAssistantImport`) above the existing `ImportBook`; `importLink.ts` reads and strips the link and calls the two mutations; `importLink.test.ts` (3 tests). After the import it offers "Switch it on in <world>" (`switchOnCompendium`).
+- [x] T079 [US5] Write `apps/web/e2e/assistants-source.spec.ts`:
   - the assistant gets a link, and the same person opens it to the book import with the world chosen;
   - another person's session gets the refusal;
   - after a test book import, the assistant reads `compendiumEntries`;
   - `writeShelfCollectionEntry` through MCP adds tagged entries to a collection.
 
   Run it alone and record the result.
+  - *As built (2026-12-14):* passes alone (1 passed, 10 s). Another player in the world opening the link is told "This import link is not one of yours."; its person's second tab is told it has been used. The book is read in the browser, recorded (its bytes show in the connection's usage) and switched on in the world; the assistant reads its goblin through `compendiumEntries`, and `writeShelfCollectionEntry` adds an entry tagged with the client. In a worktree, `dist/pdf` must be a copy, not the main checkout's link: Vite refuses to serve outside the worktree (`HTTP 403 … pdf_bg.wasm`).
 
 ---
 
 ## Phase 9: User Story 7 - The guide (P3)
 
-- [ ] T080 [US7] Write `docs/guides/ai-assistants.md` covering:
+- [x] T080 [US7] Write `docs/guides/ai-assistants.md` covering:
   - what an assistant can do here, and connecting one (Claude Code, Claude Desktop and the MCP Inspector, by address);
   - the consent page, perspectives and each scope in plain words;
   - what the tag means and what it cannot mean (pasted text is never tagged);
@@ -413,6 +420,7 @@ whole `assistants` slice runs once at the end (T083).
   - "Never an AI Game Master": what is ruled out, and why;
   - that what an assistant reads goes to the person's own AI provider;
   - for operators: the `feature.ai_assistants` switch (off by default when self-hosted) and the rate settings.
+  - *As built (2026-12-14):* `docs/guides/ai-assistants.md`, in the app's own words (the consent page's "Allow"/"Decline", the scope lines from `mcp/scopes.rs`, the four capability lines and their starting values, the tag's label forms). Covers every listed point; the call limits are fixed in v1 (60 a minute, bursts of 20, `mcp/rate.rs`), so the guide names them rather than a setting. There is no `docs/guides/` index and no guides list in `README.md`, so nothing to link from. Not yet followed from scratch: that is T081.
 
   Link it from `docs/guides/` index if one exists, and from `README.md`'s guides list.
 - [ ] T081 [US7] Follow the guide from scratch with a stock client on the dev stack (quickstart US3) and fix every step that does not match. Record that it was followed.
@@ -421,20 +429,25 @@ whole `assistants` slice runs once at the end (T083).
 
 ## Phase 10: Polish & Cross-Cutting
 
-- [ ] T082 [P] Add the telemetry in `server/telemetry/instruments.rs`:
+- [x] T082 [P] Add the telemetry in `server/telemetry/instruments.rs`:
   - an `mcp.tool_call` span with a `tool` attribute;
   - the counters `mcp.calls{outcome}`, `mcp.oauth{endpoint,outcome}` and `mcp.rate_limited`;
   - tool names and outcomes added to the allow-list in `server/telemetry/redact.rs`.
+  - *As built (2026-12-14):* the `mcp.tool_call` span (`tool`, `outcome`; `tool` added to the anonymous span list) wraps each call in `ThunderForgeExecutor::run`; `thunderforge.mcp.calls{outcome}`, `thunderforge.mcp.oauth{endpoint,outcome}` (a middleware on the OAuth router, endpoint from a fixed set, outcome by status class; `endpoint` added to the metric labels) and `thunderforge.mcp.rate_limited` are in the policy's `INSTRUMENTS` (36). Tests in `mcp/executor_tests.rs`: the span carries exactly `tool` and `outcome`, both allowed, and no world, person or connection id; the endpoint label never echoes a path. Policy crate tests pass (24).
 
   Extend `server/telemetry/graphql_extension_tests.rs` or a new `server/mcp/telemetry_tests.rs` to show that no id or content is exported.
-- [ ] T083 Add the operator usage report:
+- [x] T083 Add the operator usage report:
   - `assistantUsageByAccount` (admin only, in `ADMIN_ONLY` and `NOT_EXPOSED`) in `server/graphql/assistants.rs`;
   - an "Assistants" panel in the admin settings page (`web/pages/admin/`) with bytes written per account per month (SC-010);
   - tests in `server/graphql/assistants_tests.rs`.
-- [ ] T084 [P] Make the demo answer `aiAssisted: null`, an empty assistants list and the world capabilities at their defaults, in `apps/demo/src/backend/handlers/assistants.ts` and the affected entity handlers.
-- [ ] T085 [P] Cover `ConnectAssistantPage`, `AssistantsSettingsPage`, `AssistantsCard` and `AiAssistedTag` in the spec 104 layout suite, in both themes and all six widths.
+  - *As built (2026-12-14):* `assistantUsageByAccount(months = 3)` in its own module, `graphql/assistants_report.rs` (`assistants.rs` is near the length limit), counting by the person written for from `content_ai_writes` and `assistant_import_links`, so revoked connections still count; in `ADMIN_ONLY` and `NOT_EXPOSED` (R4). The panel, `AssistantsUsagePanel`, sits under the disk usage in the admin Storage section. Test: `usage_is_per_account_and_month_within_the_window_busiest_first`. `/admin` passes the full layout grid (15).
+- [x] T084 [P] Make the demo answer `aiAssisted: null`, an empty assistants list and the world capabilities at their defaults, in `apps/demo/src/backend/handlers/assistants.ts` and the affected entity handlers.
+  - *As built (2026-12-14):* `apps/demo/src/backend/handlers/assistants.ts`: `myAssistantConnections` is empty and `world.assistantCapabilities` reads the defaults; `aiAssisted` is absent on every demo row, so it reads null. `assistants.test.ts` (3 tests) passes.
+- [x] T085 [P] Cover `ConnectAssistantPage`, `AssistantsSettingsPage`, `AssistantsCard` and `AiAssistedTag` in the spec 104 layout suite, in both themes and all six widths.
+  - *As built (2026-12-14):* `/settings/assistants` and `/connect/assistant` are in `e2e-layout/routes.ts` (the route coverage test had been failing on both); `AssistantsCard` is measured within `/world/:id`'s stream as its GM, now that the demo answers its query; `AiAssistedTag` already had its component fixture. The full grid found the consent page overflowing at every width with stress content (a `<select>` sized to its longest option widened unconstrained grid tracks); fixed with `minmax(0,1fr)` tracks, a full-width select and wrapping labels. All three routes now pass the full grid.
 - [ ] T086 Run `scripts/check-file-length.sh`, `make lint`, and `cargo test` for `thunderforge-mcp`, `thunderforge-server` (`mcp::`, the surface and assistants tests) and `thunderforge`. Then run `pnpm e2e:assistants` once on one shard with `THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1`, and record the result here (constitution VI).
-- [ ] T087 Note the hosted deployment's switch for the owner: `feature.ai_assistants` is on for the hosted instance through its environment in the fluxified overlay (`overlays/applications/thunderforge`). That change is made in fluxified at release, and is not part of this branch.
+- [x] T087 Note the hosted deployment's switch for the owner: `feature.ai_assistants` is on for the hosted instance through its environment in the fluxified overlay (`overlays/applications/thunderforge`). That change is made in fluxified at release, and is not part of this branch.
+  - *Noted (2026-12-14):* for the owner, at release: set `THUNDERFORGE_FEATURE_AI_ASSISTANTS=true` in the thunderforge deployment's environment in `fluxified/overlays/applications/thunderforge`, through the Fluxified session. Until then the hosted instance answers `/mcp` and `/oauth/*` with 403 and the consent page says assistants are switched off. The same setting is also in the admin settings, under Features.
 - [ ] T088 Run the project's `gc` target at the end of the batch.
 
 ---

@@ -1,3 +1,4 @@
+import { bytes } from "@/pages/user/assistants/bytes";
 import { useCallback, useEffect, useState } from "react";
 import { SEO } from "@/components/seo/SEO";
 import { Container } from "@thunderforge/ui/container/Container.tsx";
@@ -26,12 +27,6 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
 
 function when(iso: string): string {
   return dateTime.format(new Date(iso));
-}
-
-function bytes(n: number): string {
-  if (n < 1024) return `${n} bytes`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
 /**

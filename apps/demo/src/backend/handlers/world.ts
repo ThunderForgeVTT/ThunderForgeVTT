@@ -5,6 +5,7 @@
  * an empty string is a real save, and no world event is recorded for them.
  * They are kept on the world in this browser, like everything else here.
  */
+import { DEFAULT_ASSISTANT_CAPABILITIES } from "./assistants";
 import { GraphQLError } from "graphql";
 import { viewerIsGm } from "../actors";
 import type { DemoState } from "../state";
@@ -23,9 +24,11 @@ export function worldView(state: DemoState): Row {
   const gm = viewerIsGm(state);
   const recap = state.world.playersRecap as string | null | undefined;
   const playersRecapHtml = () => (recap ? renderLore(state, recap, gm) : null);
-  if (gm) return { ...state.world, playersRecapHtml };
+  const assistantCapabilities = DEFAULT_ASSISTANT_CAPABILITIES;
+  if (gm) return { ...state.world, playersRecapHtml, assistantCapabilities };
   return {
     ...state.world,
+    assistantCapabilities,
     sessionNotes: null,
     playersRecapHtml,
     description:

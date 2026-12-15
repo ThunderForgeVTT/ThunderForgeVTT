@@ -56,6 +56,11 @@ pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
         "{ adminWelcomeSummary { __typename } }",
     ),
     ("adminStats", "{ adminStats { __typename } }"),
+    // Spec 107 T083 (SC-010).
+    (
+        "assistantUsageByAccount",
+        "{ assistantUsageByAccount { __typename } }",
+    ),
     ("systemManifest", "{ systemManifest { __typename } }"),
     (
         "adminBootstrapSettings",

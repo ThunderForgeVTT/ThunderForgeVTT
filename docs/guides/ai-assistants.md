@@ -1,0 +1,177 @@
+# AI assistants
+
+You can connect an AI assistant, such as Claude, to ThunderForge, and ask it
+to help with the writing around a game: fleshing out lore, drafting an NPC,
+filling in a character's backstory, tidying an objective's wording, or
+reading a sourcebook you own.
+
+An assistant helps a person. It never runs the game: it cannot roll, take a
+turn, move a token, run combat, or decide what happens at the table. The
+people at the table do that.
+
+What an assistant writes arrives in the world like anything else you write,
+and is marked as written with an assistant's help, so everyone at the table
+can tell.
+
+## Never an AI Game Master
+
+ThunderForge is for people playing together, and a person runs every game.
+An assistant can help a Game Master prepare, or a player flesh out their
+character, but nothing here lets one run the table: there is no permission
+for turns, rolls, tokens, combat, scenes in play, objective progress or
+rewards, and none will be added. An assistant also never deletes anything.
+
+## Where what it reads goes
+
+What an assistant reads here (lore, characters, a book's entries) is sent
+to the assistant you connected, and so to whichever AI provider runs it,
+under that provider's terms. Connect only an assistant you would show those
+pages to, and choose the worlds and the perspective with that in mind.
+
+## Before you start
+
+An instance's operator decides whether assistants may connect at all. If
+the steps below end with "assistants are switched off on this instance",
+ask whoever runs it. (Running your own instance: it is the `feature.ai_assistants` setting
+under **Features** in the admin settings, or
+`THUNDERFORGE_FEATURE_AI_ASSISTANTS=true`. It starts off. Each connection
+may make 60 calls a minute, in bursts of up to 20; in this version those
+limits are fixed. The admin settings' Storage section shows what assistants
+wrote for each account, month by month.)
+
+Each world's Game Masters decide what assistants may do in that world; see
+[What a world allows](#what-a-world-allows).
+
+## Connecting one
+
+Your instance's assistant address is its own address with `/mcp` on the
+end, for example `https://vtt.example.com/mcp`. Give that to your assistant;
+it does the rest, and sends you to ThunderForge to agree.
+
+- **Claude Code**: run
+  `claude mcp add --transport http thunderforge https://vtt.example.com/mcp`,
+  then start Claude Code and type `/mcp`, pick **thunderforge** and
+  authenticate.
+- **Claude Desktop** and **claude.ai**: add a custom connector with that
+  address in the connector settings, then connect it.
+- **The MCP Inspector** (for trying it out): run
+  `npx @modelcontextprotocol/inspector`, choose the streamable HTTP
+  transport, enter the address and connect.
+
+Any assistant that speaks MCP over HTTP with OAuth sign-in works the same
+way.
+
+### The consent page
+
+Your browser opens ThunderForge's page **Connect &lt;assistant&gt;**. Sign in
+first if you are not. It shows which assistant is asking and where it will
+send you back to. Check that is what you expect.
+
+**Which worlds, and as whom.** Each of your worlds that allows assistants is
+listed. For each, choose:
+
+- **Not this world**: the assistant cannot see it at all.
+- **As Game Master** (worlds you run): it reads what you see as the Game
+  Master, and writes as you may.
+- **As &lt;a character&gt;**: it reads what that character's player sees.
+  For a player, that is a character you have claimed. For a Game Master, it
+  is a player character you made and play yourself.
+
+**What it may do.** Tick what the assistant may do. Reading is ticked; the
+rest are off until you tick them. Each says what it allows:
+
+- read the worlds you chose, as you see them;
+- write and edit lore entries;
+- write and edit characters and NPCs you may edit;
+- write and edit items and abilities;
+- write and edit objectives' words and sub-tasks (never progress or
+  rewards);
+- write into your collections, and give you a link to import a book.
+
+An assistant never gets more than you can do yourself, and never deletes
+anything. Where a world does not allow writing for the way you connected,
+the page says so beside it.
+
+Press **Allow** and you go back to your assistant, which is now connected.
+**Decline** sends it away with nothing.
+
+## What it can and cannot see
+
+An assistant reads exactly what the person and perspective it connected as
+would see in the app, and no more:
+
+- connected as a player's character, it sees what that player sees: hidden
+  lore, NPCs that have not been shown, objectives and steps the Game Master
+  has not shown, and rewards the party has not been told of all stay
+  hidden. When the Game Master shows something, the assistant sees it too;
+  when it is hidden again, the assistant loses it;
+- connected as a Game Master's own character, it reads as that character's
+  player would, not as the Game Master;
+- connected as Game Master, it sees what you see.
+
+It reaches only the worlds you chose. Asking about any other world is
+refused, even one you belong to.
+
+## The AI-assisted mark
+
+Lore, characters, items, abilities, objectives and collection entries that
+an assistant wrote carry a small mark, such as **AI-assisted, via Claude,
+for Wren**, or **AI-assisted, edited by Mara** once a person has changed it.
+Select it to see which assistant first wrote it, for whom, when, and who has
+edited it since.
+
+The mark records what came in through an assistant connection. It cannot
+know about text someone wrote with an assistant elsewhere and pasted in by
+hand; that arrives like anything else you type.
+
+## Your connected assistants
+
+**Connected assistants**, linked from your home page (`/settings/assistants`), lists every
+assistant you have connected: its worlds and perspectives, its permissions,
+when it was last used, its recent calls, and how much it has written (in
+all, and this month).
+
+**Disconnect** ends a connection at once. Connecting it again asks for your
+consent again.
+
+A connection also ends by itself when:
+
+- it goes unused for 90 days;
+- you sign out everywhere, or change your password;
+- you leave a world, or give up the character it connected as (for that
+  world or character only);
+- the world's Game Master turns off connections for assistants like it.
+
+## What a world allows
+
+In a world's settings, its Owner and Game Masters find **AI assistants**,
+with four switches:
+
+| Switch | Starts | What it allows |
+|---|---|---|
+| Game Masters may connect assistants | on | A Game Master's assistant reads what that Game Master sees. |
+| A Game Master's assistant may write as their character | off | A Game Master connected as their own character may write that character, and nothing else. Off, it still reads as that character. |
+| Players may connect assistants | off | Players' assistants read what their player sees, and nothing more. |
+| Players' assistants may write | off | They write only what their player may already write. Off, they still read. |
+
+Turning a **connect** switch off ends those assistants' access to the world
+within a few seconds. Turning a **write** switch off stops their writing in
+the same time, and they keep reading. Players' writing needs players'
+connections on.
+
+## Bringing in source material
+
+An assistant cannot send you a file, and ThunderForge reads books in your
+own browser. So an assistant you allowed to "give you a link to import a
+book" asks for one and hands it to you.
+
+1. Open the link while signed in as yourself. It works for you alone, once,
+   within 30 minutes; anyone else, or a second visit, is told so.
+2. Your library opens, saying which world the book is for. Choose the PDF
+   and import it as usual; it is read in your browser and stays on your
+   account.
+3. Press **Switch it on in &lt;world&gt;**. The assistant can now read the
+   book's entries.
+
+An assistant with that permission can also write entries into your
+collections, marked as AI-assisted like everything else it writes.

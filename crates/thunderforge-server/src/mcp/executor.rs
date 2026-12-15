@@ -47,6 +47,8 @@ pub struct ThunderForgeExecutor<E> {
     rate: Arc<RateLimiter>,
     /// `Some` only in tests: the switch's value, instead of reading it.
     switch: Option<bool>,
+    /// The instance's public origin, for links a tool hands out.
+    origin: Option<String>,
 }
 
 impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
@@ -56,7 +58,15 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             schema,
             rate: Arc::new(RateLimiter::default()),
             switch: None,
+            origin: None,
         }
+    }
+
+    /// The instance's public origin, put on every call for the links a tool
+    /// hands out (`assistantImportLink`).
+    pub fn with_origin(mut self, origin: &str) -> Self {
+        self.origin = Some(origin.to_owned());
+        self
     }
 
     /// Tests only: the switch is instance-wide, so a test that turned it on
@@ -74,9 +84,17 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
     }
 
     pub async fn run(&self, call: Call<'_>) -> Result<Value, ToolError> {
+        // Spec 107 (R13): one span per call, naming the tool (a schema
+        // field's name) and the outcome, and nothing about who or what.
+        let span = tracing::info_span!(
+            target: crate::telemetry::SPAN_TARGET,
+            "mcp.tool_call",
+            tool = %call.tool.name,
+            outcome = tracing::field::Empty,
+        );
         let started = Instant::now();
         let bytes_in = serde_json::to_vec(call.arguments).map_or(0, |b| b.len());
-        let result = self.run_unaudited(&call).await;
+        let result = tracing::Instrument::instrument(self.run_unaudited(&call), span.clone()).await;
         let (outcome, bytes_out) = match &result {
             Ok(value) => (
                 Outcome::Ok,
@@ -86,6 +104,14 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             Err(Stopped::Refused(_)) => (Outcome::Refused, 0),
             Err(Stopped::Failed(_)) => (Outcome::Error, 0),
         };
+        span.record("outcome", outcome.as_str());
+        if let Some(r) = crate::telemetry::instruments::recorders() {
+            let outcome = opentelemetry::KeyValue::new("outcome", outcome.as_str());
+            r.mcp_calls.add(1, std::slice::from_ref(&outcome));
+            if matches!(result, Err(Stopped::RateLimited(_))) {
+                r.mcp_rate_limited.add(1, &[]);
+            }
+        }
         self.audit(CallRecord {
             connection_id: call.grant.connection_id,
             tool: &call.tool.name,
@@ -271,6 +297,10 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 writes: call.tool.writes.is_some(),
             })
             .data(ViewAsRequest::default());
+        let request = match &self.origin {
+            Some(origin) => request.data(crate::graphql::assistants::PublicOrigin(origin.clone())),
+            None => request,
+        };
         let response = if let Some(character) = read_as {
             crate::auth::viewer::reading_as(character, self.schema.execute(request)).await
         } else {

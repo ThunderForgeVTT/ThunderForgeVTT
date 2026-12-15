@@ -195,6 +195,10 @@ export const ROUTES: RouteEntry[] = [
   player("/settings/security"),
   player("/settings/account", true),
   player("/settings/standing"),
+  // Spec 107: the connected assistants, and the consent page an assistant
+  // sends its person to (any request id: the mock answers it).
+  player("/settings/assistants"),
+  player("/connect/assistant", false, `/connect/assistant?request=${ANY}`),
   player("*", false, "/no-such-page"),
   {
     path: "/world/:id/play",

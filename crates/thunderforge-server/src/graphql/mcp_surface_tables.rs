@@ -170,6 +170,9 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("myAssistantConnections", R1),
     ("revokeAssistantConnection", R1),
     ("setWorldAssistantCapabilities", R1),
+    // Spec 107 US5: the person opens an assistant's import link in the app.
+    ("attributeAssistantImport", R8),
+    ("redeemAssistantImportLink", R8),
     // Deletes: never a tool in version 1.
     ("deleteAbility", R2),
     ("deleteCollection", R2),
@@ -204,6 +207,7 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("adminAccount", R4),
     ("adminBootstrapSettings", R4),
     ("adminStats", R4),
+    ("assistantUsageByAccount", R4),
     ("adminWelcomeSummary", R4),
     ("allWorlds", R4),
     ("attestationsFor", R4),

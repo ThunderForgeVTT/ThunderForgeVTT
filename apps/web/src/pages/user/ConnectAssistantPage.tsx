@@ -29,7 +29,7 @@ export const connectAssistantPageSeo: SeoConfig = {
 };
 
 const SELECT_CLASS =
-  "h-9 rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
+  "h-9 w-full min-w-0 max-w-full truncate rounded-lg border border-input bg-transparent px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50";
 
 type Load =
   | { state: "loading" }
@@ -196,7 +196,10 @@ function ConsentForm({
         </p>
       </header>
 
-      <Card surface="stone" className="grid gap-4 p-6">
+      <Card
+        surface="stone"
+        className="grid grid-cols-[minmax(0,1fr)] gap-4 p-6"
+      >
         <h2 className="text-lg font-semibold">Which worlds, and as whom</h2>
         {request.worlds.length === 0 ? (
           <p className="text-muted-foreground" data-testid="consent-no-worlds">
@@ -204,14 +207,17 @@ function ConsentForm({
             Game Master decides that in its settings.
           </p>
         ) : (
-          <ul className="grid gap-3">
+          <ul className="grid grid-cols-[minmax(0,1fr)] gap-3">
             {request.worlds.map((world) => {
               const pick = picks[world.worldId] ?? "none";
               const note = writingNote(world, pick, kept);
               const id = `consent-world-${world.worldId}`;
               return (
-                <li key={world.worldId} className="grid gap-1">
-                  <label htmlFor={id} className="font-medium">
+                <li
+                  key={world.worldId}
+                  className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1"
+                >
+                  <label htmlFor={id} className="font-medium break-words">
                     {world.name}
                   </label>
                   <select
@@ -231,7 +237,9 @@ function ConsentForm({
                     ))}
                   </select>
                   {note && (
-                    <p className="text-sm text-muted-foreground">{note}</p>
+                    <p className="text-sm break-words text-muted-foreground">
+                      {note}
+                    </p>
                   )}
                 </li>
               );
@@ -240,9 +248,12 @@ function ConsentForm({
         )}
       </Card>
 
-      <Card surface="stone" className="grid gap-4 p-6">
+      <Card
+        surface="stone"
+        className="grid grid-cols-[minmax(0,1fr)] gap-4 p-6"
+      >
         <h2 className="text-lg font-semibold">What it may do</h2>
-        <ul className="grid gap-2">
+        <ul className="grid grid-cols-[minmax(0,1fr)] gap-2">
           {request.requestedScopes.map((scope) => (
             <li key={scope.id}>
               <label className="flex items-start gap-3">
@@ -257,7 +268,9 @@ function ConsentForm({
                     )
                   }
                 />
-                <span>{scope.explanation || scope.id}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {scope.explanation || scope.id}
+                </span>
               </label>
             </li>
           ))}

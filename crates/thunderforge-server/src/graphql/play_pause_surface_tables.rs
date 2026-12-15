@@ -136,6 +136,11 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "approveAssistantConsent",
     "declineAssistantConsent",
     "revokeAssistantConnection",
+    // Spec 107 US5: opening an assistant's import link, and recording the
+    // book it led to on the person's own shelf. Switching the book on in a
+    // world is its own mutation, gated as ever.
+    "redeemAssistantImportLink",
+    "attributeAssistantImport",
     // Spec 107: a world's assistant capabilities are its administration,
     // like its membership; a pause does not stop a Game Master deciding.
     "setWorldAssistantCapabilities",

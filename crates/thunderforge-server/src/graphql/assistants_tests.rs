@@ -52,7 +52,15 @@ fn table(conn: &mut PgConnection) -> Table {
     let gms_character = insert_test_actor(conn, world, scene, gm);
     let players_character = insert_test_actor(conn, world, scene, gm);
     let unclaimed = insert_test_actor(conn, world, scene, gm);
-    claim(conn, world, gm, gms_character);
+    // Both are player characters. The Game Master's is theirs to play
+    // (they never claim one); the player's was made by the Game Master and
+    // claimed, so it is the player's alone.
+    diesel::update(
+        world_actors::table.filter(world_actors::id.eq_any([gms_character, players_character])),
+    )
+    .set(world_actors::is_npc.eq(false))
+    .execute(conn)
+    .unwrap();
     claim(conn, world, player, players_character);
     Table {
         world,
@@ -121,8 +129,9 @@ fn a_new_world_reads_the_defaults_and_offers_only_its_game_masters() {
     let gm = offered(&mut conn, t.gm, t.world).expect("offered to its Game Master");
     assert!(gm.game_master_offered);
     assert_eq!(
-        gm.characters,
-        vec![(t.gms_character, gm.characters[0].1.clone())]
+        gm.characters.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        vec![t.gms_character],
+        "their own player character; not an NPC, not a player's claimed character"
     );
     assert!(
         offered(&mut conn, t.player, t.world).is_none(),

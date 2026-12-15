@@ -24,6 +24,8 @@ pub const ANONYMOUS_SPAN_ATTRIBUTES: &[&str] = &[
     "event",
     "visibility",
     "state",
+    // Spec 107 (R13): the tool an assistant called, a schema field's name.
+    "tool",
 ];
 
 /// The server's resource on the anonymous tier, built by hand.
@@ -65,6 +67,8 @@ pub const SERVER_METRIC_ATTRIBUTES: &[&str] = &[
     "certainty",
     "decision",
     "result",
+    // Spec 107 (R13): which OAuth endpoint, from a fixed set.
+    "endpoint",
 ];
 
 /// A browser's resource (contracts/browser-events.md).
@@ -270,6 +274,12 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
     ),
     ("thunderforge.base_maps.applied", Counter, "{map}"),
     ("thunderforge.rolls.cleared", Counter, "{clear}"),
+    // Spec 107 (R13): assistants' calls by outcome, the authorisation
+    // server's requests by endpoint and outcome, and calls turned away by
+    // the rate limit. No id, name or content.
+    ("thunderforge.mcp.calls", Counter, "{call}"),
+    ("thunderforge.mcp.oauth", Counter, "{request}"),
+    ("thunderforge.mcp.rate_limited", Counter, "{call}"),
     (
         "thunderforge.map_import.perimeter_walls",
         Histogram,
@@ -385,14 +395,14 @@ mod tests {
     #[test]
     fn lists_are_enumerated() {
         assert_eq!(SERVICE_NAMES.len(), 4);
-        assert_eq!(ANONYMOUS_SPAN_ATTRIBUTES.len(), 11);
+        assert_eq!(ANONYMOUS_SPAN_ATTRIBUTES.len(), 12);
         assert_eq!(ANONYMOUS_RESOURCE_ATTRIBUTES.len(), 7);
         assert_eq!(SERVER_ERROR_ATTRIBUTES.len(), 4);
         assert_eq!(BROWSER_RESOURCE_ATTRIBUTES.len(), 12);
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 33);
+        assert_eq!(INSTRUMENTS.len(), 36);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

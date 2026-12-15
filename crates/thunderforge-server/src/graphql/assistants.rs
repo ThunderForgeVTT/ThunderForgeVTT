@@ -65,10 +65,12 @@ pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec
         } else {
             caps.players_connect
         };
-        let characters = if characters_offered {
-            claimed_characters(conn, user_id, world_id)?
-        } else {
+        let characters = if !characters_offered {
             Vec::new()
+        } else if runs {
+            own_characters(conn, user_id, world_id)?
+        } else {
+            claimed_characters(conn, user_id, world_id)?
         };
         let game_master_offered = runs && caps.game_masters_connect;
         if !game_master_offered && characters.is_empty() {
@@ -88,6 +90,25 @@ pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec
     }
     choices.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
     Ok(choices)
+}
+
+/// A Game Master's own characters: the player characters they made that no
+/// player has claimed. A Game Master never claims one (spec 027), so these
+/// are the characters they play themselves.
+fn own_characters(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> QueryResult<Vec<(Uuid, String)>> {
+    let claimed = world_actor_claims::table.select(world_actor_claims::actor_id);
+    world_actors::table
+        .filter(world_actors::world_id.eq(world_id))
+        .filter(world_actors::owned_by.eq(user_id))
+        .filter(world_actors::is_npc.eq(false))
+        .filter(diesel::dsl::not(world_actors::id.eq_any(claimed)))
+        .select((world_actors::id, world_actors::label))
+        .order(world_actors::label.asc())
+        .load(conn)
 }
 
 fn claimed_characters(
@@ -458,11 +479,15 @@ pub fn usage(
         .filter(content_ai_writes::at.ge(month_start(now)))
         .select(diesel::dsl::sum(content_ai_writes::bytes))
         .first(conn)?;
+    // Books brought in through import links count too (R12).
+    let imported = crate::mcp::import_link::imported_bytes(conn, connection_id, None)?;
+    let imported_month =
+        crate::mcp::import_link::imported_bytes(conn, connection_id, Some(month_start(now)))?;
     let clamp = |n: i64| n.min(i32::MAX as i64) as i32;
     Ok(AssistantUsage {
         content_writes: clamp(writes),
-        bytes_written: clamp(bytes.unwrap_or(0)),
-        this_month_bytes: clamp(month.unwrap_or(0)),
+        bytes_written: clamp(bytes.unwrap_or(0) + imported),
+        this_month_bytes: clamp(month.unwrap_or(0) + imported_month),
     })
 }
 
@@ -680,11 +705,68 @@ pub fn consent_view(
     })
 }
 
+/// A link into the book import, for the assistant to hand its person (R14).
+#[derive(SimpleObject, Debug, Clone)]
+pub struct AssistantImportLink {
+    /// Where the person opens it, signed in as themselves.
+    pub url: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What an opened import link leads to.
+#[derive(SimpleObject, Debug, Clone)]
+pub struct AssistantImportRedeemed {
+    /// The world to switch the imported book on in.
+    pub world_id: Uuid,
+    pub world_name: String,
+}
+
+/// The instance's public origin, which the executor puts on every call so a
+/// link it hands out is whole (`THUNDERFORGE_PUBLIC_URL`).
+#[derive(Debug, Clone)]
+pub struct PublicOrigin(pub String);
+
 #[derive(Default)]
 pub struct AssistantQuery;
 
 #[Object]
 impl AssistantQuery {
+    /// A link to import a book (a PDF, read in the person's own browser) for
+    /// this world. Hand it to the person: it works for them alone, once,
+    /// within 30 minutes. Read the book afterwards with `compendiumEntries`.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::SOURCE_WRITE.to_owned(), None))]
+    async fn assistant_import_link(
+        &self,
+        ctx: &Context<'_>,
+        world_id: Uuid,
+    ) -> Result<AssistantImportLink> {
+        authenticated_user(ctx)?;
+        // Only through an assistant's connection, never a session: the link
+        // is attributed to that connection.
+        let call = ctx
+            .data_opt::<crate::mcp::grant::McpCall>()
+            .ok_or_else(|| async_graphql::Error::new("Only an assistant asks for an import link."))?
+            .clone();
+        let origin = ctx
+            .data_opt::<PublicOrigin>()
+            .map(|o| o.0.trim_end_matches('/').to_owned())
+            .unwrap_or_default();
+        let (token, expires_at) = blocking(app_state(ctx)?, move |conn| {
+            crate::mcp::import_link::issue(
+                conn,
+                call.connection_id,
+                call.user_id,
+                world_id,
+                Utc::now(),
+            )
+        })
+        .await?;
+        Ok(AssistantImportLink {
+            url: format!("{origin}/library?import={token}&world={world_id}"),
+            expires_at,
+        })
+    }
+
     /// A consent request waiting for the signed-in person; null once it is
     /// expired, decided or opened by someone else.
     async fn assistant_consent_request(
@@ -717,6 +799,39 @@ pub struct AssistantMutation;
 
 #[Object]
 impl AssistantMutation {
+    /// Opens an import link, once, for the person it was made for.
+    async fn redeem_assistant_import_link(
+        &self,
+        ctx: &Context<'_>,
+        token: String,
+    ) -> Result<AssistantImportRedeemed> {
+        let user = authenticated_user(ctx)?.user_id;
+        let redeemed = blocking(app_state(ctx)?, move |conn| {
+            crate::mcp::import_link::redeem(conn, &token, user, Utc::now())
+        })
+        .await?
+        .map_err(|refusal| async_graphql::Error::new(refusal.message()))?;
+        Ok(AssistantImportRedeemed {
+            world_id: redeemed.world_id,
+            world_name: redeemed.world_name,
+        })
+    }
+
+    /// Records the book an opened import link led to, so its size counts in
+    /// the connection's usage. `false` when nothing was recorded.
+    async fn attribute_assistant_import(
+        &self,
+        ctx: &Context<'_>,
+        token: String,
+        compendium_id: Uuid,
+    ) -> Result<bool> {
+        let user = authenticated_user(ctx)?.user_id;
+        blocking(app_state(ctx)?, move |conn| {
+            crate::mcp::import_link::attribute(conn, &token, user, compendium_id)
+        })
+        .await
+    }
+
     /// Approves a consent request; the URL to send the person back to.
     async fn approve_assistant_consent(
         &self,
