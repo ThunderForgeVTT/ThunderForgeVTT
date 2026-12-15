@@ -329,11 +329,19 @@ impl InventoryMutation {
             .map(GraphQLInventoryEntry::from)
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn adjust_inventory_quantity(
         &self,
         ctx: &Context<'_>,
         input: AdjustInventoryQuantityInput,
     ) -> GraphQLResult<Option<GraphQLInventoryEntry>> {
+        // Zero removes the entry: an assistant removes through
+        // `removeInventoryEntry`, under its own scope.
+        if input.quantity == 0 && ctx.data_opt::<crate::mcp::grant::McpCall>().is_some() {
+            return Err(Error::new(
+                "Set at least 1; to remove the entry, use removeInventoryEntry.",
+            ));
+        }
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;
         let result = crate::staged_content::report::on_refusal(
@@ -348,6 +356,7 @@ impl InventoryMutation {
         Ok(result.map(GraphQLInventoryEntry::from))
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_inventory_entry(
         &self,
         ctx: &Context<'_>,

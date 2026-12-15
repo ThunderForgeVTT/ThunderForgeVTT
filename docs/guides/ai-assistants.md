@@ -84,12 +84,14 @@ rest are off until you tick them. Each says what it allows:
 - write and edit lore entries;
 - write and edit characters and NPCs you may edit;
 - write and edit items and abilities;
-- write and edit objectives' words and sub-tasks (never progress or
-  rewards);
-- write into your collections, and give you a link to import a book.
+- write and edit objectives, their sub-tasks and planned rewards (never
+  progress, and never granting a reward);
+- write into your collections, and give you a link to import a book;
+- delete lore, items, abilities, objectives and inventory entries you may
+  delete.
 
-An assistant never gets more than you can do yourself, and never deletes
-anything. Where a world does not allow writing for the way you connected,
+An assistant never gets more than you can do yourself, and deletes nothing
+unless you tick the last line. Where a world does not allow writing for the way you connected,
 the page says so beside it.
 
 Press **Allow** and you go back to your assistant, which is now connected.
@@ -119,12 +121,16 @@ rather than look up an id.
 With the scopes you allowed, an assistant writes the way you would in the
 app: lore entries (including moving one under another, or restoring an
 earlier revision), characters and NPCs and what they know and carry, items
-and abilities with their effects, attacks and prices, and objectives and
-their steps, in the order you want.
+and abilities with their effects, attacks and prices, and objectives with
+their steps and planned rewards, in the order you want.
 
 Some things stay yours, whatever you allow:
 
-- **It deletes nothing.** Removing anything is done in the app.
+- **It deletes only with your say-so.** Without the delete permission it
+  removes nothing. With it, it can remove lore entries and their tags,
+  items, abilities and their effects, prices, an ability from an actor,
+  inventory entries, objectives, their steps and planned rewards. Worlds,
+  scenes, collections and anyone's access are never its to remove.
 - **It shows and hides nothing.** Revealing lore, an NPC or an objective
   to players, and hiding it again, is the Game Master's call.
 - **It never runs the table.** Scenes, tokens, rolls, combat and turns are

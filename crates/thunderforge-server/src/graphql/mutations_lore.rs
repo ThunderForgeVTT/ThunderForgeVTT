@@ -562,6 +562,7 @@ impl LoreMutation {
             .map_err(to_graphql_error)
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_lore_entry(
         &self,
         ctx: &Context<'_>,

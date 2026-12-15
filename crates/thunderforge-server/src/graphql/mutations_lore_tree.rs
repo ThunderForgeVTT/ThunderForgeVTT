@@ -399,6 +399,7 @@ impl LoreTreeMutation {
     }
 
     /// Remove a tag. Idempotent — a tag that is not there is already gone.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_lore_tag(
         &self,
         ctx: &Context<'_>,

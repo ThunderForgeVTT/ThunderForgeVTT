@@ -18,8 +18,9 @@ use uuid::Uuid;
 
 use super::grant::{McpGrant, Perspective, WorldCapabilities};
 use crate::schema::{
-    scenes, world_abilities, world_ability_effects, world_actors, world_item_effects, world_items,
-    world_lore_entries, world_lore_revisions, world_objective_tasks, world_objectives,
+    scenes, world_abilities, world_ability_effects, world_actor_abilities, world_actor_inventory,
+    world_actors, world_item_effects, world_items, world_lore_entries, world_lore_revisions,
+    world_objective_rewards, world_objective_tasks, world_objectives,
 };
 
 /// The kinds of id an exposed argument may carry.
@@ -36,6 +37,10 @@ pub enum IdKind {
     LoreRevision,
     ItemEffect,
     AbilityEffect,
+    PlannedReward,
+    InventoryEntry,
+    /// An ability attached to an actor.
+    ActorAbility,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -57,6 +62,7 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("abilityId", IdKind::Ability),
     ("objectiveId", IdKind::Objective),
     ("taskId", IdKind::Task),
+    ("inventoryEntryId", IdKind::InventoryEntry),
     ("collectionId", IdKind::AccountScoped),
     ("compendiumId", IdKind::AccountScoped),
 ];
@@ -68,6 +74,9 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("compendium", IdKind::AccountScoped),
     ("objective", IdKind::Objective),
     ("updateObjective", IdKind::Objective),
+    ("updatePlannedReward", IdKind::PlannedReward),
+    ("deleteObjective", IdKind::Objective),
+    ("removePlannedReward", IdKind::PlannedReward),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -83,6 +92,9 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     // A multiattack names abilities (of the same world, the resolver says).
     ("setItemAttack", "multiattack", IdKind::Ability),
     ("setAbilityAttack", "multiattack", IdKind::Ability),
+    ("removeItemEffect", "effectId", IdKind::ItemEffect),
+    ("removeAbilityEffect", "effectId", IdKind::AbilityEffect),
+    ("detachAbilityFromActor", "entryId", IdKind::ActorAbility),
 ];
 
 /// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.
@@ -383,6 +395,23 @@ pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<
             .inner_join(world_items::table)
             .filter(world_item_effects::id.eq(id))
             .select(world_items::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::PlannedReward => world_objective_rewards::table
+            .find(id)
+            .select(world_objective_rewards::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::ActorAbility => world_actor_abilities::table
+            .inner_join(world_actors::table)
+            .filter(world_actor_abilities::id.eq(id))
+            .select(world_actors::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::InventoryEntry => world_actor_inventory::table
+            .inner_join(world_actors::table)
+            .filter(world_actor_inventory::id.eq(id))
+            .select(world_actors::world_id)
             .first(conn)
             .optional()?,
         IdKind::AbilityEffect => world_ability_effects::table

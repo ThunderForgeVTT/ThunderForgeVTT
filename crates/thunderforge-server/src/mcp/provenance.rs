@@ -255,8 +255,13 @@ pub fn content_id(
                     .or_else(|| input.and_then(|i| i.get(*name)))
                     .and_then(serde_json::Value::as_str)
             })
-            // `updateObjective(id:)` names its content with a bare `id`.
-            .or_else(|| arguments.get("id").and_then(serde_json::Value::as_str))
+            // `updateObjective(id:)` names its content with a bare `id`;
+            // `updatePlannedReward(id:)` names a reward, not its objective.
+            .or_else(|| {
+                bare_names_content(kind, tool)
+                    .then(|| arguments.get("id").and_then(serde_json::Value::as_str))
+                    .flatten()
+            })
     };
     // The argument first: an effect or a tag answers with its own id, not
     // the content's. Then the content's id in the answer (an effect edited
@@ -277,3 +282,20 @@ pub fn content_id(
 #[cfg(test)]
 #[path = "provenance_tests.rs"]
 mod tests;
+
+/// Whether a tool's bare `id` is the content it writes, not some part of it.
+fn bare_names_content(kind: Kind, tool: &str) -> bool {
+    use super::reach::{BARE_ID, IdKind};
+    match BARE_ID.iter().find(|(t, _)| *t == tool) {
+        None => true,
+        Some((_, named)) => matches!(
+            (kind, named),
+            (Kind::Objective, IdKind::Objective)
+                | (Kind::LoreEntry, IdKind::LoreEntry)
+                | (Kind::Actor, IdKind::Actor)
+                | (Kind::Item, IdKind::Item)
+                | (Kind::Ability, IdKind::Ability)
+                | (Kind::ObjectiveTask, IdKind::Task)
+        ),
+    }
+}

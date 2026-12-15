@@ -183,6 +183,7 @@ impl ItemPriceMutation {
         Ok(price.into())
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn clear_item_price(&self, ctx: &Context<'_>, item_id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;

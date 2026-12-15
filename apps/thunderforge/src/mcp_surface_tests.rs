@@ -78,8 +78,10 @@ fn every_merged_root_field_is_a_tool_or_says_why_not_exactly_once() {
         if pack_fields.contains(&name) {
             wrong.push(format!("{name}: a pack field tagged in version 1"));
         }
-        let deleting =
-            DELETING.contains(&name) || DELETING_PREFIXES.iter().any(|p| name.starts_with(p));
+        // A removal of content an assistant writes is a tool under its own
+        // scope, `content:delete`, which only the person can grant.
+        let deleting = tool.scope != thunderforge_server::mcp::scopes::CONTENT_DELETE
+            && (DELETING.contains(&name) || DELETING_PREFIXES.iter().any(|p| name.starts_with(p)));
         if TABLE_RUNNING.contains(&name) || deleting || ACCOUNT_AND_ADMIN.contains(&name) {
             wrong.push(format!("{name}: deny-listed but tagged"));
         }

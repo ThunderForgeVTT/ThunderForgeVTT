@@ -761,7 +761,7 @@ type AppMutationRoot {
 	"""
 	setLoreEntryHidden(loreEntryId: UUID!, hidden: Boolean!): GraphQLLoreEntry!
 	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
-	deleteLoreEntry(loreEntryId: UUID!): Boolean!
+	deleteLoreEntry(loreEntryId: UUID!): Boolean! @mcp(scope: "content:delete")
 	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	DM-only. Grants a lore entry-level permission to one world member.
@@ -810,14 +810,14 @@ type AppMutationRoot {
 	Deletes an objective. What it granted stays granted, and its log
 	stays by its title. False when it was not there.
 	"""
-	deleteObjective(id: UUID!): Boolean!
+	deleteObjective(id: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Puts the listed objectives first, in that order.
 	"""
 	reorderObjectives(worldId: UUID!, ids: [UUID!]!): [Objective!]! @mcp(scope: "objectives:write")
 	addObjectiveTask(objectiveId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
 	updateObjectiveTask(taskId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective_task")
-	deleteObjectiveTask(taskId: UUID!): Objective!
+	deleteObjectiveTask(taskId: UUID!): Objective! @mcp(scope: "content:delete")
 	reorderObjectiveTasks(objectiveId: UUID!, ids: [UUID!]!): Objective! @mcp(scope: "objectives:write")
 	"""
 	Spec 106 (FR-014): complete, fail or reopen (`ACTIVE`) an objective.
@@ -835,12 +835,12 @@ type AppMutationRoot {
 	Plans a reward on an objective or one of its steps, hidden from
 	players until granted unless marked known (FR-025).
 	"""
-	addPlannedReward(objectiveId: UUID!, input: PlannedRewardInput!): Objective!
-	updatePlannedReward(id: UUID!, input: PlannedRewardInput!): Objective!
+	addPlannedReward(objectiveId: UUID!, input: PlannedRewardInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
+	updatePlannedReward(id: UUID!, input: PlannedRewardInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
 	"""
 	Removes a planned reward; a grant of it stands by its own record.
 	"""
-	removePlannedReward(id: UUID!): Objective!
+	removePlannedReward(id: UUID!): Objective! @mcp(scope: "content:delete")
 	"""
 	Spec 106 (FR-019 to FR-023): grant a planned reward, or one written
 	now, to the chosen characters. The items, amounts, grant, receipts
@@ -864,7 +864,7 @@ type AppMutationRoot {
 	"""
 	Remove a tag. Idempotent — a tag that is not there is already gone.
 	"""
-	removeLoreTag(input: LoreTagInput!): [String!]!
+	removeLoreTag(input: LoreTagInput!): [String!]! @mcp(scope: "content:delete")
 	"""
 	Begin the grant. Returns where to send the user and what they must be
 	shown before going (FR-036, FR-036e).
@@ -918,10 +918,10 @@ type AppMutationRoot {
 	removeLoreRepositoryConnection(worldId: UUID!): Boolean!
 	createAbility(input: CreateAbilityInput!): GraphQLAbility! @mcp(scope: "items:write", writes: "ability")
 	updateAbility(input: UpdateAbilityInput!): GraphQLAbility! @mcp(scope: "items:write", writes: "ability")
-	deleteAbility(abilityId: UUID!): Boolean!
+	deleteAbility(abilityId: UUID!): Boolean! @mcp(scope: "content:delete")
 	addAbilityEffect(abilityId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect! @mcp(scope: "items:write", writes: "ability")
 	updateAbilityEffect(effectId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect! @mcp(scope: "items:write", writes: "ability")
-	removeAbilityEffect(effectId: UUID!): Boolean!
+	removeAbilityEffect(effectId: UUID!): Boolean! @mcp(scope: "content:delete")
 	setAbilityGmOnly(abilityId: UUID!, gmOnly: Boolean!): GraphQLAbility!
 	"""
 	DM-only. Grants an ability-level permission to one world member.
@@ -1062,13 +1062,13 @@ type AppMutationRoot {
 	"""
 	revisitStagedContent(id: UUID!, state: StagedState!): StagedContent!
 	attachAbilityToActor(input: AttachAbilityToActorInput!): GraphQLActorAbilityEntry! @mcp(scope: "characters:write", writes: "actor")
-	detachAbilityFromActor(entryId: UUID!): Boolean!
+	detachAbilityFromActor(entryId: UUID!): Boolean! @mcp(scope: "content:delete")
 	createItem(input: CreateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
 	updateItem(input: UpdateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
-	deleteItem(itemId: UUID!): Boolean!
+	deleteItem(itemId: UUID!): Boolean! @mcp(scope: "content:delete")
 	addItemEffect(itemId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect! @mcp(scope: "items:write", writes: "item")
 	updateItemEffect(effectId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect! @mcp(scope: "items:write", writes: "item")
-	removeItemEffect(effectId: UUID!): Boolean!
+	removeItemEffect(effectId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	DM-only. Grants an item-level permission to one world member.
 	"""
@@ -1084,10 +1084,10 @@ type AppMutationRoot {
 	revokeItemShareLink(shareId: UUID!): Boolean!
 	copySharedItemToWorld(input: CopySharedItemInput!): GraphQLItem!
 	setItemPrice(input: SetItemPriceInput!): GraphQLItemPrice! @mcp(scope: "items:write", writes: "item")
-	clearItemPrice(itemId: UUID!): Boolean!
+	clearItemPrice(itemId: UUID!): Boolean! @mcp(scope: "content:delete")
 	addItemToInventory(input: AddItemToInventoryInput!): GraphQLInventoryEntry! @mcp(scope: "characters:write", writes: "actor")
-	adjustInventoryQuantity(input: AdjustInventoryQuantityInput!): GraphQLInventoryEntry
-	removeInventoryEntry(inventoryEntryId: UUID!): Boolean!
+	adjustInventoryQuantity(input: AdjustInventoryQuantityInput!): GraphQLInventoryEntry @mcp(scope: "characters:write", writes: "actor")
+	removeInventoryEntry(inventoryEntryId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Take a placed item off the map and into a character's inventory.
 	

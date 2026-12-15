@@ -14,6 +14,9 @@ pub const CHARACTERS_WRITE: &str = "characters:write";
 pub const ITEMS_WRITE: &str = "items:write";
 pub const OBJECTIVES_WRITE: &str = "objectives:write";
 pub const SOURCE_WRITE: &str = "source:write";
+/// Removing content the other write scopes reach. Its own scope, asked for
+/// and shown on its own, so no connection made before it gains it.
+pub const CONTENT_DELETE: &str = "content:delete";
 
 /// Every scope, with what the consent page says it lets an assistant do.
 pub const SCOPES: &[(&str, &str)] = &[
@@ -26,11 +29,15 @@ pub const SCOPES: &[(&str, &str)] = &[
     (ITEMS_WRITE, "write and edit items and abilities"),
     (
         OBJECTIVES_WRITE,
-        "write and edit objectives' words and sub-tasks (never progress or rewards)",
+        "write and edit objectives, their sub-tasks and planned rewards (never progress, and never granting a reward)",
     ),
     (
         SOURCE_WRITE,
         "write into your collections, and give you a link to import a book",
+    ),
+    (
+        CONTENT_DELETE,
+        "delete lore, items, abilities, objectives and inventory entries you may delete",
     ),
 ];
 

@@ -14,7 +14,7 @@ use thunderforge_mcp::surface::{OperationKind, SchemaIndex};
 use super::admin_surface_tests::ADMIN_ONLY;
 use crate::graphql::mcp_surface_tables::*;
 use crate::mcp::reach::{BARE_ID, NOT_REACHING, tool_kind_of};
-use crate::mcp::scopes::{SCOPES, is_write};
+use crate::mcp::scopes::{CONTENT_DELETE, SCOPES, is_write};
 
 fn sdl() -> String {
     async_graphql::Schema::build(
@@ -103,8 +103,15 @@ fn no_tag_sits_on_the_table_on_a_deletion_or_on_administration() {
         if TABLE_RUNNING.contains(&name) {
             wrong.push(format!("{name}: runs the table"));
         }
-        if is_deleting(name) {
-            wrong.push(format!("{name}: deletes"));
+        // Removal is a tool only under `content:delete`, and that scope
+        // only removes.
+        let removes = is_deleting(name) || name.starts_with("detach") || name.starts_with("clear");
+        match (tool.scope == CONTENT_DELETE, removes) {
+            (false, true) => wrong.push(format!("{name}: deletes outside `content:delete`")),
+            (true, false) => {
+                wrong.push(format!("{name}: under `content:delete` but not a removal"))
+            }
+            _ => {}
         }
         if is_account_or_admin(name) {
             wrong.push(format!("{name}: administers an account or the instance"));
@@ -206,6 +213,7 @@ fn tagged_arguments_are_ones_reach_can_check() {
         }
         if tool.operation == OperationKind::Mutation
             && is_write(&tool.scope)
+            && tool.scope != CONTENT_DELETE
             && tool.writes.is_none()
         {
             let has_id = match index.get(&base(&tool.return_type)).map(|d| &d.kind) {

@@ -331,3 +331,37 @@ fn deleting_tagged_content_takes_the_tag_and_keeps_the_write() {
         assert_eq!(writes, 1, "{table}: the write went too");
     }
 }
+
+/// A write names its content by an argument, then by the content's id in
+/// the answer, then by the answer's own id. A bare `id` counts only when it
+/// is the content: a planned reward's id is not its objective's.
+#[test]
+fn a_write_is_tagged_on_its_content_not_on_a_part_of_it() {
+    let objective = Uuid::new_v4();
+    let reward = Uuid::new_v4();
+    let item = Uuid::new_v4();
+    let args = |v: serde_json::Value| v.as_object().cloned().unwrap();
+
+    let data = serde_json::json!({ "updatePlannedReward": { "id": objective.to_string() } });
+    let sent = args(serde_json::json!({ "id": reward.to_string(), "input": {} }));
+    assert_eq!(
+        content_id(Kind::Objective, "updatePlannedReward", &data, &sent),
+        Some(objective)
+    );
+
+    let data = serde_json::json!({ "updateObjective": { "id": objective.to_string() } });
+    let sent = args(serde_json::json!({ "id": objective.to_string() }));
+    assert_eq!(
+        content_id(Kind::Objective, "updateObjective", &data, &sent),
+        Some(objective)
+    );
+
+    let data = serde_json::json!({ "updateItemEffect": {
+        "id": Uuid::new_v4().to_string(), "itemId": item.to_string(),
+    }});
+    let sent = args(serde_json::json!({ "effectId": Uuid::new_v4().to_string() }));
+    assert_eq!(
+        content_id(Kind::Item, "updateItemEffect", &data, &sent),
+        Some(item)
+    );
+}

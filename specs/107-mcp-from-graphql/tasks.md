@@ -471,6 +471,17 @@ whole `assistants` slice runs once at the end (T083).
     - `multiattack` ids are abilities to `setItemAttack` and `setAbilityAttack`.
     - The tool count is 65.
     - The guide gains "What it can and cannot do".
+- [x] T090 Planned rewards, inventory quantities and removal, at the owner's word (2026-12-15: "add planned rewards and inventory quantity tools", then "add removal tools too"):
+  - `addPlannedReward` and `updatePlannedReward` (`objectives:write`, tagged on the objective) and `adjustInventoryQuantity` (`characters:write`). An assistant may not set a quantity to 0, which removes the entry: it removes with `removeInventoryEntry` instead.
+  - The owner reversed "no deletion in v1" for assistants. Removal comes under its own scope, `content:delete`, which the consent page asks for on its own line, so no earlier connection gains it. Twelve tools:
+    - `deleteLoreEntry` and `removeLoreTag`;
+    - `deleteItem`, `removeItemEffect` and `clearItemPrice`;
+    - `deleteAbility`, `removeAbilityEffect` and `detachAbilityFromActor`;
+    - `removeInventoryEntry`;
+    - `deleteObjective`, `deleteObjectiveTask` and `removePlannedReward`.
+  - Worlds, scenes, table pieces, collections, permissions and members stay out: the surface test now holds that a removal is a tool only under `content:delete`, and that scope only removes.
+  - New id kinds: planned rewards, inventory entries and actor abilities. A bare `id` tags a write only when it names the written content, so `updatePlannedReward(id:)` tags the reward's objective.
+  - 80 tools. The guide and the scope's words say what it may delete.
 
 ---
 

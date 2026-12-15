@@ -254,6 +254,7 @@ impl ObjectivesMutation {
 
     /// Deletes an objective. What it granted stays granted, and its log
     /// stays by its title. False when it was not there.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_objective(&self, ctx: &Context<'_>, id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let world_id = with_conn(state, move |conn| {
@@ -321,6 +322,7 @@ impl ObjectivesMutation {
         reread(ctx, world_id, objective_id).await
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_objective_task(
         &self,
         ctx: &Context<'_>,

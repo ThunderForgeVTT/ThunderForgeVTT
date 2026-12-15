@@ -264,6 +264,9 @@ pub fn render_within(value: &Value, limit: usize) -> (String, usize) {
                     return (Value::Object(rest).to_string(), skipped);
                 }
             }
+            if let Some(fitted) = fit_fields(map, limit) {
+                return fitted;
+            }
         }
         _ => {}
     }
@@ -272,6 +275,28 @@ pub fn render_within(value: &Value, limit: usize) -> (String, usize) {
         end -= 1;
     }
     (whole[..end].to_owned(), 1)
+}
+
+/// An object cut to whole fields: `id` first, then the smallest, so what
+/// comes back is still JSON and still says which thing it is (a write's
+/// answer cut short kept `aiAssisted` and lost `id`). `None` when not even
+/// one field fits.
+fn fit_fields(map: &serde_json::Map<String, Value>, limit: usize) -> Option<(String, usize)> {
+    let mut fields: Vec<(&String, &Value, usize)> = map
+        .iter()
+        .map(|(k, v)| (k, v, v.to_string().len()))
+        .collect();
+    fields.sort_by_key(|(k, _, len)| (k.as_str() != "id", *len));
+    let mut kept = serde_json::Map::new();
+    let mut skipped = 0;
+    for (key, value, _) in fields {
+        kept.insert(key.clone(), value.clone());
+        if Value::Object(kept.clone()).to_string().len() > limit {
+            kept.remove(key);
+            skipped += 1;
+        }
+    }
+    (!kept.is_empty()).then(|| (Value::Object(kept).to_string(), skipped))
 }
 
 /// The leading `items` whose JSON, comma-separated, fits in `room` bytes.

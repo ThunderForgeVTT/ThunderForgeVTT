@@ -444,6 +444,7 @@ impl ItemMutation {
         to_graphql_item(state, auth_user.user_id, auth_user.is_admin, row).await
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_item(&self, ctx: &Context<'_>, item_id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;
@@ -490,6 +491,7 @@ impl ItemMutation {
         .map(GraphQLItemEffect::from)
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_item_effect(&self, ctx: &Context<'_>, effect_id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;

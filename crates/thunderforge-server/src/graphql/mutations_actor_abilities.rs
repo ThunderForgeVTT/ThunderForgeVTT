@@ -342,6 +342,7 @@ impl ActorAbilityMutation {
         attach_ability_to_actor_impl(state, auth_user.user_id, auth_user.is_admin, input).await
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn detach_ability_from_actor(
         &self,
         ctx: &Context<'_>,

@@ -102,7 +102,9 @@ mod tests {
         }
         // 26 reads (T034), 18 writes (T051), the import link (T077), and
         // what testing with a real client found missing (T089): 8 reads,
-        // `assistantWorlds` first, and 12 writes.
-        assert_eq!(tools.len(), 65, "{tools:?}");
+        // `assistantWorlds` first, and 15 writes (planned rewards and
+        // inventory quantities among them); and 12 removals under
+        // `content:delete`.
+        assert_eq!(tools.len(), 80, "{tools:?}");
     }
 }

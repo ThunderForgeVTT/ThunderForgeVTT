@@ -13,7 +13,7 @@ import { expect, test } from "./fixtures/test";
 const ALL_SCOPES =
   "world:read lore:write characters:write items:write objectives:write source:write";
 
-/** Running the table, and deleting: never a tool. */
+/** Running the table, and deleting outside `content:delete`: never a tool. */
 const NEVER = [
   "rollDice",
   "rollCheck",
@@ -32,7 +32,7 @@ const NEVER = [
   "deleteWorld",
 ];
 
-test("an assistant holding every scope is offered nothing that runs the table or deletes", async ({
+test("an assistant holding every write scope is offered nothing that runs the table or deletes", async ({
   page,
   browser,
 }) => {
@@ -59,5 +59,19 @@ test("an assistant holding every scope is offered nothing that runs the table or
     }
   } finally {
     await assistant.close();
+  }
+  // Removal comes only with its own scope, and never reaches a world itself.
+  const remover = await connectAssistant(page, "world:read content:delete", [
+    { worldId, perspective: "game_master" },
+  ]);
+  try {
+    const names = (await remover.listTools()).map((t) => t.name);
+    expect(names).toContain("deleteLoreEntry");
+    expect(names).toContain("removeInventoryEntry");
+    for (const field of ["deleteWorld", "deleteScene", "deleteToken", "rollDice"]) {
+      expect(names, `${field} is offered`).not.toContain(field);
+    }
+  } finally {
+    await remover.close();
   }
 });

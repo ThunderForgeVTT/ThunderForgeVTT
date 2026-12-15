@@ -334,6 +334,24 @@ fn render_within_cuts_a_top_level_list() {
     assert_eq!(kept[..2], [0, 1000]);
 }
 
+/// A write's answer cut short keeps its `id`, and stays JSON.
+#[test]
+fn render_within_keeps_an_objects_id_and_whole_fields() {
+    let value = json!({
+        "aiAssisted": { "client": "Claude Code", "firstAt": "2026-12-15T19:12:06Z" },
+        "content": "x".repeat(500),
+        "id": "01a27b1e-f055-7b01-84cb-8e07e66dbf7e",
+        "title": "The Cracked Cauldron",
+    });
+    let (text, skipped) = render_within(&value, 120);
+    assert!(text.len() <= 120, "{text}");
+    let kept: serde_json::Map<String, Value> = serde_json::from_str(&text).expect("still JSON");
+    assert_eq!(kept["id"], value["id"]);
+    assert_eq!(kept["title"], value["title"]);
+    assert!(!kept.contains_key("content"));
+    assert_eq!(kept.len() + skipped, 4);
+}
+
 #[test]
 fn render_within_cuts_an_oversized_scalar() {
     let (text, skipped) = render_within(&json!("é".repeat(100)), 21);

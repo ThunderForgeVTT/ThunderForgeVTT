@@ -11,7 +11,7 @@
 /// Root fields that are not tools, with why. Grouped by why.
 const R0: &str = "Runs the table (FR-033): never a tool.";
 const R1: &str = "Administers an account, a world's membership or the instance: never a tool.";
-const R2: &str = "Deletes: never a tool in version 1.";
+const R2: &str = "Deletes what is not content an assistant writes (scenes, worlds, collections, permissions): never a tool.";
 const R3: &str = "Uploads a file: an assistant sends no files.";
 const R4: &str = "Moderation, legal and operator reads: not an assistant's business.";
 const R5: &str = "Play-time state (tokens, scene, rolls, combat, presence): not read in version 1.";
@@ -177,27 +177,17 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("attributeAssistantImport", R8),
     ("redeemAssistantImportLink", R8),
     // Deletes: never a tool in version 1.
-    ("deleteAbility", R2),
     ("deleteCollection", R2),
     ("deleteInteractive", R2),
-    ("deleteItem", R2),
-    ("deleteLoreEntry", R2),
-    ("deleteObjective", R2),
-    ("deleteObjectiveTask", R2),
     ("deleteScene", R2),
     ("deleteSceneLevel", R2),
-    ("removeAbilityEffect", R2),
     ("removeAbilityPermission", R2),
     ("removeActorImage", R2),
     ("removeActorPermission", R2),
     ("removeCompendium", R2),
-    ("removeInventoryEntry", R2),
-    ("removeItemEffect", R2),
     ("removeItemPermission", R2),
     ("removeKeptAddition", R2),
     ("removeLorePermission", R2),
-    ("removeLoreTag", R2),
-    ("removePlannedReward", R2),
     ("removeShelfCollectionEntry", R2),
     ("removeWorldImage", R2),
     // Uploads a file: an assistant sends no files.
@@ -363,14 +353,10 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("switchOnCompendium", R8),
     ("syncBackToCollection", R8),
     // A content write: US2/US5 decide whether it is tagged.
-    ("addPlannedReward", R9),
     ("addWorldEntry", R9),
-    ("adjustInventoryQuantity", R9),
     ("changeWorldEntry", R9),
-    ("clearItemPrice", R9),
     ("createCollection", R9),
     ("createShelfCollection", R9),
-    ("detachAbilityFromActor", R9),
     ("hideWorldEntry", R9),
     ("restoreWorldEntry", R9),
     ("setAbilityGmOnly", R9),
@@ -379,7 +365,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("setActorVisibleToPlayers", R9),
     ("setLoreEntryHidden", R9),
     ("updateCollection", R9),
-    ("updatePlannedReward", R9),
     // A read not offered in version 1: tag it when an assistant needs it.
     ("alreadyMember", R10),
     ("authoringTools", R10),

@@ -59,6 +59,9 @@ fn ungranted_ids(
         (IdKind::LoreRevision, Uuid::new_v4()),
         (IdKind::ItemEffect, Uuid::new_v4()),
         (IdKind::AbilityEffect, Uuid::new_v4()),
+        (IdKind::PlannedReward, Uuid::new_v4()),
+        (IdKind::InventoryEntry, Uuid::new_v4()),
+        (IdKind::ActorAbility, Uuid::new_v4()),
     ])
 }
 

@@ -97,6 +97,7 @@ pub struct RewardsMutation;
 impl RewardsMutation {
     /// Plans a reward on an objective or one of its steps, hidden from
     /// players until granted unless marked known (FR-025).
+    #[graphql(directive = crate::mcp::directive::mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
     async fn add_planned_reward(
         &self,
         ctx: &Context<'_>,
@@ -113,6 +114,7 @@ impl RewardsMutation {
         reread(ctx, world_id, objective_id).await
     }
 
+    #[graphql(directive = crate::mcp::directive::mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
     async fn update_planned_reward(
         &self,
         ctx: &Context<'_>,
@@ -130,6 +132,7 @@ impl RewardsMutation {
     }
 
     /// Removes a planned reward; a grant of it stands by its own record.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_planned_reward(
         &self,
         ctx: &Context<'_>,
