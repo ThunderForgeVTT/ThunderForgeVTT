@@ -131,9 +131,13 @@ pub async fn require_sees_actor(
     )
     .await
     .map_err(SheetImportError::from_permission)?;
-    crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id)
-        .await
-        .map_err(SheetImportError::from_permission)?;
+    crate::auth::npc_visibility::require_actor_visible(
+        state,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        actor_id,
+    )
+    .await
+    .map_err(SheetImportError::from_permission)?;
     let pool = state.db_pool.clone();
     let seated = tokio::task::spawn_blocking(move || {
         use crate::schema::world_actors;

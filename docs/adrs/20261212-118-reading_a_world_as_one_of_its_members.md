@@ -45,3 +45,20 @@ prove nothing.
 - Every new read in spec 105 resolves its viewer through `viewer_for`. Existing reads that do
   not are unchanged, and show the caller's own view.
 - `viewer_tests.rs` covers who may view as whom, and the refusal of mutations.
+
+## Amendment (2026-12-14, spec 107 R6): a Game Master's assistant, as their character
+
+A Game Master may connect an AI assistant as their own character. Its reads are answered as
+that character's player would see them, without a header: the MCP executor runs each query
+inside `viewer::reading_as(character, …)`, a request-scoped task-local.
+
+- Inside it every `Viewer` (from `viewer_for`, `reader` or `Viewer::caller`) carries
+  `as_character`, so `runs_world` answers `false` and that character is the only actor the
+  caller holds. The Game Master's ownership of the NPCs they made shows them nothing.
+- `is_dm_of_world` and `is_owner_of_world` answer `false` inside it. Most reads ask those
+  rather than a viewer; this reaches them without threading a viewer through each.
+- It never wraps a mutation. A write under that connection runs as the Game Master, limited
+  by the reach check to that character's own actor, and answers only `{id, written}`.
+- The scope does not cross `spawn_blocking`; a viewer built inside a blocking closure is the
+  caller's own. Build it before. `mcp/player_leak_tests.rs` calls every `world:read` tool
+  under this scope and fails on anything hidden, so a read that misses it is caught.

@@ -514,9 +514,13 @@ async fn an_actor_reports_its_declared_values_without_a_token() {
     }
     drop(conn);
 
-    let values = actor_declared_values_impl(&state, owner, false, actor_id)
-        .await
-        .expect("the actor's own values");
+    let values = actor_declared_values_impl(
+        &state,
+        crate::auth::viewer::Viewer::caller(owner, false),
+        actor_id,
+    )
+    .await
+    .expect("the actor's own values");
 
     assert!(
         find(&values, "might").is_some(),

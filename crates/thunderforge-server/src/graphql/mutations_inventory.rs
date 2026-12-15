@@ -686,7 +686,9 @@ mod tests {
         assert_eq!(entry.quantity, 1);
 
         let inventory = crate::graphql::queries::inventory::actor_inventory_impl(
-            &state, owner_id, false, actor.id,
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            actor.id,
         )
         .await
         .expect("actorInventory should return the round-tripped entry");

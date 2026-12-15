@@ -89,6 +89,7 @@ fn the_claimed_character_comes_first_then_the_others_by_name() {
         user_id: t.player,
         is_admin: false,
         viewing_as: true,
+        as_character: None,
     };
     assert_eq!(
         labels(&my_characters_sync(&mut conn, as_player, t.world_id).expect("query")),

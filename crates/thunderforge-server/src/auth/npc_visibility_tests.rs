@@ -19,27 +19,43 @@ use crate::test_support::test_app_state;
 /// let the actor through.
 async fn by_id_reads(state: &AppState, user: Uuid, actor: Uuid) -> Vec<&'static str> {
     let mut reached = Vec::new();
-    if actor_system_data_impl(state, user, false, actor)
-        .await
-        .is_ok()
+    if actor_system_data_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        actor,
+    )
+    .await
+    .is_ok()
     {
         reached.push("actorSystemData");
     }
-    if actor_sheet_values_impl(state, user, false, actor)
-        .await
-        .is_ok()
+    if actor_sheet_values_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        actor,
+    )
+    .await
+    .is_ok()
     {
         reached.push("actorSheet");
     }
-    if actor_declared_values_impl(state, user, false, actor)
-        .await
-        .is_ok()
+    if actor_declared_values_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        actor,
+    )
+    .await
+    .is_ok()
     {
         reached.push("actorDeclaredValues");
     }
-    if crate::graphql::queries::inventory::actor_inventory_impl(state, user, false, actor)
-        .await
-        .is_ok()
+    if crate::graphql::queries::inventory::actor_inventory_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        actor,
+    )
+    .await
+    .is_ok()
     {
         reached.push("actorInventory");
     }
@@ -61,21 +77,30 @@ const ALL_BY_ID: [&str; 5] = [
 ];
 
 async fn listed(state: &AppState, user: Uuid, t: &FightTable) -> Vec<Uuid> {
-    world_actors_impl(state, user, false, t.world_id)
-        .await
-        .expect("a member lists the world's actors")
-        .into_iter()
-        .map(|a| a.id)
-        .collect()
+    world_actors_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        t.world_id,
+    )
+    .await
+    .expect("a member lists the world's actors")
+    .into_iter()
+    .map(|a| a.id)
+    .collect()
 }
 
 async fn searched(state: &AppState, user: Uuid, t: &FightTable, query: &str) -> Vec<Uuid> {
-    search_actors_impl(state, user, false, t.world_id, query)
-        .await
-        .expect("a member searches the world's actors")
-        .into_iter()
-        .map(|a| a.id)
-        .collect()
+    search_actors_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user, false),
+        t.world_id,
+        query,
+    )
+    .await
+    .expect("a member searches the world's actors")
+    .into_iter()
+    .map(|a| a.id)
+    .collect()
 }
 
 #[tokio::test]
@@ -114,12 +139,20 @@ async fn a_hidden_npc_reaches_no_player_by_any_query_path_including_its_id() {
             Vec::<&str>::new(),
             "no by-id read reaches a hidden NPC"
         );
-        let refused = actor_sheet_values_impl(&state, player, false, t.ogre_actor)
-            .await
-            .expect_err("hidden");
-        let missing = actor_sheet_values_impl(&state, player, false, Uuid::now_v7())
-            .await
-            .expect_err("missing");
+        let refused = actor_sheet_values_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(player, false),
+            t.ogre_actor,
+        )
+        .await
+        .expect_err("hidden");
+        let missing = actor_sheet_values_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(player, false),
+            Uuid::now_v7(),
+        )
+        .await
+        .expect_err("missing");
         assert_eq!(
             refused.message, missing.message,
             "a hidden NPC answers exactly as a missing actor does"

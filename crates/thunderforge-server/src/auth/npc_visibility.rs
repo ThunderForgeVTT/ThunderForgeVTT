@@ -42,6 +42,7 @@
 //! world-event nudge for a sheet change carries the actor's id too. Neither
 //! carries the name.
 
+use crate::auth::viewer::Viewer;
 use std::collections::HashSet;
 
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
@@ -82,9 +83,8 @@ impl Visibility {
     }
 }
 
-fn runs_the_world(conn: &mut PgConnection, user_id: Uuid, is_admin: bool, world_id: Uuid) -> bool {
-    crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id)
-        .runs_the_world()
+fn runs_the_world(conn: &mut PgConnection, viewer: Viewer, world_id: Uuid) -> bool {
+    viewer.runs_world(conn, world_id)
 }
 
 fn holding_levels() -> Vec<&'static str> {
@@ -171,18 +171,21 @@ fn holds(conn: &mut PgConnection, user_id: Uuid, actor_id: Uuid) -> QueryResult<
 /// one set of holdings answer for all of them.
 pub fn retain_visible_sync<T>(
     conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
+    viewer: Viewer,
     world_id: Uuid,
     rows: Vec<T>,
     visibility: impl Fn(&T) -> Visibility,
 ) -> QueryResult<Vec<T>> {
     if rows.iter().all(|row| visibility(row).seen_by_everyone())
-        || runs_the_world(conn, user_id, is_admin, world_id)
+        || runs_the_world(conn, viewer, world_id)
     {
         return Ok(rows);
     }
-    let held = held_in_world(conn, user_id, world_id)?;
+    let user_id = viewer.user_id;
+    let held = match viewer.as_character {
+        Some(character) => HashSet::from([character]),
+        None => held_in_world(conn, user_id, world_id)?,
+    };
     // Spec 105 (US4): what the Game Master has shown the party, or a
     // character this caller holds.
     let shown = crate::auth::reveals::revealed_in_world(
@@ -196,7 +199,7 @@ pub fn retain_visible_sync<T>(
         .filter(|row| {
             let v = visibility(row);
             v.seen_by_everyone()
-                || v.owned_by == user_id
+                || (v.owned_by == user_id && viewer.as_character.is_none())
                 || held.contains(&v.id)
                 || shown.contains(&v.id)
         })
@@ -206,8 +209,7 @@ pub fn retain_visible_sync<T>(
 /// [`retain_visible_sync`] for a list of world actors, off the async runtime.
 pub async fn retain_visible_actors(
     state: &AppState,
-    user_id: Uuid,
-    is_admin: bool,
+    viewer: Viewer,
     world_id: Uuid,
     rows: Vec<WorldActor>,
 ) -> GraphQLResult<Vec<WorldActor>> {
@@ -216,7 +218,7 @@ pub async fn retain_visible_actors(
         .get()
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     tokio::task::spawn_blocking(move || {
-        retain_visible_sync(&mut conn, user_id, is_admin, world_id, rows, |actor| {
+        retain_visible_sync(&mut conn, viewer, world_id, rows, |actor| {
             Visibility::from(actor)
         })
     })
@@ -229,10 +231,10 @@ pub async fn retain_visible_actors(
 /// exist, so the two cannot be told apart.
 pub fn is_actor_visible_sync(
     conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
+    viewer: Viewer,
     actor_id: Uuid,
 ) -> QueryResult<bool> {
+    let user_id = viewer.user_id;
     let Some((world_id, is_npc, visible_to_players, owned_by)) = world_actors::table
         .filter(world_actors::id.eq(actor_id))
         .select((
@@ -252,17 +254,27 @@ pub fn is_actor_visible_sync(
         visible_to_players,
         owned_by,
     };
-    if v.seen_by_everyone() || owned_by == user_id {
+    // Reading as a player (spec 107 R6), the Game Master's ownership of the
+    // NPCs they made shows them nothing.
+    if v.seen_by_everyone() || (owned_by == user_id && viewer.as_character.is_none()) {
         return Ok(true);
     }
-    if runs_the_world(conn, user_id, is_admin, world_id) {
+    if runs_the_world(conn, viewer, world_id) {
         return Ok(true);
     }
-    if holds(conn, user_id, actor_id)? {
+    let held = match viewer.as_character {
+        Some(character) => HashSet::from([character]),
+        None => {
+            if holds(conn, user_id, actor_id)? {
+                return Ok(true);
+            }
+            held_in_world(conn, user_id, world_id)?
+        }
+    };
+    if held.contains(&actor_id) {
         return Ok(true);
     }
     // Spec 105 (US4): shown to the party, or to a character this caller holds.
-    let held = held_in_world(conn, user_id, world_id)?;
     crate::auth::reveals::is_revealed(
         conn,
         crate::auth::reveals::RevealTarget::Actor,
@@ -275,20 +287,18 @@ pub fn is_actor_visible_sync(
 /// missing actor gets.
 pub async fn require_actor_visible(
     state: &AppState,
-    user_id: Uuid,
-    is_admin: bool,
+    viewer: Viewer,
     actor_id: Uuid,
 ) -> GraphQLResult<()> {
     let mut conn = state
         .db_pool
         .get()
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let visible = tokio::task::spawn_blocking(move || {
-        is_actor_visible_sync(&mut conn, user_id, is_admin, actor_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load actor"))?;
+    let visible =
+        tokio::task::spawn_blocking(move || is_actor_visible_sync(&mut conn, viewer, actor_id))
+            .await
+            .map_err(|_| Error::new("Failed to spawn blocking task"))?
+            .map_err(|_| Error::new("Failed to load actor"))?;
     if visible {
         Ok(())
     } else {

@@ -561,7 +561,9 @@ async fn a_staged_link_is_absent_from_every_play_read() {
             assert!(delivered.iter().all(|entry| entry.id != *link));
         }
         let carried = crate::graphql::queries::inventory::actor_inventory_impl(
-            &t.state, user, false, t.actor,
+            &t.state,
+            crate::auth::viewer::Viewer::caller(user, false),
+            t.actor,
         )
         .await
         .unwrap();

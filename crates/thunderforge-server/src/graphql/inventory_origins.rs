@@ -133,7 +133,7 @@ impl TracingQuery {
             ActorPermissionLevel::Viewer,
         )
         .await?;
-        require_actor_visible(state, user.user_id, user.is_admin, actor_id).await?;
+        require_actor_visible(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
         let world_id = with_conn(state, move |conn| {
             world_actors::table
                 .find(actor_id)
@@ -183,7 +183,7 @@ impl TracingQuery {
             let gm = view.runs_world();
             let mut out = Vec::new();
             for m in tracing::receipts_of_item(conn, item_id).map_err(db)? {
-                if !gm && !is_actor_visible_sync(conn, user_id, is_admin, m.actor_id).map_err(db)? {
+                if !gm && !is_actor_visible_sync(conn, viewer, m.actor_id).map_err(db)? {
                     continue;
                 }
                 if let Some(row) = movement_view(conn, &view, m).map_err(db)? {

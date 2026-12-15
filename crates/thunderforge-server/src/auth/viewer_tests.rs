@@ -38,7 +38,8 @@ async fn a_game_master_reads_as_the_member_they_name() {
         Viewer {
             user_id: t.player,
             is_admin: false,
-            viewing_as: true
+            viewing_as: true,
+            as_character: None,
         }
     );
     assert!(!viewer.runs_world(&mut conn, t.world_id));

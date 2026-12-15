@@ -118,8 +118,12 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             )));
         }
         let since = chrono::Utc::now().naive_utc();
-        let (worlds, as_gm_character) = self.check_reach(call).await?;
-        let data = self.execute(call).await?;
+        let (worlds, gm_character) = self.check_reach(call).await?;
+        let as_gm_character = gm_character.is_some();
+        // A Game Master's character reads as a player; its writes run as the
+        // Game Master, narrowed by the reach check (research R6).
+        let read_as = gm_character.filter(|_| call.tool.operation != OperationKind::Mutation);
+        let data = self.execute(call, read_as).await?;
         self.record_provenance(call, &data, &worlds, since).await;
         if as_gm_character && call.tool.operation == OperationKind::Mutation {
             return Ok(written_only(call, &data));
@@ -189,7 +193,9 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
 
     /// The worlds the call reaches, once it may, and whether it reaches one
     /// as a Game Master's character (research R6).
-    async fn check_reach(&self, call: &Call<'_>) -> Result<(Vec<Uuid>, bool), Stopped> {
+    /// The worlds a call reaches, and the character when it runs under a Game
+    /// Master's character connection.
+    async fn check_reach(&self, call: &Call<'_>) -> Result<(Vec<Uuid>, Option<Uuid>), Stopped> {
         let ids = reach::collect_tool_ids(&call.tool.name, &Value::Object(call.arguments.clone()));
         let grant = call.grant.clone();
         // A write scope's tool, with the kind it writes ("" when it writes
@@ -207,7 +213,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 Err(sent) => {
                     return Ok(
                         reach::decide(&grant, writes.as_deref(), &ids, Some(&sent), &[])
-                            .map(|()| (Vec::new(), false)),
+                            .map(|()| (Vec::new(), None)),
                     );
                 }
             };
@@ -224,15 +230,15 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 });
             }
             let worlds: Vec<Uuid> = reached.iter().map(|r| r.world_id).collect();
-            let as_gm_character = reached.iter().any(|r| {
-                r.runs_world
-                    && grant
-                        .world(r.world_id)
-                        .is_some_and(|w| w.perspective == super::grant::Perspective::Character)
-            });
+            let gm_character = reached
+                .iter()
+                .filter(|r| r.runs_world)
+                .filter_map(|r| grant.world(r.world_id))
+                .find(|w| w.perspective == super::grant::Perspective::Character)
+                .and_then(|w| w.actor_id);
             Ok(
                 reach::decide(&grant, writes.as_deref(), &ids, None, &reached)
-                    .map(|()| (worlds, as_gm_character)),
+                    .map(|()| (worlds, gm_character)),
             )
         })
         .await
@@ -241,7 +247,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         decision.map_err(|refused: Refused| Stopped::Refused(refused.message()))
     }
 
-    async fn execute(&self, call: &Call<'_>) -> Result<Value, Stopped> {
+    async fn execute(&self, call: &Call<'_>, read_as: Option<Uuid>) -> Result<Value, Stopped> {
         let grant = call.grant;
         let request = async_graphql::Request::new(call.request.query.clone())
             .variables(async_graphql::Variables::from_json(Value::Object(
@@ -265,7 +271,11 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 writes: call.tool.writes.is_some(),
             })
             .data(ViewAsRequest::default());
-        let response = self.schema.execute(request).await;
+        let response = if let Some(character) = read_as {
+            crate::auth::viewer::reading_as(character, self.schema.execute(request)).await
+        } else {
+            self.schema.execute(request).await
+        };
         if !response.errors.is_empty() {
             return Err(Stopped::Failed(
                 response.errors.into_iter().map(|e| e.message).collect(),

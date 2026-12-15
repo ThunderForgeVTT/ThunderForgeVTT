@@ -16,10 +16,10 @@ use crate::state::AppState;
 /// (rendered via `item_name_snapshot`).
 pub async fn actor_inventory_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<ActorInventoryEntry>> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     require_actor_permission(
         state,
         user_id,
@@ -28,7 +28,7 @@ pub async fn actor_inventory_impl(
         ActorPermissionLevel::Viewer,
     )
     .await?;
-    crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id).await?;
+    crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
 
     let mut conn = state
         .db_pool
@@ -60,9 +60,8 @@ impl InventoryQuery {
         actor_id: uuid::Uuid,
     ) -> GraphQLResult<Vec<GraphQLInventoryEntry>> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
-        let rows =
-            actor_inventory_impl(state, auth_user.user_id, auth_user.is_admin, actor_id).await?;
+        authenticated_user(ctx)?;
+        let rows = actor_inventory_impl(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
         Ok(rows.into_iter().map(GraphQLInventoryEntry::from).collect())
     }
 }
@@ -130,9 +129,13 @@ mod tests {
         .await
         .expect("add should succeed");
 
-        let entries = actor_inventory_impl(&state, owner_id, false, actor.id)
-            .await
-            .expect("owner should be able to view inventory");
+        let entries = actor_inventory_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            actor.id,
+        )
+        .await
+        .expect("owner should be able to view inventory");
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].quantity, 3);
     }

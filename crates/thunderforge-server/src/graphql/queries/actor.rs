@@ -10,10 +10,10 @@ use crate::state::AppState;
 /// need a GraphQL `Context` (see `mutations_assets.rs`'s `_impl` convention).
 pub async fn world_actors_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     world_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<WorldActor>> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     // 🔐 SECURITY: same visibility rule as `scenes(worldId)`.
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
@@ -34,10 +34,8 @@ pub async fn world_actors_impl(
 
     // A hidden NPC is withheld from a player here, at the data boundary, not
     // by the roster that draws the list (owner decision 2026-09-15).
-    let rows = crate::auth::npc_visibility::retain_visible_actors(
-        state, user_id, is_admin, world_id, rows,
-    )
-    .await?;
+    let rows =
+        crate::auth::npc_visibility::retain_visible_actors(state, viewer, world_id, rows).await?;
 
     // Spec 015 (contracts/graphql-moderation.md): a moderation-disabled
     // actor is excluded from every list query, for every caller.
@@ -59,10 +57,10 @@ pub async fn world_actors_impl(
 /// the (separately, still-unfixed) RxDB replication gap.
 pub async fn actor_system_data_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<Option<crate::models::ActorSystemData>> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     let mut conn = state
         .db_pool
         .get()
@@ -88,7 +86,7 @@ pub async fn actor_system_data_impl(
     };
 
     require_visible_world(state, user_id, is_admin, world_id).await?;
-    crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id).await?;
+    crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
 
     let row = tokio::task::spawn_blocking(move || {
         crate::schema::world_actor_system_data::table
@@ -152,10 +150,10 @@ impl From<crate::declared_values::ActorSheetValues> for GraphQLActorSheet {
 /// Same visibility rule as every other actor-scoped read.
 pub async fn actor_sheet_values_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<crate::declared_values::ActorSheetValues> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     let mut conn = state
         .db_pool
         .get()
@@ -172,7 +170,7 @@ pub async fn actor_sheet_values_impl(
     .map_err(|_| Error::new("Actor not found"))?;
 
     require_visible_world(state, user_id, is_admin, world_id).await?;
-    crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id).await?;
+    crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
 
     // An actor belonging to no system has nothing declared about it. Not an
     // error: a marker on a map is a real thing with no sheet.
@@ -234,13 +232,17 @@ pub async fn actor_sheet_values_impl(
 /// wants one list should not have to reassemble it from six.
 pub async fn actor_declared_values_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<thunderforge_canvas_core::system_rules::DeclaredValue>> {
-    Ok(actor_sheet_values_impl(state, user_id, is_admin, actor_id)
-        .await?
-        .all)
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
+    Ok(actor_sheet_values_impl(
+        state,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        actor_id,
+    )
+    .await?
+    .all)
 }
 
 /// Testable core of `ActorQuery::search_actors`. Server-side counterpart
@@ -250,11 +252,11 @@ pub async fn actor_declared_values_impl(
 /// rule as `world_actors_impl`.
 pub async fn search_actors_impl(
     state: &AppState,
-    user_id: uuid::Uuid,
-    is_admin: bool,
+    viewer: crate::auth::viewer::Viewer,
     world_id: uuid::Uuid,
     query: &str,
 ) -> GraphQLResult<Vec<WorldActor>> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
     let mut conn = state
@@ -279,10 +281,8 @@ pub async fn search_actors_impl(
     .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search world actors"))?;
 
-    let rows = crate::auth::npc_visibility::retain_visible_actors(
-        state, user_id, is_admin, world_id, rows,
-    )
-    .await?;
+    let rows =
+        crate::auth::npc_visibility::retain_visible_actors(state, viewer, world_id, rows).await?;
 
     crate::moderation::filter_visible(state, "world_actor", rows, |a| a.id).await
 }
@@ -303,10 +303,14 @@ impl ActorQuery {
         world_id: uuid::Uuid,
     ) -> GraphQLResult<Vec<GraphQLWorldActor>> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
+        authenticated_user(ctx)?;
 
-        let actors =
-            world_actors_impl(state, auth_user.user_id, auth_user.is_admin, world_id).await?;
+        let actors = world_actors_impl(
+            state,
+            crate::auth::viewer::viewer_for(ctx, world_id).await?,
+            world_id,
+        )
+        .await?;
 
         Ok(actors.into_iter().map(GraphQLWorldActor::from).collect())
     }
@@ -321,10 +325,10 @@ impl ActorQuery {
         actor_id: uuid::Uuid,
     ) -> GraphQLResult<Option<GraphQLActorSystemData>> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
+        authenticated_user(ctx)?;
 
         let row =
-            actor_system_data_impl(state, auth_user.user_id, auth_user.is_admin, actor_id).await?;
+            actor_system_data_impl(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
 
         Ok(row.map(GraphQLActorSystemData::from))
     }
@@ -337,10 +341,9 @@ impl ActorQuery {
         actor_id: uuid::Uuid,
     ) -> GraphQLResult<Vec<crate::graphql::queries::token_attributes::GraphQLDeclaredValue>> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
+        authenticated_user(ctx)?;
         let values =
-            actor_declared_values_impl(state, auth_user.user_id, auth_user.is_admin, actor_id)
-                .await?;
+            actor_declared_values_impl(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
         Ok(values
             .into_iter()
             .map(crate::graphql::queries::token_attributes::GraphQLDeclaredValue::from)
@@ -364,9 +367,9 @@ impl ActorQuery {
         actor_id: uuid::Uuid,
     ) -> GraphQLResult<GraphQLActorSheet> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
+        authenticated_user(ctx)?;
         let sets =
-            actor_sheet_values_impl(state, auth_user.user_id, auth_user.is_admin, actor_id).await?;
+            actor_sheet_values_impl(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
         Ok(GraphQLActorSheet::from(sets))
     }
 
@@ -380,12 +383,11 @@ impl ActorQuery {
         query: String,
     ) -> GraphQLResult<Vec<GraphQLWorldActor>> {
         let state = app_state(ctx)?;
-        let auth_user = authenticated_user(ctx)?;
+        authenticated_user(ctx)?;
 
         let actors = search_actors_impl(
             state,
-            auth_user.user_id,
-            auth_user.is_admin,
+            crate::auth::viewer::viewer_for(ctx, world_id).await?,
             world_id,
             &query,
         )
@@ -467,9 +469,13 @@ mod tests {
         insert_test_actor(&mut conn, world_id, scene_id, owner_id, false);
         drop(conn);
 
-        let actors = world_actors_impl(&state, owner_id, false, world_id)
-            .await
-            .expect("owner should be able to list actors");
+        let actors = world_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            world_id,
+        )
+        .await
+        .expect("owner should be able to list actors");
 
         assert_eq!(actors.len(), 2);
         assert!(actors.iter().any(|a| a.is_npc));
@@ -487,7 +493,12 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
-        let result = world_actors_impl(&state, outsider_id, false, world_id).await;
+        let result = world_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(outsider_id, false),
+            world_id,
+        )
+        .await;
 
         assert!(
             result.is_err(),
@@ -524,21 +535,36 @@ mod tests {
         );
         drop(conn);
 
-        let by_label = search_actors_impl(&state, owner_id, false, world_id, "jangles")
-            .await
-            .expect("owner should be able to search actors");
+        let by_label = search_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            world_id,
+            "jangles",
+        )
+        .await
+        .expect("owner should be able to search actors");
         assert_eq!(by_label.len(), 1);
         assert_eq!(by_label[0].label, "Bo Jangles");
 
-        let by_description = search_actors_impl(&state, owner_id, false, world_id, "DANCING")
-            .await
-            .expect("search should be case-insensitive");
+        let by_description = search_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            world_id,
+            "DANCING",
+        )
+        .await
+        .expect("search should be case-insensitive");
         assert_eq!(by_description.len(), 1);
         assert_eq!(by_description[0].label, "Bo Jangles");
 
-        let no_match = search_actors_impl(&state, owner_id, false, world_id, "nonexistent")
-            .await
-            .expect("a query with no matches is not an error");
+        let no_match = search_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            world_id,
+            "nonexistent",
+        )
+        .await
+        .expect("a query with no matches is not an error");
         assert!(no_match.is_empty());
     }
 
@@ -552,7 +578,13 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
-        let result = search_actors_impl(&state, outsider_id, false, world_id, "anything").await;
+        let result = search_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(outsider_id, false),
+            world_id,
+            "anything",
+        )
+        .await;
 
         assert!(
             result.is_err(),
@@ -574,9 +606,13 @@ mod tests {
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
         drop(conn);
 
-        let result = actor_system_data_impl(&state, owner_id, false, actor_id)
-            .await
-            .expect("a member should be able to read (the absence of) actor system data");
+        let result = actor_system_data_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            actor_id,
+        )
+        .await
+        .expect("a member should be able to read (the absence of) actor system data");
 
         assert!(result.is_none());
     }
@@ -612,10 +648,14 @@ mod tests {
             .expect("failed to insert test actor system data");
         drop(conn);
 
-        let result = actor_system_data_impl(&state, owner_id, false, actor_id)
-            .await
-            .expect("a member should be able to read actor system data")
-            .expect("the row that was just written should be found");
+        let result = actor_system_data_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            actor_id,
+        )
+        .await
+        .expect("a member should be able to read actor system data")
+        .expect("the row that was just written should be found");
 
         assert_eq!(
             result.trait_data.unwrap()["size_category"],
@@ -635,7 +675,12 @@ mod tests {
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
         drop(conn);
 
-        let result = actor_system_data_impl(&state, outsider_id, false, actor_id).await;
+        let result = actor_system_data_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(outsider_id, false),
+            actor_id,
+        )
+        .await;
 
         assert!(
             result.is_err(),

@@ -50,9 +50,13 @@ pub async fn reaches_player(
         Kind::Item => item::item_impl(state, user_id, is_admin, id)
             .await
             .is_ok_and(|row| row.world_id == world_id),
-        Kind::Actor => actor::world_actors_impl(state, user_id, is_admin, world_id)
-            .await
-            .is_ok_and(|actors| actors.iter().any(|a| a.id == id)),
+        Kind::Actor => actor::world_actors_impl(
+            state,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            world_id,
+        )
+        .await
+        .is_ok_and(|actors| actors.iter().any(|a| a.id == id)),
         Kind::Objective | Kind::ObjectiveTask => {
             let Ok(mut conn) = state.db_pool.get() else {
                 return false;

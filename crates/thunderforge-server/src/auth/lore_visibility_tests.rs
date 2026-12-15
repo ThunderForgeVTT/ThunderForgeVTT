@@ -179,8 +179,12 @@ async fn a_hidden_npc_shown_to_the_party_is_seen_and_withdrawn_is_not() {
     let mut conn = state.db_pool.get().expect("connection");
     let t = table(&mut conn);
     let see = |conn: &mut PgConnection, who| {
-        crate::auth::npc_visibility::is_actor_visible_sync(conn, who, false, t.goblin_actor)
-            .expect("visibility")
+        crate::auth::npc_visibility::is_actor_visible_sync(
+            conn,
+            Viewer::caller(who, false),
+            t.goblin_actor,
+        )
+        .expect("visibility")
     };
     assert!(!see(&mut conn, t.player), "the goblin starts hidden");
 
@@ -223,14 +227,12 @@ async fn a_hidden_npc_shown_to_aria_is_seen_by_her_player_alone() {
 
     let player = crate::auth::npc_visibility::is_actor_visible_sync(
         &mut conn,
-        t.player,
-        false,
+        Viewer::caller(t.player, false),
         t.ogre_actor,
     );
     let stranger = crate::auth::npc_visibility::is_actor_visible_sync(
         &mut conn,
-        t.stranger,
-        false,
+        Viewer::caller(t.stranger, false),
         t.ogre_actor,
     );
     assert!(player.expect("player"));

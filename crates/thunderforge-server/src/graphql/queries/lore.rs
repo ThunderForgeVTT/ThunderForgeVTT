@@ -248,7 +248,17 @@ pub async fn world_lore_entries_impl(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<LoreEntry>> {
-    require_visible_world(state, user_id, is_admin, world_id).await?;
+    world_lore_entries_for(state, Viewer::caller(user_id, is_admin), world_id).await
+}
+
+/// [`world_lore_entries_impl`] for a [`Viewer`], who may be reading as a
+/// player (spec 105 view-as, spec 107 R6).
+pub async fn world_lore_entries_for(
+    state: &AppState,
+    viewer: Viewer,
+    world_id: Uuid,
+) -> GraphQLResult<Vec<LoreEntry>> {
+    require_visible_world(state, viewer.user_id, viewer.is_admin, world_id).await?;
 
     let mut conn = state
         .db_pool
@@ -268,7 +278,7 @@ pub async fn world_lore_entries_impl(
     // Spec 015: excluded from list queries entirely when disabled.
     let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
     // Spec 105 (R4): a hidden entry is listed only for those who may see it.
-    retain_visible_lore(state, Viewer::caller(user_id, is_admin), world_id, rows).await
+    retain_visible_lore(state, viewer, world_id, rows).await
 }
 
 /// Testable core of `LoreQuery::lore_entry`. Returns `None` (not an
@@ -281,6 +291,17 @@ pub async fn lore_entry_impl(
     world_id: Uuid,
     slug: &str,
 ) -> GraphQLResult<Option<(LoreEntry, Option<Uuid>)>> {
+    lore_entry_for(state, Viewer::caller(user_id, is_admin), world_id, slug).await
+}
+
+/// [`lore_entry_impl`] for a [`Viewer`].
+pub async fn lore_entry_for(
+    state: &AppState,
+    viewer: Viewer,
+    world_id: Uuid,
+    slug: &str,
+) -> GraphQLResult<Option<(LoreEntry, Option<Uuid>)>> {
+    let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
     let mut conn = state
@@ -292,7 +313,6 @@ pub async fn lore_entry_impl(
     // a link written before, still finds it.
     let by_id = Uuid::parse_str(slug).ok();
     let slug = slug.to_string();
-    let viewer = Viewer::caller(user_id, is_admin);
     let row = tokio::task::spawn_blocking(move || {
         let query = world_lore_entries::table
             .filter(world_lore_entries::world_id.eq(world_id))
@@ -446,8 +466,7 @@ pub async fn lore_link_targets_impl(
             .load::<(Uuid, String, bool, bool, Uuid)>(&mut conn)?;
         let actor_matches = crate::auth::npc_visibility::retain_visible_sync(
             &mut conn,
-            user_id,
-            is_admin,
+            Viewer::caller(user_id, is_admin),
             world_id,
             actor_matches,
             |(id, _, is_npc, visible_to_players, owned_by)| {
@@ -648,8 +667,7 @@ impl LoreQuery {
     ) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
         let state = app_state(ctx)?;
         let viewer = viewer_for(ctx, world_id).await?;
-        let entries =
-            world_lore_entries_impl(state, viewer.user_id, viewer.is_admin, world_id).await?;
+        let entries = world_lore_entries_for(state, viewer, world_id).await?;
         Ok(entries.into_iter().map(GraphQLLoreEntry::from).collect())
     }
 
@@ -664,8 +682,7 @@ impl LoreQuery {
     ) -> GraphQLResult<Option<GraphQLLoreEntry>> {
         let state = app_state(ctx)?;
         let viewer = viewer_for(ctx, world_id).await?;
-        let entry =
-            lore_entry_impl(state, viewer.user_id, viewer.is_admin, world_id, &slug).await?;
+        let entry = lore_entry_for(state, viewer, world_id, &slug).await?;
         Ok(entry.map(|(row, moderation_case_id)| GraphQLLoreEntry {
             moderated: moderation_case_id.is_some(),
             moderation_case_id,

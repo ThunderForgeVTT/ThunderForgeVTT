@@ -109,7 +109,12 @@ pub async fn actor_abilities_impl(
         ActorPermissionLevel::Viewer,
     )
     .await?;
-    crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id).await?;
+    crate::auth::npc_visibility::require_actor_visible(
+        state,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        actor_id,
+    )
+    .await?;
 
     let world_id = actor_world_id(state, actor_id).await?;
     let caller_is_dm = is_dm_of_world(state, user_id, is_admin, world_id).await?;

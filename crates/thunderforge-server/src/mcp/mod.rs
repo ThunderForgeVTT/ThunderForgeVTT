@@ -26,3 +26,7 @@ pub mod write_event_sight;
 
 /// The generic half, for the app and its tests.
 pub use thunderforge_mcp as tools;
+
+#[cfg(test)]
+#[path = "player_leak_tests.rs"]
+mod player_leak_tests;

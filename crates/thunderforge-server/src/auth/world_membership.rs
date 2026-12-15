@@ -200,6 +200,11 @@ pub async fn is_owner_of_world(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<bool> {
+    // Spec 107 R6: a Game Master's assistant, connected as their character,
+    // reads as a player.
+    if crate::auth::viewer::is_reading_as_player() {
+        return Ok(false);
+    }
     if is_admin {
         return Ok(true);
     }
@@ -225,6 +230,11 @@ pub async fn is_dm_of_world(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<bool> {
+    // Spec 107 R6: a Game Master's assistant, connected as their character,
+    // reads as a player.
+    if crate::auth::viewer::is_reading_as_player() {
+        return Ok(false);
+    }
     if is_admin {
         return Ok(true);
     }

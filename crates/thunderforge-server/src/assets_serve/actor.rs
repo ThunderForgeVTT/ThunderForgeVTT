@@ -154,7 +154,7 @@ async fn authorize_and_read(
     .await
     .is_ok()
         // A hidden NPC's portrait is as hidden as its name.
-        && crate::auth::npc_visibility::require_actor_visible(state, user_id, is_admin, actor_id)
+        && crate::auth::npc_visibility::require_actor_visible(state, crate::auth::viewer::Viewer::caller(user_id, is_admin), actor_id)
             .await
             .is_ok();
     // The token image, and only it, follows the map — see

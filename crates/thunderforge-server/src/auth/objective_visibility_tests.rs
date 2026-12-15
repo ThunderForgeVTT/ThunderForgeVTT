@@ -202,6 +202,7 @@ fn seeing_as_a_player_the_game_master_reads_exactly_the_players_sight() {
         user_id: t.player,
         is_admin: false,
         viewing_as: true,
+        as_character: None,
     };
     let s = ObjectiveSight::for_viewer(&mut conn, as_player, t.world_id).expect("sight");
     assert!(s.sees_objective(shown));
