@@ -123,6 +123,7 @@ diesel::table! {
         expires_at -> Timestamptz,
         used_at -> Nullable<Timestamptz>,
         created_at -> Timestamptz,
+        consent_request_id -> Uuid,
     }
 }
 
@@ -2194,6 +2195,7 @@ diesel::joinable!(actor_imports -> world_actors (actor_id));
 diesel::joinable!(actor_imports -> worlds (world_id));
 diesel::joinable!(admin_bootstrap_oauth_sessions -> oauth_providers (provider_id));
 diesel::joinable!(assistant_auth_codes -> assistant_connections (connection_id));
+diesel::joinable!(assistant_auth_codes -> assistant_consent_requests (consent_request_id));
 diesel::joinable!(assistant_calls -> assistant_connections (connection_id));
 diesel::joinable!(assistant_connection_worlds -> assistant_connections (connection_id));
 diesel::joinable!(assistant_connection_worlds -> world_actors (actor_id));

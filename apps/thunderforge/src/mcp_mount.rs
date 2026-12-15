@@ -38,7 +38,13 @@ pub fn assistants(state: &AppState, schema: &AppSchema, port: u16) -> Router {
         mounted.tool_count,
         thunderforge_server::mcp::mount::PATH
     );
-    mounted.router
+    // The authorisation server beside it (T061): its metadata, `/oauth/*`,
+    // and the protected resource's document at the root.
+    mounted
+        .router
+        .merge(thunderforge_server::mcp::oauth::http::router(
+            thunderforge_server::mcp::oauth::http::OAuth::new(state.clone(), &public_origin),
+        ))
 }
 
 #[cfg(test)]
@@ -47,6 +53,21 @@ mod tests {
     use thunderforge_server::graphql::SubscriptionRoot;
 
     use crate::schema_roots::{AppMutationRoot, AppQueryRoot};
+
+    /// `/mcp` and the authorisation server merge without a clashing route:
+    /// axum would otherwise refuse to start the server.
+    #[test]
+    fn the_oauth_routes_sit_beside_mcp() {
+        let schema = Schema::build(
+            AppQueryRoot::default(),
+            AppMutationRoot::default(),
+            SubscriptionRoot,
+        )
+        .data(thunderforge_server::test_support::test_app_state())
+        .finish();
+        let state = thunderforge_server::test_support::test_app_state();
+        let _router = super::assistants(&state, &schema, 3000);
+    }
 
     /// The merged schema, packs included, makes a valid set of tools: what
     /// the server would otherwise find out only when it starts.

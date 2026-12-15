@@ -284,7 +284,7 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Tests first
 
-- [ ] T056 [P] [US3] Write failing conformance tests in `server/mcp/oauth/{metadata,register,authorize,token,revoke}_tests.rs` (contracts/oauth.md). They cover:
+- [x] T056 [P] [US3] Write failing conformance tests in `server/mcp/oauth/{metadata,register,authorize,token,revoke}_tests.rs` (contracts/oauth.md). They cover:
   - the metadata documents;
   - registration that refuses confidential clients and wildcard redirects;
   - client metadata documents (fetched with limits, `client_id` must match);
@@ -309,7 +309,8 @@ whole `assistants` slice runs once at the end (T083).
 ### Implementation
 
 - [ ] T060 [US3] Implement `server/mcp/rate_limit.rs` (a sliding window per connection, read from settings), and wire it as the executor's first step. T058 passes.
-- [ ] T061 [US3] Implement the stopgap authorisation server in `server/mcp/oauth/{mod,metadata,register,client_metadata,authorize,token,revoke,store}.rs`. Each module doc carries `// TODO(shared): mcp-oauth-authorization-server`. The `Consent` and `GrantStore` traits mirror the upstream proposal. Mount the routes in `app/mcp_mount.rs`, including `/.well-known/oauth-protected-resource` at the root. T056 passes.
+- [x] T061 [US3] Implement the stopgap authorisation server in `server/mcp/oauth/{mod,metadata,register,client_metadata,authorize,token,revoke,store}.rs`. Each module doc carries `// TODO(shared): mcp-oauth-authorization-server`. The `Consent` and `GrantStore` traits mirror the upstream proposal. Mount the routes in `app/mcp_mount.rs`, including `/.well-known/oauth-protected-resource` at the root. T056 passes.
+  - *As built (2026-12-14):* `mcp/oauth/{store,http,client_metadata}.rs`: protocol rules in `store` (synchronous, tested without HTTP), endpoints in `http` behind the switch and sign-in's per-address limit. The store is plain functions rather than the `Consent`/`GrantStore` traits: a single implementation did not need them, and the upstream proposal in the shared crates' inbox still describes the traits for when the crate exists. A code row now carries its consent request (migration `2026-12-14-100003-0000_assistant_auth_code_request`), which is how its client, redirect and PKCE challenge are checked at exchange. Client metadata documents are refused from loopback and private addresses. Tests: 10 store, 4 HTTP, 2 metadata-document, and an app test that `/mcp` and `/oauth/*` merge without clashing.
 - [ ] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistantCapabilities`, `assistantCapabilities` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
 - [ ] T063 [US3] Revoke connections from:
   - `end_all_sessions` in `server/auth/session_registry.rs`;

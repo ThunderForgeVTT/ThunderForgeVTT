@@ -6,4 +6,7 @@
 //! instance is both the authorization server and the protected resource.
 
 pub mod bearer;
+pub mod client_metadata;
+pub mod http;
+pub mod store;
 pub mod tokens;
