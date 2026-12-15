@@ -310,3 +310,83 @@ fn an_edit_conflict_check_reaches_nothing() {
     assert!(ids.unknown.is_empty());
     assert_eq!(ids.known.len(), 1);
 }
+
+/// A name that means one thing to one tool only: `parentId` is a lore
+/// entry to `moveLoreEntry`, and unknown (refused) anywhere else; a bare
+/// `ids` list names objectives to one tool and tasks to another.
+#[test]
+fn a_tools_own_id_names_count_for_that_tool_alone() {
+    let parent = Uuid::new_v4();
+    let entry = Uuid::new_v4();
+    let args = json!({ "input": {
+        "loreEntryId": entry.to_string(),
+        "parentId": parent.to_string(),
+    }});
+    let ids = collect_tool_ids("moveLoreEntry", &args);
+    assert!(ids.unknown.is_empty(), "{ids:?}");
+    assert!(ids.known.contains(&(IdKind::LoreEntry, parent)));
+    assert!(
+        collect_tool_ids("updateLoreEntry", &args)
+            .unknown
+            .contains("parentId")
+    );
+
+    let objective = Uuid::new_v4();
+    let ids = collect_tool_ids(
+        "reorderObjectives",
+        &json!({ "worldId": Uuid::new_v4().to_string(), "ids": [objective.to_string()] }),
+    );
+    assert!(ids.known.contains(&(IdKind::Objective, objective)));
+    let ids = collect_tool_ids(
+        "reorderObjectiveTasks",
+        &json!({ "objectiveId": objective.to_string(), "ids": [Uuid::new_v4().to_string()] }),
+    );
+    assert_eq!(
+        ids.known.iter().filter(|(k, _)| *k == IdKind::Task).count(),
+        1
+    );
+    assert_eq!(
+        tool_kind_of("updateItemEffect", "effectId"),
+        Some(IdKind::ItemEffect)
+    );
+    assert_eq!(
+        tool_kind_of("updateAbilityEffect", "effectId"),
+        Some(IdKind::AbilityEffect)
+    );
+    assert_eq!(tool_kind_of("createLoreEntry", "effectId"), None);
+}
+
+/// A revision or an effect leads to the world of its entry or its parent.
+#[test]
+fn revisions_and_effects_lead_to_their_parents_world() {
+    use crate::schema::world_lore_revisions as r;
+    use crate::test_support::{
+        insert_test_lore_entry, insert_test_user, insert_test_world, try_test_connection,
+    };
+    let mut conn = try_test_connection().expect("db");
+    let user = insert_test_user(&mut conn);
+    let world = insert_test_world(&mut conn, user);
+    let entry = insert_test_lore_entry(&mut conn, world, user);
+    let revision = Uuid::now_v7();
+    diesel::insert_into(r::table)
+        .values((
+            r::id.eq(revision),
+            r::lore_entry_id.eq(entry),
+            r::content_markdown.eq("A draft."),
+            r::author_id.eq(user),
+            r::created_at.eq(chrono::Utc::now().naive_utc()),
+        ))
+        .execute(&mut conn)
+        .expect("a revision");
+    assert_eq!(
+        world_of(&mut conn, IdKind::LoreRevision, revision).unwrap(),
+        Some(world)
+    );
+    for kind in [
+        IdKind::LoreRevision,
+        IdKind::ItemEffect,
+        IdKind::AbilityEffect,
+    ] {
+        assert_eq!(world_of(&mut conn, kind, Uuid::new_v4()).unwrap(), None);
+    }
+}

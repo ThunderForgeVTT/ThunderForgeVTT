@@ -425,6 +425,46 @@ pub struct AssistantConnection {
     pub last_used_at: DateTime<Utc>,
 }
 
+/// A connection's worlds, by name, with the character each reads as.
+pub fn connection_worlds(
+    conn: &mut PgConnection,
+    connection_id: Uuid,
+) -> QueryResult<Vec<AssistantConnectionWorld>> {
+    let worlds: Vec<(Uuid, String, String, Option<Uuid>)> = assistant_connection_worlds::table
+        .inner_join(worlds::table)
+        .filter(assistant_connection_worlds::connection_id.eq(connection_id))
+        .select((
+            assistant_connection_worlds::world_id,
+            worlds::name,
+            assistant_connection_worlds::perspective,
+            assistant_connection_worlds::actor_id,
+        ))
+        .order(worlds::name.asc())
+        .load(conn)?;
+    let mut shown = Vec::with_capacity(worlds.len());
+    for (world_id, name, perspective, actor_id) in worlds {
+        let Some(perspective) = Perspective::parse(&perspective) else {
+            continue;
+        };
+        let character = match actor_id {
+            Some(actor) => world_actors::table
+                .find(actor)
+                .select(world_actors::label)
+                .first::<String>(conn)
+                .optional()?
+                .map(|label| GraphQLActorSummary { id: actor, label }),
+            None => None,
+        };
+        shown.push(AssistantConnectionWorld {
+            world_id,
+            name,
+            perspective: perspective.into(),
+            character,
+        });
+    }
+    Ok(shown)
+}
+
 pub const MAX_CALL_PAGE: i32 = 100;
 
 /// One page of a connection's calls, newest first. The cursor is an offset.
@@ -537,38 +577,7 @@ pub fn my_connections(
         .load(conn)?;
     let mut out = Vec::with_capacity(rows.len());
     for (id, client_name, scopes, created_at, last_used_at) in rows {
-        let worlds: Vec<(Uuid, String, String, Option<Uuid>)> = assistant_connection_worlds::table
-            .inner_join(worlds::table)
-            .filter(assistant_connection_worlds::connection_id.eq(id))
-            .select((
-                assistant_connection_worlds::world_id,
-                worlds::name,
-                assistant_connection_worlds::perspective,
-                assistant_connection_worlds::actor_id,
-            ))
-            .order(worlds::name.asc())
-            .load(conn)?;
-        let mut shown = Vec::with_capacity(worlds.len());
-        for (world_id, name, perspective, actor_id) in worlds {
-            let Some(perspective) = Perspective::parse(&perspective) else {
-                continue;
-            };
-            let character = match actor_id {
-                Some(actor) => world_actors::table
-                    .find(actor)
-                    .select(world_actors::label)
-                    .first::<String>(conn)
-                    .optional()?
-                    .map(|label| GraphQLActorSummary { id: actor, label }),
-                None => None,
-            };
-            shown.push(AssistantConnectionWorld {
-                world_id,
-                name,
-                perspective: perspective.into(),
-                character,
-            });
-        }
+        let shown = connection_worlds(conn, id)?;
         out.push(AssistantConnection {
             id,
             client_name,
@@ -765,6 +774,19 @@ impl AssistantQuery {
             url: format!("{origin}/library?import={token}&world={world_id}"),
             expires_at,
         })
+    }
+
+    /// The worlds this connection may use, with how it reads each (as the
+    /// Game Master, or as one character). Start here: every other tool
+    /// takes one of these world ids.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::WORLD_READ.to_owned(), None))]
+    async fn assistant_worlds(&self, ctx: &Context<'_>) -> Result<Vec<AssistantConnectionWorld>> {
+        authenticated_user(ctx)?;
+        let call = ctx
+            .data_opt::<crate::mcp::grant::McpCall>()
+            .ok_or_else(|| async_graphql::Error::new("Only an assistant's connection has worlds."))?
+            .connection_id;
+        blocking(app_state(ctx)?, move |conn| connection_worlds(conn, call)).await
     }
 
     /// A consent request waiting for the signed-in person; null once it is

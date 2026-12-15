@@ -18,6 +18,7 @@
 //! single note about an item, not a price list — a per-vendor quantity is a
 //! different thing and stays where Genie already keeps it.
 
+use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
 use diesel::prelude::*;
 use uuid::Uuid;
@@ -169,6 +170,7 @@ pub struct ItemPriceMutation;
 
 #[async_graphql::Object]
 impl ItemPriceMutation {
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn set_item_price(
         &self,
         ctx: &Context<'_>,

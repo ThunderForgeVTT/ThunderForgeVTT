@@ -267,6 +267,7 @@ impl ObjectivesMutation {
     }
 
     /// Puts the listed objectives first, in that order.
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), None))]
     async fn reorder_objectives(
         &self,
         ctx: &Context<'_>,
@@ -333,6 +334,7 @@ impl ObjectivesMutation {
         reread(ctx, world_id, objective_id).await
     }
 
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), None))]
     async fn reorder_objective_tasks(
         &self,
         ctx: &Context<'_>,

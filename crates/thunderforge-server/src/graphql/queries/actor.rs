@@ -335,6 +335,7 @@ impl ActorQuery {
 
     /// Everything this actor's system publishes about it — the read a
     /// character sheet needs, where `tokenAttributes` answers for a scene.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_declared_values(
         &self,
         ctx: &Context<'_>,

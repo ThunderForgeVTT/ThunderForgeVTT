@@ -574,6 +574,7 @@ impl LoreMutation {
             .map_err(to_graphql_error)
     }
 
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn restore_lore_revision(
         &self,
         ctx: &Context<'_>,

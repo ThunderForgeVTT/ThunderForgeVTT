@@ -470,6 +470,7 @@ impl ItemMutation {
         .map(GraphQLItemEffect::from)
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn update_item_effect(
         &self,
         ctx: &Context<'_>,

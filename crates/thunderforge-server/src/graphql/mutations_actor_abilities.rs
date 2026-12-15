@@ -331,6 +331,7 @@ pub struct ActorAbilityMutation;
 
 #[async_graphql::Object]
 impl ActorAbilityMutation {
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn attach_ability_to_actor(
         &self,
         ctx: &Context<'_>,

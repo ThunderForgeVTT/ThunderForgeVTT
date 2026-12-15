@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 use thunderforge_server::graphql::SubscriptionRoot;
 use thunderforge_server::mcp::executor::{Call, ThunderForgeExecutor};
 use thunderforge_server::mcp::grant::{McpGrant, Perspective, WorldGrant};
-use thunderforge_server::mcp::reach::{BARE_ID, IdKind, kind_of};
+use thunderforge_server::mcp::reach::{BARE_ID, IdKind, kind_of, tool_kind_of};
 use thunderforge_server::mcp::scopes::SCOPES;
 use thunderforge_server::mcp::tools::server::ToolError;
 use thunderforge_server::mcp::tools::surface::SchemaIndex;
@@ -56,6 +56,9 @@ fn ungranted_ids(
         // No fixture makes one; an id leading nowhere is refused the same way.
         (IdKind::Objective, Uuid::new_v4()),
         (IdKind::Task, Uuid::new_v4()),
+        (IdKind::LoreRevision, Uuid::new_v4()),
+        (IdKind::ItemEffect, Uuid::new_v4()),
+        (IdKind::AbilityEffect, Uuid::new_v4()),
     ])
 }
 
@@ -134,7 +137,7 @@ fn arguments(
         let kind = if arg.name == "id" {
             bare
         } else {
-            kind_of(&arg.name)
+            tool_kind_of(&tool.name, &arg.name)
         };
         let is_input = index
             .get(&arg.base_type)

@@ -254,6 +254,7 @@ pub struct ItemAbilityMutation;
 #[Object]
 impl ItemAbilityMutation {
     /// Attach an ability to an item, if its type binds to items (FR-019).
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn attach_ability_to_item(
         &self,
         ctx: &Context<'_>,

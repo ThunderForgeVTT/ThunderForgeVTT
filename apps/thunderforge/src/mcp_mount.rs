@@ -92,13 +92,17 @@ mod tests {
             "scenes",
             "worldCompendiumEntries",
             "worldCollections",
+            "assistantWorlds",
+            "loreLinkTargets",
         ] {
             assert!(
                 tools.iter().any(|t| t == read),
                 "{read} is a tool: {tools:?}"
             );
         }
-        // 26 reads (T034), 18 writes (T051) and the import link (T077).
-        assert_eq!(tools.len(), 45, "{tools:?}");
+        // 26 reads (T034), 18 writes (T051), the import link (T077), and
+        // what testing with a real client found missing (T089): 8 reads,
+        // `assistantWorlds` first, and 12 writes.
+        assert_eq!(tools.len(), 65, "{tools:?}");
     }
 }

@@ -13,7 +13,7 @@ use thunderforge_mcp::surface::{OperationKind, SchemaIndex};
 
 use super::admin_surface_tests::ADMIN_ONLY;
 use crate::graphql::mcp_surface_tables::*;
-use crate::mcp::reach::{BARE_ID, NOT_REACHING, kind_of};
+use crate::mcp::reach::{BARE_ID, NOT_REACHING, tool_kind_of};
 use crate::mcp::scopes::{SCOPES, is_write};
 
 fn sdl() -> String {
@@ -197,7 +197,10 @@ fn tagged_arguments_are_ones_reach_can_check() {
         }
         for id in ids {
             let bare = id == "id" && BARE_ID.iter().any(|(t, _)| *t == tool.name);
-            if !bare && !NOT_REACHING.contains(&id.as_str()) && kind_of(&id).is_none() {
+            if !bare
+                && !NOT_REACHING.contains(&id.as_str())
+                && tool_kind_of(&tool.name, &id).is_none()
+            {
                 wrong.push(format!("{}: reach does not know `{id}`", tool.name));
             }
         }

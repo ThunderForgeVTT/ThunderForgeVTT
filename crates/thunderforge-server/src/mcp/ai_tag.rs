@@ -57,7 +57,7 @@ impl Loader<(Kind, Uuid)> for AiTagLoader {
     }
 }
 
-fn tags(
+pub(crate) fn tags(
     conn: &mut PgConnection,
     keys: &[(Kind, Uuid)],
 ) -> QueryResult<HashMap<(Kind, Uuid), AiAssistedTag>> {

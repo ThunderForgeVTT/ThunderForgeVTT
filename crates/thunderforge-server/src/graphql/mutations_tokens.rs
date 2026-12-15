@@ -11,6 +11,7 @@
 //! This replaces an earlier `upsert_token`/`delete_token` pair that lived on
 //! `SceneMutation` in `graphql.rs` with no scene-ownership check at all.
 
+use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
 use diesel::prelude::*;
@@ -601,6 +602,7 @@ impl TokenMutation {
 
     /// Mark an NPC as a named individual, whose tokens are placed linked, or
     /// not. Game Master only. Tokens already placed are unchanged.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn set_actor_unique(
         &self,
         ctx: &Context<'_>,

@@ -233,10 +233,7 @@ pub fn content_id(
     data: &serde_json::Value,
     arguments: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<Uuid> {
-    let from_result = data
-        .get(tool)
-        .and_then(|r| r.get("id"))
-        .and_then(serde_json::Value::as_str);
+    let result = data.get(tool);
     let argument = match kind {
         Kind::LoreEntry => ["loreEntryId", "entryId"].as_slice(),
         Kind::Actor => &["actorId"],
@@ -262,9 +259,18 @@ pub fn content_id(
             .or_else(|| arguments.get("id").and_then(serde_json::Value::as_str))
     };
     // The argument first: an effect or a tag answers with its own id, not
-    // the content's. A create has no such argument, and answers with it.
+    // the content's. Then the content's id in the answer (an effect edited
+    // by its own id answers with `itemId`). A create has neither, and
+    // answers with its id.
+    let from_result = || {
+        argument
+            .iter()
+            .find_map(|name| result.and_then(|r| r.get(*name)))
+            .or_else(|| result.and_then(|r| r.get("id")))
+            .and_then(serde_json::Value::as_str)
+    };
     from_arguments()
-        .or(from_result)
+        .or_else(from_result)
         .and_then(|s| Uuid::parse_str(s).ok())
 }
 

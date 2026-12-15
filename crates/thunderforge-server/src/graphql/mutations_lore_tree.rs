@@ -369,6 +369,7 @@ pub struct LoreTreeMutation;
 #[async_graphql::Object]
 impl LoreTreeMutation {
     /// Move an entry under another, or to the top level with a null parent.
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn move_lore_entry(
         &self,
         ctx: &Context<'_>,

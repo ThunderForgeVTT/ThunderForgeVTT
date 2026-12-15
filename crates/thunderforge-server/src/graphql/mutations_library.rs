@@ -704,6 +704,7 @@ impl LibraryWorldQuery {
     ///
     /// Readable by every member, and it carries no content — see
     /// [`GraphQLWorldBook`].
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_book_list(
         &self,
         ctx: &Context<'_>,

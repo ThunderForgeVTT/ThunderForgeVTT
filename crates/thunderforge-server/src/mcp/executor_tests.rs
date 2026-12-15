@@ -50,6 +50,8 @@ struct TestQuery(LoreQuery, ProbeQuery);
 #[derive(SimpleObject)]
 struct Written {
     id: Uuid,
+    /// As on real content: resolved before the executor records the tag.
+    ai_assisted: Option<crate::mcp::ai_tag::AiAssistedTag>,
 }
 
 /// A write an assistant may make, standing in for `createLoreEntry`.
@@ -69,6 +71,7 @@ impl ProbeMutation {
         let mut conn = state.db_pool.get()?;
         Ok(Written {
             id: insert_test_lore_entry(&mut conn, world_id, user),
+            ai_assisted: None,
         })
     }
 
@@ -389,6 +392,12 @@ async fn a_write_is_tagged_recorded_and_announced() {
     .await
     .expect("the write runs");
     let id: Uuid = serde_json::from_value(result["probeWriteLore"]["id"].clone()).unwrap();
+    // The answer carries the tag the write just made, not the null the
+    // resolver saw before it existed.
+    assert_eq!(
+        result["probeWriteLore"]["aiAssisted"]["client"],
+        "Test assistant"
+    );
 
     let (client, world): (String, Option<Uuid>) = content_ai_provenance::table
         .find(("lore_entry", id))
@@ -555,6 +564,9 @@ async fn a_calls_span_names_the_tool_and_outcome_and_nothing_more() {
     let capture = Capture::default();
     let _guard =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
+    // Another test, running alongside without a subscriber, may have cached
+    // the span's callsite as never wanted.
+    tracing::callsite::rebuild_interest_cache();
     call(
         &executor(),
         &t.grant,

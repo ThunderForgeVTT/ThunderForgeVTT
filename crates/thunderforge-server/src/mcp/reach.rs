@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use super::grant::{McpGrant, Perspective, WorldCapabilities};
 use crate::schema::{
-    scenes, world_abilities, world_actors, world_items, world_lore_entries, world_objective_tasks,
-    world_objectives,
+    scenes, world_abilities, world_ability_effects, world_actors, world_item_effects, world_items,
+    world_lore_entries, world_lore_revisions, world_objective_tasks, world_objectives,
 };
 
 /// The kinds of id an exposed argument may carry.
@@ -33,6 +33,9 @@ pub enum IdKind {
     Ability,
     Objective,
     Task,
+    LoreRevision,
+    ItemEffect,
+    AbilityEffect,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -66,6 +69,30 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("objective", IdKind::Objective),
     ("updateObjective", IdKind::Objective),
 ];
+
+/// Names that mean one thing in one tool only, wherever they sit in its
+/// arguments: a `parentId` is a lore entry only to `moveLoreEntry`, and a
+/// bare `ids` list names objectives to one tool and tasks to another.
+pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
+    ("moveLoreEntry", "parentId", IdKind::LoreEntry),
+    ("restoreLoreRevision", "revisionId", IdKind::LoreRevision),
+    ("updateItemEffect", "effectId", IdKind::ItemEffect),
+    ("updateAbilityEffect", "effectId", IdKind::AbilityEffect),
+    ("reorderObjectives", "ids", IdKind::Objective),
+    ("reorderObjectiveTasks", "ids", IdKind::Task),
+    // A multiattack names abilities (of the same world, the resolver says).
+    ("setItemAttack", "multiattack", IdKind::Ability),
+    ("setAbilityAttack", "multiattack", IdKind::Ability),
+];
+
+/// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.
+pub fn tool_kind_of(tool: &str, key: &str) -> Option<IdKind> {
+    TOOL_ID_KINDS
+        .iter()
+        .find(|(t, k, _)| *t == tool && *k == key)
+        .map(|(_, _, kind)| *kind)
+        .or_else(|| kind_of(key))
+}
 
 pub fn kind_of(key: &str) -> Option<IdKind> {
     let singular = key.strip_suffix('s').filter(|k| k.ends_with("Id"));
@@ -101,7 +128,7 @@ pub struct Ids {
 
 pub fn collect_ids(args: &Value) -> Ids {
     let mut ids = Ids::default();
-    walk(args, &mut ids);
+    walk("", args, &mut ids);
     ids
 }
 
@@ -115,34 +142,40 @@ pub fn collect_tool_ids(tool: &str, args: &Value) -> Ids {
         (Some(kind), Value::Object(map)) if map.contains_key("id") => {
             let mut rest = map.clone();
             let id = rest.remove("id").unwrap_or(Value::Null);
-            let mut ids = collect_ids(&Value::Object(rest));
+            let mut ids = Ids::default();
+            walk(tool, &Value::Object(rest), &mut ids);
             take_ids("id", kind, &id, &mut ids);
             ids
         }
-        _ => collect_ids(args),
+        _ => {
+            let mut ids = Ids::default();
+            walk(tool, args, &mut ids);
+            ids
+        }
     }
 }
 
-fn walk(value: &Value, ids: &mut Ids) {
+fn walk(tool: &str, value: &Value, ids: &mut Ids) {
     match value {
         Value::Object(map) => {
             for (key, inner) in map {
                 if NOT_REACHING.contains(&key.as_str()) {
                     continue;
                 }
-                if looks_like_id(key) {
-                    match kind_of(key) {
+                let own = TOOL_ID_KINDS.iter().any(|(t, k, _)| *t == tool && k == key);
+                if own || looks_like_id(key) {
+                    match tool_kind_of(tool, key) {
                         Some(kind) => take_ids(key, kind, inner, ids),
                         None => {
                             ids.unknown.insert(key.clone());
                         }
                     }
                 } else {
-                    walk(inner, ids);
+                    walk(tool, inner, ids);
                 }
             }
         }
-        Value::Array(items) => items.iter().for_each(|item| walk(item, ids)),
+        Value::Array(items) => items.iter().for_each(|item| walk(tool, item, ids)),
         _ => {}
     }
 }
@@ -335,6 +368,27 @@ pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<
             .inner_join(world_objectives::table)
             .filter(world_objective_tasks::id.eq(id))
             .select(world_objectives::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::LoreRevision => world_lore_revisions::table
+            .inner_join(
+                world_lore_entries::table
+                    .on(world_lore_entries::id.eq(world_lore_revisions::lore_entry_id)),
+            )
+            .filter(world_lore_revisions::id.eq(id))
+            .select(world_lore_entries::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::ItemEffect => world_item_effects::table
+            .inner_join(world_items::table)
+            .filter(world_item_effects::id.eq(id))
+            .select(world_items::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::AbilityEffect => world_ability_effects::table
+            .inner_join(world_abilities::table)
+            .filter(world_ability_effects::id.eq(id))
+            .select(world_abilities::world_id)
             .first(conn)
             .optional()?,
     })

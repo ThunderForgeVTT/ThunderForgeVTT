@@ -5,6 +5,7 @@
 //! they are told. Every mutation here refuses while the world's play is paused
 //! (C10), and each is listed in `play_pause_surface_tables.rs`.
 
+use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult};
 use diesel::prelude::*;
 use rand::SeedableRng;
@@ -415,6 +416,7 @@ impl AttackMutation {
 
     /// What an ability is as an attack: reach, range, line of sight, cost and
     /// multiattack.
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("ability".to_owned())))]
     async fn set_ability_attack(
         &self,
         ctx: &Context<'_>,
@@ -434,6 +436,7 @@ impl AttackMutation {
     }
 
     /// What an item is as an attack.
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn set_item_attack(
         &self,
         ctx: &Context<'_>,

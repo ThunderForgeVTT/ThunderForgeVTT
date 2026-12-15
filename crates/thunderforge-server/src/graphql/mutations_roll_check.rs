@@ -33,6 +33,7 @@
 //! `auth::actor_permissions::require_actor_permission`. Nothing here has its
 //! own idea of who may do what.
 
+use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Result as GraphQLResult, SimpleObject};
 use diesel::prelude::*;
 use rand::SeedableRng;
@@ -398,6 +399,7 @@ impl RollCheckQuery {
 
     /// Spec 084 research R6: the item properties this world's system
     /// declares, for the item editor. Empty for a pack that declares none.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn system_item_properties(
         &self,
         ctx: &Context<'_>,

@@ -383,7 +383,7 @@ type AppMutationRoot {
 	"""
 	Attach an ability to an item, if its type binds to items (FR-019).
 	"""
-	attachAbilityToItem(input: AttachAbilityToItemInput!): GraphQLItemAbilityEntry!
+	attachAbilityToItem(input: AttachAbilityToItemInput!): GraphQLItemAbilityEntry! @mcp(scope: "items:write", writes: "item")
 	"""
 	Generate a new invite code for a world (Owner/GM only)
 	"""
@@ -605,7 +605,7 @@ type AppMutationRoot {
 	Mark an NPC as a named individual, whose tokens are placed linked, or
 	not. Game Master only. Tokens already placed are unchanged.
 	"""
-	setActorUnique(actorId: UUID!, unique: Boolean!): GraphQLWorldActor!
+	setActorUnique(actorId: UUID!, unique: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	uploadCanvasImage(worldId: UUID!, sceneId: UUID!, kind: GraphQLCanvasImageAssetKind!, file: Upload!): GraphQLCanvasImageAsset!
 	createActor(input: CreateActorInput!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	updateActor(input: UpdateActorInput!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
@@ -762,7 +762,7 @@ type AppMutationRoot {
 	setLoreEntryHidden(loreEntryId: UUID!, hidden: Boolean!): GraphQLLoreEntry!
 	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	deleteLoreEntry(loreEntryId: UUID!): Boolean!
-	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry!
+	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	DM-only. Grants a lore entry-level permission to one world member.
 	"""
@@ -814,11 +814,11 @@ type AppMutationRoot {
 	"""
 	Puts the listed objectives first, in that order.
 	"""
-	reorderObjectives(worldId: UUID!, ids: [UUID!]!): [Objective!]!
+	reorderObjectives(worldId: UUID!, ids: [UUID!]!): [Objective!]! @mcp(scope: "objectives:write")
 	addObjectiveTask(objectiveId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
 	updateObjectiveTask(taskId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective_task")
 	deleteObjectiveTask(taskId: UUID!): Objective!
-	reorderObjectiveTasks(objectiveId: UUID!, ids: [UUID!]!): Objective!
+	reorderObjectiveTasks(objectiveId: UUID!, ids: [UUID!]!): Objective! @mcp(scope: "objectives:write")
 	"""
 	Spec 106 (FR-014): complete, fail or reopen (`ACTIVE`) an objective.
 	The Game Master's alone; its sub-tasks stay as they are.
@@ -855,7 +855,7 @@ type AppMutationRoot {
 	"""
 	Move an entry under another, or to the top level with a null parent.
 	"""
-	moveLoreEntry(input: MoveLoreEntryInput!): GraphQLLoreEntry!
+	moveLoreEntry(input: MoveLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	Tag an entry. Returns the entry's full tag set, so a client never has
 	to guess what the normalisation did to what it sent.
@@ -920,7 +920,7 @@ type AppMutationRoot {
 	updateAbility(input: UpdateAbilityInput!): GraphQLAbility! @mcp(scope: "items:write", writes: "ability")
 	deleteAbility(abilityId: UUID!): Boolean!
 	addAbilityEffect(abilityId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect! @mcp(scope: "items:write", writes: "ability")
-	updateAbilityEffect(effectId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect!
+	updateAbilityEffect(effectId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect! @mcp(scope: "items:write", writes: "ability")
 	removeAbilityEffect(effectId: UUID!): Boolean!
 	setAbilityGmOnly(abilityId: UUID!, gmOnly: Boolean!): GraphQLAbility!
 	"""
@@ -1061,13 +1061,13 @@ type AppMutationRoot {
 	Move a declined piece back to pending, or straight to accepted.
 	"""
 	revisitStagedContent(id: UUID!, state: StagedState!): StagedContent!
-	attachAbilityToActor(input: AttachAbilityToActorInput!): GraphQLActorAbilityEntry!
+	attachAbilityToActor(input: AttachAbilityToActorInput!): GraphQLActorAbilityEntry! @mcp(scope: "characters:write", writes: "actor")
 	detachAbilityFromActor(entryId: UUID!): Boolean!
 	createItem(input: CreateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
 	updateItem(input: UpdateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
 	deleteItem(itemId: UUID!): Boolean!
 	addItemEffect(itemId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect! @mcp(scope: "items:write", writes: "item")
-	updateItemEffect(effectId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect!
+	updateItemEffect(effectId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect! @mcp(scope: "items:write", writes: "item")
 	removeItemEffect(effectId: UUID!): Boolean!
 	"""
 	DM-only. Grants an item-level permission to one world member.
@@ -1083,7 +1083,7 @@ type AppMutationRoot {
 	createItemShareLink(itemId: UUID!, attestation: AttestationInput!): GraphQLItemShareLink!
 	revokeItemShareLink(shareId: UUID!): Boolean!
 	copySharedItemToWorld(input: CopySharedItemInput!): GraphQLItem!
-	setItemPrice(input: SetItemPriceInput!): GraphQLItemPrice!
+	setItemPrice(input: SetItemPriceInput!): GraphQLItemPrice! @mcp(scope: "items:write", writes: "item")
 	clearItemPrice(itemId: UUID!): Boolean!
 	addItemToInventory(input: AddItemToInventoryInput!): GraphQLInventoryEntry! @mcp(scope: "characters:write", writes: "actor")
 	adjustInventoryQuantity(input: AdjustInventoryQuantityInput!): GraphQLInventoryEntry
@@ -1228,11 +1228,11 @@ type AppMutationRoot {
 	What an ability is as an attack: reach, range, line of sight, cost and
 	multiattack.
 	"""
-	setAbilityAttack(abilityId: UUID!, attack: AttackFieldsInput!): Boolean!
+	setAbilityAttack(abilityId: UUID!, attack: AttackFieldsInput!): Boolean! @mcp(scope: "items:write", writes: "ability")
 	"""
 	What an item is as an attack.
 	"""
-	setItemAttack(itemId: UUID!, attack: AttackFieldsInput!): Boolean!
+	setItemAttack(itemId: UUID!, attack: AttackFieldsInput!): Boolean! @mcp(scope: "items:write", writes: "item")
 	"""
 	Replay changes made while disconnected, and report what became of
 	each (US7).
@@ -1345,6 +1345,12 @@ type AppQueryRoot {
 	within 30 minutes. Read the book afterwards with `compendiumEntries`.
 	"""
 	assistantImportLink(worldId: UUID!): AssistantImportLink! @mcp(scope: "source:write")
+	"""
+	The worlds this connection may use, with how it reads each (as the
+	Game Master, or as one character). Start here: every other tool
+	takes one of these world ids.
+	"""
+	assistantWorlds: [AssistantConnectionWorld!]! @mcp(scope: "world:read")
 	"""
 	A consent request waiting for the signed-in person; null once it is
 	expired, decided or opened by someone else.
@@ -1679,7 +1685,7 @@ type AppQueryRoot {
 	Everything this actor's system publishes about it — the read a
 	character sheet needs, where `tokenAttributes` answers for a scene.
 	"""
-	actorDeclaredValues(actorId: UUID!): [GraphQLDeclaredValue!]!
+	actorDeclaredValues(actorId: UUID!): [GraphQLDeclaredValue!]! @mcp(scope: "world:read")
 	"""
 	The same values, already in the sets a sheet lays out.
 	
@@ -1819,7 +1825,7 @@ type AppQueryRoot {
 	Spec 084 research R6: the item properties this world's system
 	declares, for the item editor. Empty for a pack that declares none.
 	"""
-	systemItemProperties(worldId: UUID!): [RollFacet!]!
+	systemItemProperties(worldId: UUID!): [RollFacet!]! @mcp(scope: "world:read")
 	"""
 	Spec 084 FR-018: whether this world's system rolls a check or an
 	attack with advantage, so a sheet offers the choice only where the
@@ -1869,7 +1875,7 @@ type AppQueryRoot {
 	Autocomplete candidates for the editor's `[[`-trigger popover
 	(FR-007a).
 	"""
-	loreLinkTargets(worldId: UUID!, prefix: String!): [GraphQLLoreLinkTarget!]!
+	loreLinkTargets(worldId: UUID!, prefix: String!): [GraphQLLoreLinkTarget!]! @mcp(scope: "world:read")
 	"""
 	Full revision history for a lore entry, newest first (FR-017).
 	"""
@@ -1916,7 +1922,7 @@ type AppQueryRoot {
 	instanceRepositoryIntegration: RepositoryIntegrationStatus!
 	worldAbilities(worldId: UUID!, search: String): [GraphQLAbility!]! @mcp(scope: "world:read")
 	ability(abilityId: UUID!): GraphQLAbility! @mcp(scope: "world:read")
-	suggestAbilityName(worldId: UUID!, name: String!): [GraphQLAbility!]!
+	suggestAbilityName(worldId: UUID!, name: String!): [GraphQLAbility!]! @mcp(scope: "world:read")
 	"""
 	The umbrella term and the ability types this world presents.
 	
@@ -1991,7 +1997,7 @@ type AppQueryRoot {
 	actorAbilities(actorId: UUID!): [GraphQLActorAbilityEntry!]! @mcp(scope: "world:read")
 	worldItems(worldId: UUID!, search: String): [GraphQLItem!]! @mcp(scope: "world:read")
 	item(itemId: UUID!): GraphQLItem! @mcp(scope: "world:read")
-	suggestItemName(worldId: UUID!, name: String!): [GraphQLItem!]!
+	suggestItemName(worldId: UUID!, name: String!): [GraphQLItem!]! @mcp(scope: "world:read")
 	"""
 	FR-003: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer.
 	"""
@@ -2145,7 +2151,7 @@ type AppQueryRoot {
 	Readable by every member, and it carries no content — see
 	[`GraphQLWorldBook`].
 	"""
-	worldBookList(worldId: UUID!): [WorldBook!]!
+	worldBookList(worldId: UUID!): [WorldBook!]! @mcp(scope: "world:read")
 	"""
 	What the owner of this world could switch on and has not (FR-030,
 	FR-041): the owner's shelf, narrowed to this world's system.
@@ -2242,7 +2248,7 @@ type AppQueryRoot {
 	The conditions this world's game system declares, in its own order.
 	Empty when the world has no system or the system declares none.
 	"""
-	worldSystemConditions(worldId: UUID!): [WorldSystemCondition!]!
+	worldSystemConditions(worldId: UUID!): [WorldSystemCondition!]! @mcp(scope: "world:read")
 	"""
 	The maps a new world can open on; empty when the instance has none.
 	"""

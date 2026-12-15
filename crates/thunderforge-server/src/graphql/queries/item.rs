@@ -226,6 +226,7 @@ impl ItemQuery {
         to_graphql_item(state, auth_user.user_id, auth_user.is_admin, row).await
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn suggest_item_name(
         &self,
         ctx: &Context<'_>,

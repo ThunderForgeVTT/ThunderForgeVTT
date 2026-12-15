@@ -9,6 +9,7 @@
 //! tokens (`GraphQLToken.conditions`), so it reaches exactly the clients
 //! those tokens reach and there is no second rule to keep in step.
 
+use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
 use diesel::prelude::*;
 use uuid::Uuid;
@@ -55,6 +56,7 @@ pub struct ActorConditionsQuery;
 impl ActorConditionsQuery {
     /// The conditions this world's game system declares, in its own order.
     /// Empty when the world has no system or the system declares none.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_system_conditions(
         &self,
         ctx: &Context<'_>,

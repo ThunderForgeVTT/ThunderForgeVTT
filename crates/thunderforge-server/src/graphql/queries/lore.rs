@@ -717,6 +717,7 @@ impl LoreQuery {
 
     /// Autocomplete candidates for the editor's `[[`-trigger popover
     /// (FR-007a).
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn lore_link_targets(
         &self,
         ctx: &Context<'_>,

@@ -261,6 +261,7 @@ impl AbilityQuery {
         to_graphql_ability(state, auth_user.user_id, auth_user.is_admin, row).await
     }
 
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn suggest_ability_name(
         &self,
         ctx: &Context<'_>,

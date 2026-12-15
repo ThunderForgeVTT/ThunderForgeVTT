@@ -149,8 +149,10 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         // A Game Master's character reads as a player; its writes run as the
         // Game Master, narrowed by the reach check (research R6).
         let read_as = gm_character.filter(|_| call.tool.operation != OperationKind::Mutation);
-        let data = self.execute(call, read_as).await?;
-        self.record_provenance(call, &data, &worlds, since).await;
+        let mut data = self.execute(call, read_as).await?;
+        if let Some(written) = self.record_provenance(call, &data, &worlds, since).await {
+            self.refresh_tag(call, &mut data, written).await;
+        }
         if as_gm_character && call.tool.operation == OperationKind::Mutation {
             return Ok(written_only(call, &data));
         }
@@ -166,18 +168,16 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         data: &Value,
         worlds: &[Uuid],
         since: chrono::NaiveDateTime,
-    ) {
+    ) -> Option<(Kind, Uuid)> {
         if call.tool.operation != OperationKind::Mutation
             || !super::scopes::is_write(&call.tool.scope)
         {
-            return;
+            return None;
         }
-        let Some(kind) = call.tool.writes.as_deref().and_then(Kind::parse) else {
-            return;
-        };
+        let kind = call.tool.writes.as_deref().and_then(Kind::parse)?;
         let Some(content_id) = content_id(kind, &call.tool.name, data, call.arguments) else {
             tracing::warn!(tool = %call.tool.name, "assistant write not tagged: no content id");
-            return;
+            return None;
         };
         let world_id = match kind {
             Kind::CollectionEntry => None,
@@ -185,7 +185,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         };
         let Ok(mut conn) = self.state.db_pool.get() else {
             tracing::warn!("assistant write not tagged: no DB connection");
-            return;
+            return None;
         };
         let grant = call.grant;
         let (connection_id, user_id, client, tool) = (
@@ -214,6 +214,41 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         .await;
         if !matches!(recorded, Ok(Ok(_))) {
             tracing::warn!(tool = %call.tool.name, "assistant write not tagged");
+            return None;
+        }
+        Some((kind, content_id))
+    }
+
+    /// The write's own answer was built before its tag was recorded, so it
+    /// would say `aiAssisted: null`. Fill it in from the tag just written,
+    /// when the answer is the content that was tagged.
+    async fn refresh_tag(&self, call: &Call<'_>, data: &mut Value, (kind, id): (Kind, Uuid)) {
+        let Some(result) = data.get_mut(&call.tool.name).and_then(Value::as_object_mut) else {
+            return;
+        };
+        let answers_for = result
+            .get("id")
+            .and_then(Value::as_str)
+            .and_then(|s| Uuid::parse_str(s).ok());
+        if !result.contains_key("aiAssisted") || answers_for != Some(id) {
+            return;
+        }
+        let Ok(mut conn) = self.state.db_pool.get() else {
+            return;
+        };
+        let tag = tokio::task::spawn_blocking(move || {
+            super::ai_tag::tags(&mut conn, &[(kind, id)]).map(|mut t| t.remove(&(kind, id)))
+        })
+        .await;
+        if let Ok(Ok(Some(tag))) = tag {
+            result.insert(
+                "aiAssisted".to_owned(),
+                serde_json::json!({
+                    "client": tag.client,
+                    "lastClient": tag.last_client,
+                    "firstAt": tag.first_at.to_rfc3339(),
+                }),
+            );
         }
     }
 

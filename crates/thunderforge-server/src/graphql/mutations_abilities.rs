@@ -648,6 +648,7 @@ impl AbilityMutation {
         Ok(GraphQLAbilityEffect::from(row))
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("ability".to_owned())))]
     async fn update_ability_effect(
         &self,
         ctx: &Context<'_>,

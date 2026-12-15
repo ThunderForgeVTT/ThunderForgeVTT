@@ -423,7 +423,8 @@ whole `assistants` slice runs once at the end (T083).
   - *As built (2026-12-14):* `docs/guides/ai-assistants.md`, in the app's own words (the consent page's "Allow"/"Decline", the scope lines from `mcp/scopes.rs`, the four capability lines and their starting values, the tag's label forms). Covers every listed point; the call limits are fixed in v1 (60 a minute, bursts of 20, `mcp/rate.rs`), so the guide names them rather than a setting. There is no `docs/guides/` index and no guides list in `README.md`, so nothing to link from. Not yet followed from scratch: that is T081.
 
   Link it from `docs/guides/` index if one exists, and from `README.md`'s guides list.
-- [ ] T081 [US7] Follow the guide from scratch with a stock client on the dev stack (quickstart US3) and fix every step that does not match. Record that it was followed.
+- [x] T081 [US7] Follow the guide from scratch with a stock client on the dev stack (quickstart US3) and fix every step that does not match. Record that it was followed.
+  - *Followed (2026-12-15), with Claude Code on vtt-dev:* `claude mcp add --transport http …/mcp`, then `/mcp` → Authenticate, failed with "the redirect URI is not one this client registered": Claude Code registers `http://localhost/callback` in its client metadata document and returns to a port it picks. Fixed in `412e85f1` (a loopback redirect matches on any port, RFC 8252 §7.3; the token exchange still compares exactly), deployed as `sha-412e85f1`. The second attempt connected; reading The Apprentices and writing a hidden lore draft worked, and the draft carries the AI-assisted mark. The test found the gaps that T089 fills.
 
 ---
 
@@ -451,6 +452,25 @@ whole `assistants` slice runs once at the end (T083).
   - *Noted (2026-12-14):* for the owner, at release: set `THUNDERFORGE_FEATURE_AI_ASSISTANTS=true` in the thunderforge deployment's environment in `fluxified/overlays/applications/thunderforge`, through the Fluxified session. Until then the hosted instance answers `/mcp` and `/oauth/*` with 403 and the consent page says assistants are switched off. The same setting is also in the admin settings, under Features.
 - [x] T088 Run the project's `gc` target at the end of the batch.
   - *Ran (2026-12-15):* `make gc` (cargo sweep 14 days, incremental and build-dir prune, BuildKit cap).
+- [x] T089 Fill the gaps that following the guide with a real client found (T081):
+  - `assistantWorlds` (`world:read`): the connection's worlds by name, with how it reads each. Every tool takes a world id, and nothing listed them.
+  - A write's answer carries its own `aiAssisted` tag. It said null, because the tag is recorded after the answer is built.
+  - The reads an assistant reaches for while writing: `loreLinkTargets`, `actorDeclaredValues`, `worldSystemConditions`, `suggestAbilityName`, `suggestItemName`, `systemItemProperties` and `worldBookList`.
+  - The writes that finish what the first 18 start:
+    - `moveLoreEntry` and `restoreLoreRevision`;
+    - `attachAbilityToActor` and `attachAbilityToItem`;
+    - `setItemAttack`, `setAbilityAttack` and `setItemPrice`;
+    - `updateItemEffect` and `updateAbilityEffect`;
+    - `setActorUnique`;
+    - `reorderObjectives` and `reorderObjectiveTasks`.
+  - Left out on purpose: showing or hiding content (the Game Master's call), detaching and clearing (v1 deletes nothing), planned rewards and inventory quantities (their ids need kinds of their own).
+  - *As built (2026-12-15):*
+    - Reach knows names that mean one thing to one tool only (`TOOL_ID_KINDS`: `parentId`, `revisionId`, `effectId`, `ids`), with new id kinds for lore revisions and item and ability effects.
+    - `content_id` prefers the content's id in the answer (`itemId`) over the answer's own `id`, so an effect edit tags its item.
+    - `actorKnowledge` stays out: `player_leak_tests` found it answering a Game Master's character connection.
+    - `multiattack` ids are abilities to `setItemAttack` and `setAbilityAttack`.
+    - The tool count is 65.
+    - The guide gains "What it can and cannot do".
 
 ---
 

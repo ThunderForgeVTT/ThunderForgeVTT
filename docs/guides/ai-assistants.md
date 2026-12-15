@@ -110,7 +110,27 @@ would see in the app, and no more:
 - connected as Game Master, it sees what you see.
 
 It reaches only the worlds you chose. Asking about any other world is
-refused, even one you belong to.
+refused, even one you belong to. An assistant finds those worlds by asking
+for them (its `assistantWorlds` tool), so you can say "the Apprentices"
+rather than look up an id.
+
+## What it can and cannot do
+
+With the scopes you allowed, an assistant writes the way you would in the
+app: lore entries (including moving one under another, or restoring an
+earlier revision), characters and NPCs and what they know and carry, items
+and abilities with their effects, attacks and prices, and objectives and
+their steps, in the order you want.
+
+Some things stay yours, whatever you allow:
+
+- **It deletes nothing.** Removing anything is done in the app.
+- **It shows and hides nothing.** Revealing lore, an NPC or an objective
+  to players, and hiding it again, is the Game Master's call.
+- **It never runs the table.** Scenes, tokens, rolls, combat and turns are
+  out of its reach.
+- **It manages no one.** Members, invitations, sharing and settings are
+  out of its reach too.
 
 ## The AI-assisted mark
 
