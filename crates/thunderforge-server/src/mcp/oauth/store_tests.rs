@@ -64,6 +64,7 @@ fn approved_code(conn: &mut PgConnection, client: &AssistantClient) -> (Uuid, St
             perspective: Perspective::GameMaster,
             actor_id: None,
         }],
+        &request.scopes(),
         now,
     )
     .unwrap();

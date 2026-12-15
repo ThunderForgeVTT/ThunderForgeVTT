@@ -163,6 +163,13 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("worldInvites", R1),
     ("worldMember", R1),
     ("worldMembers", R1),
+    // Spec 107 US3: consent, connected assistants, world capabilities.
+    ("approveAssistantConsent", R1),
+    ("assistantConsentRequest", R1),
+    ("declineAssistantConsent", R1),
+    ("myAssistantConnections", R1),
+    ("revokeAssistantConnection", R1),
+    ("setWorldAssistantCapabilities", R1),
     // Deletes: never a tool in version 1.
     ("deleteAbility", R2),
     ("deleteCollection", R2),
@@ -481,6 +488,12 @@ pub const DELETING_PREFIXES: &[&str] = &["delete", "remove", "purge", "destroy"]
 /// membership and roles, consent and connections, and deleting an account
 /// or a world.
 pub const ACCOUNT_AND_ADMIN: &[&str] = &[
+    "approveAssistantConsent",
+    "assistantConsentRequest",
+    "declineAssistantConsent",
+    "myAssistantConnections",
+    "revokeAssistantConnection",
+    "setWorldAssistantCapabilities",
     "abandonFeedbackDelivery",
     "abilityPermissions",
     "abilityShareLink",

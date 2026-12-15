@@ -182,6 +182,7 @@ async fn a_client_registers_is_sent_to_consent_and_exchanges_its_code() {
             perspective: Perspective::GameMaster,
             actor_id: None,
         }],
+        &request.scopes(),
         now,
     )
     .unwrap();

@@ -294,13 +294,13 @@ whole `assistants` slice runs once at the end (T083).
   - revoke;
   - the idle limit;
   - every endpoint answering `403` while the flag is off.
-- [ ] T057 [P] [US3] Write failing tests in `server/graphql/assistants_tests.rs`:
+- [x] T057 [P] [US3] Write failing tests in `server/graphql/assistants_tests.rs`:
   - `assistantConsentRequest` only for the signed-in person, and not once expired or decided;
   - `approveAssistantConsent` validates perspectives (GM only where the person runs the world; a character only if claimed, or played by a Game Master), refuses worlds whose capabilities do not let that perspective connect, and goes through `may_connect`;
   - `assistantConsentRequest` offers a world to a player only while `players_connect` is on, and to a Game Master only while `game_masters_connect` is on;
   - `myAssistantConnections` and `revokeAssistantConnection` work only on the person's own connections;
   - `setWorldAssistantCapabilities` is for the Owner and Game Masters only (a player is refused); a new world reads the defaults (players off, players' writing off, Game Masters on, Game Masters' character writing off); turning a connect capability off deletes that perspective's connection worlds for the world, and turning a write capability off keeps them; each change records who and when.
-- [ ] T058 [P] [US3] Write failing tests in `server/mcp/rate_limit_tests.rs`: 60 a minute with a burst of 20 by default (from settings), a refusal says when to retry, and connections are independent.
+- [x] T058 [P] [US3] Write failing tests in `server/mcp/rate_limit_tests.rs`: 60 a minute with a burst of 20 by default (from settings), a refusal says when to retry, and connections are independent.
 - [ ] T059 [P] [US3] Write failing tests in `server/mcp/connections_end_tests.rs`:
   - `endAllSessions`, a password change and a suspension (moderation standing) revoke every connection with the right reason;
   - account deletion cascades;
@@ -308,10 +308,12 @@ whole `assistants` slice runs once at the end (T083).
 
 ### Implementation
 
-- [ ] T060 [US3] Implement `server/mcp/rate_limit.rs` (a sliding window per connection, read from settings), and wire it as the executor's first step. T058 passes.
+- [x] T060 [US3] Implement `server/mcp/rate_limit.rs` (a sliding window per connection, read from settings), and wire it as the executor's first step. T058 passes.
+  - *As built:* `mcp/rate.rs` since US1: a token bucket (60 a minute, bursts of 20) as constants, because the settings registry has no integer kind (research, note before R6). Its tests are in the module; the executor's refusal, "try again in N seconds", is tested in `executor_tests.rs`. It runs after the switch and standing checks, which cost no more than it does.
 - [x] T061 [US3] Implement the stopgap authorisation server in `server/mcp/oauth/{mod,metadata,register,client_metadata,authorize,token,revoke,store}.rs`. Each module doc carries `// TODO(shared): mcp-oauth-authorization-server`. The `Consent` and `GrantStore` traits mirror the upstream proposal. Mount the routes in `app/mcp_mount.rs`, including `/.well-known/oauth-protected-resource` at the root. T056 passes.
   - *As built (2026-12-14):* `mcp/oauth/{store,http,client_metadata}.rs`: protocol rules in `store` (synchronous, tested without HTTP), endpoints in `http` behind the switch and sign-in's per-address limit. The store is plain functions rather than the `Consent`/`GrantStore` traits: a single implementation did not need them, and the upstream proposal in the shared crates' inbox still describes the traits for when the crate exists. A code row now carries its consent request (migration `2026-12-14-100003-0000_assistant_auth_code_request`), which is how its client, redirect and PKCE challenge are checked at exchange. Client metadata documents are refused from loopback and private addresses. Tests: 10 store, 4 HTTP, 2 metadata-document, and an app test that `/mcp` and `/oauth/*` merge without clashing.
-- [ ] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistantCapabilities`, `assistantCapabilities` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
+- [x] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistantCapabilities`, `assistantCapabilities` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
+  - *As built (2026-12-14):* one module, `graphql/assistants.rs` (types and rules together; the rules are synchronous over a connection and tested directly). A consent request is claimed by the first person who opens it. The person may keep fewer scopes than asked, never others; `store::approve` now takes the kept scopes. Characters offered are the person's claimed ones, for players and Game Masters alike. Consent offers `writingAllowed` per world so the page can say where writing is not allowed. The code lifetime is 60 s, as the data model says. `assistantUsageByAccount` (operator) is not built here: it belongs with the operator view in Polish. 8 tests.
 - [ ] T063 [US3] Revoke connections from:
   - `end_all_sessions` in `server/auth/session_registry.rs`;
   - `server/auth/password_change.rs`;

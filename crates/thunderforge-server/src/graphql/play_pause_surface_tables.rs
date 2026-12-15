@@ -132,6 +132,13 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "deleteMyData",
     "endSession",
     "endAllSessions",
+    // Spec 107: a person's own assistant connections, and consent to one.
+    "approveAssistantConsent",
+    "declineAssistantConsent",
+    "revokeAssistantConnection",
+    // Spec 107: a world's assistant capabilities are its administration,
+    // like its membership; a pause does not stop a Game Master deciding.
+    "setWorldAssistantCapabilities",
     // A person's own standing, and their route back.
     "fileAppeal",
     "submitCounterNotice",

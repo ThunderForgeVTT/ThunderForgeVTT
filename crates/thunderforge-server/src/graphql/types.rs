@@ -132,6 +132,28 @@ impl From<World> for GraphQLWorld {
 
 #[async_graphql::ComplexObject]
 impl GraphQLWorld {
+    /// Spec 107 (FR-027): what this world lets assistants do. Members see
+    /// what is allowed; who changed it last only those who run the world.
+    async fn assistant_capabilities(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<crate::graphql::assistants::WorldAssistantCapabilities> {
+        let state = crate::graphql::app_state(ctx)?;
+        let viewer = crate::auth::viewer::viewer_for(ctx, self.id).await?;
+        let runs = crate::auth::world_membership::is_dm_of_world(
+            state,
+            viewer.user_id,
+            viewer.is_admin,
+            self.id,
+        )
+        .await?;
+        let world_id = self.id;
+        crate::graphql::assistants::blocking(state, move |conn| {
+            crate::graphql::assistants::capabilities_for(conn, world_id, runs)
+        })
+        .await
+    }
+
     /// The Game Master's own session notes (spec 105, FR-018): `null` for
     /// anyone who does not run the world, and for a Game Master seeing it as
     /// a player. Players read `playersRecap`.

@@ -29,7 +29,7 @@ use crate::schema::{
 /// How long a person has to answer a consent request.
 pub const CONSENT_LIFETIME: chrono::Duration = chrono::Duration::minutes(10);
 /// How long a code waits for its exchange.
-pub const CODE_LIFETIME: chrono::Duration = chrono::Duration::minutes(2);
+pub const CODE_LIFETIME: chrono::Duration = chrono::Duration::seconds(60);
 
 /// Why a redirect URI is refused, or `Ok`.
 ///
@@ -337,12 +337,14 @@ fn redirect_with(uri: &str, pairs: &[(&str, &str)], state: Option<&str>) -> Stri
 }
 
 /// Approves `request`: makes the connection and its worlds, and a code. The
-/// URL to send the person to.
+/// URL to send the person to. `scopes` are what the person kept of those
+/// asked for; the caller checks they are a subset.
 pub fn approve(
     conn: &mut PgConnection,
     request: &ConsentRequest,
     user_id: Uuid,
     worlds: &[ApprovedWorld],
+    scopes: &[String],
     now: DateTime<Utc>,
 ) -> QueryResult<String> {
     conn.transaction(|conn| {
@@ -355,7 +357,7 @@ pub fn approve(
                 user_id,
                 client_id: client.id,
                 client_name: &client.client_name,
-                scopes: request.requested_scopes.clone(),
+                scopes: scopes.iter().cloned().map(Some).collect(),
                 created_by: user_id,
                 updated_by: user_id,
             })

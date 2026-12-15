@@ -253,6 +253,22 @@ Everything mutable, same shape.
 """
 type AppMutationRoot {
 	"""
+	Approves a consent request; the URL to send the person back to.
+	"""
+	approveAssistantConsent(id: UUID!, worlds: [AssistantWorldGrantInput!]!, scopes: [String!]!): String!
+	"""
+	Declines a consent request; the URL to send the person back to.
+	"""
+	declineAssistantConsent(id: UUID!): String!
+	"""
+	Ends one of the person's connections at once.
+	"""
+	revokeAssistantConnection(id: UUID!): Boolean!
+	"""
+	Sets a world's assistant capabilities. For those who run the world.
+	"""
+	setWorldAssistantCapabilities(worldId: UUID!, input: WorldAssistantCapabilitiesInput!): WorldAssistantCapabilities!
+	"""
 	Turn a scene's memory on or off (FR-070, Game Master only).
 	"""
 	setSceneExploration(sceneId: UUID!, enabled: Boolean!): Boolean!
@@ -1315,6 +1331,15 @@ type AppQueryRoot {
 	"""
 	worldPresence(worldId: UUID!): [GraphQLPresence!]!
 	"""
+	A consent request waiting for the signed-in person; null once it is
+	expired, decided or opened by someone else.
+	"""
+	assistantConsentRequest(id: UUID!): AssistantConsentRequest
+	"""
+	The person's connected assistants.
+	"""
+	myAssistantConnections: [AssistantConnection!]!
+	"""
 	Spec 105 (FR-016): the characters the reader holds in this world, the
 	claimed one first.
 	"""
@@ -2230,6 +2255,84 @@ type AppQueryRoot {
 	cannot roll without it.
 	"""
 	rollForShoesTableDifficulty(worldId: UUID!): RollForShoesTableDifficulty!
+}
+
+type AssistantCall {
+	tool: String!
+	outcome: String!
+	at: DateTime!
+}
+
+type AssistantCallPage {
+	calls: [AssistantCall!]!
+	"""
+	Pass as `after` for the next page; null on the last.
+	"""
+	nextCursor: String
+}
+
+type AssistantConnection {
+	id: UUID!
+	clientName: String!
+	scopes: [AssistantScope!]!
+	worlds: [AssistantConnectionWorld!]!
+	createdAt: DateTime!
+	lastUsedAt: DateTime!
+	recentCalls(first: Int! = 20, after: String): AssistantCallPage!
+	usage: AssistantUsage!
+}
+
+type AssistantConnectionWorld {
+	worldId: UUID!
+	name: String!
+	perspective: AssistantPerspective!
+	character: ActorSummary
+}
+
+type AssistantConsentRequest {
+	id: UUID!
+	clientName: String!
+	"""
+	Shown so the person sees where they will be sent.
+	"""
+	redirectHost: String!
+	requestedScopes: [AssistantScope!]!
+	worlds: [AssistantWorldChoice!]!
+	expiresAt: DateTime!
+}
+
+enum AssistantPerspective {
+	GAME_MASTER
+	CHARACTER
+}
+
+type AssistantScope {
+	id: String!
+	explanation: String!
+}
+
+type AssistantUsage {
+	contentWrites: Int!
+	bytesWritten: Int!
+	thisMonthBytes: Int!
+}
+
+type AssistantWorldChoice {
+	worldId: UUID!
+	name: String!
+	gameMasterOffered: Boolean!
+	characters: [ActorSummary!]!
+	"""
+	Whether an assistant connected here may write, as this person, under
+	the world's capabilities today; the consent page notes it when not.
+	"""
+	writingAllowed: Boolean!
+}
+
+input AssistantWorldGrantInput {
+	worldId: UUID!
+	perspective: AssistantPerspective!
+	actorId: UUID
 }
 
 input AttachAbilityToActorInput {
@@ -5950,6 +6053,11 @@ type GraphQLWorld {
 	"""
 	allowPlayerActorArt: Boolean!
 	"""
+	Spec 107 (FR-027): what this world lets assistants do. Members see
+	what is allowed; who changed it last only those who run the world.
+	"""
+	assistantCapabilities: WorldAssistantCapabilities!
+	"""
 	The Game Master's own session notes (spec 105, FR-018): `null` for
 	anyone who does not run the world, and for a Game Master seeing it as
 	a player. Players read `playersRecap`.
@@ -8612,6 +8720,26 @@ enum WorldAccessLinkState {
 	Explicitly retired by a GM, by revocation or by rotation.
 	"""
 	REVOKED
+}
+
+type WorldAssistantCapabilities {
+	playersConnect: Boolean!
+	playersWrite: Boolean!
+	gameMastersConnect: Boolean!
+	gmCharacterWrite: Boolean!
+	"""
+	Who changed them last: shown to those who run the world, null to
+	players and while they are the defaults.
+	"""
+	updatedBy: UserSummary
+	updatedAt: DateTime
+}
+
+input WorldAssistantCapabilitiesInput {
+	playersConnect: Boolean!
+	playersWrite: Boolean!
+	gameMastersConnect: Boolean!
+	gmCharacterWrite: Boolean!
 }
 
 """

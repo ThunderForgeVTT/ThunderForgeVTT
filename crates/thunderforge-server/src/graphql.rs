@@ -55,6 +55,8 @@ pub use helpers::{
 
 // Phase 4.9.Z Step 5: Query extraction into separate modules
 pub mod actor_conditions;
+// Spec 107 US3: consent, connected assistants, world capabilities.
+pub mod assistants;
 pub mod exploration;
 pub mod queries;
 pub mod scene_time;
@@ -394,6 +396,8 @@ pub struct CollaboratorMutation;
 #[derive(MergedObject, Default)]
 pub struct QueryRoot(
     PresenceQuery,
+    // Spec 107 US3: consent requests and the person's connected assistants.
+    assistants::AssistantQuery,
     // Spec 105 US3: `myCharacters`.
     world_views::WorldViewsQuery,
     // Spec 105 US4: `actorKnowledge`.
@@ -546,6 +550,8 @@ pub struct QueryRoot(
 
 #[derive(MergedObject, Default)]
 pub struct MutationRoot(
+    // Spec 107 US3: consent, revoking a connection, world capabilities.
+    assistants::AssistantMutation,
     // Spec 045 US7: turning a scene's memory on, and resetting it.
     exploration::ExplorationMutation,
     // Spec 099 US5: the Game Master sets the table's time.
