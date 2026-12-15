@@ -1788,6 +1788,8 @@ diesel::table! {
         lead_asset_id -> Nullable<Uuid>,
         lead_caption -> Nullable<Text>,
         drop_cap -> Bool,
+        kind -> Nullable<Text>,
+        field_values -> Jsonb,
     }
 }
 
@@ -1800,6 +1802,18 @@ diesel::table! {
         content_type -> Text,
         byte_size -> Int8,
         created_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    world_lore_kinds (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        name -> Text,
+        fields -> Jsonb,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamptz,
+        updated_at -> Timestamptz,
     }
 }
 
@@ -1822,6 +1836,7 @@ diesel::table! {
         source_objective_id -> Nullable<Uuid>,
         source_objective_task_id -> Nullable<Uuid>,
         target_objective_id -> Nullable<Uuid>,
+        secret_key -> Nullable<Text>,
     }
 }
 
@@ -1834,6 +1849,15 @@ diesel::table! {
         level -> Varchar,
         created_at -> Timestamp,
         updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
+    world_lore_player_notes (lore_entry_id, user_id) {
+        lore_entry_id -> Uuid,
+        user_id -> Uuid,
+        body -> Text,
+        updated_at -> Timestamptz,
     }
 }
 
@@ -2038,6 +2062,22 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_reveal_log (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        #[max_length = 16]
+        target_kind -> Varchar,
+        target_lore_entry_id -> Nullable<Uuid>,
+        target_secret_key -> Nullable<Text>,
+        to_actor_id -> Nullable<Uuid>,
+        #[max_length = 8]
+        action -> Varchar,
+        by_user_id -> Nullable<Uuid>,
+        at -> Timestamptz,
+    }
+}
+
+diesel::table! {
     world_reveals (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -2050,6 +2090,7 @@ diesel::table! {
         created_at -> Timestamptz,
         target_objective_id -> Nullable<Uuid>,
         target_objective_task_id -> Nullable<Uuid>,
+        target_secret_key -> Nullable<Text>,
     }
 }
 
@@ -2388,10 +2429,14 @@ diesel::joinable!(world_lore_aliases -> worlds (world_id));
 diesel::joinable!(world_lore_entries -> users (created_by));
 diesel::joinable!(world_lore_entries -> worlds (world_id));
 diesel::joinable!(world_lore_image_assets -> users (uploaded_by));
+diesel::joinable!(world_lore_kinds -> users (created_by));
+diesel::joinable!(world_lore_kinds -> worlds (world_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
 diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
 diesel::joinable!(world_lore_permissions -> world_lore_entries (lore_entry_id));
+diesel::joinable!(world_lore_player_notes -> users (user_id));
+diesel::joinable!(world_lore_player_notes -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_revisions -> content_ai_writes (via_assistant_write_id));
 diesel::joinable!(world_lore_revisions -> users (author_id));
 diesel::joinable!(world_lore_tags -> users (created_by));
@@ -2420,6 +2465,10 @@ diesel::joinable!(world_offers -> worlds (world_id));
 diesel::joinable!(world_play_pause_triggers -> world_play_pause_requests (request_id));
 diesel::joinable!(world_play_pause_triggers -> world_play_pauses (pause_id));
 diesel::joinable!(world_play_pauses -> world_play_pause_requests (request_id));
+diesel::joinable!(world_reveal_log -> users (by_user_id));
+diesel::joinable!(world_reveal_log -> world_actors (to_actor_id));
+diesel::joinable!(world_reveal_log -> world_lore_entries (target_lore_entry_id));
+diesel::joinable!(world_reveal_log -> worlds (world_id));
 diesel::joinable!(world_reveals -> users (created_by));
 diesel::joinable!(world_reveals -> world_lore_entries (target_lore_entry_id));
 diesel::joinable!(world_reveals -> world_objective_tasks (target_objective_task_id));
@@ -2562,8 +2611,10 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_lore_aliases,
     world_lore_entries,
     world_lore_image_assets,
+    world_lore_kinds,
     world_lore_links,
     world_lore_permissions,
+    world_lore_player_notes,
     world_lore_revisions,
     world_lore_tags,
     world_members,
@@ -2575,6 +2626,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_play_pause_requests,
     world_play_pause_triggers,
     world_play_pauses,
+    world_reveal_log,
     world_reveals,
     world_reward_grants,
     world_reward_receipts,

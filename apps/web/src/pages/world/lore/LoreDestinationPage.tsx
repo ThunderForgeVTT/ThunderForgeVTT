@@ -13,6 +13,7 @@ import { WorldMapViewer } from "@/pages/world/lore/WorldMapViewer";
 import type { LoreEntryRecord } from "@/types/lore";
 import { LoreBrowser } from "./LoreBrowser";
 import { LoreAtoZ, LoreUpkeepPanel } from "./LoreIndexes";
+import { LoreKindIndex, LoreKindsEditor } from "./LoreKinds";
 import { LoreSearch } from "./LoreSearch";
 import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
 
@@ -133,10 +134,12 @@ export default function LoreDestinationPage() {
         <>
           <LoreBrowser worldId={worldId} entries={lore} />
           <LoreAtoZ worldId={worldId} entries={lore} />
+          <LoreKindIndex worldId={worldId} />
         </>
       )}
 
       {isGm && entries ? <LoreUpkeepPanel worldId={worldId} /> : null}
+      {isGm ? <LoreKindsEditor worldId={worldId} /> : null}
 
       {isGm ? (
         <form

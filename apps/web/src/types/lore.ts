@@ -59,6 +59,54 @@ export type LoreEntryRecord = {
   dropCap?: boolean;
   /** Spec 108 (FR-015): other names links may use. */
   aliases?: { id: string; alias: string }[];
+  /** Spec 108 (US3): a built-in kind's key or a custom kind's id. */
+  kind?: string | null;
+  /** Spec 108 (US3): only on the entry's own page and the kind index. */
+  infobox?: LoreInfoboxRecord | null;
+};
+
+export type LoreKindFieldRecord = {
+  key: string;
+  label: string;
+  gmOnly: boolean;
+};
+
+export type LoreKindRecord = {
+  key: string;
+  name: string;
+  builtIn: boolean;
+  fields: LoreKindFieldRecord[];
+};
+
+export type LoreInfoboxRecord = {
+  kind?: LoreKindRecord;
+  rows: {
+    key: string;
+    label: string;
+    value: string;
+    html: string;
+    gmOnly: boolean;
+    retired: boolean;
+  }[];
+};
+
+export type LoreSecretsRecord = {
+  secrets: {
+    key: string;
+    excerpt: string;
+    reveals: {
+      id: string;
+      toActorId: string | null;
+      toActorLabel: string | null;
+      createdAt: string;
+    }[];
+  }[];
+  log: {
+    secretKey: string;
+    action: "reveal" | "withdraw";
+    toActorLabel: string | null;
+    at: string;
+  }[];
 };
 
 /** Spec 105 (FR-008): one search result, with plain text around the match. */

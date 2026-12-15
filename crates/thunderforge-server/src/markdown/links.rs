@@ -211,6 +211,10 @@ pub struct PreparedLink {
     pub target_objective_id: Option<Uuid>,
     /// `None` for an unresolved link.
     pub href: Option<String>,
+    /// Spec 108 (R4): the secret the link sits in ([`GM_ONLY`] for a
+    /// field only the Game Master sees); `None` for a link anyone who
+    /// sees the entry sees.
+    pub secret_key: Option<String>,
 }
 
 impl PreparedLink {
@@ -252,6 +256,7 @@ impl PreparedLink {
                 _ => None,
             }),
             href: target.map(|t| t.href(world_id)),
+            secret_key: None,
         }
     }
 
@@ -436,6 +441,7 @@ pub fn replace_links(
             target_ability_id: link.target_ability_id,
             target_scene_id: link.target_scene_id,
             target_objective_id: link.target_objective_id,
+            secret_key: link.secret_key.clone(),
         })
         .collect();
     diesel::insert_into(world_lore_links::table)
@@ -457,6 +463,8 @@ pub fn save_links(
     let (_, links) = extract_and_resolve(conn, world_id, markdown, &reader)?;
     replace_links(conn, source, &links)
 }
+
+pub use super::lore_entry_links::{GM_ONLY, lore_entry_links, reindex_lore_entry};
 
 /// How the writer's links are known when the text is read.
 pub enum Written<'a> {

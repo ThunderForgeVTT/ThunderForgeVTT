@@ -3,6 +3,8 @@
 //! Markdown, rendered HTML, revisions, search hits and excerpts, previews)
 //! goes through [`SecretSight::content`] first.
 
+use std::collections::HashSet;
+
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use diesel::PgConnection;
 use uuid::Uuid;
@@ -15,21 +17,37 @@ use crate::markdown::blocks::content_for_reader;
 pub struct SecretSight {
     /// Those who run the world see every secret.
     all: bool,
+    /// The secrets shown to the party or to a character this reader holds.
+    shown: HashSet<(Uuid, String)>,
 }
 
 impl SecretSight {
     /// The sight of `viewer` in `world_id`. A Game Master seeing the world
     /// as a player sees as that player.
+    /// A failed read shows no secret: secrets are kept by default.
     pub fn for_viewer(conn: &mut PgConnection, viewer: &Viewer, world_id: Uuid) -> Self {
+        if viewer.runs_world(conn, world_id) {
+            return Self::everything();
+        }
+        let held = match viewer.as_character {
+            Some(character) => HashSet::from([character]),
+            None => crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)
+                .unwrap_or_default(),
+        };
         Self {
-            all: viewer.runs_world(conn, world_id),
+            all: false,
+            shown: crate::auth::reveals::revealed_secrets(conn, world_id, &held)
+                .unwrap_or_default(),
         }
     }
 
     /// Sees every secret: for the world's own tools (sync, the Game
     /// Master's views).
     pub fn everything() -> Self {
-        Self { all: true }
+        Self {
+            all: true,
+            shown: HashSet::new(),
+        }
     }
 
     pub fn sees_all(&self) -> bool {
@@ -37,8 +55,20 @@ impl SecretSight {
     }
 
     /// Whether this reader may see the secret `key` of `lore_entry_id`.
-    pub fn sees(&self, _lore_entry_id: Uuid, _key: &str) -> bool {
+    pub fn sees(&self, lore_entry_id: Uuid, key: &str) -> bool {
         self.all
+            || (key != crate::markdown::links::GM_ONLY
+                && self.shown.contains(&(lore_entry_id, key.to_owned())))
+    }
+
+    /// Whether a stored link, which sits in `secret_key` of
+    /// `lore_entry_id` (or in no secret), may be counted for this reader.
+    pub fn sees_link(&self, lore_entry_id: Option<Uuid>, secret_key: Option<&str>) -> bool {
+        match (lore_entry_id, secret_key) {
+            (_, None) => true,
+            (Some(entry), Some(key)) => self.sees(entry, key),
+            (None, Some(_)) => self.all,
+        }
     }
 
     /// `content` of `lore_entry_id` as this reader may see it.

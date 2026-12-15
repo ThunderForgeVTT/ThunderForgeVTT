@@ -37,6 +37,8 @@ pub enum IdKind {
     LoreRevision,
     /// Spec 108: an image uploaded to a lore entry (cover or lead).
     LoreImage,
+    /// Spec 108: a world's own kind of lore entry.
+    LoreKind,
     ItemEffect,
     AbilityEffect,
     PlannedReward,
@@ -82,6 +84,7 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("updatePlannedReward", IdKind::PlannedReward),
     ("deleteObjective", IdKind::Objective),
     ("removePlannedReward", IdKind::PlannedReward),
+    ("updateLoreKind", IdKind::LoreKind),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -407,6 +410,11 @@ pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<
             ))
             .filter(crate::schema::world_lore_image_assets::id.eq(id))
             .select(world_lore_entries::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::LoreKind => crate::schema::world_lore_kinds::table
+            .filter(crate::schema::world_lore_kinds::id.eq(id))
+            .select(crate::schema::world_lore_kinds::world_id)
             .first(conn)
             .optional()?,
         IdKind::ItemEffect => world_item_effects::table

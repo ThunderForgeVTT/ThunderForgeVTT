@@ -174,7 +174,9 @@ pub mod backlinks;
 pub mod inventory_origins;
 pub mod lore_destination;
 pub mod lore_imagery;
+pub mod lore_kinds;
 pub mod lore_reader;
+pub mod lore_secrets;
 pub mod lore_wiki;
 pub mod mutations_world_images;
 /// Spec 106 US5: the objectives' activity log.
@@ -480,6 +482,9 @@ pub struct QueryRoot(
     LoreQuery,
     // Spec 108 US2: previews, upkeep and unlinked mentions.
     lore_wiki::LoreWikiQuery,
+    // Spec 108 US3, US4: kinds and infoboxes; secrets and private notes.
+    lore_kinds::LoreKindsQuery,
+    lore_secrets::LoreSecretsQuery,
     LorePermissionQuery,
     // Spec 034: the world's repository connection, its runs, and whether this
     // instance can offer the feature at all.
@@ -617,6 +622,8 @@ pub struct MutationRoot(
     lore_imagery::LoreImageryMutation,
     // Spec 108 US2: aliases, and mentions made links.
     lore_wiki::LoreWikiMutation,
+    lore_kinds::LoreKindsMutation,
+    lore_secrets::LoreSecretsMutation,
     LoreSyncMutation,
     AbilityMutation,
     AbilityPermissionMutation,

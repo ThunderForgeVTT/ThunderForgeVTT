@@ -12,11 +12,10 @@ use crate::auth::lore_permissions::require_lore_permission;
 use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
-use crate::markdown::links::PreparedLink;
 use crate::mcp::directive::mcp;
-use crate::models::{LoreEntry, NewLoreLink, NewLoreRevision};
+use crate::models::{LoreEntry, NewLoreRevision};
 use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
-use crate::schema::{world_lore_entries, world_lore_links, world_lore_revisions};
+use crate::schema::{world_lore_entries, world_lore_revisions};
 use crate::state::AppState;
 
 /// FR-010a: fixed default for this pass — see spec.md's Clarifications
@@ -81,45 +80,6 @@ fn to_graphql_error(e: LoreWriteError) -> Error {
         }
         _ => Error::new(msg),
     }
-}
-
-/// Deletes `source_lore_entry_id`'s existing outgoing `world_lore_links`
-/// rows and inserts the freshly resolved set (research.md §2 — replaced
-/// wholesale, never incrementally diffed).
-fn replace_lore_links(
-    conn: &mut PgConnection,
-    source_lore_entry_id: Uuid,
-    links: &[PreparedLink],
-) -> Result<(), diesel::result::Error> {
-    diesel::delete(
-        world_lore_links::table
-            .filter(world_lore_links::source_lore_entry_id.eq(source_lore_entry_id)),
-    )
-    .execute(conn)?;
-
-    for link in links {
-        diesel::insert_into(world_lore_links::table)
-            .values(NewLoreLink {
-                id: Uuid::now_v7(),
-                source_lore_entry_id: Some(source_lore_entry_id),
-                source_actor_id: None,
-                source_item_id: None,
-                source_scene_id: None,
-                source_objective_id: None,
-                source_objective_task_id: None,
-                raw_title: link.raw_title.clone(),
-                target_kind: link.target_kind.to_string(),
-                target_lore_entry_id: link.target_lore_entry_id,
-                target_actor_id: link.target_actor_id,
-                target_item_id: link.target_item_id,
-                target_ability_id: link.target_ability_id,
-                target_scene_id: link.target_scene_id,
-                target_objective_id: link.target_objective_id,
-            })
-            .execute(conn)?;
-    }
-
-    Ok(())
 }
 
 /// Testable core of `LoreMutation::create_lore_entry`. DM-only (FR-002).
@@ -198,9 +158,9 @@ pub async fn create_lore_entry_impl(
                     crate::auth::viewer::Viewer::caller(user_id, is_admin),
                     world_id,
                 )?;
-                let (_, links) =
-                    crate::markdown::links::extract_and_resolve(conn, world_id, &content, &writer)?;
-                replace_lore_links(conn, entry_id, &links)?;
+                crate::markdown::links::reindex_lore_entry(
+                    conn, world_id, entry_id, &content, &writer,
+                )?;
             }
 
             world_lore_entries::table
@@ -311,13 +271,13 @@ pub async fn update_lore_entry_impl(
                     crate::auth::viewer::Viewer::caller(user_id, is_admin),
                     existing.world_id,
                 )?;
-                let (_, links) = crate::markdown::links::extract_and_resolve(
+                crate::markdown::links::reindex_lore_entry(
                     conn,
                     existing.world_id,
+                    entry_id,
                     content,
                     &writer,
                 )?;
-                replace_lore_links(conn, entry_id, &links)?;
 
                 current_revision_id = Some(revision_id);
                 new_content = content.clone();
@@ -492,13 +452,13 @@ pub async fn restore_lore_revision_impl(
                 crate::auth::viewer::Viewer::caller(user_id, is_admin),
                 entry.world_id,
             )?;
-            let (_, links) = crate::markdown::links::extract_and_resolve(
+            crate::markdown::links::reindex_lore_entry(
                 conn,
                 entry.world_id,
+                lore_entry_id,
                 &target.content_markdown,
                 &writer,
             )?;
-            replace_lore_links(conn, lore_entry_id, &links)?;
 
             diesel::update(
                 world_lore_entries::table.filter(world_lore_entries::id.eq(lore_entry_id)),

@@ -1453,6 +1453,10 @@ pub struct LoreEntry {
     pub lead_caption: Option<String>,
     /// Spec 108 (US1): the opening paragraph's first letter set large.
     pub drop_cap: bool,
+    /// Spec 108 (US3): a built-in kind's key or a custom kind's id.
+    pub kind: Option<String>,
+    /// Spec 108 (US3): `{field key: text}`; kept when a field goes.
+    pub field_values: serde_json::Value,
 }
 
 /// New lore entry for insertion.
@@ -1570,6 +1574,8 @@ pub struct NewLoreLink {
     pub target_ability_id: Option<uuid::Uuid>,
     pub target_scene_id: Option<uuid::Uuid>,
     pub target_objective_id: Option<uuid::Uuid>,
+    /// Spec 108 (R4): the secret the link sits in, if any.
+    pub secret_key: Option<String>,
 }
 
 /// An uploaded/pasted image attached to a lore entry (FR-008/009),

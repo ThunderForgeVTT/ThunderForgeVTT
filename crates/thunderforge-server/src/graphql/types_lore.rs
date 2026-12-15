@@ -45,6 +45,12 @@ pub struct GraphQLLoreEntry {
     pub drop_cap: bool,
     #[graphql(skip)]
     pub imagery: crate::graphql::lore_imagery::Imagery,
+    /// Spec 108 (US3): a built-in kind's key or a custom kind's id.
+    pub kind: Option<String>,
+    /// Spec 108 (US3): read through `infobox`, which leaves out what the
+    /// reader may not see.
+    #[graphql(skip)]
+    pub field_values: serde_json::Value,
 }
 
 #[async_graphql::ComplexObject]
@@ -172,6 +178,18 @@ impl GraphQLLoreEntry {
         self.imagery.lead()
     }
 
+    /// Spec 108 (US3): the entry's facts at a glance, as this reader may
+    /// see them. Null without a kind or values.
+    async fn infobox(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::graphql::lore_kinds::LoreInfobox>> {
+        if self.moderated {
+            return Ok(None);
+        }
+        crate::graphql::lore_kinds::infobox_for_caller(ctx, self).await
+    }
+
     /// Spec 108 (FR-015): the other names links may use for this entry.
     async fn aliases(
         &self,
@@ -263,6 +281,8 @@ impl From<LoreEntry> for GraphQLLoreEntry {
                 lead_asset_id: row.lead_asset_id,
                 lead_caption: row.lead_caption,
             },
+            kind: row.kind,
+            field_values: row.field_values,
         }
     }
 }

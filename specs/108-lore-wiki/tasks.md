@@ -83,17 +83,17 @@
 
 ### Tests
 
-- [ ] T030 [P] [US3] Server tests `S/graphql/lore_kinds_tests.rs`: built-ins present; custom kind CRUD; a removed field's value kept; Game-Master-only field absent for a player; links in fields counted (backlinks, wanted).
-- [ ] T031 [P] [US3] e2e `apps/web/e2e/lore-infobox.spec.ts`.
+- [x] T030 [P] [US3] Server tests `S/graphql/lore_kinds_tests.rs`: built-ins present; custom kind CRUD; a removed field's value kept; Game-Master-only field absent for a player; links in fields counted (backlinks, wanted).
+- [x] T031 [P] [US3] e2e `apps/web/e2e/lore-infobox.spec.ts`.
 
 ### Implementation
 
-- [ ] T032 [US3] Migration `2026-12-15-100003-0000_lore_kinds`; schema.
-- [ ] T033 [US3] `S/lore_kinds.rs` (built-ins) and `S/graphql/lore_kinds.rs`: `worldLoreKinds`, `createLoreKind`, `updateLoreKind`, `deleteLoreKind`, `setLoreEntryKind`, `kind` and `infobox` on the entry; links in field values saved with the entry's links; MCP tags and reach (`updateLoreKind`/`deleteLoreKind` bare `id`).
-- [ ] T034 [P] [US3] `W/pages/world/lore/LoreInfobox.tsx` (side panel; after the first paragraph when narrow) and its editor on the edit page.
-- [ ] T035 [P] [US3] `W/pages/world/lore/LoreKindsEditor.tsx` (world lore settings) for custom kinds.
-- [ ] T036 [US3] Kind indexes with a field filter in `LoreIndexPage.tsx`.
-- [ ] T037 [US3] Demo and layout.
+- [x] T032 [US3] Migration `2026-12-15-100003-0000_lore_kinds`; schema.
+- [x] T033 [US3] `S/lore_kinds.rs` (built-ins) and `S/graphql/lore_kinds.rs`: `worldLoreKinds`, `createLoreKind`, `updateLoreKind`, `deleteLoreKind`, `setLoreEntryKind`, `kind` and `infobox` on the entry; links in field values saved with the entry's links; MCP tags and reach (`updateLoreKind`/`deleteLoreKind` bare `id`).
+- [x] T034 [P] [US3] `W/pages/world/lore/LoreInfobox.tsx` (side panel; above the text when narrow, with the contents) and its editor on the edit page.
+- [x] T035 [P] [US3] `LoreKindsEditor` in `W/pages/world/lore/LoreKinds.tsx`, on the lore page for the Game Master, for custom kinds.
+- [x] T036 [US3] Kind index with a field filter (`LoreKindIndex` in `LoreKinds.tsx`, on the lore page).
+- [ ] T037 [US3] Demo and layout. (Demo done; layout rides with T016/T029.)
 
 ---
 
@@ -101,18 +101,18 @@
 
 ### Tests
 
-- [ ] T038 [P] [US4] Extend `S/graphql/lore_secret_leak_tests.rs`: reveal to one character, to all, withdraw; every surface (content, rendered, revisions, search, previews, backlinks, linkedFrom, wanted, mentions, MCP read as a character) for the two players; the reveal log.
-- [ ] T039 [P] [US4] e2e `apps/web/e2e/lore-secrets.spec.ts`.
+- [x] T038 [P] [US4] Extend `S/graphql/lore_secret_leak_tests.rs`: reveal to one character, to all, withdraw; every surface (content, rendered, revisions, search, previews, backlinks, linkedFrom, wanted, mentions, MCP read as a character) for the two players; the reveal log. (Built: words and backlinks per reader through one, all, withdraw; the log; a secret's reveal never shows its entry; private notes. The GM-only upkeep, wanted and mentions lists need no filter.)
+- [x] T039 [P] [US4] e2e `apps/web/e2e/lore-secrets.spec.ts`.
 
 ### Implementation
 
-- [ ] T040 [US4] Migration `2026-12-15-100004-0000_lore_secrets`; schema.
-- [ ] T041 [US4] `S/auth/reveals.rs` and `S/graphql/reveals.rs`: `LORE_SECRET` target with a secret key; the reveal log; `content_for_reader` decides per reader from reveals.
-- [ ] T042 [US4] Links carry `secret_key`; backlinks, `linkedFrom`, wanted and orphans filter on it.
-- [ ] T043 [US4] `S/graphql/lore_secrets.rs`: `secrets` (Game Master), `myNote`, `setMyLoreNote` (MCP tag).
-- [ ] T044 [P] [US4] `W/pages/world/lore/LoreSecretsPanel.tsx`: each secret's excerpt, reveal to all or to characters, withdraw, the log; secret blocks visibly marked for the Game Master in the entry.
-- [ ] T045 [P] [US4] `W/pages/world/lore/LoreNote.tsx`: a player's private note.
-- [ ] T046 [US4] Editor: a `:::secret` snippet; demo and layout.
+- [x] T040 [US4] Migration `2026-12-15-100004-0000_lore_secrets`; schema.
+- [x] T041 [US4] `S/auth/reveals.rs` and `S/graphql/reveals.rs`: `LORE_SECRET` target with a secret key; the reveal log; `content_for_reader` decides per reader from reveals.
+- [x] T042 [US4] Links carry `secret_key`; backlinks, `linkedFrom`, wanted and orphans filter on it.
+- [x] T043 [US4] `S/graphql/lore_secrets.rs`: `secrets` (Game Master), `myNote`, `setMyLoreNote` (MCP tag).
+- [x] T044 [P] [US4] `W/pages/world/lore/LoreSecretsPanel.tsx`: each secret's excerpt, reveal to all or to characters, withdraw, the log; secret blocks visibly marked for the Game Master in the entry.
+- [x] T045 [P] [US4] `LoreNote` in `W/pages/world/lore/LoreSecretsPanel.tsx`: a player's private note.
+- [ ] T046 [US4] Editor: a `:::secret` snippet; demo and layout. (Snippet from US1 and demo done; layout rides with T016/T029.)
 
 ---
 

@@ -92,6 +92,21 @@ pub async fn world_id_for_lore_entry(
     .map_err(|_| Error::new("Lore entry not found"))
 }
 
+/// Spec 108 (R4): a link inside a secret, or a Game-Master-only fact,
+/// the reader may not see does not make its entry a source.
+fn seen_sources(
+    conn: &mut PgConnection,
+    viewer: &Viewer,
+    world_id: Uuid,
+    rows: Vec<(LoreEntry, Option<String>)>,
+) -> Vec<LoreEntry> {
+    let sight = crate::graphql::lore_reader::SecretSight::for_viewer(conn, viewer, world_id);
+    rows.into_iter()
+        .filter(|(entry, key)| sight.sees_link(Some(entry.id), key.as_deref()))
+        .map(|(entry, _)| entry)
+        .collect()
+}
+
 /// Every lore entry whose body currently contains a resolved in-text
 /// link to `target_lore_entry_id` (FR-006).
 pub async fn lore_entries_linking_to(
@@ -112,8 +127,9 @@ pub async fn lore_entries_linking_to(
                 .inner_join(world_lore_entries::table.on(
                     world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
                 ))
-                .select(LoreEntry::as_select())
-                .load::<LoreEntry>(&mut conn)
+                .select((LoreEntry::as_select(), world_lore_links::secret_key))
+                .load::<(LoreEntry, Option<String>)>(&mut conn)
+                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
         })
         .await
         .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -149,8 +165,9 @@ pub async fn lore_entries_linking_to_actor(
                 .inner_join(world_lore_entries::table.on(
                     world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
                 ))
-                .select(LoreEntry::as_select())
-                .load::<LoreEntry>(&mut conn)
+                .select((LoreEntry::as_select(), world_lore_links::secret_key))
+                .load::<(LoreEntry, Option<String>)>(&mut conn)
+                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
         })
         .await
         .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -185,8 +202,9 @@ pub async fn lore_entries_linking_to_item(
                 .inner_join(world_lore_entries::table.on(
                     world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
                 ))
-                .select(LoreEntry::as_select())
-                .load::<LoreEntry>(&mut conn)
+                .select((LoreEntry::as_select(), world_lore_links::secret_key))
+                .load::<(LoreEntry, Option<String>)>(&mut conn)
+                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
         })
         .await
         .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -225,8 +243,9 @@ pub async fn lore_entries_linking_to_ability(
                 .inner_join(world_lore_entries::table.on(
                     world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
                 ))
-                .select(LoreEntry::as_select())
-                .load::<LoreEntry>(&mut conn)
+                .select((LoreEntry::as_select(), world_lore_links::secret_key))
+                .load::<(LoreEntry, Option<String>)>(&mut conn)
+                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
         })
         .await
         .map_err(|_| Error::new("Failed to spawn blocking task"))?
@@ -369,6 +388,8 @@ pub async fn lore_entry_for(
                 lead_asset_id: None,
                 lead_caption: None,
                 drop_cap: false,
+                kind: None,
+                field_values: serde_json::json!({}),
             },
             case_id,
         )));

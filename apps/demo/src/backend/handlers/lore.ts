@@ -98,6 +98,9 @@ export function loreView(state: DemoState, entry: Row): Row {
     dropCap: Boolean(entry.dropCap),
     // Spec 108 (US2).
     aliases: [...((entry.aliases as Row[] | undefined) ?? [])],
+    // Spec 108 (US3): the demo's entries have no kind.
+    kind: entry.kind ?? null,
+    infobox: null,
     moderated: false,
     moderationCaseId: null,
     tags: [...((entry.tags as string[] | undefined) ?? [])].sort(),
@@ -197,6 +200,73 @@ function visibleLore(state: DemoState): Row[] {
   );
 }
 
+const field = (key: string, label: string, gmOnly = false) => ({
+  key,
+  label,
+  gmOnly,
+});
+
+/** Spec 108 (US3): as the server lists them, for a player. */
+const DEMO_LORE_KINDS = [
+  {
+    key: "location",
+    name: "Location",
+    builtIn: true,
+    fields: [
+      field("region", "Region"),
+      field("type", "Type"),
+      field("population", "Population"),
+      field("ruler", "Ruled by"),
+    ],
+  },
+  {
+    key: "person",
+    name: "Person",
+    builtIn: true,
+    fields: [
+      field("role", "Role"),
+      field("ancestry", "Ancestry"),
+      field("home", "Home"),
+      field("allegiance", "Allegiance"),
+      field("status", "Status"),
+    ],
+  },
+  {
+    key: "faction",
+    name: "Faction",
+    builtIn: true,
+    fields: [
+      field("leader", "Leader"),
+      field("seat", "Seat"),
+      field("goal", "Known goal"),
+      field("allies", "Allies"),
+      field("rivals", "Rivals"),
+    ],
+  },
+  {
+    key: "item",
+    name: "Item",
+    builtIn: true,
+    fields: [
+      field("type", "Type"),
+      field("maker", "Made by"),
+      field("holder", "Held by"),
+      field("value", "Value"),
+    ],
+  },
+  {
+    key: "event",
+    name: "Event",
+    builtIn: true,
+    fields: [
+      field("when", "When"),
+      field("where", "Where"),
+      field("who", "Who"),
+      field("outcome", "Outcome"),
+    ],
+  },
+];
+
 export const loreQueries: Record<string, Handler> = {
   // Spec 105 (FR-022): what links to a thing. The demo's only linking
   // texts are lore entries, read in this viewer's view.
@@ -240,6 +310,10 @@ export const loreQueries: Record<string, Handler> = {
     duplicateTitles: [],
   }),
   loreUnlinkedMentions: () => [],
+  // Spec 108 (US3, US4): the built-in kinds, no secrets shown, no notes.
+  worldLoreKinds: () => DEMO_LORE_KINDS,
+  loreSecrets: () => ({ secrets: [], log: [] }),
+  myLoreNote: () => null,
   worldLoreEntries: () => {
     const state = demoState();
     return [...visibleLore(state)]

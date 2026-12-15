@@ -887,6 +887,35 @@ type AppMutationRoot {
 	"""
 	linkLoreMention(input: LinkLoreMentionInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
+	Add a kind of lore entry to a world, with the facts it asks for.
+	"""
+	createLoreKind(worldId: UUID!, name: String!, fields: [LoreKindFieldInput!]!): LoreKind! @mcp(scope: "lore:write")
+	"""
+	Rename a world's own kind or change its fields. A field taken away
+	keeps its values on entries until they are cleared.
+	"""
+	updateLoreKind(id: UUID!, name: String, fields: [LoreKindFieldInput!]): LoreKind! @mcp(scope: "lore:write")
+	"""
+	Delete a world's own kind. Its entries keep their values.
+	"""
+	deleteLoreKind(id: UUID!): Boolean!
+	"""
+	Give an entry a kind and fill in its facts. Values not named are
+	kept; an empty value clears one.
+	"""
+	setLoreEntryKind(input: SetLoreEntryKindInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Show one secret of an entry to the party, or with `toActorIds` to
+	those characters only. Taken back with `withdrawReveal`. The Game
+	Master's alone; never an assistant's.
+	"""
+	revealLoreSecret(loreEntryId: UUID!, secretKey: String!, toActorIds: [UUID!]): LoreSecrets!
+	"""
+	Keep, replace or (with an empty body) remove the caller's own
+	private note on an entry.
+	"""
+	setMyLoreNote(loreEntryId: UUID!, body: String!): LoreNote @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
 	Begin the grant. Returns where to send the user and what they must be
 	shown before going (FR-036, FR-036e).
 	"""
@@ -1917,6 +1946,20 @@ type AppQueryRoot {
 	for whoever runs the world.
 	"""
 	loreUnlinkedMentions(loreEntryId: UUID!): [LoreMention!]! @mcp(scope: "world:read")
+	"""
+	The kinds of lore entry a world may use: the built-ins, then its
+	own. Game-Master-only fields are listed only for whoever runs it.
+	"""
+	worldLoreKinds(worldId: UUID!): [LoreKind!]! @mcp(scope: "world:read")
+	"""
+	An entry's secrets, who each has been shown to, and the record of
+	showing and taking back. For whoever runs the world.
+	"""
+	loreSecrets(loreEntryId: UUID!): LoreSecrets! @mcp(scope: "world:read")
+	"""
+	The caller's own private note on an entry; nobody else's.
+	"""
+	myLoreNote(loreEntryId: UUID!): LoreNote @mcp(scope: "world:read")
 	"""
 	FR-003: only the DM may view or change the ownership block. Returns only explicit rows — members with no row default to Viewer, which the client renders itself by combining this with the full world-member roster (contracts/lore-permissions.md).
 	"""
@@ -4810,6 +4853,10 @@ type GraphQLLoreEntry {
 	"""
 	dropCap: Boolean!
 	"""
+	Spec 108 (US3): a built-in kind's key or a custom kind's id.
+	"""
+	kind: String
+	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
 	aiAssisted: AiAssistedTag
@@ -4856,6 +4903,11 @@ type GraphQLLoreEntry {
 	Spec 108 (US1): the image the opening paragraph wraps around.
 	"""
 	lead: LoreLeadImage
+	"""
+	Spec 108 (US3): the entry's facts at a glance, as this reader may
+	see them. Null without a kind or values.
+	"""
+	infobox: LoreInfobox
 	"""
 	Spec 108 (FR-015): the other names links may use for this entry.
 	"""
@@ -6653,6 +6705,14 @@ type LoreFidelityNote {
 }
 
 """
+One value to set; an empty value clears it.
+"""
+input LoreFieldValueInput {
+	key: String!
+	value: String!
+}
+
+"""
 An entry's cover.
 """
 type LoreImage {
@@ -6676,6 +6736,82 @@ enum LoreIncomingKind {
 	UPDATE
 	NEW_ENTRY
 	DELETION
+}
+
+"""
+An entry's infobox as one reader sees it.
+"""
+type LoreInfobox {
+	kind: LoreKind!
+	rows: [LoreInfoboxRow!]!
+}
+
+"""
+One row of an infobox.
+"""
+type LoreInfoboxRow {
+	key: String!
+	label: String!
+	"""
+	The value as written, for the editor.
+	"""
+	value: String!
+	"""
+	The value rendered, links resolved for this reader.
+	"""
+	html: String!
+	gmOnly: Boolean!
+	"""
+	The kind no longer asks for it; kept until cleared (FR-025).
+	"""
+	retired: Boolean!
+}
+
+"""
+A kind of lore entry and the facts it asks for.
+"""
+type LoreKind {
+	"""
+	A built-in key (`location`) or a custom kind's id.
+	"""
+	key: String!
+	"""
+	A custom kind's id, to change or delete it by; none for a built-in.
+	"""
+	id: UUID
+	name: String!
+	builtIn: Boolean!
+	fields: [LoreKindField!]!
+}
+
+"""
+One fact a kind asks for.
+"""
+type LoreKindField {
+	"""
+	Made from the label when left empty.
+	"""
+	key: String!
+	label: String!
+	"""
+	Shown only to whoever runs the world.
+	"""
+	gmOnly: Boolean!
+}
+
+"""
+One fact a kind asks for.
+"""
+input LoreKindFieldInput {
+	"""
+	Made from the label when left empty.
+	"""
+	key: String! = ""
+	label: String!
+	"""
+	Shown only to whoever runs the world.
+	"""
+	gmOnly: Boolean! = false
 }
 
 """
@@ -6709,6 +6845,14 @@ type LoreMention {
 	occurrence: Int!
 	sentence: String!
 	expectedRevisionId: UUID
+}
+
+"""
+A player's private note on an entry.
+"""
+type LoreNote {
+	body: String!
+	updatedAt: DateTime!
 }
 
 """
@@ -6777,6 +6921,49 @@ type LoreSearchHit {
 	body when only the title matched.
 	"""
 	excerpt: String!
+}
+
+"""
+One secret of an entry, as whoever runs the world sees it.
+"""
+type LoreSecret {
+	key: String!
+	excerpt: String!
+	reveals: [LoreSecretReveal!]!
+}
+
+"""
+One line of the record of showing and taking back.
+"""
+type LoreSecretLogLine {
+	secretKey: String!
+	"""
+	`reveal` or `withdraw`.
+	"""
+	action: String!
+	toActorLabel: String
+	at: DateTime!
+}
+
+"""
+One showing of a secret: to the party, or to one character.
+"""
+type LoreSecretReveal {
+	"""
+	Taken back with `withdrawReveal`.
+	"""
+	id: UUID!
+	toActorId: UUID
+	toActorLabel: String
+	createdAt: DateTime!
+}
+
+"""
+An entry's secrets and their record.
+"""
+type LoreSecrets {
+	secrets: [LoreSecret!]!
+	log: [LoreSecretLogLine!]!
 }
 
 """
@@ -7949,6 +8136,18 @@ input SetItemPriceInput {
 	behaviour: neither is enforced anywhere.
 	"""
 	isSuggested: Boolean
+}
+
+input SetLoreEntryKindInput {
+	loreEntryId: UUID!
+	"""
+	A kind's key; null takes the kind away (values are kept).
+	"""
+	kind: String
+	"""
+	Values to set or clear; values not named are kept.
+	"""
+	values: [LoreFieldValueInput!]! = []
 }
 
 input SetLorePermissionInput {

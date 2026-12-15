@@ -14,6 +14,7 @@
 pub mod blocks;
 pub mod link_reader;
 pub mod links;
+pub mod lore_entry_links;
 pub mod slug;
 
 use std::collections::HashSet;

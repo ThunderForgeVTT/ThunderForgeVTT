@@ -26,6 +26,11 @@ import { LoreCover } from "@/pages/world/lore/LoreCover";
 import { LoreImageryEditor } from "@/pages/world/lore/LoreImageryEditor";
 import { LoreOrganisationPanel } from "@/pages/world/lore/LoreOrganisationPanel";
 import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
+import { LoreInfobox, LoreInfoboxEditor } from "@/pages/world/lore/LoreInfobox";
+import {
+  LoreNote,
+  LoreSecretsPanel,
+} from "@/pages/world/lore/LoreSecretsPanel";
 import {
   LoreAliasesEditor,
   LoreContents,
@@ -321,7 +326,8 @@ export default function LoreEntryDetailPage({
           }
         >
           {mode === "edit" ? null : (
-            <div className="lg:order-last">
+            <div className="grid content-start gap-4 lg:order-last">
+              {entry.infobox ? <LoreInfobox infobox={entry.infobox} /> : null}
               <LoreContents html={entry.renderedHtml} />
             </div>
           )}
@@ -376,6 +382,24 @@ export default function LoreEntryDetailPage({
             )}
           </Card>
         </div>
+
+        {canEdit && mode === "edit" ? (
+          <LoreInfoboxEditor
+            worldId={worldId}
+            entry={entry}
+            onEntryChanged={(updated) => setEntry({ ...entry, ...updated })}
+          />
+        ) : null}
+
+        {isDm && mode !== "edit" ? (
+          <LoreSecretsPanel
+            worldId={worldId}
+            loreEntryId={entry.id}
+            refreshKey={entry.currentRevisionId ?? ""}
+          />
+        ) : null}
+
+        {!isDm && mode !== "edit" ? <LoreNote loreEntryId={entry.id} /> : null}
 
         {canEdit && mode === "edit" ? (
           <LoreAliasesEditor

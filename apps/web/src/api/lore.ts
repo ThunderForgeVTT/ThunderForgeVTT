@@ -6,6 +6,9 @@ import {
 import type {
   LoreCoverRecord,
   LoreEntryRecord,
+  LoreKindFieldRecord,
+  LoreKindRecord,
+  LoreSecretsRecord,
   LoreSearchHitRecord,
   LoreImageAssetRecord,
   LoreLinkTargetRecord,
@@ -16,6 +19,8 @@ import type { ActorPermissionLevel } from "@/types/actor";
 import { AI_ASSISTED_FIELDS } from "./aiAssisted";
 
 const COVER_FIELDS = "assetId url thumbnailUrl focalX focalY";
+const KIND_FIELDS = "key name builtIn fields { key label gmOnly }";
+const INFOBOX_FIELDS = `kind { ${KIND_FIELDS} } rows { key label value html gmOnly retired }`;
 
 const LORE_ENTRY_FIELDS = `
   id
@@ -35,6 +40,7 @@ const LORE_ENTRY_FIELDS = `
   hidden
   tags
   dropCap
+  kind
   aliases { id alias }
   cover { ${COVER_FIELDS} }
   lead { assetId url thumbnailUrl caption }
@@ -78,6 +84,7 @@ export function getLoreEntry(
         loreEntry(worldId: $worldId, slug: $slug) {
           ${LORE_ENTRY_FIELDS}
           ${AI_ASSISTED_FIELDS}
+          infobox { ${INFOBOX_FIELDS} }
         }
       }
     `,
@@ -558,4 +565,158 @@ export function linkLoreMention(input: {
     `,
     { input },
   ).then((data) => data.linkLoreMention);
+}
+
+/** Spec 108 (US3): the kinds of entry a world may use. */
+export function getWorldLoreKinds(worldId: string): Promise<LoreKindRecord[]> {
+  return postGraphQL<{ worldLoreKinds: LoreKindRecord[] }>(
+    `
+      query WorldLoreKinds($worldId: UUID!) {
+        worldLoreKinds(worldId: $worldId) { ${KIND_FIELDS} }
+      }
+    `,
+    { worldId },
+  ).then((data) => data.worldLoreKinds);
+}
+
+/** Spec 108 (US3): every entry's infobox, for a kind's index. */
+export function getLoreKindIndex(
+  worldId: string,
+): Promise<Pick<LoreEntryRecord, "id" | "title" | "kind" | "infobox">[]> {
+  return postGraphQL<{
+    worldLoreEntries: Pick<
+      LoreEntryRecord,
+      "id" | "title" | "kind" | "infobox"
+    >[];
+  }>(
+    `
+      query LoreKindIndex($worldId: UUID!) {
+        worldLoreEntries(worldId: $worldId) {
+          id title kind
+          infobox { rows { key label value html gmOnly retired } }
+        }
+      }
+    `,
+    { worldId },
+  ).then((data) => data.worldLoreEntries);
+}
+
+export function setLoreEntryKind(input: {
+  loreEntryId: string;
+  kind: string | null;
+  values: { key: string; value: string }[];
+}): Promise<LoreEntryRecord> {
+  return postGraphQL<{ setLoreEntryKind: LoreEntryRecord }>(
+    `
+      mutation SetLoreEntryKind($input: SetLoreEntryKindInput!) {
+        setLoreEntryKind(input: $input) {
+          ${LORE_ENTRY_FIELDS}
+          infobox { ${INFOBOX_FIELDS} }
+        }
+      }
+    `,
+    { input },
+  ).then((data) => data.setLoreEntryKind);
+}
+
+export function createLoreKind(
+  worldId: string,
+  name: string,
+  fields: LoreKindFieldRecord[],
+): Promise<LoreKindRecord> {
+  return postGraphQL<{ createLoreKind: LoreKindRecord }>(
+    `
+      mutation CreateLoreKind($worldId: UUID!, $name: String!, $fields: [LoreKindFieldInput!]!) {
+        createLoreKind(worldId: $worldId, name: $name, fields: $fields) { ${KIND_FIELDS} }
+      }
+    `,
+    { worldId, name, fields },
+  ).then((data) => data.createLoreKind);
+}
+
+export function updateLoreKind(
+  id: string,
+  change: { name?: string; fields?: LoreKindFieldRecord[] },
+): Promise<LoreKindRecord> {
+  return postGraphQL<{ updateLoreKind: LoreKindRecord }>(
+    `
+      mutation UpdateLoreKind($id: UUID!, $name: String, $fields: [LoreKindFieldInput!]) {
+        updateLoreKind(id: $id, name: $name, fields: $fields) { ${KIND_FIELDS} }
+      }
+    `,
+    { id, ...change },
+  ).then((data) => data.updateLoreKind);
+}
+
+export function deleteLoreKind(id: string): Promise<boolean> {
+  return postGraphQL<{ deleteLoreKind: boolean }>(
+    `mutation DeleteLoreKind($id: UUID!) { deleteLoreKind(id: $id) }`,
+    { id },
+  ).then((data) => data.deleteLoreKind);
+}
+
+const SECRETS_FIELDS = `
+  secrets { key excerpt reveals { id toActorId toActorLabel createdAt } }
+  log { secretKey action toActorLabel at }
+`;
+
+/** Spec 108 (US4): an entry's secrets and who has seen them. Game Master. */
+export function getLoreSecrets(
+  loreEntryId: string,
+): Promise<LoreSecretsRecord> {
+  return postGraphQL<{ loreSecrets: LoreSecretsRecord }>(
+    `
+      query LoreSecrets($loreEntryId: UUID!) {
+        loreSecrets(loreEntryId: $loreEntryId) { ${SECRETS_FIELDS} }
+      }
+    `,
+    { loreEntryId },
+  ).then((data) => data.loreSecrets);
+}
+
+export function revealLoreSecret(
+  loreEntryId: string,
+  secretKey: string,
+  toActorIds: string[],
+): Promise<LoreSecretsRecord> {
+  return postGraphQL<{ revealLoreSecret: LoreSecretsRecord }>(
+    `
+      mutation RevealLoreSecret($loreEntryId: UUID!, $secretKey: String!, $toActorIds: [UUID!]) {
+        revealLoreSecret(loreEntryId: $loreEntryId, secretKey: $secretKey, toActorIds: $toActorIds) {
+          ${SECRETS_FIELDS}
+        }
+      }
+    `,
+    { loreEntryId, secretKey, toActorIds },
+  ).then((data) => data.revealLoreSecret);
+}
+
+export type LoreNoteRecord = { body: string; updatedAt: string };
+
+/** Spec 108 (FR-029): the caller's own note on an entry. */
+export function getMyLoreNote(
+  loreEntryId: string,
+): Promise<LoreNoteRecord | null> {
+  return postGraphQL<{ myLoreNote: LoreNoteRecord | null }>(
+    `
+      query MyLoreNote($loreEntryId: UUID!) {
+        myLoreNote(loreEntryId: $loreEntryId) { body updatedAt }
+      }
+    `,
+    { loreEntryId },
+  ).then((data) => data.myLoreNote);
+}
+
+export function setMyLoreNote(
+  loreEntryId: string,
+  body: string,
+): Promise<LoreNoteRecord | null> {
+  return postGraphQL<{ setMyLoreNote: LoreNoteRecord | null }>(
+    `
+      mutation SetMyLoreNote($loreEntryId: UUID!, $body: String!) {
+        setMyLoreNote(loreEntryId: $loreEntryId, body: $body) { body updatedAt }
+      }
+    `,
+    { loreEntryId, body },
+  ).then((data) => data.setMyLoreNote);
 }

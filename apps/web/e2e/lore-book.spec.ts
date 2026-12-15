@@ -47,6 +47,20 @@ async function createEntry(
   return id;
 }
 
+/** The focal point is set by a click, so it lands within a point of where
+ * it was aimed, depending on the box's size. */
+async function expectFocalNear(page: Page, x: number, y: number) {
+  await expect
+    .poll(async () => {
+      const at = await page
+        .getByTestId("lore-cover-image")
+        .evaluate((img) => getComputedStyle(img).objectPosition);
+      const [ax, ay] = at.split(" ").map((v) => parseFloat(v));
+      return Math.abs(ax - x) <= 1 && Math.abs(ay - y) <= 1 ? "near" : at;
+    })
+    .toBe("near");
+}
+
 test.describe("Spec 108 US1: the book look", () => {
   test("a cover, a lead image, a drop cap and a notice, for the Game Master and a player", async ({
     page,
@@ -133,10 +147,7 @@ test.describe("Spec 108 US1: the book look", () => {
     // the notice set apart, and the secret marked as theirs.
     await page.goto(`/world/${worldId}/lore/${entryId}/view`);
     await expect(page.getByTestId("lore-cover")).toBeVisible();
-    await expect(page.getByTestId("lore-cover-image")).toHaveCSS(
-      "object-position",
-      "80% 30%",
-    );
+    await expectFocalNear(page, 80, 30);
     await expect(page.getByTestId("lore-lead")).toContainText(
       "Mother Hesk, drawn by Pell",
     );
@@ -164,10 +175,7 @@ test.describe("Spec 108 US1: the book look", () => {
     // narrower box.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.goto(`/world/${worldId}/lore/${entryId}/view`);
-    await expect(page.getByTestId("lore-cover-image")).toHaveCSS(
-      "object-position",
-      "80% 30%",
-    );
+    await expectFocalNear(page, 80, 30);
     // Above the paragraph on a phone, never squeezing it into a sliver.
     await expect(page.getByTestId("lore-lead")).toHaveCSS("float", "none");
 

@@ -15,7 +15,7 @@ import {
 async function must<T>(
   page: Page,
   query: string,
-  variables: object,
+  variables: Record<string, unknown>,
 ): Promise<T> {
   const result = await graphql<{ data?: T; errors?: { message: string }[] }>(
     page,

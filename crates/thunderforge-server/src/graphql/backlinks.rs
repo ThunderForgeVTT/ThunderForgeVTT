@@ -71,6 +71,7 @@ pub fn backlinks_sync(
             world_lore_links::source_scene_id,
             world_lore_links::source_objective_id,
             world_lore_links::source_objective_task_id,
+            world_lore_links::secret_key,
         ))
         .into_boxed();
     let query = match target {
@@ -88,8 +89,18 @@ pub fn backlinks_sync(
         Option<Uuid>,
         Option<Uuid>,
         Option<Uuid>,
+        Option<String>,
     );
-    let mut rows = query.load::<Row>(conn)?;
+    // Spec 108 (R4): a link inside a secret the reader may not see is
+    // not a link for them.
+    let mut rows: Vec<_> = query
+        .load::<Row>(conn)?
+        .into_iter()
+        .filter(|row| reader.sees_link_in(row.0, row.6.as_deref()))
+        .map(|(lore, actor, item, scene, objective, task, _)| {
+            (lore, actor, item, scene, objective, task)
+        })
+        .collect();
     // Spec 106 US7: an objective's giver and place link there too.
     rows.extend(
         objectives_naming(conn, target)?

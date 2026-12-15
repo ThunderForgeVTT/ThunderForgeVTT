@@ -124,6 +124,8 @@ pub fn reveals_of_sync(
     target_id: Uuid,
 ) -> QueryResult<Vec<GraphQLReveal>> {
     let query = world_reveals::table
+        // Spec 108: secrets' reveals are listed by their own tools.
+        .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
         .select((
             world_reveals::id,
             world_reveals::target_kind,
@@ -299,6 +301,8 @@ pub fn knowledge_sync(
 ) -> QueryResult<Knowledge> {
     let rows = world_reveals::table
         .filter(world_reveals::world_id.eq(world_id))
+        // Spec 108: a secret shown is not its entry known.
+        .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
         .filter(
             world_reveals::to_actor_id
                 .is_null()
@@ -525,6 +529,9 @@ pub fn withdraw_sync(
         let Some((objective, task, to)) = row else {
             return Ok(false);
         };
+        // Spec 108 (FR-027): a secret's withdrawal is recorded however it
+        // is taken back.
+        crate::graphql::lore_secrets::log_secret_withdrawal(conn, by, reveal_id)?;
         diesel::delete(world_reveals::table.find(reveal_id)).execute(conn)?;
         let target = match (objective, task) {
             (Some(id), _) => Some((RevealTarget::Objective, id)),

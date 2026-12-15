@@ -75,6 +75,37 @@ pub fn revealed_in_world(
         .collect())
 }
 
+/// Spec 108 (FR-027): every `(entry, secret key)` in `world_id` shown to
+/// the party or to a character in `held`.
+pub fn revealed_secrets(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    held: &HashSet<Uuid>,
+) -> QueryResult<HashSet<(Uuid, String)>> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    Ok(world_reveals::table
+        .filter(world_reveals::world_id.eq(world_id))
+        .filter(world_reveals::target_kind.eq(LORE_SECRET))
+        .filter(
+            world_reveals::to_actor_id
+                .is_null()
+                .or(world_reveals::to_actor_id.eq_any(held)),
+        )
+        .select((
+            world_reveals::target_lore_entry_id,
+            world_reveals::target_secret_key,
+        ))
+        .load::<(Option<Uuid>, Option<String>)>(conn)?
+        .into_iter()
+        .filter_map(|(entry, key)| Some((entry?, key?)))
+        .collect())
+}
+
+/// Spec 108: the `target_kind` of a secret's reveal. Not a
+/// [`RevealTarget`]: secrets have their own tools, and every reader of
+/// whole-thing reveals leaves these rows out.
+pub const LORE_SECRET: &str = "lore_secret";
+
 /// Whether this one target was shown to the party or to a character in `held`.
 pub fn is_revealed(
     conn: &mut PgConnection,
@@ -96,6 +127,8 @@ pub fn is_revealed(
         RevealTarget::LoreEntry => diesel::select(diesel::dsl::exists(
             world_reveals::table
                 .filter(world_reveals::target_lore_entry_id.eq(target_id))
+                // Spec 108: a secret shown is not its entry shown.
+                .filter(world_reveals::target_kind.eq(RevealTarget::LoreEntry.as_db_str()))
                 .filter(to_whom),
         ))
         .get_result(conn),

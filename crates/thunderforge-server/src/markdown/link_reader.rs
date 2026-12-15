@@ -25,6 +25,8 @@ pub struct LinkReader {
     /// Objectives shown to the party or to a character they hold. Every
     /// objective is hidden until shown (spec 106 FR-007).
     objectives: HashSet<Uuid>,
+    /// Spec 108: secrets inside lore shown to them, as `(entry, key)`.
+    secrets: HashSet<(Uuid, String)>,
 }
 
 impl LinkReader {
@@ -56,10 +58,12 @@ impl LinkReader {
                 .collect();
         let shown = world_reveals::table
             .filter(world_reveals::world_id.eq(world_id))
+            // Spec 108: a secret shown is not its entry shown.
+            .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
             .filter(
                 world_reveals::to_actor_id
                     .is_null()
-                    .or(world_reveals::to_actor_id.eq_any(held)),
+                    .or(world_reveals::to_actor_id.eq_any(held.clone())),
             )
             .select((
                 world_reveals::target_actor_id,
@@ -68,6 +72,11 @@ impl LinkReader {
             ))
             .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
         let mut reader = LinkReader::public();
+        reader.secrets = crate::auth::reveals::revealed_secrets(
+            conn,
+            world_id,
+            &held.iter().copied().collect(),
+        )?;
         for (actor, lore, objective) in shown {
             reader.actors.extend(actor);
             reader.lore.extend(lore);
@@ -86,6 +95,24 @@ impl LinkReader {
 
     pub fn runs_world(&self) -> bool {
         self.runs_world
+    }
+
+    /// Spec 108 (R4): whether a link stored from `source_lore_entry_id`
+    /// inside `secret_key` may be counted for this reader.
+    pub fn sees_link_in(
+        &self,
+        source_lore_entry_id: Option<Uuid>,
+        secret_key: Option<&str>,
+    ) -> bool {
+        match (source_lore_entry_id, secret_key) {
+            (_, None) => true,
+            _ if self.runs_world => true,
+            (Some(entry), Some(key)) => {
+                key != crate::markdown::links::GM_ONLY
+                    && self.secrets.contains(&(entry, key.to_owned()))
+            }
+            (None, Some(_)) => false,
+        }
     }
 
     pub(crate) fn sees_lore(&self, id: Uuid, hidden: bool) -> bool {

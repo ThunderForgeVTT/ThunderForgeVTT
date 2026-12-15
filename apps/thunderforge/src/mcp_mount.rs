@@ -107,6 +107,7 @@ mod tests {
         // `content:delete`.
         // Spec 108: 3 reads (previews, upkeep, mentions) and 3 writes
         // (imagery, aliases, mentions made links).
-        assert_eq!(tools.len(), 86, "{tools:?}");
+        // Spec 108 US3/US4: the infobox and kinds, secrets revealed, notes.
+        assert_eq!(tools.len(), 93, "{tools:?}");
     }
 }

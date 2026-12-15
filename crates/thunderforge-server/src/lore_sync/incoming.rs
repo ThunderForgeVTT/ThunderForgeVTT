@@ -64,12 +64,8 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::lore_sync::{document, paths};
-use crate::models::{
-    LorePendingIncomingChange, LoreRepositoryConnection, NewLoreLink, NewLoreRevision,
-};
-use crate::schema::{
-    lore_pending_incoming_changes, world_lore_entries, world_lore_links, world_lore_revisions,
-};
+use crate::models::{LorePendingIncomingChange, LoreRepositoryConnection, NewLoreRevision};
+use crate::schema::{lore_pending_incoming_changes, world_lore_entries, world_lore_revisions};
 
 /// Proof that a connection has enabled acceptance of incoming changes.
 ///
@@ -899,12 +895,6 @@ fn write_revision(
 /// entry whose backlinks are missing only when its last edit came from the
 /// repository is a bug nobody would connect to synchronisation.
 ///
-/// This repeats `mutations_lore::replace_lore_links`, which is private to that
-/// module. The repetition is deliberate and narrow — delete this entry's rows,
-/// insert the freshly resolved set — rather than widening a mutation module's
-/// surface for one caller; the resolution itself, which is the part with rules
-/// in it, is `markdown::links::extract_and_resolve` and is shared.
-///
 /// Resolved in the Game Master's view: the repository is the Game Master's,
 /// and what it links is what they may see (spec 105 FR-023a).
 fn reindex_links(
@@ -913,41 +903,15 @@ fn reindex_links(
     lore_entry_id: Uuid,
     body: &str,
 ) -> Result<(), diesel::result::Error> {
-    let (_, links) = crate::markdown::links::extract_and_resolve(
+    // Spec 108: through the one path every lore save takes, so links in
+    // secrets and infobox fields are tagged here as there.
+    crate::markdown::links::reindex_lore_entry(
         conn,
         world_id,
+        lore_entry_id,
         body,
         &crate::markdown::links::LinkReader::game_master(),
-    )?;
-
-    diesel::delete(
-        world_lore_links::table.filter(world_lore_links::source_lore_entry_id.eq(lore_entry_id)),
     )
-    .execute(conn)?;
-
-    for link in links {
-        diesel::insert_into(world_lore_links::table)
-            .values(NewLoreLink {
-                id: Uuid::now_v7(),
-                source_lore_entry_id: Some(lore_entry_id),
-                source_actor_id: None,
-                source_item_id: None,
-                source_scene_id: None,
-                source_objective_id: None,
-                source_objective_task_id: None,
-                raw_title: link.raw_title.clone(),
-                target_kind: link.target_kind.to_string(),
-                target_lore_entry_id: link.target_lore_entry_id,
-                target_actor_id: link.target_actor_id,
-                target_item_id: link.target_item_id,
-                target_ability_id: link.target_ability_id,
-                target_scene_id: None,
-                target_objective_id: None,
-            })
-            .execute(conn)?;
-    }
-
-    Ok(())
 }
 
 #[cfg(test)]
