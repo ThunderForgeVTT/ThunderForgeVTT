@@ -1,0 +1,63 @@
+# The self-hosted CI runner's image: the Dockerfile's `ci-runner` stage,
+# pushed to ghcr.io/thunderforgevtt/ci-runner as sha-<short> and main.
+# fluxified pins it by digest in overlays/services/actions-runners; a new
+# image reaches the cluster only when that pin moves.
+#
+# Built on GitHub's runners, never on the self-hosted one: the cluster has no
+# image builder (docs/guides/self-hosted-runners.md in fluxified).
+name: CI runner image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - .github/workflows/ci-runner-image.yml
+  workflow_dispatch:
+
+concurrency:
+  group: ci-runner-image
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: tag
+        run: echo "short=${GITHUB_SHA::8}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ci-runner
+          push: true
+          tags: |
+            ghcr.io/thunderforgevtt/ci-runner:sha-${{ steps.tag.outputs.short }}
+            ghcr.io/thunderforgevtt/ci-runner:main
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=ci-runner
+          cache-to: type=gha,scope=ci-runner,mode=max
+      - name: Digest to pin
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          SHORT: ${{ steps.tag.outputs.short }}
+        run: |
+          echo "ghcr.io/thunderforgevtt/ci-runner:sha-${SHORT}@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"

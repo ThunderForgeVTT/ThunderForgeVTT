@@ -1,4 +1,4 @@
-.PHONY: ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
+.PHONY: gc-cache ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
 
 # Loads DATABASE_URL (and anything else) from the repo-root .env for targets
 # that shell out to tools which don't read it themselves (diesel-cli).
@@ -165,6 +165,15 @@ gc:
 gc-target:
 	@GC_DAYS=$(GC_DAYS) scripts/gc-incremental.sh
 	@GC_DAYS=$(GC_DAYS) scripts/gc-build-dir.sh
+
+# The self-hosted CI runner's cache volume, after every job (ci.yaml): the
+# same passes as `gc` on the target/ the pod's CARGO_TARGET_DIR names, plus
+# the pnpm store. No Docker there. Never fails the job: the cache is only a
+# cache, and a trim that errors costs disk, not correctness.
+gc-cache:
+	-cargo sweep --time $(GC_DAYS)
+	-@$(MAKE) --no-print-directory gc-target
+	-pnpm store prune
 
 # The maps a new world can open on (spec 088), written where .env.example's
 # THUNDERFORGE_BASE_MAPS_DIR points: each example map as the server serves it,

@@ -93,6 +93,75 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,id=thunderforge-cargo-re
   --no-default-features --features postgres \
   && cargo install cargo-chef --version "${CARGO_CHEF_VERSION}" --locked
 
+# --- the CI runner (self-hosted GitHub Actions) ------------------------------
+#
+#   docker build --target ci-runner -t ghcr.io/thunderforgevtt/ci-runner .
+#
+# The runner pod the roanoke cluster starts for `ci.yaml` on main (fluxified,
+# docs/guides/self-hosted-runners.md). It is the toolchain above plus GitHub's
+# runner, so `scripts/ci.sh` with CI_NATIVE=1 runs its steps here directly
+# with the same Rust, Node, pnpm and wasm-pack as the image build: no Dagger,
+# no Docker, nothing privileged. Built and pushed by
+# `.github/workflows/ci-runner-image.yml`.
+#
+# The pod runs it as uid 1001 with every capability dropped, so anything that
+# needs root happens here: the runner's .NET libraries, clippy and rustfmt,
+# cargo-sweep for `make gc-cache`, and the system libraries Chromium needs.
+# Chromium itself is not baked in: its version follows the lockfile's
+# Playwright, so `ci.sh` installs it into the cache volume on first use and a
+# Playwright bump never needs a new image. Everything that grows (cargo's
+# registry and target/, the pnpm store, wasm-pack's binaries, Chromium) goes
+# to /cache by the pod's environment.
+#
+# Match the runner version to what ARC expects; pinned by digest.
+FROM ghcr.io/actions/actions-runner:2.339.0@sha256:10b27a808cadac719f97ba54e0aad3f97de2809fae33a9d7c0e7173147952359 AS actions-runner
+
+FROM toolchain AS ci-runner
+ARG CARGO_SWEEP_VERSION=0.8.0
+ARG PLAYWRIGHT_VERSION=1.62.1
+
+# The runner is .NET: libicu, Kerberos, LTTng, OpenSSL, zlib (its
+# bin/installdependencies.sh, for Debian 12). flock is for the gc scripts.
+RUN apt-get update \
+  && apt-get install --no-install-recommends --yes \
+  libicu72 \
+  libkrb5-3 \
+  liblttng-ust1 \
+  libssl3 \
+  make \
+  util-linux \
+  xz-utils \
+  zlib1g \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN rustup component add clippy rustfmt \
+  && rustup target list --installed | grep -qx wasm32-unknown-unknown
+
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=thunderforge-cargo-registry \
+  cargo install cargo-sweep --version "${CARGO_SWEEP_VERSION}" --locked
+
+# Chromium's system libraries, at the version the lockfile pins. A later
+# Playwright needs no rebuild unless it adds a library; `playwright install`
+# then names it.
+RUN npm exec --yes --package="playwright@${PLAYWRIGHT_VERSION}" -- playwright install-deps chromium \
+  && rm -rf /root/.npm /var/lib/apt/lists/*
+
+RUN groupadd --gid 1001 runner \
+  && useradd --uid 1001 --gid 1001 --home-dir /home/runner --shell /bin/bash runner
+COPY --from=actions-runner --chown=1001:1001 /home/runner /home/runner
+
+ENV RUNNER_MANUALLY_TRAP_SIG=1 \
+  ACTIONS_RUNNER_PRINT_LOG_TO_STDOUT=1 \
+  CI_NATIVE=1 \
+  CARGO_HOME=/cache/cargo \
+  CARGO_TARGET_DIR=/cache/target \
+  npm_config_store_dir=/cache/pnpm-store \
+  WASM_PACK_CACHE=/cache/wasm-pack \
+  PLAYWRIGHT_BROWSERS_PATH=/cache/ms-playwright
+USER 1001:1001
+WORKDIR /home/runner
+CMD ["/home/runner/run.sh"]
+
 # --- the dependencies (cargo-chef) -------------------------------------------
 #
 # `planner` reduces the workspace to its manifests and lockfile (recipe.json);
