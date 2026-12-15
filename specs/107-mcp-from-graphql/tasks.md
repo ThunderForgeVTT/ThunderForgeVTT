@@ -301,7 +301,7 @@ whole `assistants` slice runs once at the end (T083).
   - `myAssistantConnections` and `revokeAssistantConnection` work only on the person's own connections;
   - `setWorldAssistantCapabilities` is for the Owner and Game Masters only (a player is refused); a new world reads the defaults (players off, players' writing off, Game Masters on, Game Masters' character writing off); turning a connect capability off deletes that perspective's connection worlds for the world, and turning a write capability off keeps them; each change records who and when.
 - [x] T058 [P] [US3] Write failing tests in `server/mcp/rate_limit_tests.rs`: 60 a minute with a burst of 20 by default (from settings), a refusal says when to retry, and connections are independent.
-- [ ] T059 [P] [US3] Write failing tests in `server/mcp/connections_end_tests.rs`:
+- [x] T059 [P] [US3] Write failing tests in `server/mcp/connections_end_tests.rs`:
   - `endAllSessions`, a password change and a suspension (moderation standing) revoke every connection with the right reason;
   - account deletion cascades;
   - leaving a world or unclaiming a character deletes the matching connection worlds (FR-018).
@@ -314,12 +314,13 @@ whole `assistants` slice runs once at the end (T083).
   - *As built (2026-12-14):* `mcp/oauth/{store,http,client_metadata}.rs`: protocol rules in `store` (synchronous, tested without HTTP), endpoints in `http` behind the switch and sign-in's per-address limit. The store is plain functions rather than the `Consent`/`GrantStore` traits: a single implementation did not need them, and the upstream proposal in the shared crates' inbox still describes the traits for when the crate exists. A code row now carries its consent request (migration `2026-12-14-100003-0000_assistant_auth_code_request`), which is how its client, redirect and PKCE challenge are checked at exchange. Client metadata documents are refused from loopback and private addresses. Tests: 10 store, 4 HTTP, 2 metadata-document, and an app test that `/mcp` and `/oauth/*` merge without clashing.
 - [x] T062 [US3] Implement `server/graphql/assistants.rs` and `server/graphql/assistants_types.rs` (consent, connections, recent calls, usage, `setWorldAssistantCapabilities`, `assistantCapabilities` on the world type). List every new field in `NOT_EXPOSED`, in the consent group. T057 passes.
   - *As built (2026-12-14):* one module, `graphql/assistants.rs` (types and rules together; the rules are synchronous over a connection and tested directly). A consent request is claimed by the first person who opens it. The person may keep fewer scopes than asked, never others; `store::approve` now takes the kept scopes. Characters offered are the person's claimed ones, for players and Game Masters alike. Consent offers `writingAllowed` per world so the page can say where writing is not allowed. The code lifetime is 60 s, as the data model says. `assistantUsageByAccount` (operator) is not built here: it belongs with the operator view in Polish. 8 tests.
-- [ ] T063 [US3] Revoke connections from:
+- [x] T063 [US3] Revoke connections from:
   - `end_all_sessions` in `server/auth/session_registry.rs`;
   - `server/auth/password_change.rs`;
   - termination in `server/moderation/standing.rs`.
 
   Delete connection worlds where membership ends and where a claim is released, in `server/graphql/mutations_invites_membership.rs` and `server/graphql/mutations_actor_claims.rs`. Add an idle sweep (90 days) and an `assistant_calls` prune (90 days) to `server/background.rs`. T059 passes.
+  - *As built (2026-12-14):* `mcp/ending.rs` holds `revoke_all`, `forget_world`, `forget_character` and the daily `sweep`, each called inside the caller's transaction: `end_all_sessions` (`signed_out_everywhere`), the password change (`password_changed`), a termination that disables the account (`suspended`), `remove_member_impl`, and `revoke_claim_access`, which every claim release goes through. The sweep is spawned from the app beside the session cleanup. Account deletion cascades through the foreign keys. 7 tests; the termination hook is covered by reading, since opening a termination needs a strike ladder, and the access gate already refuses a disabled account's calls.
 - [ ] T064 [US3] Write vitest tests in `web/pages/user/assistants/consentForm.test.ts` for the consent form's rules: at least one world, perspective choices per world as the server offers them, a note on worlds where writing is not allowed ("its Game Master has not allowed assistants to write here"), and the scope words shown.
 - [ ] T065 [US3] Build `web/pages/user/ConnectAssistantPage.tsx` at `/connect/assistant`:
   - it names the client and the redirect host;

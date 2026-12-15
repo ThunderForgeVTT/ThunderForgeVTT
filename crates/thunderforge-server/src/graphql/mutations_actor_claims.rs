@@ -196,6 +196,8 @@ fn revoke_claim_access(
     actor_id: Uuid,
     user_id: Uuid,
 ) -> Result<usize, DieselError> {
+    // Spec 107 FR-018: an assistant connected as this character goes too.
+    crate::mcp::ending::forget_character(conn, user_id, actor_id)?;
     diesel::delete(
         world_actor_permissions::table
             .filter(world_actor_permissions::actor_id.eq(actor_id))

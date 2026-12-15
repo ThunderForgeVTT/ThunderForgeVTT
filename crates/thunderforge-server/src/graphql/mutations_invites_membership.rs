@@ -192,6 +192,9 @@ pub async fn remove_member_impl(
     diesel::delete(world_members::table.find(target_member.id))
         .execute(&mut conn)
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
+    // Spec 107 FR-018: their assistants no longer reach this world.
+    crate::mcp::ending::forget_world(&mut conn, target_member.user_id, target_member.world_id)
+        .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
 
     // Spec 027 (T058, FR-018): one call replaces four hand-written cleanup
     // blocks — actors, items, lore entries and abilities.

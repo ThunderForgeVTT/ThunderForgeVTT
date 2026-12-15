@@ -11,6 +11,7 @@ pub mod ai_tag;
 pub mod audit;
 pub mod debug_mint;
 pub mod directive;
+pub mod ending;
 pub mod executor;
 pub mod grant;
 pub mod models;

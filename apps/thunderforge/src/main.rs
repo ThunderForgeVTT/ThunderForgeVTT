@@ -631,6 +631,8 @@ async fn run() {
     // Spawn the session cleanup task (Phase 4.9.B.2)
     eprintln!("[Server] 🚀 Starting session cleanup task");
     thunderforge_server::session::spawn_session_cleanup_task(db_pool.clone());
+    // Spec 107: idle assistant connections end; old call records go.
+    thunderforge_server::mcp::ending::spawn_sweeper(db_pool.clone());
 
     // Spec 028 T125: fill in `content_hash` for assets written before the
     // column existed. Paced deliberately and allowed to take as long as it

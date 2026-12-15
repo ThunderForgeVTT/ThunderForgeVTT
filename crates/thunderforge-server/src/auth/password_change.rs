@@ -113,6 +113,11 @@ fn apply_change_sync(
             user_sessions::ended_reason.eq(Some(ended_reason::PASSWORD_CHANGED)),
         ))
         .execute(conn)
+        .and_then(|ended| {
+            // Spec 107: a new password ends every assistant's connection.
+            crate::mcp::ending::revoke_all(conn, user_id, "password_changed", chrono::Utc::now())?;
+            Ok(ended)
+        })
     })
 }
 

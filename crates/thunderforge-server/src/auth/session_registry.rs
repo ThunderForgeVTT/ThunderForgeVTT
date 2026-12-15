@@ -136,16 +136,21 @@ pub async fn end_all_sessions(state: &AppState, user_id: uuid::Uuid) -> Result<i
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
     let ended = tokio::task::spawn_blocking(move || {
-        diesel::update(
-            user_sessions::table
-                .filter(user_sessions::user_id.eq(user_id))
-                .filter(user_sessions::revoked_at.is_null()),
-        )
-        .set((
-            user_sessions::revoked_at.eq(Some(now)),
-            user_sessions::ended_reason.eq(Some(ended_reason::ENDED_BY_USER)),
-        ))
-        .execute(&mut conn)
+        conn.transaction(|conn| {
+            let ended = diesel::update(
+                user_sessions::table
+                    .filter(user_sessions::user_id.eq(user_id))
+                    .filter(user_sessions::revoked_at.is_null()),
+            )
+            .set((
+                user_sessions::revoked_at.eq(Some(now)),
+                user_sessions::ended_reason.eq(Some(ended_reason::ENDED_BY_USER)),
+            ))
+            .execute(conn)?;
+            // Spec 107: signing out everywhere signs assistants out too.
+            crate::mcp::ending::revoke_all(conn, user_id, "signed_out_everywhere", Utc::now())?;
+            Ok::<_, diesel::result::Error>(ended)
+        })
     })
     .await
     .map_err(|_| "Failed to spawn blocking task".to_string())?

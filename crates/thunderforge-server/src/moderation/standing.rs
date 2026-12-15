@@ -295,6 +295,11 @@ pub fn open_termination_sync(
         })
         .returning(AccountTermination::as_returning())
         .get_result(conn)?;
+    // Spec 107 FR-041: a termination that disables the account ends its
+    // assistants' connections; the access gate already refuses their calls.
+    if disables_account {
+        crate::mcp::ending::revoke_all(conn, account_id, "suspended", now)?;
+    }
 
     // FR-030/FR-036: told at the **start** of the window what happens at the
     // end of it. The last administrator is not disabled, so is not told they
