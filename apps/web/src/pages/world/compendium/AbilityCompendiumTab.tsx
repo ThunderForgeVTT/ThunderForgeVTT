@@ -30,6 +30,8 @@ const UNRECOGNISED_TAB = "__unrecognised__";
 
 export interface AbilityCompendiumTabProps {
   worldId: string;
+  /** Read the catalogue again whenever this changes (spec 107). */
+  refreshKey?: number;
   onSelect: (abilityId: string) => void;
   selectedAbilityId: string | null;
   /** DM/GM-only — gates the create control (FR-002). */
@@ -54,8 +56,8 @@ export interface AbilityCompendiumTabProps {
  *     only ever renders for a DM, and is deliberately NOT a client-side
  *     visibility gate.
  *
- * Note the item version's dead `refreshKey` prop is not carried over: it was
- * declared but never passed by the parent (research.md §3, defect 6).
+ * `refreshKey` reads the catalogue again when it changes: spec 107 passes
+ * one that goes up when an assistant writes an ability here.
  */
 export function AbilityCompendiumTab({
   worldId,
@@ -64,6 +66,7 @@ export function AbilityCompendiumTab({
   isGm,
   vocabulary,
   onCatalogLoaded,
+  refreshKey,
 }: AbilityCompendiumTabProps) {
   const [abilities, setAbilities] = useState<WorldAbilityRecord[] | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -124,10 +127,13 @@ export function AbilityCompendiumTab({
   // Reset during render rather than at the top of the effect below: this
   // is state derived from the arguments, and doing it in the effect commits
   // one render pairing the new key with the previous key's data.
-  useResetOnChange(`${worldId}|${query}|${refreshTick}`, () => {
-    setAbilities(null);
-    setError(null);
-  });
+  useResetOnChange(
+    `${worldId}|${query}|${refreshTick}|${refreshKey ?? ""}`,
+    () => {
+      setAbilities(null);
+      setError(null);
+    },
+  );
 
   useEffect(() => {
     let active = true;
@@ -150,7 +156,7 @@ export function AbilityCompendiumTab({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worldId, query, refreshTick]);
+  }, [worldId, query, refreshTick, refreshKey]);
 
   // FR-007: non-blocking "did you mean?" as the DM types — debounced, and it
   // never blocks handleAdd. Duplicate names are explicitly allowed (FR-006).

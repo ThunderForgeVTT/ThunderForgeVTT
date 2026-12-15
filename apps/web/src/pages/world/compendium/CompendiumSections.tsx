@@ -19,6 +19,7 @@ import { NpcCompendiumTab } from "@/pages/world/compendium/NpcCompendiumTab";
 import { LoreMarkdownRenderer } from "@/pages/world/lore/LoreMarkdownRenderer";
 import type { WorldAbilityRecord } from "@/types/ability";
 import type { WorldActorRecord } from "@/types/actor";
+import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
 
 /**
  * The world compendium's parts as sections of the world's page
@@ -37,6 +38,10 @@ interface SectionProps {
 }
 
 /** A list beside the preview of what is selected in it, from `lg` up. */
+const ACTOR_KINDS = ["actor"] as const;
+const ITEM_KINDS = ["item"] as const;
+const ABILITY_KINDS = ["ability"] as const;
+
 const LIST_AND_PREVIEW = "grid gap-4 lg:grid-cols-[2fr_1fr]";
 
 /**
@@ -75,6 +80,8 @@ export function NpcsSection({
 }: SectionProps & { gameSystemId: string | null | undefined }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [roster, setRoster] = useState<WorldActorRecord[]>([]);
+  // Spec 107: an assistant's new character arrives without a reload.
+  const written = useAssistantWrites(worldId, ACTOR_KINDS);
   const selected = useMemo(
     () => roster.find((actor) => actor.id === selectedId) ?? null,
     [roster, selectedId],
@@ -90,6 +97,7 @@ export function NpcsSection({
           selectedActorId={selectedId}
           isGm={isGm}
           onRosterLoaded={setRoster}
+          refreshKey={written}
         />
         <ActorPreviewPanel
           worldId={worldId}
@@ -109,6 +117,7 @@ export function LoreSection({ worldId }: SectionProps) {
 export function ItemsSection({ worldId, isGm }: SectionProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<WorldItemWithPrice[]>([]);
+  const written = useAssistantWrites(worldId, ITEM_KINDS);
   const selected = useMemo(
     () => catalog.find((item) => item.id === selectedId) ?? null,
     [catalog, selectedId],
@@ -121,6 +130,7 @@ export function ItemsSection({ worldId, isGm }: SectionProps) {
         selectedItemId={selectedId}
         isGm={isGm}
         onCatalogLoaded={setCatalog}
+        refreshKey={written}
       />
       <ItemPreviewPanel
         worldId={worldId}
@@ -157,6 +167,7 @@ export function AbilitiesSection({
 }: SectionProps & { vocabulary: AbilityVocabulary }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<WorldAbilityRecord[]>([]);
+  const written = useAssistantWrites(worldId, ABILITY_KINDS);
   const selected = useMemo(
     () => catalog.find((ability) => ability.id === selectedId) ?? null,
     [catalog, selectedId],
@@ -170,6 +181,7 @@ export function AbilitiesSection({
         isGm={isGm}
         vocabulary={vocabulary}
         onCatalogLoaded={setCatalog}
+        refreshKey={written}
       />
       <AbilityPreviewPanel
         worldId={worldId}

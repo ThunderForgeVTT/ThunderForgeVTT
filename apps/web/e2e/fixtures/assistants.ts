@@ -36,6 +36,7 @@ export async function mintAssistant(
   page: Page,
   scopes: string,
   worlds: MintWorld[],
+  clientName?: string,
 ): Promise<Minted> {
   const csrfToken = (await page.context().cookies()).find(
     (cookie) => cookie.name === "csrf_token",
@@ -45,7 +46,7 @@ export async function mintAssistant(
       "Content-Type": "application/json",
       ...(csrfToken ? { "x-csrf-token": csrfToken } : {}),
     },
-    data: { scopes, worlds },
+    data: { scopes, worlds, clientName },
   });
   if (!response.ok()) {
     throw new Error(
@@ -60,8 +61,9 @@ export async function connectAssistant(
   page: Page,
   scopes: string,
   worlds: MintWorld[],
+  clientName?: string,
 ): Promise<McpClient> {
-  const { accessToken } = await mintAssistant(page, scopes, worlds);
+  const { accessToken } = await mintAssistant(page, scopes, worlds, clientName);
   const client = new McpClient({
     origin: new URL(page.url()).origin,
     token: accessToken,

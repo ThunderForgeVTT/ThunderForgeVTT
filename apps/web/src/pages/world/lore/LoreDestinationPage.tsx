@@ -13,6 +13,7 @@ import { WorldMapViewer } from "@/pages/world/lore/WorldMapViewer";
 import type { LoreEntryRecord } from "@/types/lore";
 import { LoreBrowser } from "./LoreBrowser";
 import { LoreSearch } from "./LoreSearch";
+import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
 
 /**
  * Spec 105 US2: `/world/:id/lore`, the lore's own page inside the world's
@@ -23,6 +24,8 @@ import { LoreSearch } from "./LoreSearch";
  * Every read is the server's answer for this reader: a player sees only the
  * lore they may see, here as on every other page.
  */
+const LORE_KINDS = ["lore_entry"] as const;
+
 export default function LoreDestinationPage() {
   const { world, isGm } = useWorldFrame();
   const worldId = world.id;
@@ -37,6 +40,8 @@ export default function LoreDestinationPage() {
     setError(null);
   });
 
+  // Spec 107: an assistant's new lore arrives without a reload.
+  const written = useAssistantWrites(worldId, LORE_KINDS);
   useEffect(() => {
     let active = true;
     getWorldLoreEntries(worldId)
@@ -49,7 +54,7 @@ export default function LoreDestinationPage() {
     return () => {
       active = false;
     };
-  }, [worldId]);
+  }, [worldId, written]);
 
   // Spec 021: the compendium overview is written from System settings, not
   // here.

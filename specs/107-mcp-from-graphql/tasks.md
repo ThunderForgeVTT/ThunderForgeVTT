@@ -259,7 +259,7 @@ whole `assistants` slice runs once at the end (T083).
 - [x] T053 [P] [US2] Create `packages/ui/src/ai-assisted-tag.tsx` and `ai-assisted-tag.fixtures.tsx`. It shows "AI-assisted, via <client>, for <person>" or "AI-assisted, edited by <person>", and its explanation popover says only assistant connections are tagged and pasted text cannot be detected (FR-013). Export it, and add the fixture to the spec 104 layout harness.
 - [x] T054 [US2] Show the tag on the lore entry page, lore history (a mark on assistant revisions), the actor page, the item page, the ability page, the collection entry form and the objective page. These live in `web/pages/world/lore/`, `web/pages/world/actor/`, `web/pages/world/item/`, `web/pages/world/ability/`, `web/pages/library/CollectionEntryForm.tsx` and `web/pages/world/objectives/ObjectiveDetailPage.tsx`. Add `aiAssisted` to their queries in `web/api/*.ts`.
   - *As built:* the tag sits under each page's title; collection entries show it inside an entry in `BookBrowser` (the entry form only writes); a lore revision row, being a button itself, carries a plain "via an AI assistant" mark; objective sub-tasks carry it on their row. The actor page reads it with `getActorAiAssisted`, as there is no single-actor query.
-- [ ] T055 [US2] Write `apps/web/e2e/assistants-write.spec.ts`, on 5e and Roll for Shoes:
+- [x] T055 [US2] Write `apps/web/e2e/assistants-write.spec.ts`, on 5e and Roll for Shoes:
   - the assistant writes a lore entry, an NPC with an item, and an ability;
   - a second browser sees each within 2 s, tagged;
   - the world event record has code 45;
@@ -268,6 +268,9 @@ whole `assistants` slice runs once at the end (T083).
   - a paused world refuses with its reason.
 
   Run it alone and record the result.
+  - *Result (2026-12-14):* 2 passed (5e, Roll for Shoes), 1.3 min, first run. Live arrival needed `useAssistantWrites` (`web/pages/world/useAssistantWrites.ts`): the lore, NPC, item and ability lists read again when code 45 names their kind, since those pages loaded once and never refreshed. The human edit is a title edit; the "pasted text" case is a person's own `createLoreEntry` with AI-sounding text.
+
+- **Owed (found building T055):** the code-45 event goes to every member's subscription, as all non-roll events do. For hidden lore or a GM-only ability that tells a player an opaque content id, its kind and the client's name, though never the content. A fix would mirror spec 081's GM-only roll filtering (`graphql/subscriptions.rs`): send non-GM watchers `{kind}` only, or nothing for hidden content. Raised with the owner.
 
 **Checkpoint**: writes are tagged everywhere they show.
 
