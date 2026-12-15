@@ -353,9 +353,10 @@ whole `assistants` slice runs once at the end (T083).
 **Goal**: player connections see and write exactly what the player may; a GM connecting as their character reads as a player.
 **Independent Test**: spec US4.
 
-- [ ] T069 [P] [US4] Write failing tests:
+- [x] T069 [P] [US4] Write failing tests:
   - in `server/auth/viewer_tests.rs`: `SelfAsPlayer` makes `runs_world` false and reads the player's view; it is honoured only when `McpCall` is present; mutations under it are refused by `ViewAsGuard`;
   - in `server/mcp/executor_tests.rs`: under a Game Master's character perspective, a query runs with `SelfAsPlayer`; an allowed write runs as the Game Master and returns only `{id, written}`; the write is tagged for the Game Master.
+  - *As built (2026-12-14):* with the task-local in place of `SelfAsPlayer` (see T071), `viewer_tests.rs` proves `reading_as` makes the caller not run the world and `is_dm_of_world` false, only inside the scope; there is no request datum for a header-less client to forge, and the executor never wraps a mutation in it. The executor half is `executor_tests.rs` (`{id, written}`, tagged) and `player_leak_tests.rs` (queries read as the player).
 - [x] T070 [P] [US4] Extend `server/mcp/reach_tests.rs`:
   - under a player's character perspective, a mutation's `actorId` must be that character, and another of the person's own characters is refused;
   - under a Game Master's character perspective, every mutation is refused while `gm_character_write` is off; while it is on, only mutations whose `writes` kind is `actor` and whose `actorId` is the connected character pass; an NPC, another character, a lore entry and an item in the world are all refused.

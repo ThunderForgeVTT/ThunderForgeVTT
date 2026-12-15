@@ -135,3 +135,37 @@ async fn reads_go_through_while_viewing_as_and_mutations_without_it() {
         .await;
     assert!(write.errors.is_empty(), "{:?}", write.errors);
 }
+
+/// Spec 107 (R6): a Game Master's assistant, connected as their character,
+/// reads as that character's player, and only inside the scope.
+#[tokio::test]
+async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
+    let state = test_app_state();
+    let mut conn = state.db_pool.get().expect("connection");
+    let t = table(&mut conn);
+    let character = Uuid::now_v7();
+
+    let gm = Viewer::caller(t.gm, false);
+    assert!(gm.runs_world(&mut conn, t.world_id));
+    assert!(
+        crate::auth::world_membership::is_dm_of_world(&state, t.gm, false, t.world_id)
+            .await
+            .unwrap()
+    );
+
+    let (inside, dm_inside) = reading_as(character, async {
+        let viewer = Viewer::caller(t.gm, true);
+        let dm = crate::auth::world_membership::is_dm_of_world(&state, t.gm, true, t.world_id)
+            .await
+            .unwrap();
+        (viewer, dm)
+    })
+    .await;
+    assert_eq!(inside.as_character, Some(character));
+    assert!(!inside.is_admin, "not even a site admin is one inside it");
+    assert!(!inside.runs_world(&mut conn, t.world_id));
+    assert!(!dm_inside);
+
+    assert_eq!(reading_as_character(), None, "the scope ends with the read");
+    assert_eq!(Viewer::caller(t.gm, false), gm);
+}
