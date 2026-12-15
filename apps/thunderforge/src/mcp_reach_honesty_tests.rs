@@ -1,20 +1,24 @@
-//! Spec 107 T021: no read tool reaches a world outside the grant.
+//! Spec 107 T021: no tool, read or write, reaches a world outside the grant.
 //!
-//! The person runs two worlds and granted one. Every tool tagged
-//! `world:read` in the merged schema, packs included, is called with ids
-//! from the other world, and every call must be refused before it runs.
+//! The person runs two worlds and granted one, with every scope. Every tool
+//! in the merged schema, packs included, is called with ids from the other
+//! world (inside input objects too), and every call must be refused before
+//! it runs: a write that got through would have changed the other world.
 //! The list is read from the schema, so a tool added later joins the test
 //! without anyone remembering to add it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use async_graphql::Schema;
+use async_graphql::parser::types::TypeKind;
 use serde_json::{Map, Value, json};
 use thunderforge_server::graphql::SubscriptionRoot;
 use thunderforge_server::mcp::executor::{Call, ThunderForgeExecutor};
 use thunderforge_server::mcp::grant::{McpGrant, Perspective, WorldGrant};
-use thunderforge_server::mcp::reach::{IdKind, kind_of};
+use thunderforge_server::mcp::reach::{BARE_ID, IdKind, kind_of};
+use thunderforge_server::mcp::scopes::SCOPES;
 use thunderforge_server::mcp::tools::server::ToolError;
+use thunderforge_server::mcp::tools::surface::SchemaIndex;
 use thunderforge_server::mcp::tools::{McpSurface, ToolDescriptor, build_request};
 use thunderforge_server::test_support::{
     insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
@@ -55,10 +59,72 @@ fn ungranted_ids(
     ])
 }
 
+/// A value for an argument or input field of type `base`,
+/// ids from `ids`, and whether it reaches a world. Input objects are filled
+/// field by field: reach reads ids wherever they sit, before the schema
+/// validates anything, so only the ids have to be right.
+fn fill(
+    index: &SchemaIndex,
+    base: &str,
+    list: bool,
+    kind: Option<IdKind>,
+    ids: &BTreeMap<IdKind, Uuid>,
+) -> (Value, bool) {
+    let wrap = |v: Value| if list { json!([v]) } else { v };
+    match kind {
+        Some(IdKind::AccountScoped) => return (wrap(json!(Uuid::new_v4().to_string())), false),
+        Some(kind) => return (wrap(json!(ids[&kind].to_string())), true),
+        None => {}
+    }
+    if let Some(def) = index.get(base)
+        && let TypeKind::InputObject(input) = &def.kind
+    {
+        let mut object = Map::new();
+        let mut reaches = false;
+        for field in &input.fields {
+            let field = &field.node;
+            let ty = field.ty.node.to_string();
+            let field_base = ty
+                .trim_matches(|c| c == '[' || c == ']' || c == '!')
+                .to_owned();
+            let field_kind = kind_of(field.name.node.as_str());
+            let nested = index
+                .get(&field_base)
+                .is_some_and(|d| matches!(d.kind, TypeKind::InputObject(_)));
+            // Keep the ids reach maps, nested inputs, and required scalars;
+            // an id reach does not map (an edit-conflict check) is left out.
+            let keep = match field_kind {
+                Some(_) => true,
+                None if field_base == "UUID" => false,
+                None => nested || ty.ends_with('!'),
+            };
+            if !keep {
+                continue;
+            }
+            let (value, r) = fill(index, &field_base, ty.starts_with('['), field_kind, ids);
+            reaches |= r;
+            object.insert(field.name.node.to_string(), value);
+        }
+        return (wrap(Value::Object(object)), reaches);
+    }
+    let scalar = match base {
+        "Int" => json!(1),
+        "Float" => json!(1.0),
+        "Boolean" => json!(false),
+        "JSON" => json!({}),
+        _ => json!("x"),
+    };
+    (wrap(scalar), false)
+}
+
 /// The arguments a tool needs, its ids from `ids`. `None` when the tool
-/// reaches no world at all (an account's own compendium).
-fn arguments(tool: &ToolDescriptor, ids: &BTreeMap<IdKind, Uuid>) -> Option<Map<String, Value>> {
-    let bare = thunderforge_server::mcp::reach::BARE_ID
+/// reaches no world at all (an account's own compendium or shelf).
+fn arguments(
+    index: &SchemaIndex,
+    tool: &ToolDescriptor,
+    ids: &BTreeMap<IdKind, Uuid>,
+) -> Option<Map<String, Value>> {
+    let bare = BARE_ID
         .iter()
         .find(|(name, _)| *name == tool.name)
         .map(|(_, kind)| *kind);
@@ -70,37 +136,22 @@ fn arguments(tool: &ToolDescriptor, ids: &BTreeMap<IdKind, Uuid>) -> Option<Map<
         } else {
             kind_of(&arg.name)
         };
-        match kind {
-            Some(IdKind::AccountScoped) => {
-                args.insert(arg.name.clone(), json!(Uuid::new_v4().to_string()));
-            }
-            Some(kind) => {
-                reaches_a_world = true;
-                let id = ids[&kind].to_string();
-                let value = if arg.graphql_type.starts_with('[') {
-                    json!([id])
-                } else {
-                    json!(id)
-                };
-                args.insert(arg.name.clone(), value);
-            }
-            None if arg.required => {
-                let value = match arg.base_type.as_str() {
-                    "Int" => json!(1),
-                    "Float" => json!(1.0),
-                    "Boolean" => json!(false),
-                    _ => json!("x"),
-                };
-                args.insert(arg.name.clone(), value);
-            }
-            None => {}
+        let is_input = index
+            .get(&arg.base_type)
+            .is_some_and(|d| matches!(d.kind, TypeKind::InputObject(_)));
+        if kind.is_none() && !arg.required && !is_input {
+            continue;
         }
+        let list = arg.graphql_type.starts_with('[');
+        let (value, reaches) = fill(index, &arg.base_type, list, kind, ids);
+        reaches_a_world |= reaches;
+        args.insert(arg.name.clone(), value);
     }
     reaches_a_world.then_some(args)
 }
 
 #[tokio::test]
-async fn no_read_tool_reaches_a_world_outside_the_grant() {
+async fn no_tool_reaches_a_world_outside_the_grant() {
     let mut conn = try_test_connection().expect("the test database");
     let user = insert_test_user(&mut conn);
     let granted = insert_test_world(&mut conn, user);
@@ -115,7 +166,8 @@ async fn no_read_tool_reaches_a_world_outside_the_grant() {
         connection_id: Uuid::new_v4(),
         user_id: user,
         client_name: "Honesty test".into(),
-        scopes: BTreeSet::from(["world:read".to_owned()]),
+        // Every scope: the grant's worlds are the only limit under test.
+        scopes: SCOPES.iter().map(|(s, _)| (*s).to_owned()).collect(),
         worlds: vec![WorldGrant {
             world_id: granted,
             perspective: Perspective::GameMaster,
@@ -124,16 +176,24 @@ async fn no_read_tool_reaches_a_world_outside_the_grant() {
     };
 
     let schema = merged_schema();
-    let surface = McpSurface::from_sdl(&schema.sdl()).expect("the tools");
+    let sdl = schema.sdl();
+    let index = SchemaIndex::parse(&sdl).expect("the schema parses");
+    let surface = McpSurface::from_sdl(&sdl).expect("the tools");
     let executor = ThunderForgeExecutor::new(test_app_state(), schema).with_switch(true);
 
     let mut checked = Vec::new();
     let mut leaked = Vec::new();
-    for tool in surface.tools().iter().filter(|t| t.scope == "world:read") {
-        let Some(args) = arguments(tool, &ids) else {
+    for tool in surface.tools() {
+        let Some(args) = arguments(&index, tool, &ids) else {
             continue;
         };
         let request = build_request(tool, &args).expect("a request");
+        // A connection per call: one would hit the rate limit after twenty,
+        // and a refusal for that reason proves nothing about reach.
+        let grant = McpGrant {
+            connection_id: Uuid::new_v4(),
+            ..grant.clone()
+        };
         let result = executor
             .run(Call {
                 grant: &grant,
@@ -143,13 +203,19 @@ async fn no_read_tool_reaches_a_world_outside_the_grant() {
             })
             .await;
         match result {
-            Err(ToolError::Refused(_)) => checked.push(tool.name.clone()),
+            // Only reach's refusal counts: anything else stopping the call
+            // would hide a leak.
+            Err(ToolError::Refused(why))
+                if why.ends_with("is not one of this connection's worlds") =>
+            {
+                checked.push(tool.name.clone());
+            }
             other => leaked.push(format!("{}: {other:?}", tool.name)),
         }
     }
     assert!(leaked.is_empty(), "reached past the grant: {leaked:#?}");
     assert!(
-        checked.len() >= 20,
+        checked.len() >= 40 && checked.iter().any(|t| t == "createLoreEntry"),
         "too few tools were checked to mean anything: {checked:?}"
     );
 }

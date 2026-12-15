@@ -141,7 +141,8 @@ fn every_scope_used_is_declared() {
     assert!(unknown.is_empty(), "scopes not in SCOPES: {unknown:?}");
 }
 
-/// The UUID-typed names under an argument, input objects included.
+/// The id names under an argument (UUID-typed or id-looking), input
+/// objects included.
 fn uuid_names(
     index: &SchemaIndex,
     name: &str,
@@ -149,7 +150,9 @@ fn uuid_names(
     seen: &mut BTreeSet<String>,
     out: &mut Vec<String>,
 ) {
-    if ty == "UUID" {
+    // Reach reads any id-looking name, whatever its type, so each must be
+    // one it knows (a UUID it maps, or a name in `NOT_REACHING`).
+    if ty == "UUID" || crate::mcp::reach::looks_like_id(name) {
         out.push(name.to_owned());
         return;
     }

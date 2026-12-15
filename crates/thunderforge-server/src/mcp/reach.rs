@@ -82,6 +82,8 @@ pub const NOT_REACHING: &[&str] = &[
     // `updateLoreEntry`'s edit-conflict check against the entry's current
     // revision.
     "expectedCurrentRevisionId",
+    // A game system's name (`dnd5e`), checked against the world's own.
+    "gameSystemId",
 ];
 
 /// Whether a name looks like it carries an id, so an unknown one is noticed.
