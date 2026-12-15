@@ -294,8 +294,8 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
     }
 }
 
-/// The id of what a write wrote: its result's `id`, else the argument that
-/// names content of its kind.
+/// The id of what a write wrote: the argument naming content of its kind,
+/// else its result's `id`.
 fn written_id(
     kind: Kind,
     tool: &str,
@@ -324,8 +324,10 @@ fn written_id(
                 .and_then(Value::as_str)
         })
     };
-    from_result
-        .or_else(from_arguments)
+    // The argument first: an effect or a tag answers with its own id, not
+    // the content's. A create has no such argument, and answers with it.
+    from_arguments()
+        .or(from_result)
         .and_then(|s| Uuid::parse_str(s).ok())
 }
 

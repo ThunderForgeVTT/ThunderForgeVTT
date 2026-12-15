@@ -77,6 +77,7 @@ mod tests {
                 "{read} is a tool: {tools:?}"
             );
         }
-        assert_eq!(tools.len(), 26, "{tools:?}");
+        // 26 reads (T034) and 18 writes (T051).
+        assert_eq!(tools.len(), 44, "{tools:?}");
     }
 }

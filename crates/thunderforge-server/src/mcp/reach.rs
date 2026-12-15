@@ -42,10 +42,13 @@ pub enum IdKind {
 pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("worldId", IdKind::World),
     ("sceneId", IdKind::Scene),
+    ("placeSceneId", IdKind::Scene),
     ("actorId", IdKind::Actor),
+    ("giverActorId", IdKind::Actor),
     ("npcId", IdKind::Actor),
     ("characterId", IdKind::Actor),
     ("loreEntryId", IdKind::LoreEntry),
+    ("placeLoreEntryId", IdKind::LoreEntry),
     ("entryId", IdKind::LoreEntry),
     ("itemId", IdKind::Item),
     ("abilityId", IdKind::Ability),
@@ -61,6 +64,7 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("world", IdKind::World),
     ("compendium", IdKind::AccountScoped),
     ("objective", IdKind::Objective),
+    ("updateObjective", IdKind::Objective),
 ];
 
 pub fn kind_of(key: &str) -> Option<IdKind> {
@@ -70,6 +74,15 @@ pub fn kind_of(key: &str) -> Option<IdKind> {
         .find(|(name, _)| *name == key || Some(*name) == singular)
         .map(|(_, kind)| *kind)
 }
+
+/// Id-shaped arguments that reach nothing: each is compared with the
+/// content's own state by its resolver, so another world's value only
+/// fails the comparison.
+pub const NOT_REACHING: &[&str] = &[
+    // `updateLoreEntry`'s edit-conflict check against the entry's current
+    // revision.
+    "expectedCurrentRevisionId",
+];
 
 /// Whether a name looks like it carries an id, so an unknown one is noticed.
 pub fn looks_like_id(key: &str) -> bool {
@@ -112,6 +125,9 @@ fn walk(value: &Value, ids: &mut Ids) {
     match value {
         Value::Object(map) => {
             for (key, inner) in map {
+                if NOT_REACHING.contains(&key.as_str()) {
+                    continue;
+                }
                 if looks_like_id(key) {
                     match kind_of(key) {
                         Some(kind) => take_ids(key, kind, inner, ids),

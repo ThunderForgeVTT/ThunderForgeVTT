@@ -221,6 +221,7 @@ pub struct ObjectivesMutation;
 impl ObjectivesMutation {
     /// Spec 106 (FR-001, FR-007): write an objective, hidden from players
     /// until it is shown.
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
     async fn create_objective(
         &self,
         ctx: &Context<'_>,
@@ -235,6 +236,7 @@ impl ObjectivesMutation {
         reread(ctx, world_id, created.id).await
     }
 
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
     async fn update_objective(
         &self,
         ctx: &Context<'_>,
@@ -286,6 +288,7 @@ impl ObjectivesMutation {
         .await
     }
 
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
     async fn add_objective_task(
         &self,
         ctx: &Context<'_>,
@@ -301,6 +304,7 @@ impl ObjectivesMutation {
         reread(ctx, world_id, objective_id).await
     }
 
+    #[graphql(directive = mcp::apply("objectives:write".to_owned(), Some("objective_task".to_owned())))]
     async fn update_objective_task(
         &self,
         ctx: &Context<'_>,

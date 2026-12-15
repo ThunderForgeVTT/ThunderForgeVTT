@@ -9,6 +9,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{NewWorldActor, WorldActor};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::schema::{scenes, world_actors, worlds};
@@ -424,6 +425,7 @@ pub struct ActorMutation;
 
 #[async_graphql::Object]
 impl ActorMutation {
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn create_actor(
         &self,
         ctx: &Context<'_>,
@@ -436,6 +438,7 @@ impl ActorMutation {
             .map(GraphQLWorldActor::from)
     }
 
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn update_actor(
         &self,
         ctx: &Context<'_>,

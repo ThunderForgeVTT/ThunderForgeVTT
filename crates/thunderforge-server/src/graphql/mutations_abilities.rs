@@ -16,6 +16,7 @@ use crate::graphql::types::{
     GraphQLAbilityEffect,
 };
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{AbilityEffect, NewAbilityEffect, NewWorldAbility, WorldAbility};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::schema::{world_abilities, world_ability_effects};
@@ -597,6 +598,7 @@ pub struct AbilityMutation;
 
 #[async_graphql::Object]
 impl AbilityMutation {
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("ability".to_owned())))]
     async fn create_ability(
         &self,
         ctx: &Context<'_>,
@@ -608,6 +610,7 @@ impl AbilityMutation {
         to_graphql_ability(state, auth_user.user_id, auth_user.is_admin, row).await
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("ability".to_owned())))]
     async fn update_ability(
         &self,
         ctx: &Context<'_>,
@@ -625,6 +628,7 @@ impl AbilityMutation {
         delete_ability_impl(state, auth_user.user_id, auth_user.is_admin, ability_id).await
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("ability".to_owned())))]
     async fn add_ability_effect(
         &self,
         ctx: &Context<'_>,

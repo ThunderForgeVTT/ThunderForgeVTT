@@ -331,7 +331,7 @@ type AppMutationRoot {
 	Validates against manifest schema for the system
 	🎮📤 Phase 4.8.1: Client sends mutation to update game-specific stats
 	"""
-	updateActorSystemData(input: GraphQLUpdateActorSystemDataInput!): GraphQLActorSystemData!
+	updateActorSystemData(input: GraphQLUpdateActorSystemDataInput!): GraphQLActorSystemData! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Attach an ability to an item, if its type binds to items (FR-019).
 	"""
@@ -559,8 +559,8 @@ type AppMutationRoot {
 	"""
 	setActorUnique(actorId: UUID!, unique: Boolean!): GraphQLWorldActor!
 	uploadCanvasImage(worldId: UUID!, sceneId: UUID!, kind: GraphQLCanvasImageAssetKind!, file: Upload!): GraphQLCanvasImageAsset!
-	createActor(input: CreateActorInput!): GraphQLWorldActor!
-	updateActor(input: UpdateActorInput!): GraphQLWorldActor!
+	createActor(input: CreateActorInput!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
+	updateActor(input: UpdateActorInput!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Show an NPC to the players of its world, or hide it from them. Game
 	Master only. A hidden NPC reaches no player's actor list, search or
@@ -706,13 +706,13 @@ type AppMutationRoot {
 	"""
 	uploadActorImage(actorId: UUID!, role: String!, file: Upload!, heroSpec: JSON): GraphQLActorImage!
 	removeActorImage(actorId: UUID!, role: String!): Boolean!
-	createLoreEntry(input: CreateLoreEntryInput!): GraphQLLoreEntry!
+	createLoreEntry(input: CreateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	Spec 105 (R4): hide an entry from players, or show it again. The Game
 	Master's alone; to anyone else the entry reads as missing.
 	"""
 	setLoreEntryHidden(loreEntryId: UUID!, hidden: Boolean!): GraphQLLoreEntry!
-	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry!
+	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	deleteLoreEntry(loreEntryId: UUID!): Boolean!
 	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry!
 	"""
@@ -756,8 +756,8 @@ type AppMutationRoot {
 	Spec 106 (FR-001, FR-007): write an objective, hidden from players
 	until it is shown.
 	"""
-	createObjective(worldId: UUID!, input: ObjectiveInput!): Objective!
-	updateObjective(id: UUID!, input: ObjectiveInput!): Objective!
+	createObjective(worldId: UUID!, input: ObjectiveInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
+	updateObjective(id: UUID!, input: ObjectiveInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
 	"""
 	Deletes an objective. What it granted stays granted, and its log
 	stays by its title. False when it was not there.
@@ -767,8 +767,8 @@ type AppMutationRoot {
 	Puts the listed objectives first, in that order.
 	"""
 	reorderObjectives(worldId: UUID!, ids: [UUID!]!): [Objective!]!
-	addObjectiveTask(objectiveId: UUID!, input: ObjectiveTaskInput!): Objective!
-	updateObjectiveTask(taskId: UUID!, input: ObjectiveTaskInput!): Objective!
+	addObjectiveTask(objectiveId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective")
+	updateObjectiveTask(taskId: UUID!, input: ObjectiveTaskInput!): Objective! @mcp(scope: "objectives:write", writes: "objective_task")
 	deleteObjectiveTask(taskId: UUID!): Objective!
 	reorderObjectiveTasks(objectiveId: UUID!, ids: [UUID!]!): Objective!
 	"""
@@ -812,7 +812,7 @@ type AppMutationRoot {
 	Tag an entry. Returns the entry's full tag set, so a client never has
 	to guess what the normalisation did to what it sent.
 	"""
-	addLoreTag(input: LoreTagInput!): [String!]!
+	addLoreTag(input: LoreTagInput!): [String!]! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	Remove a tag. Idempotent — a tag that is not there is already gone.
 	"""
@@ -868,10 +868,10 @@ type AppMutationRoot {
 	contents entirely intact (FR-005).
 	"""
 	removeLoreRepositoryConnection(worldId: UUID!): Boolean!
-	createAbility(input: CreateAbilityInput!): GraphQLAbility!
-	updateAbility(input: UpdateAbilityInput!): GraphQLAbility!
+	createAbility(input: CreateAbilityInput!): GraphQLAbility! @mcp(scope: "items:write", writes: "ability")
+	updateAbility(input: UpdateAbilityInput!): GraphQLAbility! @mcp(scope: "items:write", writes: "ability")
 	deleteAbility(abilityId: UUID!): Boolean!
-	addAbilityEffect(abilityId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect!
+	addAbilityEffect(abilityId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect! @mcp(scope: "items:write", writes: "ability")
 	updateAbilityEffect(effectId: UUID!, effect: AbilityEffectInput!): GraphQLAbilityEffect!
 	removeAbilityEffect(effectId: UUID!): Boolean!
 	setAbilityGmOnly(abilityId: UUID!, gmOnly: Boolean!): GraphQLAbility!
@@ -929,7 +929,7 @@ type AppMutationRoot {
 	`proseText`, not both. Refused for a book read in, whose entries are
 	what the book says.
 	"""
-	writeShelfCollectionEntry(collectionId: UUID!, kind: String!, name: String!, fieldValues: JSON, proseText: String): CompendiumEntry!
+	writeShelfCollectionEntry(collectionId: UUID!, kind: String!, name: String!, fieldValues: JSON, proseText: String): CompendiumEntry! @mcp(scope: "source:write", writes: "collection_entry")
 	"""
 	Take an entry out of one of the caller's collections.
 	"""
@@ -1015,10 +1015,10 @@ type AppMutationRoot {
 	revisitStagedContent(id: UUID!, state: StagedState!): StagedContent!
 	attachAbilityToActor(input: AttachAbilityToActorInput!): GraphQLActorAbilityEntry!
 	detachAbilityFromActor(entryId: UUID!): Boolean!
-	createItem(input: CreateItemInput!): GraphQLItem!
-	updateItem(input: UpdateItemInput!): GraphQLItem!
+	createItem(input: CreateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
+	updateItem(input: UpdateItemInput!): GraphQLItem! @mcp(scope: "items:write", writes: "item")
 	deleteItem(itemId: UUID!): Boolean!
-	addItemEffect(itemId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect!
+	addItemEffect(itemId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect! @mcp(scope: "items:write", writes: "item")
 	updateItemEffect(effectId: UUID!, effect: ItemEffectInput!): GraphQLItemEffect!
 	removeItemEffect(effectId: UUID!): Boolean!
 	"""
@@ -1037,7 +1037,7 @@ type AppMutationRoot {
 	copySharedItemToWorld(input: CopySharedItemInput!): GraphQLItem!
 	setItemPrice(input: SetItemPriceInput!): GraphQLItemPrice!
 	clearItemPrice(itemId: UUID!): Boolean!
-	addItemToInventory(input: AddItemToInventoryInput!): GraphQLInventoryEntry!
+	addItemToInventory(input: AddItemToInventoryInput!): GraphQLInventoryEntry! @mcp(scope: "characters:write", writes: "actor")
 	adjustInventoryQuantity(input: AdjustInventoryQuantityInput!): GraphQLInventoryEntry
 	removeInventoryEntry(inventoryEntryId: UUID!): Boolean!
 	"""

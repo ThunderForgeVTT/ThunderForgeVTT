@@ -5,6 +5,7 @@ use async_graphql::{Context, Error, InputObject, Result as GraphQLResult, Simple
 
 use super::*;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
+use crate::mcp::directive::mcp;
 
 // ============================================================================
 // Phase 4.8.1: Actor System Data Mutations (Generic for all systems)
@@ -73,6 +74,7 @@ impl ActorSystemDataMutation {
     /// Generic mutation for updating system-specific actor data
     /// Validates against manifest schema for the system
     /// 🎮📤 Phase 4.8.1: Client sends mutation to update game-specific stats
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn update_actor_system_data(
         &self,
         ctx: &Context<'_>,

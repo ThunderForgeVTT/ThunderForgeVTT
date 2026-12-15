@@ -26,6 +26,7 @@ use crate::graphql::queries::compendium::{
     GraphQLCompendium, GraphQLCompendiumEntry, GraphQLKindCount, kind_counts, to_graphql_entry,
 };
 use crate::graphql::{GraphQLResult, app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::state::AppState;
 
 /// Something left out of a download, and why (FR-009c).
@@ -321,6 +322,7 @@ impl ShelfCollectionMutation {
     /// Write an entry into one of the caller's collections: `fieldValues` or
     /// `proseText`, not both. Refused for a book read in, whose entries are
     /// what the book says.
+    #[graphql(directive = mcp::apply("source:write".to_owned(), Some("collection_entry".to_owned())))]
     async fn write_shelf_collection_entry(
         &self,
         ctx: &Context<'_>,

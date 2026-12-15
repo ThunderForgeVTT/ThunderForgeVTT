@@ -248,3 +248,15 @@ fn a_bare_id_counts_only_where_the_tool_says_what_it_names() {
 
     assert!(collect_tool_ids("scene", &args).unknown.contains("id"));
 }
+
+#[test]
+fn an_edit_conflict_check_reaches_nothing() {
+    let ids = collect_ids(&json!({
+        "input": {
+            "loreEntryId": Uuid::new_v4().to_string(),
+            "expectedCurrentRevisionId": Uuid::new_v4().to_string(),
+        }
+    }));
+    assert!(ids.unknown.is_empty());
+    assert_eq!(ids.known.len(), 1);
+}

@@ -11,6 +11,7 @@ use crate::auth::actor_permissions::require_actor_permission;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::ActorInventoryEntry;
 use crate::schema::{world_actor_inventory, world_items};
 use crate::state::AppState;
@@ -315,6 +316,7 @@ pub struct InventoryMutation;
 
 #[async_graphql::Object]
 impl InventoryMutation {
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn add_item_to_inventory(
         &self,
         ctx: &Context<'_>,

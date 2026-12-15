@@ -13,6 +13,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::markdown::links::PreparedLink;
+use crate::mcp::directive::mcp;
 use crate::models::{LoreEntry, NewLoreLink, NewLoreRevision};
 use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
 use crate::schema::{world_lore_entries, world_lore_links, world_lore_revisions};
@@ -512,6 +513,7 @@ pub struct LoreMutation;
 
 #[async_graphql::Object]
 impl LoreMutation {
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn create_lore_entry(
         &self,
         ctx: &Context<'_>,
@@ -546,6 +548,7 @@ impl LoreMutation {
         .map(GraphQLLoreEntry::from)
     }
 
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn update_lore_entry(
         &self,
         ctx: &Context<'_>,

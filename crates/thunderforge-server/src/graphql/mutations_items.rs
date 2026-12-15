@@ -13,6 +13,7 @@ use crate::graphql::types::{
     ActorPermissionLevel, GraphQLItem, GraphQLItemEffect, ItemEffectTrigger, ItemEffectType,
 };
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::{ItemEffect, NewItemEffect, NewWorldItem, WorldItem};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::schema::{world_item_effects, world_items};
@@ -419,6 +420,7 @@ pub struct ItemMutation;
 
 #[async_graphql::Object]
 impl ItemMutation {
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn create_item(
         &self,
         ctx: &Context<'_>,
@@ -430,6 +432,7 @@ impl ItemMutation {
         to_graphql_item(state, auth_user.user_id, auth_user.is_admin, row).await
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn update_item(
         &self,
         ctx: &Context<'_>,
@@ -447,6 +450,7 @@ impl ItemMutation {
         delete_item_impl(state, auth_user.user_id, auth_user.is_admin, item_id).await
     }
 
+    #[graphql(directive = mcp::apply("items:write".to_owned(), Some("item".to_owned())))]
     async fn add_item_effect(
         &self,
         ctx: &Context<'_>,

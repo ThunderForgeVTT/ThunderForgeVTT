@@ -45,6 +45,7 @@ use uuid::Uuid;
 use crate::auth::lore_permissions::require_lore_permission;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
 use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
 use crate::schema::{world_lore_entries, world_lore_tags};
@@ -383,6 +384,7 @@ impl LoreTreeMutation {
 
     /// Tag an entry. Returns the entry's full tag set, so a client never has
     /// to guess what the normalisation did to what it sent.
+    #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn add_lore_tag(
         &self,
         ctx: &Context<'_>,
