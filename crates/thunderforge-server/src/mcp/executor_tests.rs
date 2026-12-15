@@ -71,6 +71,21 @@ impl ProbeMutation {
             id: insert_test_lore_entry(&mut conn, world_id, user),
         })
     }
+
+    /// Stands in for `updateActor`: answers more than an id, as it does.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
+    async fn probe_write_actor(&self, actor_id: Uuid) -> WrittenActor {
+        WrittenActor {
+            id: actor_id,
+            gm_notes: "The heir, in hiding.".to_owned(),
+        }
+    }
+}
+
+#[derive(SimpleObject)]
+struct WrittenActor {
+    id: Uuid,
+    gm_notes: String,
 }
 
 type TestSchema = Schema<TestQuery, ProbeMutation, EmptySubscription>;
@@ -432,4 +447,58 @@ async fn a_refused_write_records_nothing() {
         .get_result(&mut conn)
         .unwrap();
     assert_eq!(before, after);
+}
+
+#[tokio::test]
+async fn a_game_masters_character_write_answers_its_id_alone_and_is_tagged() {
+    use crate::schema::content_ai_provenance;
+    use crate::test_support::{insert_test_actor, insert_test_scene};
+    let mut conn = conn();
+    let table = table(&mut conn, false);
+    let scene = insert_test_scene(&mut conn, table.world, table.user);
+    let actor = insert_test_actor(&mut conn, table.world, scene, table.user);
+    crate::graphql::assistants::set_capabilities(
+        &mut conn,
+        table.world,
+        table.user,
+        crate::mcp::grant::WorldCapabilities::from_flags(false, false, true, true),
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    let mut grant = table.grant.clone();
+    grant.scopes.insert("characters:write".to_owned());
+    grant.worlds = vec![WorldGrant {
+        world_id: table.world,
+        perspective: Perspective::Character,
+        actor_id: Some(actor),
+    }];
+
+    let result = call(
+        &executor(),
+        &grant,
+        "probeWriteActor",
+        json!({ "actorId": actor }),
+    )
+    .await
+    .expect("the write runs");
+    assert_eq!(result, json!({ "id": actor, "written": true }));
+    let tagged: i64 = content_ai_provenance::table
+        .filter(content_ai_provenance::kind.eq("actor"))
+        .filter(content_ai_provenance::content_id.eq(actor))
+        .count()
+        .get_result(&mut conn)
+        .unwrap();
+    assert_eq!(tagged, 1, "tagged for the Game Master");
+
+    // Another actor in the world is refused before anything runs.
+    let npc = insert_test_actor(&mut conn, table.world, scene, table.user);
+    let refused = call(
+        &executor(),
+        &grant,
+        "probeWriteActor",
+        json!({ "actorId": npc }),
+    )
+    .await
+    .unwrap_err();
+    assert!(matches!(&refused, ToolError::Refused(t) if t.contains("only its own character")));
 }

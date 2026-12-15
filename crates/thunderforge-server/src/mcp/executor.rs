@@ -118,9 +118,12 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             )));
         }
         let since = chrono::Utc::now().naive_utc();
-        let worlds = self.check_reach(call).await?;
+        let (worlds, as_gm_character) = self.check_reach(call).await?;
         let data = self.execute(call).await?;
         self.record_provenance(call, &data, &worlds, since).await;
+        if as_gm_character && call.tool.operation == OperationKind::Mutation {
+            return Ok(written_only(call, &data));
+        }
         Ok(data)
     }
 
@@ -184,11 +187,15 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         }
     }
 
-    /// The worlds the call reaches, once it may.
-    async fn check_reach(&self, call: &Call<'_>) -> Result<Vec<Uuid>, Stopped> {
+    /// The worlds the call reaches, once it may, and whether it reaches one
+    /// as a Game Master's character (research R6).
+    async fn check_reach(&self, call: &Call<'_>) -> Result<(Vec<Uuid>, bool), Stopped> {
         let ids = reach::collect_tool_ids(&call.tool.name, &Value::Object(call.arguments.clone()));
         let grant = call.grant.clone();
-        let writes = super::scopes::is_write(&call.tool.scope);
+        // A write scope's tool, with the kind it writes ("" when it writes
+        // no content, as a source link does).
+        let writes: Option<String> = super::scopes::is_write(&call.tool.scope)
+            .then(|| call.tool.writes.clone().unwrap_or_default());
         let mut conn = self
             .state
             .db_pool
@@ -199,7 +206,8 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 Ok(worlds) => worlds,
                 Err(sent) => {
                     return Ok(
-                        reach::decide(&grant, writes, &ids, Some(&sent), &[]).map(|()| Vec::new())
+                        reach::decide(&grant, writes.as_deref(), &ids, Some(&sent), &[])
+                            .map(|()| (Vec::new(), false)),
                     );
                 }
             };
@@ -216,7 +224,16 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 });
             }
             let worlds: Vec<Uuid> = reached.iter().map(|r| r.world_id).collect();
-            Ok(reach::decide(&grant, writes, &ids, None, &reached).map(|()| worlds))
+            let as_gm_character = reached.iter().any(|r| {
+                r.runs_world
+                    && grant
+                        .world(r.world_id)
+                        .is_some_and(|w| w.perspective == super::grant::Perspective::Character)
+            });
+            Ok(
+                reach::decide(&grant, writes.as_deref(), &ids, None, &reached)
+                    .map(|()| (worlds, as_gm_character)),
+            )
         })
         .await
         .map_err(|_| Stopped::Failed(vec!["Failed to spawn blocking task".into()]))?
@@ -343,6 +360,19 @@ where
         })
         .await
     }
+}
+
+/// A Game Master's character write answers with its content's id and
+/// nothing more (research R6): the full result could carry what only a Game
+/// Master sees about that character. The assistant re-reads as a player.
+fn written_only(call: &Call<'_>, data: &Value) -> Value {
+    let id = call
+        .tool
+        .writes
+        .as_deref()
+        .and_then(Kind::parse)
+        .and_then(|kind| content_id(kind, &call.tool.name, data, call.arguments));
+    serde_json::json!({ "id": id, "written": true })
 }
 
 #[cfg(test)]

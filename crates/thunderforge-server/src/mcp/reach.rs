@@ -221,7 +221,7 @@ pub struct Reached {
 /// The decision, given what the database said.
 pub fn decide(
     grant: &McpGrant,
-    writes: bool,
+    writes: Option<&str>,
     ids: &Ids,
     unresolved: Option<&str>,
     reached: &[Reached],
@@ -265,7 +265,7 @@ pub fn decide(
                 if !may_connect {
                     return Err(Refused::NotAllowedHere);
                 }
-                if writes {
+                if let Some(kind) = writes {
                     let may_write = if runs {
                         caps.gm_character_write
                     } else {
@@ -278,7 +278,15 @@ pub fn decide(
                     // Game Master, so it is held to its one character here
                     // (research R6). A player's writes are bounded by what
                     // the player may do, which the resolvers already check.
-                    if runs && actors.iter().any(|a| Some(*a) != granted.actor_id) {
+                    // Only a write of an actor, naming that character and
+                    // no other: a lore entry, an item, a new actor or an
+                    // NPC is the Game Master's, not the character's.
+                    let writes_actor = kind == "actor" || kind.starts_with("actor:");
+                    if runs
+                        && (!writes_actor
+                            || actors.is_empty()
+                            || actors.iter().any(|a| Some(*a) != granted.actor_id))
+                    {
                         return Err(Refused::NotThisCharacter);
                     }
                 }
