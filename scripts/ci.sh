@@ -20,7 +20,7 @@
 # Keep the versions below in step with the Dockerfile's ARGs.
 set -euo pipefail
 
-RUST_VERSION=1.98
+RUST_VERSION=1.100
 NODE_VERSION=26.13.0
 PNPM_VERSION=10.33.2
 WASM_PACK_VERSION=0.15.0

@@ -36,7 +36,7 @@
 # server: its stages fork off before it. BUILD_PROFILE=dev (what `make push`
 # uses) skips LTO and wasm-opt altogether.
 
-ARG RUST_VERSION=1.98
+ARG RUST_VERSION=1.100
 ARG NODE_VERSION=26
 ARG PNPM_VERSION=10.33.2
 ARG WASM_PACK_VERSION=0.15.0
