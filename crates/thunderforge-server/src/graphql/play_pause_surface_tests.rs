@@ -94,12 +94,21 @@ fn root_fields(sdl: &str, type_name: &str) -> Vec<String> {
     let mut fields = Vec::new();
     let mut depth = 0usize;
     let mut name = String::new();
+    // A directive's name (`@mcp(...)` after a field's type) is followed by
+    // `(` too, and is not a field.
+    let mut directive = false;
     for c in body.chars() {
         match c {
+            '@' if depth == 0 => {
+                directive = true;
+                name.clear();
+            }
             '(' => {
-                if depth == 0 && !name.is_empty() {
+                if depth == 0 && !name.is_empty() && !directive {
                     fields.push(std::mem::take(&mut name));
                 }
+                name.clear();
+                directive = false;
                 depth += 1;
             }
             ')' => depth -= 1,
@@ -111,7 +120,10 @@ fn root_fields(sdl: &str, type_name: &str) -> Vec<String> {
                 name.clear();
             }
             c if depth == 0 && (c.is_alphanumeric() || c == '_') => name.push(c),
-            '\n' if depth == 0 => name.clear(),
+            '\n' if depth == 0 => {
+                name.clear();
+                directive = false;
+            }
             _ if depth == 0 => name.clear(),
             _ => {}
         }
