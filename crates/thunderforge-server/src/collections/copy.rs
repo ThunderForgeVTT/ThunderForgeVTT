@@ -199,6 +199,7 @@ pub async fn copy_shared_collection_to_world_impl(
             )?;
 
             record_adoptions(conn, &ctx)?;
+            carry_ai_provenance(conn, &ctx)?;
 
             Ok(CopyReceipt {
                 created: ctx.created,
@@ -209,6 +210,24 @@ pub async fn copy_shared_collection_to_world_impl(
     .await
     .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(e.0))
+}
+
+/// Spec 107 (FR-010): a copy of AI-assisted content is tagged as the
+/// original was. From the maps, so dependents count too.
+fn carry_ai_provenance(conn: &mut PgConnection, ctx: &CopyContext) -> Result<(), CopyError> {
+    use crate::mcp::provenance::{Kind, copy_provenance};
+    let maps = [
+        (Kind::Ability, &ctx.ability_map),
+        (Kind::Item, &ctx.item_map),
+        (Kind::Actor, &ctx.actor_map),
+        (Kind::LoreEntry, &ctx.lore_map),
+    ];
+    for (kind, map) in maps {
+        for (from, to) in map {
+            copy_provenance(conn, kind, *from, *to, Some(ctx.destination_world_id))?;
+        }
+    }
+    Ok(())
 }
 
 /// ADR-079: one adoption per copied entity, in the copy's transaction, so a

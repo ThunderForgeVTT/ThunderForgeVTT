@@ -21,7 +21,7 @@ use uuid::Uuid;
 use super::access::may_connect_given;
 use super::audit::{CallRecord, Outcome, record_call};
 use super::grant::{McpCall, McpGrant, world_capabilities};
-use super::provenance::{AssistantWrite, Kind, record_assistant_write};
+use super::provenance::{AssistantWrite, Kind, content_id, record_assistant_write};
 use super::rate::RateLimiter;
 use super::reach::{self, Reached, Refused};
 use crate::admin::user_role;
@@ -142,7 +142,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         let Some(kind) = call.tool.writes.as_deref().and_then(Kind::parse) else {
             return;
         };
-        let Some(content_id) = written_id(kind, &call.tool.name, data, call.arguments) else {
+        let Some(content_id) = content_id(kind, &call.tool.name, data, call.arguments) else {
             tracing::warn!(tool = %call.tool.name, "assistant write not tagged: no content id");
             return;
         };
@@ -292,43 +292,6 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             tracing::warn!("assistant call not audited");
         }
     }
-}
-
-/// The id of what a write wrote: the argument naming content of its kind,
-/// else its result's `id`.
-fn written_id(
-    kind: Kind,
-    tool: &str,
-    data: &Value,
-    arguments: &serde_json::Map<String, Value>,
-) -> Option<Uuid> {
-    let from_result = data
-        .get(tool)
-        .and_then(|r| r.get("id"))
-        .and_then(Value::as_str);
-    let argument = match kind {
-        Kind::LoreEntry => ["loreEntryId", "entryId"].as_slice(),
-        Kind::Actor => &["actorId"],
-        Kind::Item => &["itemId"],
-        Kind::Ability => &["abilityId"],
-        Kind::Objective => &["objectiveId"],
-        Kind::ObjectiveTask => &["taskId"],
-        Kind::CollectionEntry => &["entryId"],
-    };
-    let from_arguments = || {
-        let input = arguments.get("input").and_then(Value::as_object);
-        argument.iter().find_map(|name| {
-            arguments
-                .get(*name)
-                .or_else(|| input.and_then(|i| i.get(*name)))
-                .and_then(Value::as_str)
-        })
-    };
-    // The argument first: an effect or a tag answers with its own id, not
-    // the content's. A create has no such argument, and answers with it.
-    from_arguments()
-        .or(from_result)
-        .and_then(|s| Uuid::parse_str(s).ok())
 }
 
 /// Why a call did not answer with data.

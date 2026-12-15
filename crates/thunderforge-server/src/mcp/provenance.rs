@@ -225,6 +225,49 @@ pub fn load(
         .collect())
 }
 
+/// The id of what a write of `kind` through `tool` wrote: the argument naming content of its kind,
+/// else its result's `id`.
+pub fn content_id(
+    kind: Kind,
+    tool: &str,
+    data: &serde_json::Value,
+    arguments: &serde_json::Map<String, serde_json::Value>,
+) -> Option<Uuid> {
+    let from_result = data
+        .get(tool)
+        .and_then(|r| r.get("id"))
+        .and_then(serde_json::Value::as_str);
+    let argument = match kind {
+        Kind::LoreEntry => ["loreEntryId", "entryId"].as_slice(),
+        Kind::Actor => &["actorId"],
+        Kind::Item => &["itemId"],
+        Kind::Ability => &["abilityId"],
+        Kind::Objective => &["objectiveId"],
+        Kind::ObjectiveTask => &["taskId"],
+        Kind::CollectionEntry => &["entryId"],
+    };
+    let from_arguments = || {
+        let input = arguments
+            .get("input")
+            .and_then(serde_json::Value::as_object);
+        argument
+            .iter()
+            .find_map(|name| {
+                arguments
+                    .get(*name)
+                    .or_else(|| input.and_then(|i| i.get(*name)))
+                    .and_then(serde_json::Value::as_str)
+            })
+            // `updateObjective(id:)` names its content with a bare `id`.
+            .or_else(|| arguments.get("id").and_then(serde_json::Value::as_str))
+    };
+    // The argument first: an effect or a tag answers with its own id, not
+    // the content's. A create has no such argument, and answers with it.
+    from_arguments()
+        .or(from_result)
+        .and_then(|s| Uuid::parse_str(s).ok())
+}
+
 #[cfg(test)]
 #[path = "provenance_tests.rs"]
 mod tests;

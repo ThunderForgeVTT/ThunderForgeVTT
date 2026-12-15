@@ -244,3 +244,90 @@ fn every_kind_round_trips_through_its_name() {
     assert_eq!(names.len(), 7);
     let _ = content_ai_provenance::table;
 }
+
+/// Each kind, the table its content lives in (T050). A kind added without
+/// a table here, or a table without its trigger, fails.
+const KIND_TABLES: &[(Kind, &str)] = &[
+    (Kind::LoreEntry, "world_lore_entries"),
+    (Kind::Actor, "world_actors"),
+    (Kind::Item, "world_items"),
+    (Kind::Ability, "world_abilities"),
+    (Kind::CollectionEntry, "compendium_entries"),
+    (Kind::Objective, "world_objectives"),
+    (Kind::ObjectiveTask, "world_objective_tasks"),
+];
+
+#[derive(diesel::QueryableByName)]
+struct TriggerArgument {
+    #[diesel(sql_type = diesel::sql_types::Text)]
+    kind: String,
+}
+
+#[test]
+fn every_kind_forgets_its_tag_when_its_row_goes_whatever_deletes_it() {
+    let mut conn = conn();
+    for kind in Kind::ALL {
+        let (_, table) = KIND_TABLES
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .unwrap_or_else(|| panic!("{kind:?} has no table in KIND_TABLES"));
+        // The trigger's argument, read back from the catalogue.
+        let found: Vec<TriggerArgument> = diesel::sql_query(
+            "SELECT encode(t.tgargs, 'escape') AS kind FROM pg_trigger t \
+             JOIN pg_proc p ON p.oid = t.tgfoid \
+             WHERE t.tgrelid = $1::regclass AND p.proname = 'forget_ai_provenance'",
+        )
+        .bind::<diesel::sql_types::Text, _>(*table)
+        .load(&mut conn)
+        .unwrap();
+        assert!(
+            found
+                .iter()
+                .any(|t| t.kind.trim_end_matches("\\000") == kind.as_str()),
+            "{table} has no trigger forgetting `{}`",
+            kind.as_str()
+        );
+    }
+}
+
+#[test]
+fn deleting_tagged_content_takes_the_tag_and_keeps_the_write() {
+    use crate::test_support::{insert_test_ability, insert_test_item};
+    let mut conn = conn();
+    let user = insert_test_user(&mut conn);
+    let world = insert_test_world(&mut conn, user);
+    let cases = [
+        (
+            Kind::LoreEntry,
+            insert_test_lore_entry(&mut conn, world, user),
+            "world_lore_entries",
+        ),
+        (
+            Kind::Item,
+            insert_test_item(&mut conn, world, user),
+            "world_items",
+        ),
+        (
+            Kind::Ability,
+            insert_test_ability(&mut conn, world, user),
+            "world_abilities",
+        ),
+    ];
+    for (kind, id, table) in cases {
+        record_assistant_write(&mut conn, &write(user, Some(world), kind, id, "Claude")).unwrap();
+        diesel::sql_query(format!("DELETE FROM {table} WHERE id = $1"))
+            .bind::<diesel::sql_types::Uuid, _>(id)
+            .execute(&mut conn)
+            .unwrap();
+        assert!(
+            tag(&mut conn, kind, id).is_none(),
+            "{table}: the tag stayed"
+        );
+        let writes: i64 = content_ai_writes::table
+            .filter(content_ai_writes::content_id.eq(id))
+            .count()
+            .get_result(&mut conn)
+            .unwrap();
+        assert_eq!(writes, 1, "{table}: the write went too");
+    }
+}

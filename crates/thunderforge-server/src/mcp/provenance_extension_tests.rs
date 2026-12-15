@@ -1,0 +1,155 @@
+//! Spec 107 T045: a person's own edit joins the tag; nothing else does.
+
+use async_graphql::{EmptySubscription, Request, Schema, Variables};
+use chrono::Utc;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::HumanEdits;
+use crate::auth_middleware::AuthenticatedUser;
+use crate::graphql::LoreMutation;
+use crate::graphql::queries::lore::LoreQuery;
+use crate::mcp::grant::McpCall;
+use crate::mcp::provenance::{AssistantWrite, Kind, load, record_assistant_write};
+use crate::test_support::{
+    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+    test_app_state, try_test_connection,
+};
+
+type TestSchema = Schema<LoreQuery, LoreMutation, EmptySubscription>;
+
+fn schema() -> TestSchema {
+    Schema::build(LoreQuery::default(), LoreMutation, EmptySubscription)
+        .data(test_app_state())
+        .extension(HumanEdits::default())
+        .finish()
+}
+
+fn person(user_id: Uuid) -> AuthenticatedUser {
+    AuthenticatedUser {
+        user_id,
+        session_id: Uuid::new_v4(),
+        expires_at: Utc::now().naive_utc() + chrono::Duration::hours(1),
+        is_admin: false,
+        role: "user".to_owned(),
+        disabled: false,
+    }
+}
+
+const RENAME: &str =
+    "mutation($input: UpdateLoreEntryInput!) { updateLoreEntry(input: $input) { title } }";
+
+fn rename(entry: Uuid, title: &str) -> Variables {
+    Variables::from_json(json!({ "input": { "loreEntryId": entry, "title": title } }))
+}
+
+struct World {
+    gm: Uuid,
+    world: Uuid,
+}
+
+fn world() -> World {
+    let mut conn = try_test_connection().expect("the test database");
+    let gm = insert_test_user(&mut conn);
+    let world = insert_test_world(&mut conn, gm);
+    insert_test_world_member(&mut conn, world, gm, "Owner");
+    World { gm, world }
+}
+
+fn assisted(w: &World) -> Uuid {
+    let mut conn = try_test_connection().unwrap();
+    let entry = insert_test_lore_entry(&mut conn, w.world, w.gm);
+    record_assistant_write(
+        &mut conn,
+        &AssistantWrite {
+            kind: Kind::LoreEntry,
+            content_id: entry,
+            world_id: Some(w.world),
+            connection_id: None,
+            user_id: w.gm,
+            client_name: "Claude",
+            tool: "createLoreEntry",
+            bytes: 10,
+            since: Utc::now().naive_utc(),
+        },
+    )
+    .unwrap();
+    entry
+}
+
+fn editors(entry: Uuid) -> Option<Vec<Option<Uuid>>> {
+    let mut conn = try_test_connection().unwrap();
+    load(&mut conn, Kind::LoreEntry, &[entry])
+        .unwrap()
+        .remove(&entry)
+        .map(|row| row.edited_by)
+}
+
+#[tokio::test]
+async fn a_persons_edit_to_assisted_lore_records_them() {
+    let w = world();
+    let entry = assisted(&w);
+    let response = schema()
+        .execute(
+            Request::new(RENAME)
+                .variables(rename(entry, "Renamed"))
+                .data(person(w.gm)),
+        )
+        .await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(editors(entry), Some(vec![Some(w.gm)]));
+}
+
+#[tokio::test]
+async fn an_edit_to_unassisted_lore_records_nothing() {
+    let w = world();
+    let mut conn = try_test_connection().unwrap();
+    let entry = insert_test_lore_entry(&mut conn, w.world, w.gm);
+    let response = schema()
+        .execute(
+            Request::new(RENAME)
+                .variables(rename(entry, "Renamed"))
+                .data(person(w.gm)),
+        )
+        .await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(editors(entry), None);
+}
+
+#[tokio::test]
+async fn an_assistants_own_call_is_not_a_human_edit() {
+    let w = world();
+    let entry = assisted(&w);
+    let response = schema()
+        .execute(
+            Request::new(RENAME)
+                .variables(rename(entry, "Renamed"))
+                .data(person(w.gm))
+                .data(McpCall {
+                    connection_id: Uuid::new_v4(),
+                    user_id: w.gm,
+                    client_name: "Claude".into(),
+                    tool: "updateLoreEntry".into(),
+                    writes: true,
+                }),
+        )
+        .await;
+    assert!(response.errors.is_empty(), "{:?}", response.errors);
+    assert_eq!(editors(entry), Some(vec![]));
+}
+
+#[tokio::test]
+async fn a_failed_edit_records_nothing() {
+    let w = world();
+    let entry = assisted(&w);
+    let stranger = insert_test_user(&mut try_test_connection().unwrap());
+    let response = schema()
+        .execute(
+            Request::new(RENAME)
+                .variables(rename(entry, "Renamed"))
+                .data(person(stranger)),
+        )
+        .await;
+    assert!(!response.errors.is_empty(), "a stranger may not rename it");
+    assert_eq!(editors(entry), Some(vec![]));
+}

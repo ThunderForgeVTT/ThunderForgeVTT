@@ -227,7 +227,7 @@ whole `assistants` slice runs once at the end (T083).
   - `record_human_edit` appends a distinct editor only where a row exists;
   - `forget(kind, id)` removes the row;
   - the newest lore revision by the person since the call began gets `via_assistant_write_id`.
-- [ ] T045 [P] [US2] Write failing tests in `server/mcp/provenance_extension_tests.rs`:
+- [x] T045 [P] [US2] Write failing tests in `server/mcp/provenance_extension_tests.rs`:
   - a non-MCP `updateLoreEntry` on an assisted entry records the editor;
   - one on an unassisted entry records nothing;
   - an MCP call is not counted as a human edit;
@@ -242,8 +242,10 @@ whole `assistants` slice runs once at the end (T083).
 
 - [x] T047 [US2] Implement `server/mcp/provenance.rs`, with `record_assistant_write`, `record_human_edit`, `forget`, `copy_provenance(kind, from, to)` and a batch loader by `(kind, ids)`. T044 passes.
 - [x] T048 [US2] Call provenance from the executor after a successful write-scope mutation. It reads the content id from the result's `id`, or from the argument named in `writes`. T046 passes.
-- [ ] T049 [US2] Implement `server/mcp/provenance_extension.rs`, an async-graphql `ExtensionFactory` driven by the surface's `writes` metadata. Register it in `app/schema_roots.rs`'s builder, used by `app/main.rs` and the tests. T045 passes.
-- [ ] T050 [US2] Call `provenance::forget` from each tagged kind's delete path (lore, actor, item, ability, collection entry, objective, sub-task). Call `copy_provenance` from the copy paths (`copySharedCollectionToWorld`, collection publish). Add a test in `server/mcp/provenance_tests.rs` that lists every kind with its delete and copy paths.
+- [x] T049 [US2] Implement `server/mcp/provenance_extension.rs`, an async-graphql `ExtensionFactory` driven by the surface's `writes` metadata. Register it in `app/schema_roots.rs`'s builder, used by `app/main.rs` and the tests. T045 passes.
+  - *As built:* `HumanEdits` reads `@mcp(writes:)` from the registry's directive invocations per root mutation (async-graphql's `export_sdl` is crate-private), resolves the field's arguments against the request's variables, and records the editor after a successful resolve, outside an assistant's call. Registered in `app/main.rs`'s builder (there is no shared builder in `schema_roots.rs`).
+- [x] T050 [US2] Call `provenance::forget` from each tagged kind's delete path (lore, actor, item, ability, collection entry, objective, sub-task). Call `copy_provenance` from the copy paths (`copySharedCollectionToWorld`, collection publish). Add a test in `server/mcp/provenance_tests.rs` that lists every kind with its delete and copy paths.
+  - *As built (2026-12-14):* forgetting is a trigger per content table (migration `2026-12-14-100002-0000_assistant_provenance_forget`), not a call in each delete path, so cascades (a world's or an account's deletion) and paths written later are covered too. The test lists each kind with its table and reads the trigger back from `pg_trigger`, and deletes tagged lore, items and abilities. `copySharedCollectionToWorld` carries tags for abilities, items, actors and lore. **Owed:** sync-back to a collection (`library/deltas/sync_back.rs`) turns world rows into compendium entries, a change of kind; it does not carry the tag yet.
 - [x] T051 [US2] Tag the content writes with their scope and `writes` kind:
   - `lore:write`: `createLoreEntry`, `updateLoreEntry`, `addLoreTag`;
   - `characters:write`: `createActor`, `updateActor`, `updateActorSystemData`, `addItemToInventory`;
