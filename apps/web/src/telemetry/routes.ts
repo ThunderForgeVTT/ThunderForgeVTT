@@ -87,6 +87,9 @@ export const ROUTE_TEMPLATES = [
   "/settings/security",
   "/settings/account",
   "/settings/standing",
+  // Spec 107: connected assistants, and the consent page.
+  "/settings/assistants",
+  "/connect/assistant",
   "/world/:id/settings/system",
   "/world/:id/play",
   "/join/:code",
