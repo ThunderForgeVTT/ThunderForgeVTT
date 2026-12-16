@@ -146,8 +146,9 @@ pub async fn accept_resource_trade_impl(
     // proposer, checked below) enforces "the OTHER party" from
     // contracts/genie-session-loop.md.
     let controls_from =
-        caller_controls_actor(state, user_id, is_admin, proposal.from_actor_id).await?;
-    let controls_to = caller_controls_actor(state, user_id, is_admin, proposal.to_actor_id).await?;
+        caller_controls_actor_on(&mut conn, user_id, is_admin, proposal.from_actor_id).await?;
+    let controls_to =
+        caller_controls_actor_on(&mut conn, user_id, is_admin, proposal.to_actor_id).await?;
     if !controls_from && !controls_to {
         return Err(Error::new("You are not a party to this trade"));
     }
@@ -303,8 +304,9 @@ pub async fn decline_resource_trade_impl(
         return Err(Error::new("This trade proposal is no longer pending"));
     }
     let controls_from =
-        caller_controls_actor(state, user_id, is_admin, proposal.from_actor_id).await?;
-    let controls_to = caller_controls_actor(state, user_id, is_admin, proposal.to_actor_id).await?;
+        caller_controls_actor_on(&mut conn, user_id, is_admin, proposal.from_actor_id).await?;
+    let controls_to =
+        caller_controls_actor_on(&mut conn, user_id, is_admin, proposal.to_actor_id).await?;
     if !controls_from && !controls_to {
         return Err(Error::new("You are not a party to this trade"));
     }

@@ -216,6 +216,18 @@ pub(crate) async fn caller_controls_actor(
     actor_id: Uuid,
 ) -> GraphQLResult<bool> {
     let mut conn = acquire(state).await?;
+    caller_controls_actor_on(&mut conn, user_id, is_admin, actor_id).await
+}
+
+/// [`caller_controls_actor`] on a connection the caller already holds. A
+/// mutation that still holds its connection must use this: asking the pool
+/// for a second one meanwhile waits on itself under load (spec 109 T043).
+pub(crate) async fn caller_controls_actor_on(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    actor_id: Uuid,
+) -> GraphQLResult<bool> {
     let actor = sqlx::query!(
         "SELECT world_id, owned_by FROM world_actors WHERE id = $1 LIMIT 1",
         actor_id
@@ -234,12 +246,11 @@ pub(crate) async fn caller_controls_actor(
     .fetch_optional(&mut *conn)
     .await
     .map_err(|e| Error::new(format!("Failed to load actor claim: {e}")))?;
-    drop(conn);
 
     if owned_by == user_id || claimed_by_user_id == Some(user_id) {
         return Ok(true);
     }
-    is_dm_of_world(state, user_id, is_admin, world_id).await
+    Ok(is_dm_of_world_on(conn, user_id, is_admin, world_id).await)
 }
 
 pub(crate) async fn require_caller_controls_actor(

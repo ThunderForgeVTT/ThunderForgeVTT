@@ -11,7 +11,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::system_contribution::{RollFacts, Verdict};
-use thunderforge_server::auth::actor_permissions::require_actor_permission;
+use thunderforge_server::auth::permissioned_entities::require_actor_permission_on;
 use thunderforge_server::graphql::mutations_roll::{
     kept_dice, roll_and_settle_pg, roll_value, RollDiceInput,
 };
@@ -210,8 +210,9 @@ pub async fn roll_skill_impl<R: rand::Rng>(
         return Err(Error::new("That character is not in this world"));
     }
 
-    require_actor_permission(
-        state,
+    // On the connection already held (spec 109 T043).
+    require_actor_permission_on(
+        &mut conn,
         user_id,
         is_admin,
         actor_id,

@@ -76,7 +76,7 @@ pub async fn create_shop_listing_impl(
     let mut conn = acquire(state).await?;
     let world_id = world_of_actor(&mut conn, actor_id).await?;
 
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new("Only the GM may create a shop listing"));
     }
     refuse_if_paused_pg(&mut conn, world_id).await?;

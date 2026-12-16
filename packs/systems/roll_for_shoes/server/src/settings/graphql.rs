@@ -15,7 +15,7 @@
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult, SimpleObject};
 use uuid::Uuid;
 
-use thunderforge_server::auth::world_membership::{is_dm_of_world, require_world_member_pg};
+use thunderforge_server::auth::world_membership::{is_dm_of_world_on, require_world_member_pg};
 use thunderforge_server::graphql::{app_state, authenticated_user};
 use thunderforge_server::play_pause::gate::refuse_if_paused_pg;
 use thunderforge_server::state::AppState;
@@ -150,7 +150,7 @@ pub async fn write_settings_impl(
     let mut conn = acquire(state).await?;
     refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new(
             "Only this world's Game Master can change its rules",
         ));

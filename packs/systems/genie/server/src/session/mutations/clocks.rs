@@ -180,7 +180,7 @@ pub async fn grant_session_resource_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may grant Session Resources"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;
@@ -248,7 +248,7 @@ pub async fn spend_wish_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may spend a wish"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;
@@ -315,7 +315,7 @@ pub async fn advance_doom_clock_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may advance the Doom Clock"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;
@@ -396,7 +396,7 @@ pub async fn create_puzzle_clock_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may create a Puzzle Clock"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;
@@ -626,7 +626,7 @@ pub async fn advance_puzzle_clock_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may advance a Puzzle Clock"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;
@@ -787,7 +787,7 @@ pub async fn configure_puzzle_clock_reward_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, session.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, session.world_id).await {
         return Err(Error::new("Only the GM may configure Puzzle Clock rewards"));
     }
     refuse_if_paused_pg(&mut conn, session.world_id).await?;

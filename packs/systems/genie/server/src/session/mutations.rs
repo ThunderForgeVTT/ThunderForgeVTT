@@ -52,8 +52,8 @@ use super::models::{
     GeniePuzzleClock, GeniePuzzleClockReward, GenieResourceHolding, GenieSession, GenieShopListing,
     GenieTradeProposal,
 };
-use thunderforge_server::auth::world_membership::is_dm_of_world;
 use thunderforge_server::auth::world_membership::require_world_member_pg;
+use thunderforge_server::auth::world_membership::{is_dm_of_world, is_dm_of_world_on};
 use thunderforge_server::db;
 use thunderforge_server::graphql::{app_state, authenticated_user};
 use thunderforge_server::play_pause::gate::refuse_if_paused_pg;
