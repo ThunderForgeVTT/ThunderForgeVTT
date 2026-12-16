@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.user_id FROM world_actor_claims c\n         JOIN world_members m ON m.id = c.world_member_id\n         WHERE c.actor_id = $1 ORDER BY c.claimed_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_members",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0c777b574cdf19b2df6b871f6b8aafdf8aae10c8e1e4d7bf9eaf231e70abb3b"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET grid_size = 50, width = 1000, height = 1000\n                 WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "047f5b23f6b2067867e1b4c0d663f08036274287ba26d93a0501a1f75bd6cc8e"
+}

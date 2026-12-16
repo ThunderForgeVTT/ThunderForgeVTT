@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_attacks (id, world_id, scene_id, combat_id, attacker_token_id,\n             target_token_id, attacker_label, target_label, ability_id, item_id, ability_name,\n             multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome, distance, flags,\n             action_cost, created_by, updated_by, created_at, updated_at, attacker_kind,\n             reroll_of)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,\n             $18, $19, $20, $21, $22, $23, $24, $25)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Float8",
+        "TextArray",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Timestamp",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "309910a5270d40854c46eec97baa84d0abb9e5a69a934261ad196b2024473c42"
+}

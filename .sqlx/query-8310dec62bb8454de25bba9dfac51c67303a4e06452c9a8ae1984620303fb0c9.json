@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET action_cost = 'legendary', legendary_cost = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8310dec62bb8454de25bba9dfac51c67303a4e06452c9a8ae1984620303fb0c9"
+}

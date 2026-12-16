@@ -1,0 +1,190 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, world_event_id, action, objective_id, task_id,\n                      objective_title, task_title, detail,\n                      actor_ids AS \"actor_ids: Vec<Option<Uuid>>\", to_party, created_by,\n                      created_at, grant_id\n               FROM world_objective_log\n               WHERE world_id = $1\n                 AND ($2::uuid IS NULL OR objective_id = $2)\n                 AND ($3::uuid IS NULL OR actor_ids @> ARRAY[$3::uuid] OR objective_id = ANY($4))\n                 AND ($5::timestamptz IS NULL OR created_at < $5)\n                 AND ($6::timestamptz IS NULL OR created_at > $6)\n               ORDER BY created_at DESC\n               LIMIT $7",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_event_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "world_event_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "action",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "objective_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "objective_title"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "task_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "task_title"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "actor_ids: Vec<Option<Uuid>>",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "actor_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "to_party",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "to_party"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "grant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "grant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "UuidArray",
+        "Timestamptz",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "65339579d024b189ce7370d24dd26469621922c82b7393783deef7219abaa114"
+}

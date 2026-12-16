@@ -448,7 +448,7 @@ fn a_multiattack_makes_one_row_per_part_each_against_its_own_target() {
     let t = table(&mut conn);
     let fist = ability(&mut conn, t.world_id, t.gm, "Fist", "1d20+100", "2");
     let multi = ability(&mut conn, t.world_id, t.gm, "Multiattack", "1d20", "0");
-    let parts = vec![t.greatclub, fist];
+    let parts = [t.greatclub, fist];
     conn.run(move |c| {
         Box::pin(async move {
             sqlx::query!(

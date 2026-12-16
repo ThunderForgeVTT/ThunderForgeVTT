@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET reach = $2, range_normal = $3, range_long = $4,\n                 needs_line_of_sight = $5, action_cost = $6, legendary_cost = $7,\n                 multiattack = $8, updated_by = $9, updated_at = $10\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Bool",
+        "Text",
+        "Int4",
+        "UuidArray",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c09e525c0f5e69ab9aba427bb1c68872f2ce54e72642c5b22c88d929c7fb2be"
+}

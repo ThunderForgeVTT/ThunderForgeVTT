@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET auto_apply_npc_damage = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4bf7d5f31a882b1ac66dcee0bd63a70cad3b5cbf28a0c4c2ea2acd4a14893455"
+}

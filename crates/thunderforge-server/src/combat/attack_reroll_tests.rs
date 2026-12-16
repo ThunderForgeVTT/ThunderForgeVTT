@@ -447,7 +447,7 @@ async fn one_missed_part_of_a_multiattack_is_rerolled_on_its_own() {
             let t = table(&mut conn);
             let sling = ability(&mut conn, t.world_id, t.gm, "Sling", SLING, "3");
             let multi = ability(&mut conn, t.world_id, t.gm, "Multiattack", "1d20", "0");
-            let parts = vec![t.greatclub, sling];
+            let parts = [t.greatclub, sling];
             conn.run(move |c| {
                 Box::pin(async move {
                     sqlx::query!(

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, auto_apply FROM world_combats\n         WHERE world_id = $1 AND ended_at IS NULL AND (scene_id IS NULL OR scene_id = $2)\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "auto_apply",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "auto_apply"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d0c35ce7f70b07eb6f2ed9829cee18bd7e8a466a62919aacae3a6122a18ba2c7"
+}

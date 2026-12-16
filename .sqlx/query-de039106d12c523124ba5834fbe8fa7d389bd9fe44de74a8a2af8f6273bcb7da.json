@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT b.combatant_id, b.action_spent FROM world_combatant_budgets b\n                 JOIN world_combatants c ON c.id = b.combatant_id\n                 WHERE c.combat_id = $1 ORDER BY b.combatant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "combatant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "combatant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "action_spent",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "action_spent"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "de039106d12c523124ba5834fbe8fa7d389bd9fe44de74a8a2af8f6273bcb7da"
+}

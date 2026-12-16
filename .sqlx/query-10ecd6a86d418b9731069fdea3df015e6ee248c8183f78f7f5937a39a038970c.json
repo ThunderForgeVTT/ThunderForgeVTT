@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_objectives SET status = $2, status_changed_at = $3,\n             status_changed_by = $4, updated_by = $4, updated_at = $3\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "10ecd6a86d418b9731069fdea3df015e6ee248c8183f78f7f5937a39a038970c"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_combatants SET active = $2, downed_by = $3, updated_at = $4\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2472794e44fe303c5aa8b60491161d2c8492a56bbc78664657a72227653b9d87"
+}

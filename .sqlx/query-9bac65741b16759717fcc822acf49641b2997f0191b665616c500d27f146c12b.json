@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT auto_apply_npc_damage FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "auto_apply_npc_damage",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "auto_apply_npc_damage"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9bac65741b16759717fcc822acf49641b2997f0191b665616c500d27f146c12b"
+}

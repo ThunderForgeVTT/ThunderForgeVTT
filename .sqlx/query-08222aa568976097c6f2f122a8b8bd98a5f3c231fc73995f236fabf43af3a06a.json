@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.grid_type, s.grid_size, s.width, s.height, w.game_system_id\n             FROM scenes s JOIN worlds w ON w.id = s.world_id\n             WHERE s.scene_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "grid_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "grid_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "grid_size",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "grid_size"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "game_system_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "08222aa568976097c6f2f122a8b8bd98a5f3c231fc73995f236fabf43af3a06a"
+}

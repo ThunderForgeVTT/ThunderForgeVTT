@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT system_data FROM tokens WHERE token_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "system_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "system_data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "02d82cd25e56bedca940d7e0c12a05302d50e3ef38ab213177df8c01f26b468f"
+}

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reach, needs_line_of_sight, action_cost, legendary_cost\n         FROM world_abilities WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reach",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "reach"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "needs_line_of_sight",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "needs_line_of_sight"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "action_cost",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "action_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "legendary_cost",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "legendary_cost"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "829476c58d8c09b7fc86caea3dd6653cb16425d4b59b800cc9f974cab0f57bd5"
+}

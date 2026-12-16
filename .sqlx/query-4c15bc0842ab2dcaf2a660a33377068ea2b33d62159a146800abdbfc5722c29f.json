@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT properties AS \"properties: Vec<Option<String>>\"\n                       FROM world_items WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "properties: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "properties"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c15bc0842ab2dcaf2a660a33377068ea2b33d62159a146800abdbfc5722c29f"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_abilities (id, actor_id, ability_id, ability_name_snapshot)\n                 VALUES ($1, $2, $3, 'x')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fad6386a6451e68626034f06978e2d3066b31156529b112f02db4c6f10b6c4b0"
+}

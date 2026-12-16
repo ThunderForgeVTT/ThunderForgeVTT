@@ -1,0 +1,255 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, name, description, classification, grade, gm_only,\n                  created_by, updated_by, created_at, updated_at, reach, range_normal,\n                  range_long, needs_line_of_sight, action_cost, legendary_cost,\n                  multiattack AS \"multiattack: Vec<Option<Uuid>>\",\n                  origin AS \"origin: crate::compendium::origin::ContentOrigin\"\n           FROM world_abilities WHERE id = ANY($1) AND world_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "classification",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "classification"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grade",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "grade"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "gm_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "gm_only"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reach",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "reach"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "range_normal",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "range_normal"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "range_long",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "range_long"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "needs_line_of_sight",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "needs_line_of_sight"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "action_cost",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "action_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "legendary_cost",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "legendary_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "multiattack: Vec<Option<Uuid>>",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "multiattack"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "origin: crate::compendium::origin::ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "origin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fe8e6b819b46d2a02e0e63987f505645864a156d4198ae169c72f58a6d0b8148"
+}

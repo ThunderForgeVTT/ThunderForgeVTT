@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT target_objective_id FROM world_reveals\n         WHERE world_id = $1 AND (to_actor_id IS NULL OR to_actor_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "target_objective_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7a09621d109913d9c4ec3ae33e0625e5fa0684b67cd2f34245ae52c8773e959f"
+}

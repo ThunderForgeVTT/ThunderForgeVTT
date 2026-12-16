@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT trait_data FROM world_actor_system_data WHERE actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "trait_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "trait_data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "01979c092c2239693303e8a2025dfca04146c76d358b302ab523578b4ba26fe4"
+}

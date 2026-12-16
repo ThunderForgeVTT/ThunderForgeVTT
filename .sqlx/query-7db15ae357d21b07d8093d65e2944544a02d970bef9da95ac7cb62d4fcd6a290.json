@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                               SELECT 1 FROM world_item_abilities ia\n                               JOIN world_actor_inventory inv ON inv.item_id = ia.item_id\n                               WHERE inv.actor_id = $1 AND ia.ability_id = $2\n                           ) AS \"carried!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "carried!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7db15ae357d21b07d8093d65e2944544a02d970bef9da95ac7cb62d4fcd6a290"
+}

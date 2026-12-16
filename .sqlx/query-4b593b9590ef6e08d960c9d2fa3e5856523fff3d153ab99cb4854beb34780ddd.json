@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_combatants\n             SET active = false, downed_by = $4, updated_at = $5\n             WHERE combat_id = $1\n               AND (token_id = $2 OR (token_id IS NULL AND actor_id = $3))\n               AND active = true",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b593b9590ef6e08d960c9d2fa3e5856523fff3d153ab99cb4854beb34780ddd"
+}

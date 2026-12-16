@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT world_id, grid_size, ambient_light FROM scenes WHERE scene_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "grid_size",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "grid_size"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ambient_light",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "ambient_light"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c82c26ccd72f9dde393bbc7bd4d3bfd119b33cfba32a19777681c0477c9b2c74"
+}

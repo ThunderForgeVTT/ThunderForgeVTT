@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT actor_ids AS \"actor_ids: Vec<Option<Uuid>>\", to_party\n           FROM world_objective_log WHERE objective_id = $1 AND action = 'shown' LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_ids: Vec<Option<Uuid>>",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "actor_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "to_party",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "to_party"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ec8d23ddf07426b1fc27bd10f39ebd9aeabf4fdae9c9746ad9cfead34e5c6062"
+}

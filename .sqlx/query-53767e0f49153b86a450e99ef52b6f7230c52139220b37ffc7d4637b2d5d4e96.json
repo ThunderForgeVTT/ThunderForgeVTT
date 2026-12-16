@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_reward_grants (id, world_id, objective_id, task_id,\n             planned_reward_id, objective_title, kind, item_id, item_name, amount, unit,\n             unit_label, title, body, share, granted_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Varchar",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Varchar",
+        "Text",
+        "Text",
+        "Text",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "53767e0f49153b86a450e99ef52b6f7230c52139220b37ffc7d4637b2d5d4e96"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_links (id, source_objective_id, source_objective_task_id,\n                 raw_title, target_kind, target_lore_entry_id, target_actor_id, target_item_id,\n                 target_ability_id, target_scene_id, target_objective_id, secret_key)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68dcfd4a94bb1e79a169c6981501c1ede4b2afd5a6a0afae30707c485b166af1"
+}

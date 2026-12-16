@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_inventory\n                         (id, actor_id, item_id, item_name_snapshot, quantity)\n                     VALUES ($1, $2, $3, 'Greatsword', 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "69170cb3ffb1a762c34af2701956d501cefaf93e71d597223aa946cacc45a50f"
+}

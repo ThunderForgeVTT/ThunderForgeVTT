@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_items SET name = 'Greatsword', reach = $2, properties = $3\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "57738f481ad8a7d8e8d590d54d149c9af36a48d20180076e66a376bd737dc06e"
+}

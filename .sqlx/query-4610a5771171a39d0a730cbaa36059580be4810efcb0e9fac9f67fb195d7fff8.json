@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_system_data\n                     (actor_id, game_system_id, created_by, updated_by)\n                 VALUES ($1, $2, $3, $3)\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4610a5771171a39d0a730cbaa36059580be4810efcb0e9fac9f67fb195d7fff8"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT planned_reward_id FROM world_reward_grants\n         WHERE planned_reward_id = ANY($1) AND revoked_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "planned_reward_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "planned_reward_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "4e0cca5438d156d2d4552abaeade7bb4e5b3ce1c5594353db76436d5b67dee13"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT linked FROM tokens WHERE token_id = $1 LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "linked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "linked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4548cf1851dbcc57f09f4773fe20a4116c7b4e4822cd162c1a4870d0a69cbba2"
+}

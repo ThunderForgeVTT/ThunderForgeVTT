@@ -1,0 +1,316 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, scene_id, combat_id, attacker_token_id, target_token_id,\n                  attacker_label, target_label, ability_id, item_id, ability_name,\n                  multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome, distance,\n                  flags AS \"flags: Vec<Option<String>>\", action_cost, created_by, updated_by,\n                  created_at, updated_at, attacker_kind, reroll_of\n           FROM world_attacks WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "combat_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "combat_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "attacker_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "attacker_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "target_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "target_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "attacker_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "attacker_label"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "target_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "target_label"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "ability_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "ability_name"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "multiattack_of",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "multiattack_of"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "to_hit_roll_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "to_hit_roll_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "damage_roll_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "damage_roll_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "defence",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "defence"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "distance",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "distance"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "flags: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "flags"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "action_cost",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "action_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "attacker_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "attacker_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "reroll_of",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "reroll_of"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "5163c184a7c77a3e504441dbf75c9d51866c62288cc71094c86cdafaff744c4f"
+}

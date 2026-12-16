@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_objectives SET title = $2, body = $3, giver_actor_id = $4,\n             place_lore_entry_id = $5, place_scene_id = $6, tags = $7, updated_by = $8,\n             updated_at = $9\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "921df3163c9630b4d31ec59815fb8103683ed8ddf4deb493856a4c9bbb550b0d"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_roll_records SET visibility = 'gm_eyes' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4821e2f57601679538b8b5ee90695d9809204c54412b5fd4e35f699e7e692b2b"
+}

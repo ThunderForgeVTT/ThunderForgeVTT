@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT combat_id FROM world_combatants WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "combat_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "combat_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "463ae52fe46c8b60ba2af9471f6bc5f8a48b47c5079973ca664ba725bc5fa40e"
+}

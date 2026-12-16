@@ -1,0 +1,244 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, objective_id, task_id, planned_reward_id, objective_title, kind,\n                item_id, item_name, amount, unit, unit_label, title, body, share, granted_by,\n                granted_at, revoked_by, revoked_at\n         FROM world_reward_grants WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "planned_reward_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "planned_reward_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "objective_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "objective_title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "item_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "item_name"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "amount",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "unit",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "unit"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "unit_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "unit_label"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "share",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "share"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "granted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "granted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "granted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "granted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "revoked_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "revoked_by"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "revoked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_reward_grants",
+            "name": "revoked_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "4b166543f3f868d1be32845e5832640251077376d35869724dc850676a2f2606"
+}

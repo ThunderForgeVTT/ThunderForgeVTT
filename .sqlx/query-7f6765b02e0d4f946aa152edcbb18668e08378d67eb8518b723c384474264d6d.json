@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT objective_id, objective_title, action FROM world_objective_log\n         WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "objective_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "objective_title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "action",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_objective_log",
+            "name": "action"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "7f6765b02e0d4f946aa152edcbb18668e08378d67eb8518b723c384474264d6d"
+}

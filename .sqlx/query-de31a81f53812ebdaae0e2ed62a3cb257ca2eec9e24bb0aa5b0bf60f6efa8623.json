@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_objective_rewards SET task_id = $2, kind = $3, item_id = $4,\n             item_name = $5, amount = $6, unit = $7, title = $8, body = $9, known = $10,\n             updated_by = $11, updated_at = $12\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Varchar",
+        "Text",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "de31a81f53812ebdaae0e2ed62a3cb257ca2eec9e24bb0aa5b0bf60f6efa8623"
+}

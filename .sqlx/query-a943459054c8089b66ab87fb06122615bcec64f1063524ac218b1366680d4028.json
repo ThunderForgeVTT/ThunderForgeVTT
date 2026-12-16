@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT effect_type, formula FROM world_item_effects\n         WHERE item_id = $1 ORDER BY sort_order, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "effect_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_item_effects",
+            "name": "effect_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_item_effects",
+            "name": "formula"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a943459054c8089b66ab87fb06122615bcec64f1063524ac218b1366680d4028"
+}

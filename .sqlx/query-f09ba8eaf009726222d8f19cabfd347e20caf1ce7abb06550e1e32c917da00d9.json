@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_inventory\n             (actor_id, item_id, item_name_snapshot, quantity, created_by, updated_by)\n         VALUES ($1, $2, $3, $4, $5, $5)\n         ON CONFLICT (actor_id, item_id) DO UPDATE SET\n             quantity = world_actor_inventory.quantity + $4,\n             item_name_snapshot = EXCLUDED.item_name_snapshot,\n             updated_at = $6,\n             updated_by = EXCLUDED.updated_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f09ba8eaf009726222d8f19cabfd347e20caf1ce7abb06550e1e32c917da00d9"
+}

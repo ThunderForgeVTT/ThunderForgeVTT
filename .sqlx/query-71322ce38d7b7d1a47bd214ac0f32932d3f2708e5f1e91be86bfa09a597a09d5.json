@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT active, downed_by FROM world_combatants WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "downed_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "downed_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "71322ce38d7b7d1a47bd214ac0f32932d3f2708e5f1e91be86bfa09a597a09d5"
+}

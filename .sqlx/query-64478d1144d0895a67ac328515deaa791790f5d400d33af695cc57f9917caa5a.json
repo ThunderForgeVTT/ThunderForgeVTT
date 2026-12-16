@@ -1,0 +1,103 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_combatant_budgets\n                 SET legendary_remaining = legendary_remaining - $4, updated_by = $2,\n                     updated_at = $3\n                 WHERE combatant_id = $1\n                 RETURNING combatant_id, action_spent, bonus_action_spent, reaction_spent,\n                           movement_spent, legendary_per_round, legendary_remaining",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "combatant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "combatant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "action_spent",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "action_spent"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bonus_action_spent",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "bonus_action_spent"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reaction_spent",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "reaction_spent"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "movement_spent",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "movement_spent"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "legendary_per_round",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "legendary_per_round"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "legendary_remaining",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "legendary_remaining"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "64478d1144d0895a67ac328515deaa791790f5d400d33af695cc57f9917caa5a"
+}

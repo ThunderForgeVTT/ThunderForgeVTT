@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT effect_type, formula FROM world_ability_effects\n         WHERE ability_id = $1 ORDER BY sort_order, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "effect_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "effect_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "formula"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "50ea5b3379df0fa45c2663c3cd3ecc4d1535d4d388480a9cb47dcc74e4eedace"
+}

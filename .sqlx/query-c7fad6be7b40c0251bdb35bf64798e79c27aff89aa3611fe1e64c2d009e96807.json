@@ -1,0 +1,220 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,\n                    door_state, metadata, created_by, updated_by, created_at, updated_at,\n                    locked, secret, level_id\n             FROM walls WHERE scene_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wall_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "wall_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "x1",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "x1"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "y1",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "y1"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "x2",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "x2"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "y2",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "y2"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "blocks_vision",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "blocks_vision"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "blocks_movement",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "blocks_movement"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "door_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "door_state"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "locked"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "secret",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "secret"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c7fad6be7b40c0251bdb35bf64798e79c27aff89aa3611fe1e64c2d009e96807"
+}

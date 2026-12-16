@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_objective_tasks SET title = $2, body = $3, optional = $4, hidden = $5,\n             updated_by = $6, updated_at = $7\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "223898be0c76249cc8581117aa59954875830f61ee7cc5b114d58c22754b286c"
+}

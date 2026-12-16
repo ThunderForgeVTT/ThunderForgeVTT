@@ -1,0 +1,112 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, grant_id, actor_id, actor_label, amount, taken_back, shortfall, position\n         FROM world_reward_receipts WHERE grant_id = $1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "grant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "grant_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "actor_label"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "amount",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "amount"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "taken_back",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "taken_back"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "shortfall",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "shortfall"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_reward_receipts",
+            "name": "position"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "779de76f7b8e3048e976419ea7cbb3b427de741f6954fc564c8d18133c54e40e"
+}

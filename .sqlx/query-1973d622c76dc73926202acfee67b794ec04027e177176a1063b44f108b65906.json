@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_combatants (id, combat_id, actor_id, token_id, label,\n                         initiative, tiebreak, is_npc)\n                     VALUES ($1, $2, NULL, $3, $4, $5, 0, false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1973d622c76dc73926202acfee67b794ec04027e177176a1063b44f108b65906"
+}

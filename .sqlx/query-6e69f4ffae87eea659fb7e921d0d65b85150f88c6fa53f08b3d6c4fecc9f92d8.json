@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT result_value FROM world_roll_records WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "result_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "result_value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6e69f4ffae87eea659fb7e921d0d65b85150f88c6fa53f08b3d6c4fecc9f92d8"
+}

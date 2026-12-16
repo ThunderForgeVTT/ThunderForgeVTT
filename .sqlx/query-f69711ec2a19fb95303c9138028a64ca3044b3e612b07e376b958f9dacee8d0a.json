@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_combatant_budgets\n         SET action_spent = 0, bonus_action_spent = 0, reaction_spent = 0,\n             movement_spent = 0, legendary_remaining = legendary_per_round,\n             updated_by = $2, updated_at = $3\n         WHERE combatant_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f69711ec2a19fb95303c9138028a64ca3044b3e612b07e376b958f9dacee8d0a"
+}

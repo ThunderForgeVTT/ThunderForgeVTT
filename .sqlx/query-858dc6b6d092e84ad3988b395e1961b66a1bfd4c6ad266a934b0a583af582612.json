@@ -1,0 +1,173 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc,\n                active, created_at, updated_at, downed_by, kind\n         FROM world_combatants WHERE combat_id = $1 AND token_id = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "combat_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "combat_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "initiative",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "initiative"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tiebreak",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "tiebreak"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "is_npc",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "is_npc"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "downed_by",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "downed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_combatants",
+            "name": "kind"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "858dc6b6d092e84ad3988b395e1961b66a1bfd4c6ad266a934b0a583af582612"
+}

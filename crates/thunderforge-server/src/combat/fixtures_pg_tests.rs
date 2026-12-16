@@ -22,7 +22,7 @@ pub use super::{
 
 /// The party has met these two (see the Diesel `show_npcs`).
 pub fn show_npcs(db: &mut TestDb, t: &FightTable) {
-    let ids = vec![t.goblin_actor, t.ogre_actor];
+    let ids = [t.goblin_actor, t.ogre_actor];
     db.run(move |c| {
         Box::pin(async move {
             sqlx::query!(
