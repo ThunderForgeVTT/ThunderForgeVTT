@@ -2,7 +2,6 @@
 //! "awaiting the GM" (spec 048 FR-034). The play reads withhold these links;
 //! this read is only for showing them.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::error::SheetImportError;
@@ -23,33 +22,32 @@ pub struct StagedLink {
 }
 
 /// Every staged link on the actor, by name.
-pub fn staged_links_for(conn: &mut PgConnection, actor_id: Uuid) -> QueryResult<Vec<StagedLink>> {
-    use crate::schema::{
-        world_actor_abilities as abilities, world_actor_inventory as inventory,
-        world_staged_content as staged,
-    };
-    let columns = (staged::kind, staged::name, staged::state);
-    let mut links: Vec<StagedLink> = abilities::table
-        .inner_join(staged::table)
-        .filter(abilities::actor_id.eq(actor_id))
-        .select((abilities::id, staged::id, columns))
-        .load::<(Uuid, Uuid, (String, String, StagedState))>(conn)?
-        .into_iter()
-        .chain(
-            inventory::table
-                .inner_join(staged::table)
-                .filter(inventory::actor_id.eq(actor_id))
-                .select((inventory::id, staged::id, columns))
-                .load::<(Uuid, Uuid, (String, String, StagedState))>(conn)?,
+pub async fn staged_links_for(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<Vec<StagedLink>, sqlx::Error> {
+    let mut links = sqlx::query_as!(
+        StagedLink,
+        r#"SELECT a.id, s.id AS staged_id, s.kind, s.name, s.state AS "state: StagedState"
+           FROM world_actor_abilities AS a
+           INNER JOIN world_staged_content AS s ON s.id = a.staged_id
+           WHERE a.actor_id = $1"#,
+        actor_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    links.extend(
+        sqlx::query_as!(
+            StagedLink,
+            r#"SELECT i.id, s.id AS staged_id, s.kind, s.name, s.state AS "state: StagedState"
+               FROM world_actor_inventory AS i
+               INNER JOIN world_staged_content AS s ON s.id = i.staged_id
+               WHERE i.actor_id = $1"#,
+            actor_id,
         )
-        .map(|(id, staged_id, (kind, name, state))| StagedLink {
-            id,
-            staged_id,
-            kind,
-            name,
-            state,
-        })
-        .collect();
+        .fetch_all(&mut *conn)
+        .await?,
+    );
     links.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
     Ok(links)
 }
@@ -62,13 +60,8 @@ pub async fn actor_staged_links_impl(
     actor_id: Uuid,
 ) -> Result<Vec<StagedLink>, SheetImportError> {
     require_sees_actor(state, user_id, is_admin, actor_id).await?;
-    let pool = state.db_pool.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut conn = pool
-            .get()
-            .map_err(|e| SheetImportError::Database(e.to_string()))?;
-        Ok(staged_links_for(&mut conn, actor_id)?)
-    })
-    .await
-    .map_err(|e| SheetImportError::Database(e.to_string()))?
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| SheetImportError::Database(e.to_string()))?;
+    Ok(staged_links_for(&mut conn, actor_id).await?)
 }

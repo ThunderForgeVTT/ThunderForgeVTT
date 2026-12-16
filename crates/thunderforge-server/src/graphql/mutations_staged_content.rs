@@ -105,8 +105,8 @@ impl StagedContentQuery {
         let app = app_state(ctx)?;
         let viewer = authenticated_user(ctx)?.user_id;
         let state = state.map(StagedState::from);
-        decide::blocking(app, move |conn| {
-            decide::list(conn, viewer, world_id, state, player_id)
+        decide::run(app, move |conn| {
+            Box::pin(decide::list(conn, viewer, world_id, state, player_id))
         })
         .await
         .map(all)
@@ -128,8 +128,8 @@ impl StagedContentMutation {
     ) -> GraphQLResult<GraphQLStagedContent> {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
-        decide::blocking(app, move |conn| {
-            decide::adopt(conn, user, id).map(|p| vec![p])
+        decide::run(app, move |conn| {
+            Box::pin(async move { decide::adopt(conn, user, id).await.map(|p| vec![p]) })
         })
         .await
         .map_err(SheetImportError::into_graphql)
@@ -145,8 +145,8 @@ impl StagedContentMutation {
     ) -> GraphQLResult<Vec<GraphQLStagedContent>> {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
-        decide::blocking(app, move |conn| {
-            decide::adopt_all(conn, user, world_id, player_id)
+        decide::run(app, move |conn| {
+            Box::pin(decide::adopt_all(conn, user, world_id, player_id))
         })
         .await
         .map(all)
@@ -161,8 +161,8 @@ impl StagedContentMutation {
     ) -> GraphQLResult<GraphQLStagedContent> {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
-        decide::blocking(app, move |conn| {
-            decide::decline(conn, user, id).map(|p| vec![p])
+        decide::run(app, move |conn| {
+            Box::pin(async move { decide::decline(conn, user, id).await.map(|p| vec![p]) })
         })
         .await
         .map_err(SheetImportError::into_graphql)
@@ -179,8 +179,8 @@ impl StagedContentMutation {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
         let to = StagedState::from(state);
-        decide::blocking(app, move |conn| {
-            decide::revisit(conn, user, id, to).map(|p| vec![p])
+        decide::run(app, move |conn| {
+            Box::pin(async move { decide::revisit(conn, user, id, to).await.map(|p| vec![p]) })
         })
         .await
         .map_err(SheetImportError::into_graphql)

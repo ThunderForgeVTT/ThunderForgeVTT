@@ -20,6 +20,27 @@ pub mod decide;
 pub mod guard;
 pub mod report;
 
+/// `auth::world_membership::require_manages_content` through sqlx (spec 109):
+/// a private twin of area A's check, on the decision's own connection, built
+/// on the shared `world::twins::require_world_member`.
+pub(crate) async fn require_manages_content_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    user_id: Uuid,
+) -> Result<thunderforge_authz::Role, crate::auth::world_membership::ManagesContentError> {
+    use crate::auth::world_membership::{ManagesContentError, WorldMembershipError};
+    let stored = crate::world::twins::require_world_member(conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => ManagesContentError::NotAMember,
+            WorldMembershipError::Database(msg) => ManagesContentError::Database(msg),
+        })?;
+    match thunderforge_authz::Role::from_stored(&stored) {
+        Some(role) if role.manages_content() => Ok(role),
+        _ => Err(ManagesContentError::NotPermitted),
+    }
+}
+
 /// Where a staged piece stands. `Adopted` is final in spec 048.
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[ExistingTypePath = "crate::schema::sql_types::StagedState"]

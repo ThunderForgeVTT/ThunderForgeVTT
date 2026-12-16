@@ -7,7 +7,6 @@
 //! flag-off refusal is asked of `require_enabled`, so no test switches the
 //! instance's flag off under another.
 
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -16,10 +15,12 @@ use crate::sheet_import::preview::{require_enabled, sheet_import_preview_impl};
 use crate::sheet_import::records::actor_imports_impl;
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, read_object};
-use crate::test_support::{
+use crate::test_support::db_sync;
+use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 use thunderforge_sheet_import::plan_hash;
 
 const FIGHTER_WIZARD: &[u8] =
@@ -31,22 +32,22 @@ fn systems_dir() -> String {
     format!("{}/../../packs/systems", env!("CARGO_MANIFEST_DIR"))
 }
 
-fn flag_on(state: &AppState) {
-    use crate::schema::instance_settings;
-    let mut conn = state.db_pool.get().expect("conn");
+fn flag_on() {
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(instance_settings::table)
-        .values((
-            instance_settings::key.eq(crate::settings::features::SHEET_IMPORT),
-            instance_settings::value.eq("true"),
-            instance_settings::updated_at.eq(now),
-            instance_settings::created_at.eq(now),
-        ))
-        .on_conflict(instance_settings::key)
-        .do_update()
-        .set(instance_settings::value.eq("true"))
-        .execute(&mut conn)
-        .expect("flag written");
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO instance_settings (key, value, updated_at, created_at)
+                 VALUES ($1, 'true', $2, $2)
+                 ON CONFLICT (key) DO UPDATE SET value = 'true'",
+                crate::settings::features::SHEET_IMPORT,
+                now,
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .expect("flag written");
 }
 
 struct Table {
@@ -58,24 +59,27 @@ struct Table {
 
 /// A world with its GM and one claimable 5e player character.
 fn table() -> Table {
-    use crate::schema::world_actors;
     let state = test_app_state();
-    flag_on(&state);
-    let mut conn = state.db_pool.get().expect("conn");
-    let gm = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world, gm, "GM");
-    let scene = insert_test_scene(&mut conn, world, gm);
-    let actor = insert_test_actor(&mut conn, world, scene, gm);
-    diesel::update(world_actors::table.find(actor))
-        .set((
-            world_actors::is_npc.eq(false),
-            world_actors::actor_type.eq("character"),
-            world_actors::available_for_claim.eq(true),
-        ))
-        .execute(&mut conn)
-        .expect("a claimable character");
-    drop(conn);
+    flag_on();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "GM");
+    let scene = insert_test_scene(&mut db, world, gm);
+    let actor = insert_test_actor(&mut db, world, scene, gm);
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actors SET is_npc = false, actor_type = 'character',
+                     available_for_claim = true
+                 WHERE id = $1",
+                actor,
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .expect("a claimable character");
     Table {
         state,
         gm,
@@ -86,27 +90,32 @@ fn table() -> Table {
 
 impl Table {
     fn member(&self, role: &str) -> Uuid {
-        let mut conn = self.state.db_pool.get().expect("conn");
-        let user = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, self.world, user, role);
+        let mut db = test_db();
+        let user = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, self.world, user, role);
         user
     }
 
     fn grant(&self, user: Uuid, level: &str) {
-        use crate::schema::world_actor_permissions as perms;
-        let mut conn = self.state.db_pool.get().expect("conn");
+        let (actor, level) = (self.actor, level.to_string());
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(perms::table)
-            .values((
-                perms::id.eq(Uuid::now_v7()),
-                perms::actor_id.eq(self.actor),
-                perms::user_id.eq(user),
-                perms::level.eq(level),
-                perms::created_at.eq(now),
-                perms::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("permission granted");
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_actor_permissions (id, actor_id, user_id, level,
+                         created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, $5)",
+                    Uuid::now_v7(),
+                    actor,
+                    user,
+                    level,
+                    now,
+                )
+                .execute(c)
+                .await
+            })
+        })
+        .expect("permission granted");
     }
 
     async fn claimant(&self) -> Uuid {
@@ -175,42 +184,44 @@ impl Table {
 
     /// What an import writes, counted.
     fn counts(&self) -> (i64, i64, i64, i64) {
-        use crate::schema::{
-            actor_imports, world_actor_abilities, world_actor_inventory, world_staged_content,
-        };
-        let mut conn = self.state.db_pool.get().expect("conn");
-        let imports = actor_imports::table
-            .filter(actor_imports::actor_id.eq(self.actor))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        let abilities = world_actor_abilities::table
-            .filter(world_actor_abilities::actor_id.eq(self.actor))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        let items = world_actor_inventory::table
-            .filter(world_actor_inventory::actor_id.eq(self.actor))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        let staged = world_staged_content::table
-            .filter(world_staged_content::world_id.eq(self.world))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        (imports, abilities, items, staged)
+        let (actor, world) = (self.actor, self.world);
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    r#"SELECT
+                         (SELECT count(*) FROM actor_imports WHERE actor_id = $1) AS "imports!",
+                         (SELECT count(*) FROM world_actor_abilities WHERE actor_id = $1)
+                             AS "abilities!",
+                         (SELECT count(*) FROM world_actor_inventory WHERE actor_id = $1)
+                             AS "items!",
+                         (SELECT count(*) FROM world_staged_content WHERE world_id = $2)
+                             AS "staged!""#,
+                    actor,
+                    world,
+                )
+                .fetch_one(c)
+                .await
+                .map(|r| (r.imports, r.abilities, r.items, r.staged))
+            })
+        })
+        .unwrap()
     }
 
     fn system_data(&self) -> Option<(Option<Value>, Option<Value>)> {
-        use crate::schema::world_actor_system_data as data;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        data::table
-            .filter(data::actor_id.eq(self.actor))
-            .select((data::ability_data, data::trait_data))
-            .first(&mut conn)
-            .optional()
-            .unwrap()
+        let actor = self.actor;
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "SELECT ability_data, trait_data FROM world_actor_system_data
+                     WHERE actor_id = $1 LIMIT 1",
+                    actor,
+                )
+                .fetch_optional(c)
+                .await
+                .map(|row| row.map(|r| (r.ability_data, r.trait_data)))
+            })
+        })
+        .unwrap()
     }
 }
 
@@ -226,28 +237,30 @@ async fn the_preview_writes_nothing() {
 
 #[tokio::test]
 async fn a_declined_review_uploads_nothing() {
-    use crate::schema::{brought_characters, sheet_import_versions};
     let t = table();
     let player = t.claimant().await;
     // Declining is not calling apply: the preview is all that ran.
     t.preview(player, None).await.expect("a plan");
-    let mut conn = t.state.db_pool.get().expect("conn");
-    let characters: i64 = brought_characters::table
-        .filter(brought_characters::owner_user_id.eq(player))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
-    let versions: i64 = sheet_import_versions::table
-        .filter(sheet_import_versions::created_by.eq(player))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let characters = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM brought_characters WHERE owner_user_id = $1"#,
+        player,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let versions = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM sheet_import_versions WHERE created_by = $1"#,
+        player,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!((characters, versions), (0, 0));
 }
 
 #[tokio::test]
 async fn an_apply_writes_the_sheet_links_version_record_origin_and_event() {
-    use crate::schema::{sheet_import_versions, world_actors, world_events};
     let t = table();
     let player = t.claimant().await;
     let hash = t.preview(player, None).await.expect("a plan");
@@ -265,32 +278,36 @@ async fn an_apply_writes_the_sheet_links_version_record_origin_and_event() {
     let (ability_data, _) = t.system_data().expect("system data written");
     assert!(ability_data.is_some(), "the scores land");
 
-    let mut conn = t.state.db_pool.get().expect("conn");
-    let origin: crate::compendium::origin::ContentOrigin = world_actors::table
-        .find(t.actor)
-        .select(world_actors::origin)
-        .first(&mut conn)
-        .unwrap();
+    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let origin = sqlx::query_scalar!(
+        r#"SELECT origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors WHERE id = $1"#,
+        t.actor,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(origin, crate::compendium::origin::ContentOrigin::Uploaded);
 
-    let (key, pages): (String, i16) = sheet_import_versions::table
-        .find(import.version_id.expect("an import has a version"))
-        .select((
-            sheet_import_versions::file_key,
-            sheet_import_versions::file_pages,
-        ))
-        .first(&mut conn)
-        .unwrap();
+    let row = sqlx::query!(
+        "SELECT file_key, file_pages FROM sheet_import_versions WHERE id = $1",
+        import.version_id.expect("an import has a version"),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let (key, pages) = (row.file_key, row.file_pages);
     assert!(pages >= 1);
     let cfg = RustFsConfig::resolve(&t.state).await;
     assert_eq!(read_object(&cfg, &key).await.unwrap(), FIGHTER_WIZARD);
 
-    let events: Vec<Option<Value>> = world_events::table
-        .filter(world_events::world_id.eq(t.world))
-        .filter(world_events::event_code.eq(40))
-        .select(world_events::token_event)
-        .load(&mut conn)
-        .unwrap();
+    let events: Vec<Option<Value>> = sqlx::query_scalar!(
+        "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = 40",
+        t.world,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(
         events,
         vec![Some(json!({ "actorId": t.actor, "importId": import.id }))]
@@ -308,7 +325,6 @@ async fn an_apply_writes_the_sheet_links_version_record_origin_and_event() {
 /// what the server read, and the GM sees which fields they were.
 #[tokio::test]
 async fn a_correction_is_kept_apart_from_the_reading_and_the_gm_sees_it() {
-    use crate::schema::sheet_import_versions as versions;
     let t = table();
     let player = t.claimant().await;
     let corrections = json!({ "abilities.str": 15 });
@@ -324,12 +340,15 @@ async fn a_correction_is_kept_apart_from_the_reading_and_the_gm_sees_it() {
     let (ability_data, _) = t.system_data().expect("system data written");
     assert_eq!(ability_data.unwrap()["strength"], json!(15));
 
-    let mut conn = t.state.db_pool.get().expect("conn");
-    let (reading, stored): (Value, Value) = versions::table
-        .find(import.version_id.expect("a version"))
-        .select((versions::reading, versions::corrections))
-        .first(&mut conn)
-        .unwrap();
+    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let row = sqlx::query!(
+        "SELECT reading, corrections FROM sheet_import_versions WHERE id = $1",
+        import.version_id.expect("a version"),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let (reading, stored) = (row.reading, row.corrections);
     assert_eq!(stored, corrections);
     assert_eq!(reading["abilities"]["str"]["value"], json!(13), "as read");
     drop(conn);
@@ -355,10 +374,7 @@ async fn a_viewer_and_a_stranger_are_refused() {
     let t = table();
     let viewer = t.member("Player");
     t.grant(viewer, "Viewer");
-    let stranger = {
-        let mut conn = t.state.db_pool.get().expect("conn");
-        insert_test_user(&mut conn)
-    };
+    let stranger = insert_test_user(&mut test_db());
     let hash = t.preview(t.gm, None).await.expect("a plan");
     for user in [viewer, stranger] {
         assert_eq!(t.preview(user, None).await.unwrap_err(), "FORBIDDEN");
@@ -448,16 +464,15 @@ async fn a_refusal_says_what_to_do_in_a_sentence() {
 
 #[tokio::test]
 async fn a_system_with_no_mapping_is_refused_and_writes_nothing() {
-    use crate::schema::world_actors;
     let t = table();
     let player = t.claimant().await;
-    {
-        let mut conn = t.state.db_pool.get().expect("conn");
-        diesel::update(world_actors::table.find(t.actor))
-            .set(world_actors::game_system_id.eq("fate_core"))
-            .execute(&mut conn)
-            .expect("a Fate Core character");
-    }
+    sqlx::query!(
+        "UPDATE world_actors SET game_system_id = 'fate_core' WHERE id = $1",
+        t.actor,
+    )
+    .execute(&t.state.pg)
+    .await
+    .expect("a Fate Core character");
     let before = t.counts();
     assert_eq!(
         t.preview(player, None).await.unwrap_err(),
@@ -494,15 +509,13 @@ async fn a_failed_transaction_deletes_the_stored_file() {
     assert_eq!(error, "VALIDATION_FAILED");
     assert_eq!(t.counts().0, 1, "only the first import is recorded");
 
-    let character = {
-        use crate::schema::sheet_import_versions as versions;
-        let mut conn = t.state.db_pool.get().expect("conn");
-        versions::table
-            .find(first.version_id.unwrap())
-            .select(versions::character_id)
-            .first::<Uuid>(&mut conn)
-            .unwrap()
-    };
+    let character = sqlx::query_scalar!(
+        "SELECT character_id FROM sheet_import_versions WHERE id = $1",
+        first.version_id.unwrap(),
+    )
+    .fetch_one(&t.state.pg)
+    .await
+    .unwrap();
     let cfg = RustFsConfig::resolve(&t.state).await;
     let second = crate::sheet_import::storage::object_key(player, character, 2);
     assert!(
@@ -519,7 +532,6 @@ async fn a_failed_transaction_deletes_the_stored_file() {
 /// weapon through `find_weapon`, and the compendium lists world content.
 #[tokio::test]
 async fn a_staged_link_is_absent_from_every_play_read() {
-    use crate::schema::{world_actor_abilities as abilities, world_actor_inventory as inventory};
     let t = table();
     let player = t.claimant().await;
     let hash = t.preview(player, None).await.expect("a plan");
@@ -527,27 +539,28 @@ async fn a_staged_link_is_absent_from_every_play_read() {
         .await
         .expect("applied");
 
-    let mut conn = t.state.db_pool.get().expect("conn");
-    let staged_abilities: Vec<(Uuid, Uuid, String)> = abilities::table
-        .filter(abilities::actor_id.eq(t.actor))
-        .filter(abilities::staged_id.is_not_null())
-        .select((
-            abilities::id,
-            abilities::staged_id.assume_not_null(),
-            abilities::ability_name_snapshot,
-        ))
-        .load(&mut conn)
-        .unwrap();
-    let staged_items: Vec<(Uuid, Uuid, String)> = inventory::table
-        .filter(inventory::actor_id.eq(t.actor))
-        .filter(inventory::staged_id.is_not_null())
-        .select((
-            inventory::id,
-            inventory::staged_id.assume_not_null(),
-            inventory::item_name_snapshot,
-        ))
-        .load(&mut conn)
-        .unwrap();
+    let staged_abilities: Vec<(Uuid, Uuid, String)> = sqlx::query!(
+        r#"SELECT id, staged_id AS "staged_id!", ability_name_snapshot
+           FROM world_actor_abilities WHERE actor_id = $1 AND staged_id IS NOT NULL"#,
+        t.actor,
+    )
+    .fetch_all(&t.state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.id, r.staged_id, r.ability_name_snapshot))
+    .collect();
+    let staged_items: Vec<(Uuid, Uuid, String)> = sqlx::query!(
+        r#"SELECT id, staged_id AS "staged_id!", item_name_snapshot
+           FROM world_actor_inventory WHERE actor_id = $1 AND staged_id IS NOT NULL"#,
+        t.actor,
+    )
+    .fetch_all(&t.state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.id, r.staged_id, r.item_name_snapshot))
+    .collect();
     assert!(!staged_abilities.is_empty(), "the fixture stages spells");
     assert!(!staged_items.is_empty(), "the fixture stages gear");
 
@@ -595,7 +608,10 @@ async fn a_staged_link_is_absent_from_every_play_read() {
     }
 
     // Neither the player nor the GM can swing what was never adopted.
+    // `find_weapon` is area D's and still Diesel (spec 109), so it gets a
+    // Diesel connection of its own.
     use crate::combat::weapon::find_weapon;
+    let mut conn = t.state.db_pool.get().expect("conn");
     for runs_the_world in [false, true] {
         for (_, staged, _) in &staged_abilities {
             assert!(
@@ -636,23 +652,16 @@ async fn the_sheet_reads_its_staged_links_and_a_stranger_does_not() {
     t.apply(player, FIGHTER_WIZARD, None, hash)
         .await
         .expect("applied");
-    let staged = {
-        use crate::schema::{world_actor_abilities as a, world_actor_inventory as i};
-        let mut conn = t.state.db_pool.get().expect("conn");
-        let abilities: i64 = a::table
-            .filter(a::actor_id.eq(t.actor))
-            .filter(a::staged_id.is_not_null())
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        let items: i64 = i::table
-            .filter(i::actor_id.eq(t.actor))
-            .filter(i::staged_id.is_not_null())
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
-        (abilities + items) as usize
-    };
+    let staged = sqlx::query_scalar!(
+        r#"SELECT (SELECT count(*) FROM world_actor_abilities
+                   WHERE actor_id = $1 AND staged_id IS NOT NULL)
+                + (SELECT count(*) FROM world_actor_inventory
+                   WHERE actor_id = $1 AND staged_id IS NOT NULL) AS "count!""#,
+        t.actor,
+    )
+    .fetch_one(&t.state.pg)
+    .await
+    .unwrap() as usize;
     for user in [player, t.gm] {
         let links = actor_staged_links_impl(&t.state, user, false, t.actor)
             .await
@@ -661,10 +670,7 @@ async fn the_sheet_reads_its_staged_links_and_a_stranger_does_not() {
         assert!(links.iter().all(|l| l.state == StagedState::Pending));
         assert!(links.iter().any(|l| l.kind == "item"));
     }
-    let stranger = {
-        let mut conn = t.state.db_pool.get().expect("conn");
-        insert_test_user(&mut conn)
-    };
+    let stranger = insert_test_user(&mut test_db());
     let refused = actor_staged_links_impl(&t.state, stranger, false, t.actor)
         .await
         .unwrap_err();

@@ -7,11 +7,8 @@
 //! what the attack flow reads, so without these an adopted longsword has
 //! nothing to roll.
 
-use diesel::prelude::*;
 use serde_json::Value;
 use uuid::Uuid;
-
-use crate::schema::{world_abilities, world_ability_effects, world_item_effects, world_items};
 
 /// The effect kinds the attack flow and the compendium know, as stored.
 fn effect_type(raw: &str) -> Option<&'static str> {
@@ -49,12 +46,12 @@ fn effects(attack: &Value) -> Vec<(&'static str, String)> {
 }
 
 /// Write `fields.attack`, when the piece has one, onto the world's row.
-pub fn write(
-    conn: &mut PgConnection,
+pub async fn write(
+    conn: &mut sqlx::PgConnection,
     fields: &Value,
     ability_id: Option<Uuid>,
     item_id: Option<Uuid>,
-) -> QueryResult<()> {
+) -> Result<(), sqlx::Error> {
     let Some(attack) = fields.get("attack").filter(|a| a.is_object()) else {
         return Ok(());
     };
@@ -65,44 +62,53 @@ pub fn write(
     );
     let effects = effects(attack);
     if let Some(id) = item_id {
-        diesel::update(world_items::table.find(id))
-            .set((
-                world_items::reach.eq(reach),
-                world_items::range_normal.eq(normal),
-                world_items::range_long.eq(long),
-            ))
-            .execute(conn)?;
+        sqlx::query!(
+            "UPDATE world_items SET reach = $2, range_normal = $3, range_long = $4 WHERE id = $1",
+            id,
+            reach,
+            normal,
+            long,
+        )
+        .execute(&mut *conn)
+        .await?;
         for (order, (kind, formula)) in effects.into_iter().enumerate() {
-            diesel::insert_into(world_item_effects::table)
-                .values((
-                    world_item_effects::id.eq(Uuid::now_v7()),
-                    world_item_effects::item_id.eq(id),
-                    world_item_effects::effect_type.eq(kind),
-                    world_item_effects::formula.eq(formula),
-                    world_item_effects::target.eq("one creature"),
-                    world_item_effects::sort_order.eq(order as i32),
-                ))
-                .execute(conn)?;
+            sqlx::query!(
+                "INSERT INTO world_item_effects (id, item_id, effect_type, formula, target,
+                     sort_order)
+                 VALUES ($1, $2, $3, $4, 'one creature', $5)",
+                Uuid::now_v7(),
+                id,
+                kind,
+                formula,
+                order as i32,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
     } else if let Some(id) = ability_id {
-        diesel::update(world_abilities::table.find(id))
-            .set((
-                world_abilities::reach.eq(reach),
-                world_abilities::range_normal.eq(normal),
-                world_abilities::range_long.eq(long),
-            ))
-            .execute(conn)?;
+        sqlx::query!(
+            "UPDATE world_abilities SET reach = $2, range_normal = $3, range_long = $4
+             WHERE id = $1",
+            id,
+            reach,
+            normal,
+            long,
+        )
+        .execute(&mut *conn)
+        .await?;
         for (order, (kind, formula)) in effects.into_iter().enumerate() {
-            diesel::insert_into(world_ability_effects::table)
-                .values((
-                    world_ability_effects::id.eq(Uuid::now_v7()),
-                    world_ability_effects::ability_id.eq(id),
-                    world_ability_effects::effect_type.eq(kind),
-                    world_ability_effects::formula.eq(formula),
-                    world_ability_effects::target.eq("one creature"),
-                    world_ability_effects::sort_order.eq(order as i32),
-                ))
-                .execute(conn)?;
+            sqlx::query!(
+                "INSERT INTO world_ability_effects (id, ability_id, effect_type, formula, target,
+                     sort_order)
+                 VALUES ($1, $2, $3, $4, 'one creature', $5)",
+                Uuid::now_v7(),
+                id,
+                kind,
+                formula,
+                order as i32,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
     }
     Ok(())

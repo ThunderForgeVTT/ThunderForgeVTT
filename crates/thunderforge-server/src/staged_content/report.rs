@@ -20,19 +20,15 @@
 
 use async_graphql::{Context, Error, Result as GraphQLResult, Value as GqlValue};
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use super::guard::NOT_ADOPTED_CODE;
-use super::{NewUnadoptedUseAttempt, StagedContent};
-use crate::models::NewChatMessage;
-use crate::schema::{
-    users, world_actors, world_chat_messages, world_events, world_staged_content,
-    world_unadopted_use_attempts as attempts,
-};
+use super::{StagedContent, StagedState};
+use crate::compendium::origin::ContentOrigin;
 use crate::state::AppState;
 use crate::world_events::{
-    EVENT_CODE_CHAT_MESSAGE, EVENT_CODE_STAGED_CONTENT_DECIDED, record_world_event,
+    EVENT_CODE_CHAT_MESSAGE, EVENT_CODE_STAGED_CONTENT_DECIDED, record_world_event_pg,
 };
 
 /// The header the web client sends with every GraphQL request.
@@ -92,20 +88,23 @@ pub fn report_sentence(player: &str, piece: &str, character: &str, at: NaiveDate
 }
 
 /// The newest decision on a piece, if it has one.
-fn latest_decision(conn: &mut PgConnection, piece: &StagedContent) -> QueryResult<Option<i64>> {
-    world_events::table
-        .filter(world_events::world_id.eq(piece.world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_STAGED_CONTENT_DECIDED))
-        .filter(
-            diesel::dsl::sql::<diesel::sql_types::Bool>("token_event->>'stagedId' = ")
-                .bind::<diesel::sql_types::Text, _>(piece.id.to_string()),
-        )
-        .select(diesel::dsl::max(world_events::id))
-        .first::<Option<i64>>(conn)
+async fn latest_decision(
+    conn: &mut PgConnection,
+    piece: &StagedContent,
+) -> Result<Option<i64>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT max(id) FROM world_events
+         WHERE world_id = $1 AND event_code = $2 AND token_event->>'stagedId' = $3",
+        piece.world_id,
+        EVENT_CODE_STAGED_CONTENT_DECIDED,
+        piece.id.to_string(),
+    )
+    .fetch_one(&mut *conn)
+    .await
 }
 
 /// Record one refused attempt by `user_id` to use `staged_id` on `actor_id`.
-pub fn record_attempt(
+pub async fn record_attempt(
     conn: &mut PgConnection,
     user_id: Uuid,
     staged_id: Uuid,
@@ -113,95 +112,109 @@ pub fn record_attempt(
     operation: &str,
     last_event: LastEvent,
     now: NaiveDateTime,
-) -> QueryResult<Option<Outcome>> {
-    let piece = world_staged_content::table
-        .find(staged_id)
-        .select(StagedContent::as_select())
-        .first::<StagedContent>(conn)?;
+) -> Result<Option<Outcome>, sqlx::Error> {
+    let piece = sqlx::query_as!(
+        StagedContent,
+        r#"SELECT id, world_id, player_user_id, kind, name, normalized_name, content_hash,
+                  field_values, origin AS "origin: ContentOrigin", state AS "state: StagedState",
+                  differs_from, first_actor_id, adopted_ability_id, adopted_item_id,
+                  decided_by, decided_at, created_at, created_by, updated_by
+           FROM world_staged_content WHERE id = $1 LIMIT 1"#,
+        staged_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     // A share names no character; the one it came in with stands in.
     let Some(actor_id) = actor_id.or(piece.first_actor_id) else {
         return Ok(None);
     };
 
-    if let Some(decided) = latest_decision(conn, &piece)?
+    if let Some(decided) = latest_decision(conn, &piece).await?
         && last_event.0.is_none_or(|seen| seen < decided)
     {
         crate::sheet_import::telemetry::record_attempt(Outcome::SuppressedStale.result());
         return Ok(Some(Outcome::SuppressedStale));
     }
 
-    conn.transaction(|conn| {
-        let since = now - Duration::minutes(WINDOW_MINUTES);
-        let open = attempts::table
-            .filter(attempts::actor_id.eq(actor_id))
-            .filter(attempts::staged_id.eq(staged_id))
-            .filter(attempts::first_at.gt(since))
-            .order(attempts::first_at.desc())
-            .select(attempts::id)
-            .for_update()
-            .first::<Uuid>(conn)
-            .optional()?;
-        if let Some(id) = open {
-            diesel::update(attempts::table.find(id))
-                .set((
-                    attempts::attempts.eq(attempts::attempts + 1),
-                    attempts::last_at.eq(now),
-                    attempts::updated_by.eq(user_id),
-                ))
-                .execute(conn)?;
-            crate::sheet_import::telemetry::record_attempt(Outcome::Counted.result());
-            return Ok(Some(Outcome::Counted));
-        }
-
-        let player = users::table
-            .find(user_id)
-            .select(users::username)
-            .first::<String>(conn)?;
-        let character = world_actors::table
-            .find(actor_id)
-            .select(world_actors::label)
-            .first::<String>(conn)?;
-        let message = NewChatMessage {
-            id: Uuid::now_v7(),
-            world_id: piece.world_id,
-            scene_id: None,
-            author_user_id: user_id,
-            author_label: "ThunderForge".into(),
-            body: report_sentence(&player, &piece.name, &character, now),
-            gm_only: true,
-            speaker_token_id: None,
-            speaker_label: None,
-        };
-        diesel::insert_into(world_chat_messages::table)
-            .values(&message)
-            .execute(conn)?;
-        diesel::insert_into(attempts::table)
-            .values(NewUnadoptedUseAttempt {
-                world_id: piece.world_id,
-                actor_id,
-                staged_id,
-                user_id,
-                operation,
-                reported: true,
-                chat_message_id: Some(message.id),
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .execute(conn)?;
-        // Id only, as every chat message: the body never rides the bus.
-        let _ = record_world_event(
-            conn,
-            piece.world_id,
-            EVENT_CODE_CHAT_MESSAGE,
-            Some(serde_json::json!({ "messageId": message.id })),
+    let mut tx = conn.begin().await?;
+    let since = now - Duration::minutes(WINDOW_MINUTES);
+    let open = sqlx::query_scalar!(
+        "SELECT id FROM world_unadopted_use_attempts
+         WHERE actor_id = $1 AND staged_id = $2 AND first_at > $3
+         ORDER BY first_at DESC
+         LIMIT 1
+         FOR UPDATE",
+        actor_id,
+        staged_id,
+        since,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(id) = open {
+        sqlx::query!(
+            "UPDATE world_unadopted_use_attempts
+             SET attempts = attempts + 1, last_at = $2, updated_by = $3
+             WHERE id = $1",
+            id,
+            now,
             user_id,
-        );
-        let outcome = Outcome::Reported {
-            chat_message_id: message.id,
-        };
-        crate::sheet_import::telemetry::record_attempt(outcome.result());
-        Ok(Some(outcome))
-    })
+        )
+        .execute(&mut *tx)
+        .await?;
+        crate::sheet_import::telemetry::record_attempt(Outcome::Counted.result());
+        tx.commit().await?;
+        return Ok(Some(Outcome::Counted));
+    }
+
+    let player = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1 LIMIT 1", user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let character = sqlx::query_scalar!(
+        "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let message_id = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO world_chat_messages (id, world_id, scene_id, author_user_id, author_label,
+             body, gm_only, speaker_token_id, speaker_label)
+         VALUES ($1, $2, NULL, $3, 'ThunderForge', $4, true, NULL, NULL)",
+        message_id,
+        piece.world_id,
+        user_id,
+        report_sentence(&player, &piece.name, &character, now),
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO world_unadopted_use_attempts (world_id, actor_id, staged_id, user_id,
+             operation, reported, chat_message_id, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, true, $6, $4, $4)",
+        piece.world_id,
+        actor_id,
+        staged_id,
+        user_id,
+        operation,
+        message_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Id only, as every chat message: the body never rides the bus.
+    let _ = record_world_event_pg(
+        &mut tx,
+        piece.world_id,
+        EVENT_CODE_CHAT_MESSAGE,
+        Some(serde_json::json!({ "messageId": message_id })),
+        user_id,
+    )
+    .await;
+    let outcome = Outcome::Reported {
+        chat_message_id: message_id,
+    };
+    crate::sheet_import::telemetry::record_attempt(outcome.result());
+    tx.commit().await?;
+    Ok(Some(outcome))
 }
 
 fn uuid_extension(error: &Error, key: &str) -> Option<Uuid> {
@@ -239,23 +252,21 @@ pub async fn on_refusal<T>(
     };
     let actor_id = uuid_extension(error, "actorId");
     let last_event = ctx.data_opt::<LastEvent>().copied().unwrap_or_default();
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         tracing::warn!(target: TARGET, "no connection to record an attempt");
         return result;
     };
-    let recorded = tokio::task::spawn_blocking(move || {
-        record_attempt(
-            &mut conn,
-            user_id,
-            staged_id,
-            actor_id,
-            operation,
-            last_event,
-            Utc::now().naive_utc(),
-        )
-    })
+    let recorded = record_attempt(
+        &mut conn,
+        user_id,
+        staged_id,
+        actor_id,
+        operation,
+        last_event,
+        Utc::now().naive_utc(),
+    )
     .await;
-    if !matches!(recorded, Ok(Ok(_))) {
+    if recorded.is_err() {
         tracing::warn!(target: TARGET, operation, %staged_id, "failed to record an attempt");
     }
     result

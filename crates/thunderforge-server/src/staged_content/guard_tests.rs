@@ -7,9 +7,7 @@
 //! ability or item, so it has no way to name a piece (see the module doc).
 
 use async_graphql::Value as GqlValue;
-use diesel::prelude::*;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 use super::{NOT_ADOPTED, NOT_ADOPTED_CODE};
 use crate::combat::attack::FightRefusal;
@@ -19,10 +17,11 @@ use crate::graphql::mutations_inventory::{
     AdjustInventoryQuantityInput, adjust_inventory_quantity_impl,
 };
 use crate::graphql::mutations_item_shares::create_item_share_link_impl;
+use crate::graphql::mutations_staged_content::tests::decide_sync::{adopt, decline};
 use crate::graphql::mutations_staged_content::tests::world;
 use crate::publishing::AttestationInput;
 use crate::staged_content::StagedState;
-use crate::staged_content::decide::{adopt, decline};
+use crate::test_support::db_sync;
 
 fn code(error: &async_graphql::Error) -> Option<String> {
     match error.extensions.as_ref()?.get("code")? {
@@ -86,7 +85,7 @@ fn a_declined_piece_is_refused_and_an_adopted_one_is_the_worlds() {
     let actor = w.actor();
     let declined = w.stage(w.player, "spell", "Ember Lance", json!({ "level": 1 }));
     w.link_ability(actor, declined, "Ember Lance");
-    decline(&mut w.conn(), w.gm, declined).expect("declined");
+    decline(&mut w.db(), w.gm, declined).expect("declined");
     let refusal = refused(
         find_weapon(
             &mut w.conn(),
@@ -102,7 +101,7 @@ fn a_declined_piece_is_refused_and_an_adopted_one_is_the_worlds() {
 
     let adopted = w.stage(w.player, "item", "Moonblade", json!({}));
     w.link_item(actor, adopted, "Moonblade");
-    let piece = adopt(&mut w.conn(), w.gm, adopted).expect("adopted");
+    let piece = adopt(&mut w.db(), w.gm, adopted).expect("adopted");
     assert_eq!(piece.state, StagedState::Adopted);
     // The staged id names nothing in play now; the world's id does.
     let by_staged = refused(
@@ -173,12 +172,13 @@ async fn spending_a_staged_item_is_refused_and_the_quantity_stays() {
     .expect_err("not adopted");
     assert_not_adopted(&error);
 
-    use crate::schema::world_actor_inventory as inventory;
-    let quantity: i32 = inventory::table
-        .find(entry)
-        .select(inventory::quantity)
-        .first(&mut w.conn())
-        .expect("the entry is still there");
+    let quantity = sqlx::query_scalar!(
+        "SELECT quantity FROM world_actor_inventory WHERE id = $1",
+        entry,
+    )
+    .fetch_one(&w.state.pg)
+    .await
+    .expect("the entry is still there");
     assert_eq!(quantity, 1);
 }
 
@@ -215,20 +215,24 @@ async fn sharing_a_staged_piece_is_refused_for_its_bringer_and_the_gm() {
 fn an_entry_that_carries_a_world_item_is_not_a_staged_piece() {
     let w = world();
     let actor = w.actor();
-    let item = crate::test_support::insert_test_item(&mut w.conn(), w.world, w.gm);
-    use crate::schema::world_actor_inventory as inventory;
-    let entry: Uuid = diesel::insert_into(inventory::table)
-        .values((
-            inventory::actor_id.eq(actor),
-            inventory::item_id.eq(Some(item)),
-            inventory::item_name_snapshot.eq("Rope"),
-            inventory::quantity.eq(1),
-        ))
-        .returning(inventory::id)
-        .get_result(&mut w.conn())
-        .expect("carried");
+    let item = crate::test_support::pg::insert_test_item(&mut w.db(), w.world, w.gm);
+    let entry = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "INSERT INTO world_actor_inventory (actor_id, item_id, item_name_snapshot,
+                     quantity)
+                 VALUES ($1, $2, 'Rope', 1)
+                 RETURNING id",
+                actor,
+                item,
+            )
+            .fetch_one(c)
+            .await
+        })
+    })
+    .expect("carried");
     assert_eq!(
-        super::carried_by_entry(&mut w.conn(), entry).expect("read"),
+        db_sync(move |c| Box::pin(super::carried_by_entry_pg(c, entry))).expect("read"),
         None
     );
 }
@@ -265,8 +269,8 @@ fn an_adopted_weapon_or_attack_carries_its_effects_and_reach() {
         attack(Value::Null, json!(80), json!(320)),
     );
     w.link_ability(actor, bow, "Shortbow");
-    let sword = adopt(&mut w.conn(), w.gm, sword).expect("adopted");
-    let bow = adopt(&mut w.conn(), w.gm, bow).expect("adopted");
+    let sword = adopt(&mut w.db(), w.gm, sword).expect("adopted");
+    let bow = adopt(&mut w.db(), w.gm, bow).expect("adopted");
 
     for (ability, item, reach, normal) in [
         (None, sword.adopted_item_id, Some(5.0), None),

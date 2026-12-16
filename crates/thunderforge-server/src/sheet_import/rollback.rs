@@ -9,15 +9,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::Utc;
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::error::SheetImportError;
 use super::snapshot::{self, AbilityLink, ActorState, DATA_TYPES, InventoryLink};
-use super::{ActorImport, ActorImportKind, NewActorImport};
-use crate::auth::world_membership::actor_in_world;
-use crate::play_pause::gate::refuse_if_paused;
+use super::{ActorImport, ActorImportKind};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::staged_content::StagedState;
 use crate::state::AppState;
 
@@ -36,108 +34,118 @@ pub async fn roll_back_actor_impl(
     actor_id: Uuid,
     to_import_id: Uuid,
 ) -> Result<ActorImport, SheetImportError> {
-    let pool = state.db_pool.clone();
-    let systems_dir = systems_dir.to_string();
-    tokio::task::spawn_blocking(move || {
-        let mut conn = pool.get().map_err(db)?;
-        roll_back(
-            &mut conn,
-            &systems_dir,
-            user_id,
-            is_admin,
-            actor_id,
-            to_import_id,
-        )
-    })
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    roll_back(
+        &mut conn,
+        systems_dir,
+        user_id,
+        is_admin,
+        actor_id,
+        to_import_id,
+    )
     .await
-    .map_err(db)?
 }
 
-fn roll_back(
-    conn: &mut PgConnection,
+async fn roll_back(
+    conn: &mut sqlx::PgConnection,
     systems_dir: &str,
     user_id: Uuid,
     is_admin: bool,
     actor_id: Uuid,
     to_import_id: Uuid,
 ) -> Result<ActorImport, SheetImportError> {
-    use crate::schema::{actor_imports, world_actors};
+    use sqlx::Connection as _;
 
-    let world_id = world_actors::table
-        .find(actor_id)
-        .select(world_actors::world_id)
-        .first::<Uuid>(conn)
-        .optional()
-        .map_err(db)?
-        .ok_or_else(|| SheetImportError::Forbidden("You are not at this table.".into()))?;
-    if !actor_in_world(conn, user_id, is_admin, world_id).runs_the_world() {
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or_else(|| SheetImportError::Forbidden("You are not at this table.".into()))?;
+    if !crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+    {
         return Err(SheetImportError::Forbidden(
             "Only the Game Master can roll a character back.".into(),
         ));
     }
-    refuse_if_paused(conn, world_id)?;
-    let target = actor_imports::table
-        .find(to_import_id)
-        .select(ActorImport::as_select())
-        .first(conn)
-        .optional()
-        .map_err(db)?
-        .filter(|import| import.actor_id == actor_id)
-        .ok_or_else(|| SheetImportError::Invalid("that import is not this character's".into()))?;
+    refuse_if_paused_pg(conn, world_id).await?;
+    let target = sqlx::query_as!(
+        ActorImport,
+        r#"SELECT id, world_id, actor_id, version_id, kind AS "kind: ActorImportKind",
+                  restored_from, before_snapshot, written, plan_hash, applied_at,
+                  created_by, updated_by
+           FROM actor_imports WHERE id = $1 LIMIT 1"#,
+        to_import_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .filter(|import| import.actor_id == actor_id)
+    .ok_or_else(|| SheetImportError::Invalid("that import is not this character's".into()))?;
     let restored: ActorState = serde_json::from_value(target.before_snapshot.clone())
         .map_err(|e| SheetImportError::Invalid(format!("the snapshot does not read: {e}")))?;
 
-    let ctx = snapshot::load(conn, actor_id).map_err(db)?;
+    let ctx = snapshot::load(conn, actor_id).await.map_err(db)?;
     let play_state = super::preview::mapping_for(systems_dir, &ctx.actor)
         .map(|(_, mapping)| mapping.play_state)
         .unwrap_or_default();
     let system = ctx.actor.game_system_id.clone().unwrap_or_default();
     let before = serde_json::to_value(&ctx.state).map_err(db)?;
 
-    conn.transaction::<_, SheetImportError, _>(|conn| {
-        diesel::update(world_actors::table.find(actor_id))
-            .set((
-                world_actors::label.eq(&restored.label),
-                world_actors::updated_at.eq(Utc::now().naive_utc()),
-            ))
-            .execute(conn)
-            .map_err(db)?;
-        let data = restore_data(&ctx.state, &restored, &play_state);
-        write_data(conn, user_id, actor_id, &system, &data)?;
-        let keep_uses = play_state.contains(LINK_USES);
-        let abilities = restore_abilities(conn, actor_id, &ctx.state, &restored, keep_uses)?;
-        let items = restore_inventory(conn, user_id, actor_id, &ctx.state, &restored)?;
-        let written = json!({
-            "dataTypes": data.keys().collect::<Vec<_>>(),
-            "links": abilities.into_iter().chain(items).collect::<Vec<_>>(),
-        });
+    let mut tx = conn.begin().await.map_err(db)?;
+    sqlx::query!(
+        "UPDATE world_actors SET label = $2, updated_at = $3 WHERE id = $1",
+        actor_id,
+        restored.label,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+    let data = restore_data(&ctx.state, &restored, &play_state);
+    write_data(&mut tx, user_id, actor_id, &system, &data).await?;
+    let keep_uses = play_state.contains(LINK_USES);
+    let abilities = restore_abilities(&mut tx, actor_id, &ctx.state, &restored, keep_uses).await?;
+    let items = restore_inventory(&mut tx, user_id, actor_id, &ctx.state, &restored).await?;
+    let written = json!({
+        "dataTypes": data.keys().collect::<Vec<_>>(),
+        "links": abilities.into_iter().chain(items).collect::<Vec<_>>(),
+    });
 
-        let record = diesel::insert_into(actor_imports::table)
-            .values(NewActorImport {
-                world_id,
-                actor_id,
-                version_id: None,
-                kind: ActorImportKind::Rollback,
-                restored_from: Some(to_import_id),
-                before_snapshot: &before,
-                written: &written,
-                plan_hash: None,
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .returning(ActorImport::as_returning())
-            .get_result(conn)
-            .map_err(db)?;
-        crate::world_events::record_world_event(
-            conn,
-            world_id,
-            crate::world_events::EVENT_CODE_ACTOR_ROLLED_BACK,
-            Some(json!({ "actorId": actor_id, "importId": record.id })),
-            user_id,
-        )
-        .map_err(|e| SheetImportError::Database(e.message))?;
-        Ok(record)
-    })
+    let record = sqlx::query_as!(
+        ActorImport,
+        r#"INSERT INTO actor_imports (world_id, actor_id, version_id, kind, restored_from,
+               before_snapshot, written, plan_hash, created_by, updated_by)
+           VALUES ($1, $2, NULL, $3, $4, $5, $6, NULL, $7, $7)
+           RETURNING id, world_id, actor_id, version_id, kind AS "kind: ActorImportKind",
+                     restored_from, before_snapshot, written, plan_hash, applied_at,
+                     created_by, updated_by"#,
+        world_id,
+        actor_id,
+        ActorImportKind::Rollback as ActorImportKind,
+        to_import_id,
+        before,
+        written,
+        user_id,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
+    crate::world_events::record_world_event_pg(
+        &mut tx,
+        world_id,
+        crate::world_events::EVENT_CODE_ACTOR_ROLLED_BACK,
+        Some(json!({ "actorId": actor_id, "importId": record.id })),
+        user_id,
+    )
+    .await
+    .map_err(|e| SheetImportError::Database(e.message))?;
+    tx.commit().await.map_err(db)?;
+    Ok(record)
 }
 
 /// Each data type as the snapshot holds it, with the play-state values
@@ -207,14 +215,13 @@ pub fn keep_play_state(then: &mut Value, now: &Value, path: &[&str]) {
     }
 }
 
-fn write_data(
-    conn: &mut PgConnection,
+async fn write_data(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     actor_id: Uuid,
     system: &str,
     data: &BTreeMap<String, Option<Value>>,
 ) -> Result<(), SheetImportError> {
-    use crate::schema::world_actor_system_data as columns;
     for (data_type, value) in data {
         if let Some(value) = value {
             crate::systems::validate_actor_system_data(system, data_type, value)
@@ -229,57 +236,63 @@ fn write_data(
         get("trait_data"),
         get("spell_data"),
     );
-    let updated = diesel::update(columns::table.filter(columns::actor_id.eq(actor_id)))
-        .set((
-            columns::ability_data.eq(&a),
-            columns::resource_data.eq(&r),
-            columns::proficiency_data.eq(&p),
-            columns::trait_data.eq(&t),
-            columns::spell_data.eq(&s),
-            columns::updated_by.eq(user_id),
-            columns::updated_at.eq(Utc::now().naive_utc()),
-        ))
-        .execute(conn)
-        .map_err(db)?;
+    let updated = sqlx::query!(
+        "UPDATE world_actor_system_data SET ability_data = $2, resource_data = $3,
+             proficiency_data = $4, trait_data = $5, spell_data = $6, updated_by = $7,
+             updated_at = $8
+         WHERE actor_id = $1",
+        actor_id,
+        a,
+        r,
+        p,
+        t,
+        s,
+        user_id,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
     if updated == 0 && data.values().any(Option::is_some) {
-        diesel::insert_into(columns::table)
-            .values((
-                columns::actor_id.eq(actor_id),
-                columns::game_system_id.eq(system),
-                columns::ability_data.eq(a),
-                columns::resource_data.eq(r),
-                columns::proficiency_data.eq(p),
-                columns::trait_data.eq(t),
-                columns::spell_data.eq(s),
-                columns::created_by.eq(user_id),
-                columns::updated_by.eq(user_id),
-            ))
-            .execute(conn)
-            .map_err(db)?;
+        sqlx::query!(
+            "INSERT INTO world_actor_system_data (actor_id, game_system_id, ability_data,
+                 resource_data, proficiency_data, trait_data, spell_data, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)",
+            actor_id,
+            system,
+            a,
+            r,
+            p,
+            t,
+            s,
+            user_id,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
     }
     Ok(())
 }
 
 /// Where a snapshot's link points now: staged content adopted since points
 /// at what it became. `None` when what it pointed at is gone.
-fn resolve(
-    conn: &mut PgConnection,
+async fn resolve(
+    conn: &mut sqlx::PgConnection,
     world: Option<Uuid>,
     staged_id: Option<Uuid>,
     item: bool,
 ) -> Result<Option<(Option<Uuid>, Option<Uuid>)>, SheetImportError> {
-    use crate::schema::{world_abilities, world_items, world_staged_content as staged};
     if let Some(id) = staged_id {
-        let row = staged::table
-            .find(id)
-            .select((
-                staged::state,
-                staged::adopted_ability_id,
-                staged::adopted_item_id,
-            ))
-            .first::<(StagedState, Option<Uuid>, Option<Uuid>)>(conn)
-            .optional()
-            .map_err(db)?;
+        let row = sqlx::query!(
+            r#"SELECT state AS "state: StagedState", adopted_ability_id, adopted_item_id
+               FROM world_staged_content WHERE id = $1 LIMIT 1"#,
+            id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .map(|row| (row.state, row.adopted_ability_id, row.adopted_item_id));
         return Ok(match row {
             None => None,
             Some((StagedState::Adopted, ability, adopted_item)) => {
@@ -295,35 +308,45 @@ fn resolve(
         return Ok(Some((None, None)));
     };
     let exists = if item {
-        diesel::select(diesel::dsl::exists(world_items::table.find(id))).get_result::<bool>(conn)
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM world_items WHERE id = $1) AS "exists!""#,
+            id,
+        )
+        .fetch_one(&mut *conn)
+        .await
     } else {
-        diesel::select(diesel::dsl::exists(world_abilities::table.find(id)))
-            .get_result::<bool>(conn)
+        sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM world_abilities WHERE id = $1) AS "exists!""#,
+            id,
+        )
+        .fetch_one(&mut *conn)
+        .await
     }
     .map_err(db)?;
     Ok(exists.then_some((Some(id), None)))
 }
 
-fn restore_abilities(
-    conn: &mut PgConnection,
+async fn restore_abilities(
+    conn: &mut sqlx::PgConnection,
     actor_id: Uuid,
     current: &ActorState,
     restored: &ActorState,
     keep_uses: bool,
 ) -> Result<Vec<Uuid>, SheetImportError> {
-    use crate::schema::world_actor_abilities as links;
     let keep: Vec<Uuid> = restored.abilities.iter().map(|l| l.id).collect();
-    diesel::delete(
-        links::table
-            .filter(links::actor_id.eq(actor_id))
-            .filter(links::id.ne_all(&keep)),
+    sqlx::query!(
+        "DELETE FROM world_actor_abilities WHERE actor_id = $1 AND id <> ALL($2)",
+        actor_id,
+        &keep[..],
     )
-    .execute(conn)
+    .execute(&mut *conn)
+    .await
     .map_err(db)?;
     let now: BTreeMap<Uuid, &AbilityLink> = current.abilities.iter().map(|l| (l.id, l)).collect();
     let mut written = Vec::new();
     for link in &restored.abilities {
-        let Some((ability_id, staged_id)) = resolve(conn, link.ability_id, link.staged_id, false)?
+        let Some((ability_id, staged_id)) =
+            resolve(conn, link.ability_id, link.staged_id, false).await?
         else {
             continue;
         };
@@ -331,24 +354,43 @@ fn restore_abilities(
             Some(current) if keep_uses => current.uses_used,
             _ => link.uses_used,
         };
-        let values = (
-            links::ability_id.eq(ability_id),
-            links::staged_id.eq(staged_id),
-            links::ability_name_snapshot.eq(&link.name),
-            links::prepared.eq(link.prepared),
-            links::granted_by.eq(&link.granted_by),
-            links::uses_max.eq(link.uses_max),
-            links::uses_used.eq(uses_used),
-            links::recharge.eq(&link.recharge),
-        );
         if now.contains_key(&link.id) {
-            diesel::update(links::table.find(link.id))
-                .set((values, links::updated_at.eq(Utc::now().naive_utc())))
-                .execute(conn)
+            sqlx::query!(
+                "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
+                     ability_name_snapshot = $4, prepared = $5, granted_by = $6,
+                     uses_max = $7, uses_used = $8, recharge = $9, updated_at = $10
+                 WHERE id = $1",
+                link.id,
+                ability_id,
+                staged_id,
+                link.name,
+                link.prepared,
+                link.granted_by,
+                link.uses_max,
+                uses_used,
+                link.recharge,
+                Utc::now().naive_utc(),
+            )
+            .execute(&mut *conn)
+            .await
         } else {
-            diesel::insert_into(links::table)
-                .values((links::id.eq(link.id), links::actor_id.eq(actor_id), values))
-                .execute(conn)
+            sqlx::query!(
+                "INSERT INTO world_actor_abilities (id, actor_id, ability_id, staged_id,
+                     ability_name_snapshot, prepared, granted_by, uses_max, uses_used, recharge)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                link.id,
+                actor_id,
+                ability_id,
+                staged_id,
+                link.name,
+                link.prepared,
+                link.granted_by,
+                link.uses_max,
+                uses_used,
+                link.recharge,
+            )
+            .execute(&mut *conn)
+            .await
         }
         .map_err(db)?;
         written.push(link.id);
@@ -356,21 +398,21 @@ fn restore_abilities(
     Ok(written)
 }
 
-fn restore_inventory(
-    conn: &mut PgConnection,
+async fn restore_inventory(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     actor_id: Uuid,
     current: &ActorState,
     restored: &ActorState,
 ) -> Result<Vec<Uuid>, SheetImportError> {
-    use crate::schema::world_actor_inventory as inventory;
     let keep: Vec<Uuid> = restored.inventory.iter().map(|l| l.id).collect();
-    diesel::delete(
-        inventory::table
-            .filter(inventory::actor_id.eq(actor_id))
-            .filter(inventory::id.ne_all(&keep)),
+    sqlx::query!(
+        "DELETE FROM world_actor_inventory WHERE actor_id = $1 AND id <> ALL($2)",
+        actor_id,
+        &keep[..],
     )
-    .execute(conn)
+    .execute(&mut *conn)
+    .await
     .map_err(db)?;
     let now: BTreeSet<Uuid> = current.inventory.iter().map(|l| l.id).collect();
     let mut written = Vec::new();
@@ -384,31 +426,44 @@ fn restore_inventory(
             equipped,
             attuned,
         } = link;
-        let Some((item_id, staged_id)) = resolve(conn, *item_id, *staged_id, true)? else {
+        let Some((item_id, staged_id)) = resolve(conn, *item_id, *staged_id, true).await? else {
             continue;
         };
-        let values = (
-            inventory::item_id.eq(item_id),
-            inventory::staged_id.eq(staged_id),
-            inventory::item_name_snapshot.eq(name),
-            inventory::quantity.eq(quantity),
-            inventory::equipped.eq(equipped),
-            inventory::attuned.eq(attuned),
-            inventory::updated_by.eq(Some(user_id)),
-        );
         if now.contains(id) {
-            diesel::update(inventory::table.find(*id))
-                .set((values, inventory::updated_at.eq(Utc::now().naive_utc())))
-                .execute(conn)
+            sqlx::query!(
+                "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,
+                     item_name_snapshot = $4, quantity = $5, equipped = $6, attuned = $7,
+                     updated_by = $8, updated_at = $9
+                 WHERE id = $1",
+                *id,
+                item_id,
+                staged_id,
+                name,
+                quantity,
+                equipped,
+                attuned,
+                user_id,
+                Utc::now().naive_utc(),
+            )
+            .execute(&mut *conn)
+            .await
         } else {
-            diesel::insert_into(inventory::table)
-                .values((
-                    inventory::id.eq(*id),
-                    inventory::actor_id.eq(actor_id),
-                    inventory::created_by.eq(Some(user_id)),
-                    values,
-                ))
-                .execute(conn)
+            sqlx::query!(
+                "INSERT INTO world_actor_inventory (id, actor_id, created_by, item_id, staged_id,
+                     item_name_snapshot, quantity, equipped, attuned, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3)",
+                *id,
+                actor_id,
+                user_id,
+                item_id,
+                staged_id,
+                name,
+                quantity,
+                equipped,
+                attuned,
+            )
+            .execute(&mut *conn)
+            .await
         }
         .map_err(db)?;
         written.push(*id);

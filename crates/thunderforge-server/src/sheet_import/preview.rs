@@ -6,7 +6,6 @@
 //! same [`plan_for`] runs again when the file is applied, on the server's
 //! own reading, so the two plans' hashes can be compared.
 
-use diesel::prelude::*;
 use serde_json::Value;
 use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_sheet_import::{
@@ -100,8 +99,8 @@ pub fn mapping_for(
 
 /// Map, resolve and diff a reading onto an actor, with the pack's refine
 /// hook adapted from JSON.
-pub fn plan_for(
-    conn: &mut PgConnection,
+pub async fn plan_for(
+    conn: &mut sqlx::PgConnection,
     systems_dir: &str,
     ctx: &ActorContext,
     reading: &ImportedCharacter,
@@ -115,6 +114,7 @@ pub fn plan_for(
         ));
     }
     let index = WorldIndex::load(conn, ctx.actor.world_id, &mapping)
+        .await
         .map_err(|e| SheetImportError::Database(e.to_string()))?;
     let current = ctx.snapshot(&mapping);
     let refine = contribution_for(&system)
@@ -188,18 +188,15 @@ pub async fn sheet_import_preview_impl(
     require_may_import(state, user_id, is_admin, actor_id).await?;
     let reading = parse_reading(reading)?;
     let corrections = parse_corrections(corrections)?;
-    let systems_dir = systems_dir.to_string();
-    let pool = state.db_pool.clone();
-    tokio::task::spawn_blocking(move || {
-        let mut conn = pool
-            .get()
-            .map_err(|e| SheetImportError::Database(e.to_string()))?;
-        let ctx = snapshot::load(&mut conn, actor_id)
-            .map_err(|e| SheetImportError::Database(e.to_string()))?;
-        plan_for(&mut conn, &systems_dir, &ctx, &reading, &corrections).map(|(_, plan)| plan)
-    })
-    .await
-    .map_err(|e| SheetImportError::Database(e.to_string()))?
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| SheetImportError::Database(e.to_string()))?;
+    let ctx = snapshot::load(&mut conn, actor_id)
+        .await
+        .map_err(|e| SheetImportError::Database(e.to_string()))?;
+    plan_for(&mut conn, systems_dir, &ctx, &reading, &corrections)
+        .await
+        .map(|(_, plan)| plan)
 }
 
 #[cfg(test)]

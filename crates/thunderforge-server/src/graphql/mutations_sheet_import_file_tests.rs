@@ -37,11 +37,11 @@ async fn the_owner_and_the_gm_download_the_sheet_and_nobody_else_learns_it_is_th
 
     let trusted = t.member("TrustedPlayer");
     let (stranger, elsewhere_gm) = {
-        let mut conn = t.state.db_pool.get().expect("conn");
-        let stranger = insert_test_user(&mut conn);
-        let gm = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, gm);
-        insert_test_world_member(&mut conn, world, gm, "GM");
+        let mut db = test_db();
+        let stranger = insert_test_user(&mut db);
+        let gm = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, gm);
+        insert_test_world_member(&mut db, world, gm, "GM");
         (stranger, gm)
     };
     let missing = fetch(&t, owner, Uuid::now_v7()).await;

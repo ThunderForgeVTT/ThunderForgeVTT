@@ -35,37 +35,53 @@ impl Table {
 
     /// The table plays: the character takes damage and spends a slot.
     fn play(&self) {
-        use crate::schema::world_actor_system_data as data;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        let (resources, spells): (Option<Value>, Option<Value>) = data::table
-            .filter(data::actor_id.eq(self.actor))
-            .select((data::resource_data, data::spell_data))
-            .first(&mut conn)
-            .unwrap();
-        let mut resources = resources.unwrap_or_else(|| json!({}));
-        resources["current_hp"] = json!(7);
-        resources["death_save_failures"] = json!(1);
-        let mut spells = spells.unwrap_or_else(|| json!({}));
-        spells["spell_slots_used"] = json!({ "level_1": 2 });
-        diesel::update(data::table.filter(data::actor_id.eq(self.actor)))
-            .set((
-                data::resource_data.eq(Some(resources)),
-                data::spell_data.eq(Some(spells)),
-            ))
-            .execute(&mut conn)
-            .expect("play written");
+        let actor = self.actor;
+        db_sync(move |c| {
+            Box::pin(async move {
+                let row = sqlx::query!(
+                    "SELECT resource_data, spell_data FROM world_actor_system_data
+                     WHERE actor_id = $1 LIMIT 1",
+                    actor,
+                )
+                .fetch_one(&mut *c)
+                .await?;
+                let mut resources = row.resource_data.unwrap_or_else(|| json!({}));
+                resources["current_hp"] = json!(7);
+                resources["death_save_failures"] = json!(1);
+                let mut spells = row.spell_data.unwrap_or_else(|| json!({}));
+                spells["spell_slots_used"] = json!({ "level_1": 2 });
+                sqlx::query!(
+                    "UPDATE world_actor_system_data SET resource_data = $2, spell_data = $3
+                     WHERE actor_id = $1",
+                    actor,
+                    resources,
+                    spells,
+                )
+                .execute(&mut *c)
+                .await
+            })
+        })
+        .expect("play written");
     }
 
     fn resource(&self, key: &str) -> Value {
-        use crate::schema::world_actor_system_data as data;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        let (resources, spells): (Option<Value>, Option<Value>) = data::table
-            .filter(data::actor_id.eq(self.actor))
-            .select((data::resource_data, data::spell_data))
-            .first(&mut conn)
-            .optional()
-            .unwrap()
-            .unwrap_or_default();
+        let actor = self.actor;
+        let (resources, spells) = db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "SELECT resource_data, spell_data FROM world_actor_system_data
+                     WHERE actor_id = $1 LIMIT 1",
+                    actor,
+                )
+                .fetch_optional(c)
+                .await
+                .map(|row| {
+                    row.map(|r| (r.resource_data, r.spell_data))
+                        .unwrap_or_default()
+                })
+            })
+        })
+        .unwrap();
         let resources = resources.unwrap_or_default();
         let spells = spells.unwrap_or_default();
         resources
@@ -76,28 +92,40 @@ impl Table {
     }
 
     fn ability_links(&self) -> Vec<String> {
-        use crate::schema::world_actor_abilities as links;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        let mut names: Vec<String> = links::table
-            .filter(links::actor_id.eq(self.actor))
-            .select(links::ability_name_snapshot)
-            .load(&mut conn)
-            .unwrap();
+        let actor = self.actor;
+        let mut names = db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT ability_name_snapshot FROM world_actor_abilities WHERE actor_id = $1",
+                    actor,
+                )
+                .fetch_all(c)
+                .await
+            })
+        })
+        .unwrap();
         names.sort();
         names
     }
 
     /// The staged spell of that name (a Shield is also a fighter's item).
     fn staged_spell(&self, name: &str) -> Uuid {
-        use crate::schema::world_staged_content as staged;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        staged::table
-            .filter(staged::world_id.eq(self.world))
-            .filter(staged::name.eq(name))
-            .filter(staged::kind.ne("item"))
-            .select(staged::id)
-            .first(&mut conn)
-            .unwrap_or_else(|e| panic!("{name} is staged: {e}"))
+        let (world, name) = (self.world, name.to_string());
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT id FROM world_staged_content
+                     WHERE world_id = $1 AND name = $2 AND kind <> 'item'
+                     LIMIT 1",
+                    world,
+                    name,
+                )
+                .fetch_one(c)
+                .await
+                .map_err(|e| format!("{name} is staged: {e}"))
+            })
+        })
+        .unwrap_or_else(|e| panic!("{e}"))
     }
 }
 
@@ -107,7 +135,6 @@ fn changed(plan: &ImportPlan) -> Vec<&str> {
 
 #[tokio::test]
 async fn a_reimport_changes_only_what_differs_into_the_next_version() {
-    use crate::schema::sheet_import_versions as versions;
     let t = table();
     let player = t.claimant().await;
     let first = t.bring(player, FIGHTER_WIZARD, &[]).await;
@@ -133,17 +160,21 @@ async fn a_reimport_changes_only_what_differs_into_the_next_version() {
     assert!(plan.identical.iter().any(|p| p == "abilities.str"));
 
     let second = t.bring(player, LEVEL_SIX, &[]).await;
-    let mut conn = t.state.db_pool.get().expect("conn");
-    let rows: Vec<(Uuid, i32)> = versions::table
-        .filter(versions::id.eq_any([first.version_id.unwrap(), second.version_id.unwrap()]))
-        .select((versions::character_id, versions::version_no))
-        .order(versions::version_no.asc())
-        .load(&mut conn)
-        .unwrap();
+    let ids = [first.version_id.unwrap(), second.version_id.unwrap()];
+    let rows: Vec<(Uuid, i32)> = sqlx::query!(
+        "SELECT character_id, version_no FROM sheet_import_versions
+         WHERE id = ANY($1) ORDER BY version_no ASC",
+        &ids[..],
+    )
+    .fetch_all(&t.state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.character_id, r.version_no))
+    .collect();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].0, rows[1].0, "the same brought character");
     assert_eq!((rows[0].1, rows[1].1), (1, 2));
-    drop(conn);
     let history = actor_imports_impl(&t.state, player, false, t.actor)
         .await
         .unwrap();
@@ -195,8 +226,11 @@ async fn content_adopted_since_uses_the_world_s_and_what_left_the_sheet_goes_on_
     let player = t.claimant().await;
     t.bring(player, LEVEL_SIX, &[]).await;
     let shield = t.staged_spell("Shield");
-    crate::staged_content::decide::adopt(&mut t.state.db_pool.get().unwrap(), t.gm, shield)
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    crate::staged_content::decide::adopt(&mut conn, t.gm, shield)
+        .await
         .expect("the GM adopts Shield");
+    drop(conn);
 
     // Back to level 5: the second-level spells are no longer on the sheet.
     let plan = t

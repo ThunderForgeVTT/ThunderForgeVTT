@@ -14,27 +14,39 @@ impl Table {
     }
 
     fn label_and_origin(&self) -> (String, ContentOrigin) {
-        use crate::schema::world_actors;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        world_actors::table
-            .find(self.actor)
-            .select((world_actors::label, world_actors::origin))
-            .first(&mut conn)
-            .unwrap()
+        let actor = self.actor;
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    r#"SELECT label, origin AS "origin: ContentOrigin"
+                       FROM world_actors WHERE id = $1"#,
+                    actor,
+                )
+                .fetch_one(c)
+                .await
+                .map(|r| (r.label, r.origin))
+            })
+        })
+        .unwrap()
     }
 
     fn rolled_back_events(&self) -> Vec<Value> {
-        use crate::schema::world_events;
-        let mut conn = self.state.db_pool.get().expect("conn");
-        world_events::table
-            .filter(world_events::world_id.eq(self.world))
-            .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_ACTOR_ROLLED_BACK))
-            .select(world_events::token_event)
-            .load::<Option<Value>>(&mut conn)
-            .unwrap()
-            .into_iter()
-            .flatten()
-            .collect()
+        let world = self.world;
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+                    world,
+                    crate::world_events::EVENT_CODE_ACTOR_ROLLED_BACK,
+                )
+                .fetch_all(c)
+                .await
+            })
+        })
+        .unwrap()
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }
 
@@ -55,15 +67,11 @@ async fn only_the_world_s_gm_rolls_a_character_back() {
     );
 
     // Another actor's import is not this actor's to roll back to.
-    let other = {
-        let mut conn = t.state.db_pool.get().expect("conn");
-        let scene = crate::schema::world_actors::table
-            .find(t.actor)
-            .select(crate::schema::world_actors::scene_id)
-            .first(&mut conn)
-            .unwrap();
-        insert_test_actor(&mut conn, t.world, scene, t.gm)
-    };
+    let scene = sqlx::query_scalar!("SELECT scene_id FROM world_actors WHERE id = $1", t.actor)
+        .fetch_one(&t.state.pg)
+        .await
+        .unwrap();
+    let other = insert_test_actor(&mut test_db(), t.world, scene, t.gm);
     let refused = roll_back_actor_impl(&t.state, &systems_dir(), t.gm, false, other, first.id)
         .await
         .unwrap_err();

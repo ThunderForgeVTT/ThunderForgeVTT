@@ -3,7 +3,6 @@
 
 use std::collections::BTreeMap;
 
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thunderforge_sheet_import::{ActorSnapshot, ContentTarget, CurrentLink, SheetMapping};
@@ -21,7 +20,7 @@ pub const DATA_TYPES: [&str; 5] = [
 ];
 
 /// One ability the actor links: a world ability, or staged content.
-#[derive(Queryable, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AbilityLink {
     pub id: Uuid,
@@ -38,7 +37,7 @@ pub struct AbilityLink {
 }
 
 /// One item the actor carries.
-#[derive(Queryable, Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InventoryLink {
     pub id: Uuid,
@@ -68,85 +67,80 @@ pub struct ActorContext {
     pub is_reimport: bool,
 }
 
-pub fn load(conn: &mut PgConnection, actor_id: Uuid) -> QueryResult<ActorContext> {
-    use crate::schema::{
-        actor_imports, world_abilities, world_actor_abilities as links,
-        world_actor_inventory as inventory, world_actor_system_data as data, world_actors,
-        world_staged_content as staged,
-    };
+pub async fn load(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<ActorContext, sqlx::Error> {
+    let actor = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label,
+                  created_by, owned_by, is_public, is_npc, created_at, updated_at,
+                  description, available_for_claim, is_unique, visible_to_players,
+                  art_locked, origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors WHERE id = $1 LIMIT 1"#,
+        actor_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-    let actor = world_actors::table
-        .find(actor_id)
-        .select(WorldActor::as_select())
-        .first(conn)?;
-
-    let columns: Option<(
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-    )> = data::table
-        .filter(data::actor_id.eq(actor_id))
-        .select((
-            data::ability_data,
-            data::resource_data,
-            data::proficiency_data,
-            data::trait_data,
-            data::spell_data,
-        ))
-        .first(conn)
-        .optional()?;
+    let columns = sqlx::query!(
+        "SELECT ability_data, resource_data, proficiency_data, trait_data, spell_data
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
     let mut system_data = BTreeMap::new();
-    if let Some((a, r, p, t, s)) = columns {
-        for (name, value) in DATA_TYPES.iter().zip([a, r, p, t, s]) {
+    if let Some(row) = columns {
+        let values = [
+            row.ability_data,
+            row.resource_data,
+            row.proficiency_data,
+            row.trait_data,
+            row.spell_data,
+        ];
+        for (name, value) in DATA_TYPES.iter().zip(values) {
             if let Some(value) = value {
                 system_data.insert(name.to_string(), value);
             }
         }
     }
 
-    let abilities = links::table
-        .left_join(world_abilities::table)
-        .left_join(staged::table)
-        .filter(links::actor_id.eq(actor_id))
-        .order((links::created_at.asc(), links::id.asc()))
-        .select((
-            links::id,
-            links::ability_id,
-            links::staged_id,
-            links::ability_name_snapshot,
-            links::prepared,
-            links::granted_by,
-            links::uses_max,
-            links::uses_used,
-            links::recharge,
-            diesel::dsl::sql::<diesel::sql_types::Nullable<diesel::sql_types::Text>>(
-                "COALESCE(world_abilities.classification, world_staged_content.kind)",
-            ),
-        ))
-        .load::<AbilityLink>(conn)?;
+    let abilities = sqlx::query_as!(
+        AbilityLink,
+        r#"SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,
+                  l.granted_by, l.uses_max, l.uses_used, l.recharge,
+                  COALESCE(a.classification, s.kind) AS "vocabulary?"
+           FROM world_actor_abilities AS l
+           LEFT JOIN world_abilities AS a ON a.id = l.ability_id
+           LEFT JOIN world_staged_content AS s ON s.id = l.staged_id
+           WHERE l.actor_id = $1
+           ORDER BY l.created_at ASC, l.id ASC"#,
+        actor_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    let inventory = inventory::table
-        .filter(inventory::actor_id.eq(actor_id))
-        .order((inventory::created_at.asc(), inventory::id.asc()))
-        .select((
-            inventory::id,
-            inventory::item_id,
-            inventory::staged_id,
-            inventory::item_name_snapshot,
-            inventory::quantity,
-            inventory::equipped,
-            inventory::attuned,
-        ))
-        .load::<InventoryLink>(conn)?;
+    let inventory = sqlx::query_as!(
+        InventoryLink,
+        "SELECT id, item_id, staged_id, item_name_snapshot AS name, quantity, equipped, attuned
+         FROM world_actor_inventory
+         WHERE actor_id = $1
+         ORDER BY created_at ASC, id ASC",
+        actor_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    let is_reimport = diesel::select(diesel::dsl::exists(
-        actor_imports::table
-            .filter(actor_imports::actor_id.eq(actor_id))
-            .filter(actor_imports::kind.eq(super::ActorImportKind::Import)),
-    ))
-    .get_result::<bool>(conn)?;
+    let is_reimport = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM actor_imports WHERE actor_id = $1 AND kind = $2
+           ) AS "exists!""#,
+        actor_id,
+        super::ActorImportKind::Import as super::ActorImportKind,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
     Ok(ActorContext {
         state: ActorState {

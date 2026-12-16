@@ -16,10 +16,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::actor_in_world;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, read_object};
@@ -37,37 +35,45 @@ async fn serve_sheet_file(
 }
 
 /// The file's key and version number, when `user_id` may have it.
-fn may_download(
-    conn: &mut PgConnection,
+async fn may_download(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     is_admin: bool,
     version_id: Uuid,
-) -> QueryResult<Option<(String, i32)>> {
-    use crate::schema::{actor_imports, brought_characters, sheet_import_versions as versions};
-    let Some((key, number, owner)) = versions::table
-        .inner_join(brought_characters::table)
-        .filter(versions::id.eq(version_id))
-        .select((
-            versions::file_key,
-            versions::version_no,
-            brought_characters::owner_user_id,
-        ))
-        .first::<(String, i32, Uuid)>(conn)
-        .optional()?
+) -> Result<Option<(String, i32)>, sqlx::Error> {
+    let Some(row) = sqlx::query!(
+        "SELECT v.file_key, v.version_no, c.owner_user_id
+         FROM sheet_import_versions AS v
+         INNER JOIN brought_characters AS c ON c.id = v.character_id
+         WHERE v.id = $1
+         LIMIT 1",
+        version_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
     else {
         return Ok(None);
     };
-    if owner == user_id {
+    let (key, number) = (row.file_key, row.version_no);
+    if row.owner_user_id == user_id {
         return Ok(Some((key, number)));
     }
-    let worlds: Vec<Uuid> = actor_imports::table
-        .filter(actor_imports::version_id.eq(version_id))
-        .select(actor_imports::world_id)
-        .distinct()
-        .load(conn)?;
-    let runs_one = worlds
-        .into_iter()
-        .any(|world| actor_in_world(conn, user_id, is_admin, world).runs_the_world());
+    let worlds = sqlx::query_scalar!(
+        "SELECT DISTINCT world_id FROM actor_imports WHERE version_id = $1",
+        version_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut runs_one = false;
+    for world in worlds {
+        if crate::world::twins::actor_in_world(conn, user_id, is_admin, world)
+            .await
+            .runs_the_world()
+        {
+            runs_one = true;
+            break;
+        }
+    }
     Ok(runs_one.then_some((key, number)))
 }
 
@@ -78,16 +84,13 @@ pub async fn sheet_file(
     version_id: Uuid,
 ) -> Response {
     let not_found = || (StatusCode::NOT_FOUND, "sheet not found").into_response();
-    let pool = state.db_pool.clone();
-    let allowed = tokio::task::spawn_blocking(move || {
-        let mut conn = pool.get().ok()?;
-        may_download(&mut conn, user_id, is_admin, version_id)
+    let allowed = match crate::db::acquire(&state.pg).await {
+        Ok(mut conn) => may_download(&mut conn, user_id, is_admin, version_id)
+            .await
             .ok()
-            .flatten()
-    })
-    .await
-    .ok()
-    .flatten();
+            .flatten(),
+        Err(_) => None,
+    };
     let Some((key, number)) = allowed else {
         return not_found();
     };

@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 
-use diesel::prelude::*;
 use thunderforge_sheet_import::{
     ContentChange, ContentIndex, ContentTarget, Indexed, SheetMapping, normalise_name,
 };
@@ -31,51 +30,45 @@ pub struct WorldIndex {
 }
 
 impl WorldIndex {
-    pub fn load(
-        conn: &mut PgConnection,
+    pub async fn load(
+        conn: &mut sqlx::PgConnection,
         world_id: Uuid,
         mapping: &SheetMapping,
-    ) -> QueryResult<Self> {
-        use crate::schema::{world_abilities, world_items, world_staged_content as staged};
-
+    ) -> Result<Self, sqlx::Error> {
         let mut abilities = HashMap::new();
-        for (id, name, classification) in world_abilities::table
-            .filter(world_abilities::world_id.eq(world_id))
-            .order(world_abilities::created_at.asc())
-            .select((
-                world_abilities::id,
-                world_abilities::name,
-                world_abilities::classification,
-            ))
-            .load::<(Uuid, String, String)>(conn)?
+        for row in sqlx::query!(
+            "SELECT id, name, classification FROM world_abilities
+             WHERE world_id = $1 ORDER BY created_at ASC",
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?
         {
             abilities
-                .entry((classification, normalise_name(&name)))
-                .or_insert(id);
+                .entry((row.classification, normalise_name(&row.name)))
+                .or_insert(row.id);
         }
         let mut items = HashMap::new();
-        for (id, name) in world_items::table
-            .filter(world_items::world_id.eq(world_id))
-            .order(world_items::created_at.asc())
-            .select((world_items::id, world_items::name))
-            .load::<(Uuid, String)>(conn)?
+        for row in sqlx::query!(
+            "SELECT id, name FROM world_items WHERE world_id = $1 ORDER BY created_at ASC",
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?
         {
-            items.entry(normalise_name(&name)).or_insert(id);
+            items.entry(normalise_name(&row.name)).or_insert(row.id);
         }
         let mut pieces = HashMap::new();
-        for (id, kind, normalised, hash) in staged::table
-            .filter(staged::world_id.eq(world_id))
-            .filter(staged::state.ne(StagedState::Adopted))
-            .order(staged::created_at.asc())
-            .select((
-                staged::id,
-                staged::kind,
-                staged::normalized_name,
-                staged::content_hash,
-            ))
-            .load::<(Uuid, String, String, String)>(conn)?
+        for row in sqlx::query!(
+            "SELECT id, kind, normalized_name, content_hash FROM world_staged_content
+             WHERE world_id = $1 AND state <> $2 ORDER BY created_at ASC",
+            world_id,
+            StagedState::Adopted as StagedState,
+        )
+        .fetch_all(&mut *conn)
+        .await?
         {
-            pieces.insert((kind, normalised), (id, hash));
+            pieces.insert((row.kind, row.normalized_name), (row.id, row.content_hash));
         }
         Ok(Self {
             targets: mapping.content.clone().into_iter().collect(),

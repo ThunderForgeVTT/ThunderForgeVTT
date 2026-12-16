@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use chrono::Utc;
-use diesel::prelude::*;
 use serde_json::{Map, Value, json};
 use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_pdf::{Document, Limits, PdfError};
@@ -25,10 +24,10 @@ use super::index::staged_kind;
 use super::preview::{parse_corrections, plan_for, require_may_import};
 use super::snapshot::{self, ActorContext};
 use super::telemetry;
-use super::{ActorImport, ActorImportKind, NewActorImport, NewSheetImportVersion};
+use super::{ActorImport, ActorImportKind};
 use crate::compendium::origin::ContentOrigin;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
-use crate::staged_content::{NewStagedContent, StagedState};
+use crate::staged_content::StagedState;
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, delete_object, write_object};
 
@@ -110,60 +109,62 @@ async fn apply_unrecorded(
     let corrections_value = input.corrections.clone().unwrap_or_else(|| json!({}));
     let corrections = parse_corrections(Some(&corrections_value))?;
 
-    let pool = state.db_pool.clone();
     let planned = {
-        let systems_dir = systems_dir.to_string();
-        let bytes = input.bytes.clone();
-        let pool = pool.clone();
-        let expected = input.plan_hash.clone();
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
         let actor_id = input.actor_id;
-        blocking(move || {
-            let mut conn = pool.get().map_err(db)?;
-            let ctx = snapshot::load(&mut conn, actor_id).map_err(db)?;
-            let system = ctx
-                .actor
-                .game_system_id
-                .clone()
-                .ok_or(SheetImportError::NoMapping)?;
-            if let Ok(mut seen) = seen.lock() {
-                seen.system = Some(system.clone());
-            }
-            let started = Instant::now();
-            let (reading, reading_value) = read_natively(&system, &bytes)?;
-            telemetry::record_read_duration(&reading.reader.id, started.elapsed());
-            if let Ok(mut seen) = seen.lock() {
-                seen.reader = Some(reading.reader.id.clone());
-            }
-            let pages = Document::from_bytes_bounded(&bytes, Limits::default())
-                .map(|doc| doc.page_count().min(i16::MAX as usize) as i16)
-                .unwrap_or(1)
-                .max(1);
-            let (mapping, plan) = plan_for(&mut conn, &systems_dir, &ctx, &reading, &corrections)?;
-            if plan_hash(&plan) != expected {
-                return Err(SheetImportError::PlanChanged);
-            }
-            let (character_id, new_character, version_no) =
-                character_for(&mut conn, actor_id, user_id)?;
-            let name = reading
-                .identity
-                .name
-                .value
-                .clone()
-                .unwrap_or_else(|| ctx.actor.label.clone());
-            Ok(Planned {
-                ctx,
-                system,
-                mapping,
-                plan,
-                reading: reading_value,
-                pages,
-                character_id,
-                new_character,
-                version_no,
-                name,
+        let ctx = snapshot::load(&mut conn, actor_id).await.map_err(db)?;
+        let system = ctx
+            .actor
+            .game_system_id
+            .clone()
+            .ok_or(SheetImportError::NoMapping)?;
+        if let Ok(mut seen) = seen.lock() {
+            seen.system = Some(system.clone());
+        }
+        // Reading the PDF is CPU work: it stays off the async runtime.
+        let (reading, reading_value, pages) = {
+            let system = system.clone();
+            let bytes = input.bytes.clone();
+            blocking(move || {
+                let started = Instant::now();
+                let (reading, reading_value) = read_natively(&system, &bytes)?;
+                telemetry::record_read_duration(&reading.reader.id, started.elapsed());
+                let pages = Document::from_bytes_bounded(&bytes, Limits::default())
+                    .map(|doc| doc.page_count().min(i16::MAX as usize) as i16)
+                    .unwrap_or(1)
+                    .max(1);
+                Ok((reading, reading_value, pages))
             })
-        })
-        .await?
+            .await?
+        };
+        if let Ok(mut seen) = seen.lock() {
+            seen.reader = Some(reading.reader.id.clone());
+        }
+        let (mapping, plan) =
+            plan_for(&mut conn, systems_dir, &ctx, &reading, &corrections).await?;
+        if plan_hash(&plan) != input.plan_hash {
+            return Err(SheetImportError::PlanChanged);
+        }
+        let (character_id, new_character, version_no) =
+            character_for(&mut conn, actor_id, user_id).await?;
+        let name = reading
+            .identity
+            .name
+            .value
+            .clone()
+            .unwrap_or_else(|| ctx.actor.label.clone());
+        Planned {
+            ctx,
+            system,
+            mapping,
+            plan,
+            reading: reading_value,
+            pages,
+            character_id,
+            new_character,
+            version_no,
+            name,
+        }
     };
 
     let key = super::storage::object_key(user_id, planned.character_id, planned.version_no);
@@ -175,21 +176,19 @@ async fn apply_unrecorded(
         .map_err(|e| SheetImportError::Storage(e.to_string()))?;
 
     let overwrite: BTreeSet<String> = input.overwrite_play_state.into_iter().collect();
-    let written = {
-        let key = key.clone();
-        blocking(move || {
-            let mut conn = pool.get().map_err(db)?;
+    let written = match crate::db::acquire(&state.pg).await {
+        Ok(mut conn) => {
             let file = StoredFile {
                 key: &key,
                 sha256: &sha,
                 bytes: file_bytes,
                 corrections: &corrections_value,
             };
-            write_import(&mut conn, user_id, &planned, &file, &overwrite)
-                .map(|record| (record, planned.plan))
-        })
-        .await
-    };
+            write_import(&mut conn, user_id, &planned, &file, &overwrite).await
+        }
+        Err(error) => Err(db(error)),
+    }
+    .map(|record| (record, planned.plan));
     match written {
         Ok((record, plan)) => {
             telemetry::record_fields(&plan);
@@ -245,29 +244,35 @@ pub fn read_natively(
 
 /// The character this importer brought onto this actor before, or a new
 /// one, with the next version number.
-fn character_for(
-    conn: &mut PgConnection,
+async fn character_for(
+    conn: &mut sqlx::PgConnection,
     actor_id: Uuid,
     owner: Uuid,
 ) -> Result<(Uuid, bool, i32), SheetImportError> {
-    use crate::schema::{actor_imports, brought_characters, sheet_import_versions as versions};
-    let existing = actor_imports::table
-        .inner_join(versions::table.inner_join(brought_characters::table))
-        .filter(actor_imports::actor_id.eq(actor_id))
-        .filter(brought_characters::owner_user_id.eq(owner))
-        .order(actor_imports::applied_at.desc())
-        .select(brought_characters::id)
-        .first::<Uuid>(conn)
-        .optional()
-        .map_err(db)?;
+    let existing = sqlx::query_scalar!(
+        "SELECT c.id
+         FROM actor_imports AS i
+         INNER JOIN sheet_import_versions AS v ON v.id = i.version_id
+         INNER JOIN brought_characters AS c ON c.id = v.character_id
+         WHERE i.actor_id = $1 AND c.owner_user_id = $2
+         ORDER BY i.applied_at DESC
+         LIMIT 1",
+        actor_id,
+        owner,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
     let Some(character) = existing else {
         return Ok((Uuid::new_v4(), true, 1));
     };
-    let last = versions::table
-        .filter(versions::character_id.eq(character))
-        .select(diesel::dsl::max(versions::version_no))
-        .first::<Option<i32>>(conn)
-        .map_err(db)?;
+    let last = sqlx::query_scalar!(
+        "SELECT max(version_no) FROM sheet_import_versions WHERE character_id = $1",
+        character,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
     Ok((character, false, last.unwrap_or(0) + 1))
 }
 
@@ -279,102 +284,114 @@ struct StoredFile<'a> {
 }
 
 /// Everything the import writes, in one transaction.
-fn write_import(
-    conn: &mut PgConnection,
+async fn write_import(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     planned: &Planned,
     file: &StoredFile<'_>,
     overwrite: &BTreeSet<String>,
 ) -> Result<ActorImport, SheetImportError> {
-    use crate::schema::{actor_imports, brought_characters, sheet_import_versions, world_actors};
+    use sqlx::Connection as _;
 
     let actor = &planned.ctx.actor;
     let before = serde_json::to_value(&planned.ctx.state).map_err(db)?;
-    conn.transaction::<_, SheetImportError, _>(|conn| {
-        if planned.new_character {
-            diesel::insert_into(brought_characters::table)
-                .values((
-                    brought_characters::id.eq(planned.character_id),
-                    brought_characters::owner_user_id.eq(user_id),
-                    brought_characters::system_id.eq(&planned.system),
-                    brought_characters::name.eq(&planned.name),
-                    brought_characters::created_by.eq(user_id),
-                    brought_characters::updated_by.eq(user_id),
-                ))
-                .execute(conn)
-                .map_err(db)?;
-        }
-        let version_id = diesel::insert_into(sheet_import_versions::table)
-            .values(NewSheetImportVersion {
-                character_id: planned.character_id,
-                version_no: planned.version_no,
-                file_key: file.key,
-                file_sha256: file.sha256,
-                file_bytes: file.bytes,
-                file_pages: planned.pages,
-                reader_id: &planned.plan.reader_id,
-                reader_version: &planned.plan.reader_version,
-                reading: &planned.reading,
-                corrections: file.corrections,
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .returning(sheet_import_versions::id)
-            .get_result::<Uuid>(conn)
-            .map_err(db)?;
-
-        let fields = write_fields(conn, user_id, planned, overwrite)?;
-        let (links, staged) = write_links(conn, user_id, planned)?;
-        let corrected: Vec<&str> = planned
-            .plan
-            .fields
-            .iter()
-            .filter(|f| f.certainty == PlanCertainty::Corrected)
-            .map(|f| f.path.as_str())
-            .collect();
-        let written = json!({
-            "fields": fields,
-            "links": links,
-            "staged": staged,
-            "corrected": corrected,
-        });
-
-        diesel::update(world_actors::table.find(actor.id))
-            .set((
-                world_actors::origin.eq(ContentOrigin::Uploaded),
-                world_actors::updated_at.eq(Utc::now().naive_utc()),
-            ))
-            .execute(conn)
-            .map_err(db)?;
-
-        let hash = plan_hash(&planned.plan);
-        let record = diesel::insert_into(actor_imports::table)
-            .values(NewActorImport {
-                world_id: actor.world_id,
-                actor_id: actor.id,
-                version_id: Some(version_id),
-                kind: ActorImportKind::Import,
-                restored_from: None,
-                before_snapshot: &before,
-                written: &written,
-                plan_hash: Some(&hash),
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .returning(ActorImport::as_returning())
-            .get_result(conn)
-            .map_err(db)?;
-
-        crate::world_events::record_world_event(
-            conn,
-            actor.world_id,
-            crate::world_events::EVENT_CODE_SHEET_IMPORT_APPLIED,
-            Some(json!({ "actorId": actor.id, "importId": record.id })),
+    let mut tx = conn.begin().await.map_err(db)?;
+    if planned.new_character {
+        sqlx::query!(
+            "INSERT INTO brought_characters (id, owner_user_id, system_id, name, created_by,
+                 updated_by)
+             VALUES ($1, $2, $3, $4, $5, $5)",
+            planned.character_id,
+            user_id,
+            planned.system,
+            planned.name,
             user_id,
         )
-        .map_err(|e| SheetImportError::Database(e.message))?;
-        Ok(record)
-    })
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
+    let version_id = sqlx::query_scalar!(
+        "INSERT INTO sheet_import_versions (character_id, version_no, file_key, file_sha256,
+             file_bytes, file_pages, reader_id, reader_version, reading, corrections,
+             created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)
+         RETURNING id",
+        planned.character_id,
+        planned.version_no,
+        file.key,
+        file.sha256,
+        file.bytes,
+        planned.pages,
+        planned.plan.reader_id,
+        planned.plan.reader_version,
+        planned.reading,
+        file.corrections,
+        user_id,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
+
+    let fields = write_fields(&mut tx, user_id, planned, overwrite).await?;
+    let (links, staged) = write_links(&mut tx, user_id, planned).await?;
+    let corrected: Vec<&str> = planned
+        .plan
+        .fields
+        .iter()
+        .filter(|f| f.certainty == PlanCertainty::Corrected)
+        .map(|f| f.path.as_str())
+        .collect();
+    let written = json!({
+        "fields": fields,
+        "links": links,
+        "staged": staged,
+        "corrected": corrected,
+    });
+
+    sqlx::query!(
+        "UPDATE world_actors SET origin = $2, updated_at = $3 WHERE id = $1",
+        actor.id,
+        ContentOrigin::Uploaded as ContentOrigin,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(db)?;
+
+    let hash = plan_hash(&planned.plan);
+    let record = sqlx::query_as!(
+        ActorImport,
+        r#"INSERT INTO actor_imports (world_id, actor_id, version_id, kind, restored_from,
+               before_snapshot, written, plan_hash, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, $8)
+           RETURNING id, world_id, actor_id, version_id, kind AS "kind: ActorImportKind",
+                     restored_from, before_snapshot, written, plan_hash, applied_at,
+                     created_by, updated_by"#,
+        actor.world_id,
+        actor.id,
+        version_id,
+        ActorImportKind::Import as ActorImportKind,
+        before,
+        written,
+        hash,
+        user_id,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
+
+    crate::world_events::record_world_event_pg(
+        &mut tx,
+        actor.world_id,
+        crate::world_events::EVENT_CODE_SHEET_IMPORT_APPLIED,
+        Some(json!({ "actorId": actor.id, "importId": record.id })),
+        user_id,
+    )
+    .await
+    .map_err(|e| SheetImportError::Database(e.message))?;
+    tx.commit().await.map_err(db)?;
+    Ok(record)
 }
 
 /// A value as the notes show it.
@@ -410,24 +427,26 @@ pub fn notes_with_unmapped(current: Option<&str>, lines: &[(String, String)]) ->
 
 /// The sheet's fields onto the actor's label and system data, each data
 /// type through its validator. Returns the targets written.
-fn write_fields(
-    conn: &mut PgConnection,
+async fn write_fields(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     planned: &Planned,
     overwrite: &BTreeSet<String>,
 ) -> Result<Vec<String>, SheetImportError> {
-    use crate::schema::{world_actor_system_data as data, world_actors};
-
     let mut objects: BTreeMap<String, Map<String, Value>> = planned.ctx.data_objects();
     let mut touched = BTreeSet::new();
     let mut targets = Vec::new();
     for field in planned.plan.writes(overwrite) {
         if field.target == "actor.label" {
             if let Some(Value::String(label)) = &field.new {
-                diesel::update(world_actors::table.find(planned.ctx.actor.id))
-                    .set(world_actors::label.eq(label))
-                    .execute(conn)
-                    .map_err(db)?;
+                sqlx::query!(
+                    "UPDATE world_actors SET label = $2 WHERE id = $1",
+                    planned.ctx.actor.id,
+                    label,
+                )
+                .execute(&mut *conn)
+                .await
+                .map_err(db)?;
                 targets.push(field.target.clone());
             }
             continue;
@@ -474,48 +493,62 @@ fn write_fields(
             out
         };
         let [a, r, p, t, s] = column(&value);
-        let exists = data::table
-            .filter(data::actor_id.eq(planned.ctx.actor.id))
-            .select(data::id)
-            .first::<Uuid>(conn)
-            .optional()
-            .map_err(db)?;
+        let exists = sqlx::query_scalar!(
+            "SELECT id FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+            planned.ctx.actor.id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
         if let Some(id) = exists {
-            let target = data::table.find(id);
-            let set = (data::updated_by.eq(user_id), data::updated_at.eq(now));
-            match data_type.as_str() {
-                "ability_data" => diesel::update(target)
-                    .set((data::ability_data.eq(a), set))
-                    .execute(conn),
-                "resource_data" => diesel::update(target)
-                    .set((data::resource_data.eq(r), set))
-                    .execute(conn),
-                "proficiency_data" => diesel::update(target)
-                    .set((data::proficiency_data.eq(p), set))
-                    .execute(conn),
-                "trait_data" => diesel::update(target)
-                    .set((data::trait_data.eq(t), set))
-                    .execute(conn),
-                _ => diesel::update(target)
-                    .set((data::spell_data.eq(s), set))
-                    .execute(conn),
-            }
+            // One column, the one this data type is; the others as they are.
+            let column = match data_type.as_str() {
+                "ability_data" | "resource_data" | "proficiency_data" | "trait_data" => {
+                    data_type.as_str()
+                }
+                _ => "spell_data",
+            };
+            sqlx::query!(
+                "UPDATE world_actor_system_data SET
+                     ability_data = CASE WHEN $2 = 'ability_data' THEN $3 ELSE ability_data END,
+                     resource_data = CASE WHEN $2 = 'resource_data' THEN $4 ELSE resource_data END,
+                     proficiency_data =
+                         CASE WHEN $2 = 'proficiency_data' THEN $5 ELSE proficiency_data END,
+                     trait_data = CASE WHEN $2 = 'trait_data' THEN $6 ELSE trait_data END,
+                     spell_data = CASE WHEN $2 = 'spell_data' THEN $7 ELSE spell_data END,
+                     updated_by = $8, updated_at = $9
+                 WHERE id = $1",
+                id,
+                column,
+                a,
+                r,
+                p,
+                t,
+                s,
+                user_id,
+                now,
+            )
+            .execute(&mut *conn)
+            .await
             .map_err(db)?;
         } else {
-            diesel::insert_into(data::table)
-                .values((
-                    data::actor_id.eq(planned.ctx.actor.id),
-                    data::game_system_id.eq(&planned.system),
-                    data::ability_data.eq(a),
-                    data::resource_data.eq(r),
-                    data::proficiency_data.eq(p),
-                    data::trait_data.eq(t),
-                    data::spell_data.eq(s),
-                    data::created_by.eq(user_id),
-                    data::updated_by.eq(user_id),
-                ))
-                .execute(conn)
-                .map_err(db)?;
+            sqlx::query!(
+                "INSERT INTO world_actor_system_data (actor_id, game_system_id, ability_data,
+                     resource_data, proficiency_data, trait_data, spell_data, created_by,
+                     updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)",
+                planned.ctx.actor.id,
+                planned.system,
+                a,
+                r,
+                p,
+                t,
+                s,
+                user_id,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(db)?;
         }
     }
     Ok(targets)
@@ -533,52 +566,44 @@ enum LinkTarget {
 
 /// The staged piece for a change, upserted by its unique key. A piece that
 /// was adopted since points at what it became.
-fn staged_piece(
-    conn: &mut PgConnection,
+async fn staged_piece(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     planned: &Planned,
     change: &ContentChange,
     differs_from: Option<Uuid>,
 ) -> Result<LinkTarget, SheetImportError> {
-    use crate::schema::world_staged_content as staged;
     let kind = staged_kind(change);
     let name = truncate(&change.name, 200);
     let normalised = truncate(&change.normalised, 200);
-    let (id, state, ability, item) = diesel::insert_into(staged::table)
-        .values(NewStagedContent {
-            world_id: planned.ctx.actor.world_id,
-            player_user_id: user_id,
-            kind: &truncate(&kind, 32),
-            name: &name,
-            normalized_name: &normalised,
-            content_hash: &change.content_hash,
-            field_values: &change.fields,
-            origin: ContentOrigin::Uploaded,
-            differs_from,
-            first_actor_id: Some(planned.ctx.actor.id),
-            created_by: user_id,
-            updated_by: user_id,
-        })
-        .on_conflict((
-            staged::world_id,
-            staged::kind,
-            staged::normalized_name,
-            staged::content_hash,
-        ))
-        .do_update()
-        .set(staged::updated_by.eq(user_id))
-        .returning((
-            staged::id,
-            staged::state,
-            staged::adopted_ability_id,
-            staged::adopted_item_id,
-        ))
-        .get_result::<(Uuid, StagedState, Option<Uuid>, Option<Uuid>)>(conn)
-        .map_err(db)?;
-    Ok(match (state, ability.or(item)) {
-        (StagedState::Adopted, Some(adopted)) => LinkTarget::World(adopted),
-        _ => LinkTarget::Staged(id),
-    })
+    let row = sqlx::query!(
+        r#"INSERT INTO world_staged_content (world_id, player_user_id, kind, name,
+               normalized_name, content_hash, field_values, origin, differs_from,
+               first_actor_id, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2, $2)
+           ON CONFLICT (world_id, kind, normalized_name, content_hash)
+           DO UPDATE SET updated_by = $2
+           RETURNING id, state AS "state: StagedState", adopted_ability_id, adopted_item_id"#,
+        planned.ctx.actor.world_id,
+        user_id,
+        truncate(&kind, 32),
+        name,
+        normalised,
+        change.content_hash,
+        change.fields,
+        ContentOrigin::Uploaded as ContentOrigin,
+        differs_from,
+        Some(planned.ctx.actor.id),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(
+        match (row.state, row.adopted_ability_id.or(row.adopted_item_id)) {
+            (StagedState::Adopted, Some(adopted)) => LinkTarget::World(adopted),
+            _ => LinkTarget::Staged(row.id),
+        },
+    )
 }
 
 fn parse_id(id: &str) -> Result<Uuid, SheetImportError> {
@@ -588,8 +613,8 @@ fn parse_id(id: &str) -> Result<Uuid, SheetImportError> {
 /// The sheet's content as links: world content by id, everything else
 /// staged (FR-031, FR-033). Returns the link ids written and the staged
 /// pieces they point at.
-fn write_links(
-    conn: &mut PgConnection,
+async fn write_links(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     planned: &Planned,
 ) -> Result<(Vec<Uuid>, Vec<Uuid>), SheetImportError> {
@@ -602,15 +627,15 @@ fn write_links(
             ContentTarget::Refine => continue,
         };
         if change.removed {
-            remove_link(conn, planned, change, item)?;
+            remove_link(conn, planned, change, item).await?;
             continue;
         }
         let target = match &change.resolution {
             Resolution::World { id } => LinkTarget::World(parse_id(id)?),
             Resolution::StagedExisting { id } => LinkTarget::Staged(parse_id(id)?),
-            Resolution::StagedNew => staged_piece(conn, user_id, planned, change, None)?,
+            Resolution::StagedNew => staged_piece(conn, user_id, planned, change, None).await?,
             Resolution::Differs { id } => {
-                staged_piece(conn, user_id, planned, change, Some(parse_id(id)?))?
+                staged_piece(conn, user_id, planned, change, Some(parse_id(id)?)).await?
             }
         };
         if let LinkTarget::Staged(id) = &target
@@ -619,53 +644,55 @@ fn write_links(
             staged.push(*id);
         }
         let link = if item {
-            write_item_link(conn, user_id, planned, change, &target)?
+            write_item_link(conn, user_id, planned, change, &target).await?
         } else {
-            write_ability_link(conn, planned, change, &target)?
+            write_ability_link(conn, planned, change, &target).await?
         };
         links.push(link);
     }
     Ok((links, staged))
 }
 
-fn remove_link(
-    conn: &mut PgConnection,
+async fn remove_link(
+    conn: &mut sqlx::PgConnection,
     planned: &Planned,
     change: &ContentChange,
     item: bool,
 ) -> Result<(), SheetImportError> {
-    use crate::schema::{world_actor_abilities as abilities, world_actor_inventory as inventory};
     let id = match &change.resolution {
         Resolution::World { id } | Resolution::StagedExisting { id } => parse_id(id)?,
         _ => return Ok(()),
     };
     let actor = planned.ctx.actor.id;
     if item {
-        diesel::delete(
-            inventory::table
-                .filter(inventory::actor_id.eq(actor))
-                .filter(inventory::item_id.eq(id).or(inventory::staged_id.eq(id))),
+        sqlx::query!(
+            "DELETE FROM world_actor_inventory
+             WHERE actor_id = $1 AND (item_id = $2 OR staged_id = $2)",
+            actor,
+            id,
         )
-        .execute(conn)
+        .execute(&mut *conn)
+        .await
     } else {
-        diesel::delete(
-            abilities::table
-                .filter(abilities::actor_id.eq(actor))
-                .filter(abilities::ability_id.eq(id).or(abilities::staged_id.eq(id))),
+        sqlx::query!(
+            "DELETE FROM world_actor_abilities
+             WHERE actor_id = $1 AND (ability_id = $2 OR staged_id = $2)",
+            actor,
+            id,
         )
-        .execute(conn)
+        .execute(&mut *conn)
+        .await
     }
     .map_err(db)?;
     Ok(())
 }
 
-fn write_ability_link(
-    conn: &mut PgConnection,
+async fn write_ability_link(
+    conn: &mut sqlx::PgConnection,
     planned: &Planned,
     change: &ContentChange,
     target: &LinkTarget,
 ) -> Result<Uuid, SheetImportError> {
-    use crate::schema::world_actor_abilities as abilities;
     let (ability_id, staged_id) = match target {
         LinkTarget::World(id) => (Some(*id), None),
         LinkTarget::Staged(id) => (None, Some(*id)),
@@ -683,44 +710,55 @@ fn write_ability_link(
         .map(|link| link.id);
     let now = Utc::now().naive_utc();
     match existing {
-        Some(id) => diesel::update(abilities::table.find(id))
-            .set((
-                abilities::ability_id.eq(ability_id),
-                abilities::staged_id.eq(staged_id),
-                abilities::ability_name_snapshot.eq(&change.name),
-                abilities::prepared.eq(change.link.prepared),
-                abilities::granted_by.eq(&granted_by),
-                abilities::uses_max.eq(uses_max),
-                abilities::recharge.eq(&recharge),
-                abilities::updated_at.eq(now),
-            ))
-            .returning(abilities::id)
-            .get_result(conn),
-        None => diesel::insert_into(abilities::table)
-            .values((
-                abilities::actor_id.eq(planned.ctx.actor.id),
-                abilities::ability_id.eq(ability_id),
-                abilities::staged_id.eq(staged_id),
-                abilities::ability_name_snapshot.eq(&change.name),
-                abilities::prepared.eq(change.link.prepared),
-                abilities::granted_by.eq(&granted_by),
-                abilities::uses_max.eq(uses_max),
-                abilities::recharge.eq(&recharge),
-            ))
-            .returning(abilities::id)
-            .get_result(conn),
+        Some(id) => {
+            sqlx::query_scalar!(
+                "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
+                     ability_name_snapshot = $4, prepared = $5, granted_by = $6,
+                     uses_max = $7, recharge = $8, updated_at = $9
+                 WHERE id = $1
+                 RETURNING id",
+                id,
+                ability_id,
+                staged_id,
+                change.name,
+                change.link.prepared,
+                granted_by,
+                uses_max,
+                recharge,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
+        None => {
+            sqlx::query_scalar!(
+                "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,
+                     ability_name_snapshot, prepared, granted_by, uses_max, recharge)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                 RETURNING id",
+                planned.ctx.actor.id,
+                ability_id,
+                staged_id,
+                change.name,
+                change.link.prepared,
+                granted_by,
+                uses_max,
+                recharge,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
     }
     .map_err(db)
 }
 
-fn write_item_link(
-    conn: &mut PgConnection,
+async fn write_item_link(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     planned: &Planned,
     change: &ContentChange,
     target: &LinkTarget,
 ) -> Result<Uuid, SheetImportError> {
-    use crate::schema::world_actor_inventory as inventory;
     let (item_id, staged_id) = match target {
         LinkTarget::World(id) => (Some(*id), None),
         LinkTarget::Staged(id) => (None, Some(*id)),
@@ -737,33 +775,44 @@ fn write_item_link(
         .map(|link| link.id);
     let now = Utc::now().naive_utc();
     match existing {
-        Some(id) => diesel::update(inventory::table.find(id))
-            .set((
-                inventory::item_id.eq(item_id),
-                inventory::staged_id.eq(staged_id),
-                inventory::item_name_snapshot.eq(&change.name),
-                inventory::quantity.eq(quantity),
-                inventory::equipped.eq(equipped),
-                inventory::attuned.eq(attuned),
-                inventory::updated_by.eq(Some(user_id)),
-                inventory::updated_at.eq(now),
-            ))
-            .returning(inventory::id)
-            .get_result(conn),
-        None => diesel::insert_into(inventory::table)
-            .values((
-                inventory::actor_id.eq(planned.ctx.actor.id),
-                inventory::item_id.eq(item_id),
-                inventory::staged_id.eq(staged_id),
-                inventory::item_name_snapshot.eq(&change.name),
-                inventory::quantity.eq(quantity),
-                inventory::equipped.eq(equipped),
-                inventory::attuned.eq(attuned),
-                inventory::created_by.eq(Some(user_id)),
-                inventory::updated_by.eq(Some(user_id)),
-            ))
-            .returning(inventory::id)
-            .get_result(conn),
+        Some(id) => {
+            sqlx::query_scalar!(
+                "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,
+                     item_name_snapshot = $4, quantity = $5, equipped = $6, attuned = $7,
+                     updated_by = $8, updated_at = $9
+                 WHERE id = $1
+                 RETURNING id",
+                id,
+                item_id,
+                staged_id,
+                change.name,
+                quantity,
+                equipped,
+                attuned,
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
+        None => {
+            sqlx::query_scalar!(
+                "INSERT INTO world_actor_inventory (actor_id, item_id, staged_id,
+                     item_name_snapshot, quantity, equipped, attuned, created_by, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+                 RETURNING id",
+                planned.ctx.actor.id,
+                item_id,
+                staged_id,
+                change.name,
+                quantity,
+                equipped,
+                attuned,
+                user_id,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
     }
     .map_err(db)
 }

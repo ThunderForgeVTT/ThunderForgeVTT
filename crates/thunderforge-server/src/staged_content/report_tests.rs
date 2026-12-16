@@ -3,14 +3,13 @@
 //! piece never delivered is always reported.
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
 use serde_json::json;
 use uuid::Uuid;
 
 use super::{LastEvent, Outcome, WINDOW_MINUTES, record_attempt, report_sentence};
+use crate::graphql::mutations_staged_content::tests::decide_sync::decline;
 use crate::graphql::mutations_staged_content::tests::{World, world};
-use crate::schema::{world_chat_messages, world_events, world_unadopted_use_attempts as attempts};
-use crate::staged_content::decide::decline;
+use crate::test_support::db_sync;
 
 fn now() -> NaiveDateTime {
     Utc::now().naive_utc()
@@ -25,49 +24,75 @@ fn held(w: &World) -> (Uuid, Uuid) {
 }
 
 fn attempt(w: &World, actor: Uuid, spell: Uuid, seen: LastEvent, at: NaiveDateTime) -> Outcome {
-    record_attempt(
-        &mut w.conn(),
-        w.player,
-        spell,
-        Some(actor),
-        "makeAttack",
-        seen,
-        at,
-    )
+    let player = w.player;
+    db_sync(move |c| {
+        Box::pin(record_attempt(
+            c,
+            player,
+            spell,
+            Some(actor),
+            "makeAttack",
+            seen,
+            at,
+        ))
+    })
     .expect("recorded")
     .expect("a character to report on")
 }
 
 fn gm_messages(w: &World) -> Vec<(String, bool)> {
-    world_chat_messages::table
-        .filter(world_chat_messages::world_id.eq(w.world))
-        .select((world_chat_messages::body, world_chat_messages::gm_only))
-        .load(&mut w.conn())
-        .unwrap()
+    let world = w.world;
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT body, gm_only FROM world_chat_messages WHERE world_id = $1",
+                world,
+            )
+            .fetch_all(c)
+            .await
+        })
+    })
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.body, r.gm_only))
+    .collect()
 }
 
-fn rows(w: &World, spell: Uuid) -> Vec<(i32, bool, Option<Uuid>, String)> {
-    attempts::table
-        .filter(attempts::staged_id.eq(spell))
-        .order(attempts::first_at.asc())
-        .select((
-            attempts::attempts,
-            attempts::reported,
-            attempts::chat_message_id,
-            attempts::operation,
-        ))
-        .load(&mut w.conn())
-        .unwrap()
+fn rows(_w: &World, spell: Uuid) -> Vec<(i32, bool, Option<Uuid>, String)> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT attempts, reported, chat_message_id, operation
+                 FROM world_unadopted_use_attempts
+                 WHERE staged_id = $1
+                 ORDER BY first_at ASC",
+                spell,
+            )
+            .fetch_all(c)
+            .await
+        })
+    })
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.attempts, r.reported, r.chat_message_id, r.operation))
+    .collect()
 }
 
 /// The newest event in the world, or 0 when none has been written yet.
 fn newest_event(w: &World) -> i64 {
-    world_events::table
-        .filter(world_events::world_id.eq(w.world))
-        .select(diesel::dsl::max(world_events::id))
-        .first::<Option<i64>>(&mut w.conn())
-        .unwrap()
-        .unwrap_or(0)
+    let world = w.world;
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT max(id) FROM world_events WHERE world_id = $1",
+                world
+            )
+            .fetch_one(c)
+            .await
+        })
+    })
+    .unwrap()
+    .unwrap_or(0)
 }
 
 #[test]
@@ -125,7 +150,7 @@ fn a_client_that_has_not_seen_the_decline_is_not_reported() {
     let w = world();
     let (actor, spell) = held(&w);
     let before = newest_event(&w);
-    decline(&mut w.conn(), w.gm, spell).expect("declined");
+    decline(&mut w.db(), w.gm, spell).expect("declined");
     let declined_at = newest_event(&w);
     assert!(declined_at > before);
 

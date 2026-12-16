@@ -319,17 +319,12 @@ impl SheetImportMutation {
             apply_sheet_import_impl(state, &systems_dir, user.user_id, user.is_admin, input)
                 .await
                 .map_err(SheetImportError::into_graphql)?;
-        let pool = state.db_pool.clone();
-        let (user_id, is_admin) = (user.user_id, user.is_admin);
-        let record = tokio::task::spawn_blocking(move || {
-            let mut conn = pool
-                .get()
-                .map_err(|e| SheetImportError::Database(e.to_string()))?;
-            record(&mut conn, user_id, is_admin, &import)
-        })
-        .await
-        .map_err(|e| async_graphql::Error::new(e.to_string()))?
-        .map_err(SheetImportError::into_graphql)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|e| SheetImportError::Database(e.to_string()).into_graphql())?;
+        let record = record(&mut conn, user.user_id, user.is_admin, &import)
+            .await
+            .map_err(SheetImportError::into_graphql)?;
         Ok(record.into())
     }
 
@@ -355,16 +350,12 @@ impl SheetImportMutation {
         )
         .await
         .map_err(SheetImportError::into_graphql)?;
-        let pool = state.db_pool.clone();
-        let record = tokio::task::spawn_blocking(move || {
-            let mut conn = pool
-                .get()
-                .map_err(|e| SheetImportError::Database(e.to_string()))?;
-            record(&mut conn, user_id, is_admin, &import)
-        })
-        .await
-        .map_err(|e| async_graphql::Error::new(e.to_string()))?
-        .map_err(SheetImportError::into_graphql)?;
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|e| SheetImportError::Database(e.to_string()).into_graphql())?;
+        let record = record(&mut conn, user_id, is_admin, &import)
+            .await
+            .map_err(SheetImportError::into_graphql)?;
         Ok(record.into())
     }
 }
