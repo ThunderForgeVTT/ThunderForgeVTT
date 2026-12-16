@@ -29,13 +29,13 @@ pub fn pool_options(sizing: &thunderforge_pg::PoolSizing) -> sqlx::postgres::PgP
 }
 
 /// A pooled connection, with how long the checkout waited reported to the
-/// pool telemetry (`telemetry::pool_events`, T017).
+/// pool telemetry (`telemetry::pool_events::record_acquire`).
 pub async fn acquire(
     pool: &sqlx::PgPool,
 ) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, sqlx::Error> {
     let started = Instant::now();
     let conn = pool.acquire().await;
-    let _waited = started.elapsed();
+    crate::telemetry::pool_events::record_acquire(started.elapsed(), conn.as_ref().map(|_| ()));
     conn
 }
 

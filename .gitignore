@@ -250,3 +250,6 @@ packages/ui/test-results/
 # only this file (`make ci`'s, which has no `.git/info/exclude`) would
 # otherwise check a second tree beside the real one.
 .claude/worktrees/
+
+# Spec 109: sqlx-prepare writes here before replacing .sqlx/
+/.sqlx.next/

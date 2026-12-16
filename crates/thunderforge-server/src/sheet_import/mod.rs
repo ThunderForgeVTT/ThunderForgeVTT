@@ -31,6 +31,10 @@ use crate::schema::{actor_imports, brought_characters, sheet_import_versions};
 /// Whether an `actor_imports` row applied a sheet or undid one.
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[ExistingTypePath = "crate::schema::sql_types::ActorImportKind"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"ActorImportKind\"", rename_all = "lowercase")]
 pub enum ActorImportKind {
     Import,
     Rollback,

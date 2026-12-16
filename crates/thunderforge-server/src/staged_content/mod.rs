@@ -23,6 +23,10 @@ pub mod report;
 /// Where a staged piece stands. `Adopted` is final in spec 048.
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[ExistingTypePath = "crate::schema::sql_types::StagedState"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"StagedState\"", rename_all = "lowercase")]
 pub enum StagedState {
     Pending,
     Adopted,

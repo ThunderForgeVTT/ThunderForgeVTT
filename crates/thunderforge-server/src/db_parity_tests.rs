@@ -96,6 +96,63 @@ fn every_rust_enum_variant_is_its_postgres_label_both_ways() {
         StagedState::Declined => "declined");
 }
 
+/// Spec 109 (T018): the same labels through sqlx, each way. Passes with
+/// Diesel's test above, so the two mappings cannot drift while both exist.
+#[tokio::test]
+async fn every_rust_enum_variant_is_its_postgres_label_through_sqlx() {
+    use crate::compendium::origin::ContentOrigin;
+    use crate::db_types::{CanvasImageAssetKindEnum, PolicyEffectEnum};
+    use crate::library::deltas::DeltaForm;
+    use crate::play_pause::models::{PauseRequestState, PauseTriggerKind};
+    use crate::sheet_import::ActorImportKind;
+    use crate::staged_content::StagedState;
+    use sqlx::Connection as _;
+
+    let Some(url) = crate::test_support::try_test_database_url() else {
+        return;
+    };
+    let mut conn = sqlx::PgConnection::connect(&url).await.expect("connects");
+
+    macro_rules! sqlx_both_ways {
+        ($ty:ty, $pg:literal, $($v:expr => $label:literal),+ $(,)?) => {$(
+            let out: String = sqlx::query_scalar(concat!("SELECT ($1::\"", $pg, "\")::text"))
+                .bind($v)
+                .fetch_one(&mut conn)
+                .await
+                .expect(concat!("encodes ", $pg));
+            assert_eq!(out, $label, "{} encodes {:?}", $pg, $v);
+            let back: $ty = sqlx::query_scalar(concat!("SELECT $1::text::\"", $pg, "\""))
+                .bind($label)
+                .fetch_one(&mut conn)
+                .await
+                .expect(concat!("decodes ", $pg));
+            assert_eq!(back, $v, "{} decodes {}", $pg, $label);
+        )+};
+    }
+
+    sqlx_both_ways!(ActorImportKind, "ActorImportKind",
+        ActorImportKind::Import => "import", ActorImportKind::Rollback => "rollback");
+    sqlx_both_ways!(CanvasImageAssetKindEnum, "CanvasImageAssetKind",
+        CanvasImageAssetKindEnum::Background => "Background", CanvasImageAssetKindEnum::Pasted => "Pasted");
+    sqlx_both_ways!(ContentOrigin, "ContentOrigin",
+        ContentOrigin::Authored => "Authored", ContentOrigin::Uploaded => "Uploaded");
+    sqlx_both_ways!(DeltaForm, "DeltaForm",
+        DeltaForm::Changed => "Changed", DeltaForm::Hidden => "Hidden", DeltaForm::Added => "Added");
+    sqlx_both_ways!(PauseRequestState, "PauseRequestState",
+        PauseRequestState::Pending => "Pending", PauseRequestState::Approved => "Approved",
+        PauseRequestState::Declined => "Declined");
+    sqlx_both_ways!(PauseTriggerKind, "PauseTriggerKind",
+        PauseTriggerKind::Takedown => "Takedown", PauseTriggerKind::Operator => "Operator",
+        PauseTriggerKind::AbuseReport => "AbuseReport");
+    sqlx_both_ways!(StagedState, "StagedState",
+        StagedState::Pending => "pending", StagedState::Adopted => "adopted",
+        StagedState::Declined => "declined");
+    // Dormant under Diesel (no `DbValueStyle`, error-sites.md finding 2);
+    // right here, so it is right when something first uses it.
+    sqlx_both_ways!(PolicyEffectEnum, "PolicyEffect",
+        PolicyEffectEnum::Allow => "Allow", PolicyEffectEnum::Deny => "Deny");
+}
+
 #[test]
 fn timestamps_come_back_to_the_microsecond() {
     let Some(mut conn) = try_test_connection() else {

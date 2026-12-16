@@ -16,6 +16,10 @@ use crate::schema::{
 // The migration writes PascalCase, for the reason `ContentOrigin` records:
 // without this every insert fails at the database, invisibly to the compiler.
 #[DbValueStyle = "PascalCase"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"PauseRequestState\"", rename_all = "PascalCase")]
 pub enum PauseRequestState {
     /// Waiting for an operator. At most one per world.
     Pending,
@@ -29,6 +33,10 @@ pub enum PauseRequestState {
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[ExistingTypePath = "crate::schema::sql_types::PauseTriggerKind"]
 #[DbValueStyle = "PascalCase"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"PauseTriggerKind\"", rename_all = "PascalCase")]
 pub enum PauseTriggerKind {
     /// A takedown on content of a world in live play. Names its moderation
     /// action.

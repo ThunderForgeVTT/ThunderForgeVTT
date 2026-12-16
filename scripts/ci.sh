@@ -84,6 +84,7 @@ exec paws run \
   --step 'pnpm install --frozen-lockfile' \
   --step 'node scripts/verify.mjs' \
   --step 'make lint' \
+  --step 'make check-sqlx' \
   --step 'pnpm -F @thunderforge/web run typecheck' \
   --step 'pnpm -F @thunderforge/web run test' \
   "${layout_steps[@]}"

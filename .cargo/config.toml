@@ -17,3 +17,9 @@ TS_RS_EXPORT_DIR = { value = "target/ts-rs", relative = true }
 # above, `[env]` never overrides a variable already set, so a test that wants
 # telemetry on sets `TELEMETRY` itself (or passes its settings in directly).
 TELEMETRY = "false"
+
+# Spec 109 (FR-012): sqlx's checked queries read their metadata from the
+# committed `.sqlx/`, never from a live database, so a build needs no
+# Postgres and never depends on what `.env`'s DATABASE_URL points at.
+# `make sqlx-prepare` sets SQLX_OFFLINE=false itself to write the metadata.
+SQLX_OFFLINE = "true"

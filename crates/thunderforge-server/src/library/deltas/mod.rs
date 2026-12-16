@@ -72,6 +72,10 @@ use super::book_list::{self, BookListError};
 // The migration writes PascalCase, for the reason `ContentOrigin` records:
 // without this every insert fails at the database, invisibly to the compiler.
 #[DbValueStyle = "PascalCase"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"DeltaForm\"", rename_all = "PascalCase")]
 pub enum DeltaForm {
     /// An entry in the book, with some of what it says replaced.
     Changed,

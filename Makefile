@@ -1,4 +1,4 @@
-.PHONY: ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length sqlx-areas test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
+.PHONY: ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length sqlx-areas sqlx-prepare check-sqlx test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
 
 # Loads DATABASE_URL (and anything else) from the repo-root .env for targets
 # that shell out to tools which don't read it themselves.
@@ -326,6 +326,16 @@ check-file-length:
 # Spec 109: which files each area of the sqlx cutover still has to move.
 sqlx-areas:
 	@python3 scripts/sqlx-areas.py
+
+# Spec 109 (contracts §3): write `.sqlx/`, the metadata checked queries build
+# against offline. Needs the checkout's stack (`make e2e-stacks`). Run it after
+# adding or changing a query, and commit `.sqlx/` with the change.
+sqlx-prepare:
+	@node scripts/sqlx-prepare.mjs
+
+# Spec 109: `.sqlx/` builds offline and holds nothing stale. No database.
+check-sqlx:
+	@node scripts/check-sqlx-offline.mjs
 
 # `cargo test`, with the stack the server crate needs.
 #

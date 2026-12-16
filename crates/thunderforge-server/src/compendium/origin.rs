@@ -52,6 +52,10 @@ const UPLOADED_REFUSAL: &str = "This content was read out of a book you uploaded
 // "invalid input value for enum" — invisible to the type checker, and the
 // reason `CanvasImageAssetKindEnum` carries the same attribute.
 #[DbValueStyle = "PascalCase"]
+// Spec 109: the same mapping for sqlx (both until T035). The name is
+// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(sqlx::Type)]
+#[sqlx(type_name = "\"ContentOrigin\"", rename_all = "PascalCase")]
 pub enum ContentOrigin {
     /// Made in ThunderForge by a person, through the authoring tools.
     /// Shareable, and the raw material of a collection (spec 026).
