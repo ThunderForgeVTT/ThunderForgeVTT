@@ -17,6 +17,10 @@ pub async fn world_actors_impl(
     // 🔐 SECURITY: same visibility rule as `scenes(worldId)`.
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
+    // In the order they were made. Without an ORDER BY the rows came back in
+    // whatever order the table happened to store them, so a party's list —
+    // and who a shared reward's odd coin went to — changed from one read to
+    // the next (spec 109 T043).
     let rows = sqlx::query_as!(
         WorldActor,
         r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
@@ -24,7 +28,8 @@ pub async fn world_actors_impl(
                   available_for_claim, is_unique, visible_to_players, art_locked,
                   origin AS "origin: crate::compendium::origin::ContentOrigin"
            FROM world_actors
-           WHERE world_id = $1"#,
+           WHERE world_id = $1
+           ORDER BY created_at, id"#,
         world_id
     )
     .fetch_all(&state.pg)
@@ -444,6 +449,52 @@ mod tests {
         assert_eq!(actors.len(), 2);
         assert!(actors.iter().any(|a| a.is_npc));
         assert!(actors.iter().any(|a| !a.is_npc));
+    }
+
+    /// Spec 109 T043: the roster reads in the order its actors were made,
+    /// even after the first one is edited. An edit writes a new row version
+    /// after the others, so an unordered read put the first character last,
+    /// and a shared reward's odd coin went to somebody else.
+    #[tokio::test]
+    async fn world_actors_read_in_the_order_they_were_made() {
+        let state = test_app_state();
+        let mut conn = test_db();
+        let owner_id = insert_test_user(&mut conn);
+        let world_id = insert_test_world(&mut conn, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
+        let made: Vec<uuid::Uuid> = ["Aria", "Bram", "Cole"]
+            .into_iter()
+            .map(|label| {
+                insert_test_actor_with_label(
+                    &mut conn, world_id, scene_id, owner_id, false, label, None,
+                )
+            })
+            .collect();
+        let first = made[0];
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE world_actors SET description = 'edited' WHERE id = $1",
+                    first
+                )
+                .execute(c)
+                .await
+            })
+        })
+        .expect("the first character is edited");
+
+        let listed: Vec<uuid::Uuid> = world_actors_impl(
+            &state,
+            crate::auth::viewer::Viewer::caller(owner_id, false),
+            world_id,
+        )
+        .await
+        .expect("owner should be able to list actors")
+        .into_iter()
+        .map(|a| a.id)
+        .collect();
+
+        assert_eq!(listed, made);
     }
 
     /// Spec 009 (T003): a non-member/non-owner is rejected, matching

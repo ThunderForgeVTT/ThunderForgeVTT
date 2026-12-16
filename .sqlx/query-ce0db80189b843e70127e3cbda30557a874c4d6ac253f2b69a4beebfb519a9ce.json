@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                  owned_by, is_public, is_npc, created_at, updated_at, description,\n                  available_for_claim, is_unique, visible_to_players, art_locked,\n                  origin AS \"origin: crate::compendium::origin::ContentOrigin\"\n           FROM world_actors\n           WHERE world_id = $1",
+  "query": "SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,\n                  owned_by, is_public, is_npc, created_at, updated_at, description,\n                  available_for_claim, is_unique, visible_to_players, art_locked,\n                  origin AS \"origin: crate::compendium::origin::ContentOrigin\"\n           FROM world_actors\n           WHERE world_id = $1\n           ORDER BY created_at, id",
   "describe": {
     "columns": [
       {
@@ -238,5 +238,5 @@
       false
     ]
   },
-  "hash": "489177ad2e41a4fa03ce578c4b58b945f2b497ae431eff59f5a68e8871f7ae33"
+  "hash": "ce0db80189b843e70127e3cbda30557a874c4d6ac253f2b69a4beebfb519a9ce"
 }
