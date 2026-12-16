@@ -14,17 +14,12 @@ pub use two_factor_operations::{
 };
 
 use crate::auth::instance_access::InstanceAccessPolicy;
-use crate::models::{
-    AdminBootstrapSetup, AuthSecuritySetting, InstanceAccessSetting, NewAuthSecuritySetting,
-};
-use crate::schema::{
-    admin_bootstrap_setup, auth_security_settings, instance_access_settings, policies, tokens,
-    users, world_events, worlds,
-};
+use crate::db;
+use crate::models::{AdminBootstrapSetup, AuthSecuritySetting, InstanceAccessSetting};
 use crate::state::AppState;
 use chrono::Utc;
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
+use sqlx::Connection as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -110,30 +105,39 @@ pub async fn ensure_admin_defaults(state: &AppState) -> Result<(), String> {
 }
 
 pub async fn load_admin_stats(state: &AppState) -> Result<AdminStatsSnapshot, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
     let (total_users, total_worlds, total_world_tokens, total_world_events, total_policies) =
-        tokio::task::spawn_blocking(move || {
-            let total_users = users::table.count().get_result::<i64>(&mut conn)?;
-            let total_worlds = worlds::table.count().get_result::<i64>(&mut conn)?;
+        async {
+            let total_users = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM users"#)
+                .fetch_one(&mut *conn)
+                .await?;
+            let total_worlds = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM worlds"#)
+                .fetch_one(&mut *conn)
+                .await?;
             // The tokens on every scene: the scene-scoped `tokens` table, the
             // only one since the world-scoped `world_tokens` was dropped.
-            let total_world_tokens = tokens::table.count().get_result::<i64>(&mut conn)?;
-            let total_world_events = world_events::table.count().get_result::<i64>(&mut conn)?;
-            let total_policies = policies::table.count().get_result::<i64>(&mut conn)?;
-            Ok::<_, diesel::result::Error>((
+            let total_world_tokens = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM tokens"#)
+                .fetch_one(&mut *conn)
+                .await?;
+            let total_world_events =
+                sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM world_events"#)
+                    .fetch_one(&mut *conn)
+                    .await?;
+            let total_policies = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM policies"#)
+                .fetch_one(&mut *conn)
+                .await?;
+            Ok::<_, sqlx::Error>((
                 total_users,
                 total_worlds,
                 total_world_tokens,
                 total_world_events,
                 total_policies,
             ))
-        })
+        }
         .await
-        .map_err(|_| "Failed to spawn blocking task".to_string())?
         .map_err(|_| "Failed to query admin stats".to_string())?;
 
     let disk_usage = recalculate_disk_usage(state)?;
@@ -168,19 +172,17 @@ pub use providers::{
 
 pub async fn load_auth_security_settings(state: &AppState) -> Result<AuthSecuritySetting, String> {
     ensure_auth_security_settings(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        auth_security_settings::table
-            .filter(auth_security_settings::id.eq(1))
-            .select(AuthSecuritySetting::as_select())
-            .first::<AuthSecuritySetting>(&mut conn)
-    })
+    sqlx::query_as!(
+        AuthSecuritySetting,
+        "SELECT id, two_factor_required_for_all_users, updated_at
+         FROM auth_security_settings WHERE id = 1",
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to query auth security settings".to_string())
 }
 
@@ -189,48 +191,49 @@ pub async fn update_two_factor_policy(
     required_for_all_users: bool,
 ) -> Result<AuthSecuritySetting, String> {
     ensure_auth_security_settings(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let now = Utc::now().naive_utc();
 
-    tokio::task::spawn_blocking(move || {
-        diesel::update(auth_security_settings::table.filter(auth_security_settings::id.eq(1)))
-            .set((
-                auth_security_settings::two_factor_required_for_all_users
-                    .eq(required_for_all_users),
-                auth_security_settings::updated_at.eq(now),
-            ))
-            .execute(&mut conn)?;
+    async {
+        sqlx::query!(
+            "UPDATE auth_security_settings
+             SET two_factor_required_for_all_users = $1, updated_at = $2
+             WHERE id = 1",
+            required_for_all_users,
+            now,
+        )
+        .execute(&mut *conn)
+        .await?;
 
-        auth_security_settings::table
-            .filter(auth_security_settings::id.eq(1))
-            .select(AuthSecuritySetting::as_select())
-            .first::<AuthSecuritySetting>(&mut conn)
-    })
+        sqlx::query_as!(
+            AuthSecuritySetting,
+            "SELECT id, two_factor_required_for_all_users, updated_at
+             FROM auth_security_settings WHERE id = 1",
+        )
+        .fetch_one(&mut *conn)
+        .await
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to update auth security settings".to_string())
 }
 
 pub async fn load_admin_bootstrap_settings(
     state: &AppState,
 ) -> Result<Option<AdminBootstrapSetup>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        admin_bootstrap_setup::table
-            .filter(admin_bootstrap_setup::id.eq(1))
-            .select(AdminBootstrapSetup::as_select())
-            .first::<AdminBootstrapSetup>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        AdminBootstrapSetup,
+        "SELECT id, setup_completed_at, admin_code_hash, admin_code_generated_at,
+                created_at, updated_at
+         FROM admin_bootstrap_setup WHERE id = 1",
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to query bootstrap settings".to_string())
 }
 
@@ -350,33 +353,30 @@ pub fn recalculate_disk_usage(state: &AppState) -> Result<DiskUsageSummary, Stri
 }
 
 async fn ensure_auth_security_settings(state: &AppState) -> Result<(), String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        let existing = auth_security_settings::table
-            .filter(auth_security_settings::id.eq(1))
-            .select(AuthSecuritySetting::as_select())
-            .first::<AuthSecuritySetting>(&mut conn)
-            .optional()?;
+    async {
+        let existing = sqlx::query_scalar!("SELECT id FROM auth_security_settings WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await?;
 
         if existing.is_none() {
             let now = Utc::now().naive_utc();
-            diesel::insert_into(auth_security_settings::table)
-                .values(NewAuthSecuritySetting {
-                    id: 1,
-                    two_factor_required_for_all_users: false,
-                    updated_at: now,
-                })
-                .execute(&mut conn)?;
+            sqlx::query!(
+                "INSERT INTO auth_security_settings
+                     (id, two_factor_required_for_all_users, updated_at)
+                 VALUES (1, false, $1)",
+                now,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
 
-        Ok::<_, diesel::result::Error>(())
-    })
+        Ok::<_, sqlx::Error>(())
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to ensure auth security settings".to_string())
 }
 
@@ -459,52 +459,46 @@ pub async fn load_instance_access_settings(
     state: &AppState,
 ) -> Result<InstanceAccessSetting, String> {
     ensure_instance_access_settings(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        instance_access_settings::table
-            .filter(instance_access_settings::id.eq(1))
-            .select(InstanceAccessSetting::as_select())
-            .first::<InstanceAccessSetting>(&mut conn)
-    })
+    sqlx::query_as!(
+        InstanceAccessSetting,
+        "SELECT id, access_policy, updated_by, updated_at
+         FROM instance_access_settings WHERE id = 1",
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to query the instance access settings".to_string())
 }
 
 async fn ensure_instance_access_settings(state: &AppState) -> Result<(), String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        let existing = instance_access_settings::table
-            .filter(instance_access_settings::id.eq(1))
-            .select(InstanceAccessSetting::as_select())
-            .first::<InstanceAccessSetting>(&mut conn)
-            .optional()?;
+    async {
+        let existing = sqlx::query_scalar!("SELECT id FROM instance_access_settings WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await?;
 
         if existing.is_none() {
             // Fail shut. A row that should have been seeded by the migration
             // and is not there is an anomaly, and the safe way to be wrong
             // about an anomaly is to admit nobody.
-            diesel::insert_into(instance_access_settings::table)
-                .values((
-                    instance_access_settings::id.eq(1),
-                    instance_access_settings::access_policy.eq("closed"),
-                    instance_access_settings::updated_at.eq(Utc::now().naive_utc()),
-                ))
-                .execute(&mut conn)?;
+            sqlx::query!(
+                "INSERT INTO instance_access_settings (id, access_policy, updated_at)
+                 VALUES (1, 'closed', $1)",
+                Utc::now().naive_utc(),
+            )
+            .execute(&mut *conn)
+            .await?;
         }
 
-        Ok::<_, diesel::result::Error>(())
-    })
+        Ok::<_, sqlx::Error>(())
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to ensure the instance access settings".to_string())
 }
 
@@ -523,47 +517,48 @@ pub async fn update_instance_access_policy(
     new_policy: InstanceAccessPolicy,
 ) -> Result<InstanceAccessSetting, String> {
     ensure_instance_access_settings(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let now = Utc::now().naive_utc();
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let previous = instance_access_settings::table
-                .filter(instance_access_settings::id.eq(1))
-                .select(instance_access_settings::access_policy)
-                .first::<String>(conn)?;
+    async {
+        let mut tx = conn.begin().await?;
+        let previous =
+            sqlx::query_scalar!("SELECT access_policy FROM instance_access_settings WHERE id = 1")
+                .fetch_one(&mut *tx)
+                .await?;
 
-            let updated = diesel::update(
-                instance_access_settings::table.filter(instance_access_settings::id.eq(1)),
-            )
-            .set((
-                instance_access_settings::access_policy.eq(new_policy.as_db_str()),
-                instance_access_settings::updated_by.eq(actor_user_id),
-                instance_access_settings::updated_at.eq(now),
-            ))
-            .returning(InstanceAccessSetting::as_returning())
-            .get_result::<InstanceAccessSetting>(conn)?;
+        let updated = sqlx::query_as!(
+            InstanceAccessSetting,
+            "UPDATE instance_access_settings
+             SET access_policy = $1, updated_by = $2, updated_at = $3
+             WHERE id = 1
+             RETURNING id, access_policy, updated_by, updated_at",
+            new_policy.as_db_str(),
+            actor_user_id,
+            now,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            diesel::insert_into(crate::schema::instance_access_events::table)
-                .values(crate::models::NewInstanceAccessEvent {
-                    id: uuid::Uuid::now_v7(),
-                    event_type: "policy_changed".to_string(),
-                    actor_user_id,
-                    previous_policy: Some(previous),
-                    new_policy: Some(new_policy.as_db_str().to_string()),
-                    attempted_route: None,
-                    policy_at_attempt: None,
-                })
-                .execute(conn)?;
+        sqlx::query!(
+            "INSERT INTO instance_access_events
+                 (id, event_type, actor_user_id, previous_policy, new_policy,
+                  attempted_route, policy_at_attempt)
+             VALUES ($1, 'policy_changed', $2, $3, $4, NULL, NULL)",
+            uuid::Uuid::now_v7(),
+            actor_user_id,
+            previous,
+            new_policy.as_db_str(),
+        )
+        .execute(&mut *tx)
+        .await?;
 
-            Ok(updated)
-        })
-    })
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(updated)
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to update the instance access policy".to_string())
 }
 

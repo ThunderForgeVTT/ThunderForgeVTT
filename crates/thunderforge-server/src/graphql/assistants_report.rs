@@ -9,13 +9,12 @@
 
 use async_graphql::{Context, Object, Result, SimpleObject};
 use chrono::{DateTime, Months, Utc};
-use diesel::prelude::*;
-use diesel::sql_types::{BigInt, Text, Timestamptz, Uuid as SqlUuid};
 
-use super::assistants::{blocking, month_start};
+use super::assistants::month_start;
 use super::helpers::{admin_user, app_state};
 use super::mutations_sheet_import::GraphQLUserSummary;
-use crate::sheet_import::records::person;
+use crate::db;
+use crate::sheet_import::records::person_pg;
 
 /// One account's assistant writing in one month.
 #[derive(SimpleObject, Debug, Clone)]
@@ -29,30 +28,19 @@ pub struct AssistantAccountUsage {
     pub bytes_written: i32,
 }
 
-#[derive(QueryableByName)]
-struct Row {
-    #[diesel(sql_type = SqlUuid)]
-    user_id: uuid::Uuid,
-    #[diesel(sql_type = Text)]
-    month: String,
-    #[diesel(sql_type = BigInt)]
-    writes: i64,
-    #[diesel(sql_type = BigInt)]
-    bytes: i64,
-}
-
 /// The `months` most recent months (this one included), busiest first
 /// within each month.
-pub fn usage_by_account(
-    conn: &mut PgConnection,
+pub async fn usage_by_account(
+    conn: &mut sqlx::PgConnection,
     months: u32,
     now: DateTime<Utc>,
-) -> QueryResult<Vec<AssistantAccountUsage>> {
+) -> Result<Vec<AssistantAccountUsage>, sqlx::Error> {
     let since = month_start(now)
         .checked_sub_months(Months::new(months.saturating_sub(1)))
         .unwrap_or(DateTime::<Utc>::MIN_UTC);
-    let rows: Vec<Row> = diesel::sql_query(
-        "SELECT user_id, month, sum(writes)::bigint AS writes, sum(bytes)::bigint AS bytes
+    let rows = sqlx::query!(
+        r#"SELECT user_id AS "user_id!", month AS "month!",
+                  sum(writes)::bigint AS "writes!", sum(bytes)::bigint AS "bytes!"
          FROM (
            SELECT user_id, to_char(at AT TIME ZONE 'UTC', 'YYYY-MM') AS month,
                   count(*) AS writes, coalesce(sum(bytes), 0)::bigint AS bytes
@@ -64,21 +52,22 @@ pub fn usage_by_account(
            WHERE bytes IS NOT NULL AND used_at >= $1 GROUP BY 1, 2
          ) per_source
          GROUP BY user_id, month
-         ORDER BY month DESC, bytes DESC, user_id",
+         ORDER BY month DESC, sum(bytes) DESC, user_id"#,
+        since,
     )
-    .bind::<Timestamptz, _>(since)
-    .load(conn)?;
+    .fetch_all(&mut *conn)
+    .await?;
     let clamp = |n: i64| n.min(i32::MAX as i64) as i32;
-    rows.into_iter()
-        .map(|row| {
-            Ok(AssistantAccountUsage {
-                user: person(conn, row.user_id)?.into(),
-                month: row.month,
-                content_writes: clamp(row.writes),
-                bytes_written: clamp(row.bytes),
-            })
-        })
-        .collect()
+    let mut usage = Vec::with_capacity(rows.len());
+    for row in rows {
+        usage.push(AssistantAccountUsage {
+            user: person_pg(conn, row.user_id).await?.into(),
+            month: row.month,
+            content_writes: clamp(row.writes),
+            bytes_written: clamp(row.bytes),
+        });
+    }
+    Ok(usage)
 }
 
 #[derive(Default)]
@@ -96,10 +85,12 @@ impl AssistantReportQuery {
     ) -> Result<Vec<AssistantAccountUsage>> {
         let _ = admin_user(ctx)?;
         let months = months.clamp(1, 24) as u32;
-        blocking(app_state(ctx)?, move |conn| {
-            usage_by_account(conn, months, Utc::now())
-        })
-        .await
+        let mut conn = db::acquire(&app_state(ctx)?.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        usage_by_account(&mut conn, months, Utc::now())
+            .await
+            .map_err(|e| async_graphql::Error::new(e.to_string()))
     }
 }
 

@@ -75,18 +75,45 @@ pub fn instance_id(conn: &mut PgConnection) -> Result<Uuid, String> {
         .map_err(|e| format!("Could not read the instance identity back: {e}"))
 }
 
+/// [`instance_id`] through sqlx (spec 109): the same read, insert and
+/// read-back. The Diesel original stays for the binary's startup, which holds
+/// a Diesel connection, until it moves.
+pub async fn instance_id_pg(conn: &mut sqlx::PgConnection) -> Result<Uuid, String> {
+    if let Some(existing) = sqlx::query_scalar!("SELECT instance_id FROM instance_identity LIMIT 1")
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| format!("Could not read the instance identity: {e}"))?
+    {
+        return Ok(existing);
+    }
+
+    sqlx::query!(
+        "INSERT INTO instance_identity (id, instance_id) VALUES (1, $1)
+         ON CONFLICT (id) DO NOTHING",
+        Uuid::new_v4(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| format!("Could not create the instance identity: {e}"))?;
+
+    sqlx::query_scalar!("SELECT instance_id FROM instance_identity LIMIT 1")
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| format!("Could not read the instance identity back: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::test_support::test_app_state;
 
-    #[test]
-    fn the_identity_is_stable_across_calls() {
+    #[tokio::test]
+    async fn the_identity_is_stable_across_calls() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
+        let mut conn = state.pg.acquire().await.expect("a connection");
 
-        let first = instance_id(&mut conn).expect("an identity");
-        let second = instance_id(&mut conn).expect("an identity");
+        let first = instance_id_pg(&mut conn).await.expect("an identity");
+        let second = instance_id_pg(&mut conn).await.expect("an identity");
 
         assert_eq!(first, second, "the instance changed identity between calls");
     }
@@ -94,12 +121,12 @@ mod tests {
     /// v4, not v7. This value is published into an issue on a repository that
     /// may be public, and a v7 would tell a reader when the instance was
     /// started.
-    #[test]
-    fn the_identity_does_not_carry_a_timestamp() {
+    #[tokio::test]
+    async fn the_identity_does_not_carry_a_timestamp() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
+        let mut conn = state.pg.acquire().await.expect("a connection");
 
-        let id = instance_id(&mut conn).expect("an identity");
+        let id = instance_id_pg(&mut conn).await.expect("an identity");
         assert_eq!(
             id.get_version_num(),
             4,
@@ -110,18 +137,18 @@ mod tests {
     /// The singleton constraint is the database's, not a convention. A second
     /// row would be a second identity, and a deployment with two identities
     /// cannot be told apart from two deployments.
-    #[test]
-    fn a_second_identity_row_is_refused() {
+    #[tokio::test]
+    async fn a_second_identity_row_is_refused() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
-        instance_id(&mut conn).expect("an identity");
+        let mut conn = state.pg.acquire().await.expect("a connection");
+        instance_id_pg(&mut conn).await.expect("an identity");
 
-        let second = diesel::insert_into(instance_identity::table)
-            .values((
-                instance_identity::id.eq(2),
-                instance_identity::instance_id.eq(Uuid::new_v4()),
-            ))
-            .execute(&mut conn);
+        let second = sqlx::query!(
+            "INSERT INTO instance_identity (id, instance_id) VALUES (2, $1)",
+            Uuid::new_v4(),
+        )
+        .execute(&mut *conn)
+        .await;
 
         assert!(second.is_err(), "a deployment took a second identity");
     }

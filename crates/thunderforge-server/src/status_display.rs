@@ -24,7 +24,6 @@
 //!
 //! A Game Master sees the true value throughout, whatever is stored.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::resource_display::{
@@ -201,29 +200,34 @@ pub fn resolve_token(
 }
 
 /// The explicit disclosure rows for a set of tokens.
-pub fn overrides_for_tokens(
-    conn: &mut PgConnection,
+pub async fn overrides_for_tokens(
+    conn: &mut sqlx::PgConnection,
     token_ids: &[Uuid],
-) -> QueryResult<std::collections::HashMap<Uuid, std::collections::HashMap<String, DisclosureState>>>
-{
-    use crate::schema::token_resource_disclosure as trd;
-
-    let rows: Vec<(Uuid, String, String)> = trd::table
-        .filter(trd::token_id.eq_any(token_ids))
-        .select((trd::token_id, trd::resource_id, trd::state))
-        .load(conn)?;
+) -> Result<
+    std::collections::HashMap<Uuid, std::collections::HashMap<String, DisclosureState>>,
+    sqlx::Error,
+> {
+    let rows = sqlx::query!(
+        "SELECT token_id, resource_id, state FROM token_resource_disclosure
+         WHERE token_id = ANY($1)",
+        token_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     let mut out: std::collections::HashMap<
         Uuid,
         std::collections::HashMap<String, DisclosureState>,
     > = std::collections::HashMap::new();
 
-    for (token_id, resource_id, state) in rows {
+    for row in rows {
         // A stored state this build does not recognise is skipped, so the
         // derived default applies. Failing closed toward *less* disclosure
         // than the row asked for is the safe direction to be wrong in.
-        if let Some(parsed) = parse_state(&state) {
-            out.entry(token_id).or_default().insert(resource_id, parsed);
+        if let Some(parsed) = parse_state(&row.state) {
+            out.entry(row.token_id)
+                .or_default()
+                .insert(row.resource_id, parsed);
         }
     }
 

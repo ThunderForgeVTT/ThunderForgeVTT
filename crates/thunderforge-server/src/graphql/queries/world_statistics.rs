@@ -44,15 +44,10 @@
 use std::collections::HashSet;
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::actor_in_world;
+use crate::auth::world_membership::actor_in_world_pg;
 use crate::graphql::{app_state, authenticated_user};
-use crate::schema::{
-    scenes, tokens, world_actor_claims, world_actors, world_combatants, world_combats,
-    world_members, worlds,
-};
 
 /// The encounter running right now, if one is.
 ///
@@ -100,99 +95,111 @@ fn as_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(i32::MAX)
 }
 
-/// The whole computation, synchronous and testable without a schema.
-pub fn world_statistics_sync(
-    conn: &mut PgConnection,
+/// The whole computation, testable without a schema.
+pub async fn world_statistics_of(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<GraphQLWorldStatistics> {
-    let actor = actor_in_world(conn, user_id, is_admin, world_id);
+    let actor = actor_in_world_pg(conn, user_id, is_admin, world_id).await;
     if actor.role.is_none() && !actor.is_site_admin {
         return Err(Error::new("You must be a member of this world"));
     }
     let runs_the_world = actor.runs_the_world();
 
-    let read = |_: diesel::result::Error| Error::new("Failed to count this world");
+    let read = |_: sqlx::Error| Error::new("Failed to count this world");
 
     // Scenes first, because the token count is "tokens on these scenes" and
     // a player's scenes are only the ones they may open.
-    let mut scene_query = scenes::table
-        .filter(scenes::world_id.eq(world_id))
-        .into_boxed();
-    if !runs_the_world {
-        scene_query = scene_query.filter(scenes::hidden.eq(false));
-    }
-    let scene_ids: Vec<Uuid> = scene_query
-        .select(scenes::scene_id)
-        .load(conn)
-        .map_err(read)?;
+    let scene_ids = sqlx::query_scalar!(
+        "SELECT scene_id FROM scenes WHERE world_id = $1 AND ($2 OR hidden = false)",
+        world_id,
+        runs_the_world,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(read)?;
 
-    let token_count: i64 = tokens::table
-        .filter(tokens::scene_id.eq_any(&scene_ids))
-        .count()
-        .get_result(conn)
-        .map_err(read)?;
+    let token_count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM tokens WHERE scene_id = ANY($1)"#,
+        &scene_ids,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(read)?;
 
-    let member_ids: Vec<Uuid> = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .select(world_members::user_id)
-        .load(conn)
-        .map_err(read)?;
-    let creator: Uuid = worlds::table
-        .find(world_id)
-        .select(worlds::created_by)
-        .first(conn)
-        .map_err(read)?;
+    let member_ids = sqlx::query_scalar!(
+        "SELECT user_id FROM world_members WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(read)?;
+    let creator = sqlx::query_scalar!(
+        "SELECT created_by FROM worlds WHERE id = $1 LIMIT 1",
+        world_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(read)?;
     let mut people: HashSet<Uuid> = member_ids.into_iter().collect();
     people.insert(creator);
 
-    let members_with_character: i64 = world_actor_claims::table
-        .inner_join(
-            world_members::table.on(world_actor_claims::world_member_id.eq(world_members::id)),
-        )
-        .filter(world_members::world_id.eq(world_id))
-        .select(diesel::dsl::count(world_members::user_id).aggregate_distinct())
-        .first(conn)
-        .map_err(read)?;
+    let members_with_character = sqlx::query_scalar!(
+        r#"SELECT COUNT(DISTINCT world_members.user_id) AS "n!"
+           FROM world_actor_claims
+           INNER JOIN world_members ON world_actor_claims.world_member_id = world_members.id
+           WHERE world_members.world_id = $1"#,
+        world_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(read)?;
 
-    let characters: i64 = world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .filter(world_actors::is_npc.eq(false))
-        .count()
-        .get_result(conn)
-        .map_err(read)?;
+    let characters = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_actors WHERE world_id = $1 AND is_npc = false"#,
+        world_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(read)?;
 
     let npcs: Option<i32> = if runs_the_world {
-        let count: i64 = world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(world_actors::is_npc.eq(true))
-            .count()
-            .get_result(conn)
-            .map_err(read)?;
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!" FROM world_actors WHERE world_id = $1 AND is_npc = true"#,
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(read)?;
         Some(as_i32(count))
     } else {
         None
     };
 
-    let running: Option<(Uuid, i32)> = world_combats::table
-        .filter(world_combats::world_id.eq(world_id))
-        .filter(world_combats::ended_at.is_null())
-        .select((world_combats::id, world_combats::round))
-        .first(conn)
-        .optional()
-        .map_err(read)?;
+    let running = sqlx::query!(
+        "SELECT id, round FROM world_combats
+         WHERE world_id = $1 AND ended_at IS NULL
+         LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(read)?;
 
     let active_encounter = match running {
-        Some((id, round)) => {
-            let combatants: i64 = world_combatants::table
-                .filter(world_combatants::combat_id.eq(id))
-                .count()
-                .get_result(conn)
-                .map_err(read)?;
+        Some(running) => {
+            let combatants = sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!" FROM world_combatants WHERE combat_id = $1"#,
+                running.id,
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(read)?;
             Some(GraphQLActiveEncounterSummary {
-                id,
-                round,
+                id: running.id,
+                round: running.round,
                 combatants: as_i32(combatants),
             })
         }
@@ -227,16 +234,11 @@ impl WorldStatisticsQuery {
     ) -> GraphQLResult<GraphQLWorldStatistics> {
         let caller = authenticated_user(ctx)?;
         let (user_id, is_admin) = (caller.user_id, caller.is_admin);
-        let mut conn = app_state(ctx)?
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app_state(ctx)?.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            world_statistics_sync(&mut conn, user_id, is_admin, world_id)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        world_statistics_of(&mut conn, user_id, is_admin, world_id).await
     }
 }
 

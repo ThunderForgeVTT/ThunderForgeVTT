@@ -14,14 +14,15 @@
 //! new root field that skipped one, is caught here too.
 
 use async_graphql::Request;
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 fn schema(state: AppState) -> crate::graphql::AppSchema {
     async_graphql::Schema::build(
@@ -46,63 +47,68 @@ fn signed_in(user_id: Uuid) -> AuthenticatedUser {
 
 /// Everything about the world that an administration operation could change,
 /// read straight from the tables rather than through a resolver.
-fn fingerprint(conn: &mut PgConnection, world: Uuid) -> String {
-    use crate::schema::{world_authoring_tool_grants, world_invites, world_members, worlds};
-    let row = worlds::table
-        .find(world)
-        .select((
-            worlds::name,
-            worlds::game_system_id,
-            worlds::interface_pack_id,
-            worlds::session_notes,
-            worlds::allow_player_created_actors,
-            worlds::allow_player_actor_art,
-            worlds::genie_resource_carryover_enabled,
-            worlds::default_scene_grid_type,
-            worlds::auto_apply_npc_damage,
-            worlds::updated_at,
-        ))
-        .first::<(
-            String,
-            Option<String>,
-            Option<String>,
-            Option<String>,
-            bool,
-            bool,
-            bool,
-            String,
-            bool,
-            chrono::NaiveDateTime,
-        )>(conn)
-        .optional()
-        .unwrap();
-    let members = world_members::table
-        .filter(world_members::world_id.eq(world))
-        .order(world_members::user_id)
-        .select((world_members::user_id, world_members::role))
-        .load::<(Uuid, String)>(conn)
-        .unwrap();
-    let invites = world_invites::table
-        .filter(world_invites::world_id.eq(world))
-        .order(world_invites::id)
-        .select((world_invites::id, world_invites::revoked))
-        .load::<(Uuid, bool)>(conn)
-        .unwrap();
-    let grants = world_authoring_tool_grants::table
-        .count()
-        .get_result::<i64>(conn)
+async fn fingerprint(conn: &mut PgConnection, world: Uuid) -> String {
+    let row = sqlx::query!(
+        "SELECT name, game_system_id, interface_pack_id, session_notes,
+                allow_player_created_actors, allow_player_actor_art,
+                genie_resource_carryover_enabled, default_scene_grid_type,
+                auto_apply_npc_damage, updated_at
+         FROM worlds WHERE id = $1 LIMIT 1",
+        world,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .unwrap()
+    .map(|r| {
+        (
+            r.name,
+            r.game_system_id,
+            r.interface_pack_id,
+            r.session_notes,
+            r.allow_player_created_actors,
+            r.allow_player_actor_art,
+            r.genie_resource_carryover_enabled,
+            r.default_scene_grid_type,
+            r.auto_apply_npc_damage,
+            r.updated_at,
+        )
+    });
+    let members: Vec<(Uuid, String)> = sqlx::query!(
+        "SELECT user_id, role FROM world_members WHERE world_id = $1 ORDER BY user_id",
+        world,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.user_id, r.role))
+    .collect();
+    let invites: Vec<(Uuid, bool)> = sqlx::query!(
+        "SELECT id, revoked FROM world_invites WHERE world_id = $1 ORDER BY id",
+        world,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.id, r.revoked))
+    .collect();
+    let grants = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!" FROM world_authoring_tool_grants"#)
+        .fetch_one(&mut *conn)
+        .await
         .unwrap();
     format!("{row:?} {members:?} {invites:?} grants={grants}")
 }
 
-fn member_row_id(conn: &mut PgConnection, world: Uuid, user: Uuid) -> Uuid {
-    use crate::schema::world_members;
-    world_members::table
-        .filter(world_members::world_id.eq(world))
-        .filter(world_members::user_id.eq(user))
-        .select(world_members::id)
-        .first::<Uuid>(conn)
-        .unwrap()
+async fn member_row_id(conn: &mut PgConnection, world: Uuid, user: Uuid) -> Uuid {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        world,
+        user,
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
 }
 
 /// Every world-administration root field, with `{world}`, `{invite}`, `{gm}`,
@@ -207,16 +213,15 @@ struct Table {
 
 async fn table() -> Table {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    let gm = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, world, gm, "GM");
-    let player = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, world, player, "Player");
-    let outsider = insert_test_user(&mut conn);
-    let player_member = member_row_id(&mut conn, world, player);
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let gm = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, gm, "GM");
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, player, "Player");
+    let outsider = insert_test_user(&mut db);
+    let player_member = member_row_id(&mut *state.pg.acquire().await.unwrap(), world, player).await;
 
     // The owner mints the link the revoke and rotate attempts aim at, through
     // the same schema — so the link is a real one.
@@ -259,7 +264,7 @@ fn fill(template: &str, t: &Table) -> String {
 
 async fn assert_every_operation_refused(t: &Table, caller: Uuid, who: &str) {
     let schema = schema(t.state.clone());
-    let before = fingerprint(&mut t.state.db_pool.get().unwrap(), t.world);
+    let before = fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world).await;
 
     for (operation, template) in ADMINISTRATION {
         let response = schema
@@ -292,7 +297,7 @@ async fn assert_every_operation_refused(t: &Table, caller: Uuid, who: &str) {
             "`{operation}` refused a {who}, but not for lack of authority: {message}"
         );
         assert_eq!(
-            fingerprint(&mut t.state.db_pool.get().unwrap(), t.world),
+            fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world).await,
             before,
             "`{operation}` by a {who} changed the world"
         );
@@ -329,7 +334,8 @@ async fn only_the_owner_deletes_the_world() {
         .await;
     assert!(by_owner.errors.is_empty(), "{:?}", by_owner.errors);
     assert_eq!(
-        fingerprint(&mut t.state.db_pool.get().unwrap(), t.world)
+        fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world)
+            .await
             .split(' ')
             .next(),
         Some("None"),

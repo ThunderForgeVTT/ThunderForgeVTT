@@ -6,16 +6,16 @@
 //! the arithmetic while leaving the gate untested.
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use serde_json::Value;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
-use crate::schema::{world_actor_claims, world_actors, world_combatants, world_combats};
-use crate::test_support::{
-    insert_test_actor, insert_test_scene_named, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state, try_test_connection,
+use crate::test_support::pg::{
+    TestDb, insert_test_actor, insert_test_scene_named, insert_test_user, insert_test_world,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const QUERY: &str = r#"
     query Stats($worldId: UUID!) {
@@ -83,70 +83,79 @@ fn data(response: async_graphql::Response) -> Value {
 /// a world's auto-created scene starts hidden), so a scene inserted without
 /// saying so is already hidden — which is exactly the mistake a count for a
 /// player must not make, and the one this fixture first made.
-fn seed_scenes(conn: &mut PgConnection, world_id: Uuid, gm: Uuid) -> (Uuid, Uuid) {
-    use crate::schema::scenes;
-    let open = insert_test_scene_named(conn, world_id, gm, "Open Scene");
-    let hidden = insert_test_scene_named(conn, world_id, gm, "Hidden Scene");
-    diesel::update(scenes::table.find(open))
-        .set(scenes::hidden.eq(false))
-        .execute(conn)
+async fn seed_scenes(
+    db: &mut TestDb,
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    gm: Uuid,
+) -> (Uuid, Uuid) {
+    let open = insert_test_scene_named(db, world_id, gm, "Open Scene");
+    let hidden = insert_test_scene_named(db, world_id, gm, "Hidden Scene");
+    sqlx::query!("UPDATE scenes SET hidden = false WHERE scene_id = $1", open)
+        .execute(&mut *conn)
+        .await
         .expect("open a scene");
-    diesel::update(scenes::table.find(hidden))
-        .set(scenes::hidden.eq(true))
-        .execute(conn)
-        .expect("hide a scene");
+    sqlx::query!(
+        "UPDATE scenes SET hidden = true WHERE scene_id = $1",
+        hidden
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("hide a scene");
     (open, hidden)
 }
 
 /// One token standing on a scene.
-fn insert_token(conn: &mut PgConnection, scene_id: Uuid) {
-    use crate::schema::tokens;
+async fn insert_token(conn: &mut PgConnection, scene_id: Uuid) {
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(tokens::table)
-        .values((
-            tokens::token_id.eq(Uuid::now_v7()),
-            tokens::scene_id.eq(scene_id),
-            tokens::x.eq(0.0),
-            tokens::y.eq(0.0),
-            tokens::rotation.eq(0.0),
-            tokens::scale.eq(1.0),
-            tokens::created_at.eq(now),
-            tokens::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("place a token");
+    sqlx::query!(
+        "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, created_at, updated_at)
+         VALUES ($1, $2, 0.0, 0.0, 0.0, 1.0, $3, $3)",
+        Uuid::now_v7(),
+        scene_id,
+        now,
+    )
+    .execute(conn)
+    .await
+    .expect("place a token");
 }
 
 /// An NPC that is hidden from players, plus a character anyone may see.
-fn seed_actors(conn: &mut PgConnection, world_id: Uuid, scene_id: Uuid, gm: Uuid) {
+async fn seed_actors(
+    db: &mut TestDb,
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    scene_id: Uuid,
+    gm: Uuid,
+) {
     // Two hidden NPCs, from `insert_test_actor`'s defaults (is_npc = true,
     // visible_to_players defaulting false).
-    insert_test_actor(conn, world_id, scene_id, gm);
-    insert_test_actor(conn, world_id, scene_id, gm);
+    insert_test_actor(db, world_id, scene_id, gm);
+    insert_test_actor(db, world_id, scene_id, gm);
     // One player character.
-    let character = insert_test_actor(conn, world_id, scene_id, gm);
-    diesel::update(world_actors::table.find(character))
-        .set((
-            world_actors::is_npc.eq(false),
-            world_actors::actor_type.eq("character"),
-        ))
-        .execute(conn)
-        .expect("make one actor a character");
+    let character = insert_test_actor(db, world_id, scene_id, gm);
+    sqlx::query!(
+        "UPDATE world_actors SET is_npc = false, actor_type = 'character' WHERE id = $1",
+        character,
+    )
+    .execute(conn)
+    .await
+    .expect("make one actor a character");
 }
 
 #[tokio::test]
 async fn a_game_master_is_told_every_figure_including_npcs() {
-    let Some(mut conn) = try_test_connection() else {
-        return;
-    };
-    let gm = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, gm);
-    let (open, hidden) = seed_scenes(&mut conn, world_id, gm);
-    seed_actors(&mut conn, world_id, open, gm);
-    insert_token(&mut conn, open);
-    insert_token(&mut conn, hidden);
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let gm = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    let (open, hidden) = seed_scenes(&mut db, &mut conn, world_id, gm).await;
+    seed_actors(&mut db, &mut conn, world_id, open, gm).await;
+    insert_token(&mut conn, open).await;
+    insert_token(&mut conn, hidden).await;
 
-    let schema = schema(test_app_state());
+    let schema = schema(state.clone());
     let stats = data(ask(&schema, as_user(gm), world_id).await);
     let stats = &stats["worldStatistics"];
 
@@ -164,19 +173,19 @@ async fn a_game_master_is_told_every_figure_including_npcs() {
 
 #[tokio::test]
 async fn a_player_is_told_fewer_figures_and_never_a_hidden_one() {
-    let Some(mut conn) = try_test_connection() else {
-        return;
-    };
-    let gm = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world_id, player, "Player");
-    let (open, hidden) = seed_scenes(&mut conn, world_id, gm);
-    seed_actors(&mut conn, world_id, open, gm);
-    insert_token(&mut conn, open);
-    insert_token(&mut conn, hidden);
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world_id, player, "Player");
+    let (open, hidden) = seed_scenes(&mut db, &mut conn, world_id, gm).await;
+    seed_actors(&mut db, &mut conn, world_id, open, gm).await;
+    insert_token(&mut conn, open).await;
+    insert_token(&mut conn, hidden).await;
 
-    let schema = schema(test_app_state());
+    let schema = schema(state.clone());
     let stats = data(ask(&schema, as_user(player), world_id).await);
     let stats = &stats["worldStatistics"];
 
@@ -199,68 +208,76 @@ async fn a_player_is_told_fewer_figures_and_never_a_hidden_one() {
 
 #[tokio::test]
 async fn a_claimed_character_counts_its_holder_and_a_running_fight_is_reported() {
-    let Some(mut conn) = try_test_connection() else {
-        return;
-    };
-    let gm = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world_id, player, "Player");
-    let scene = insert_test_scene_named(&mut conn, world_id, gm, "Open Scene");
-    let character = insert_test_actor(&mut conn, world_id, scene, gm);
-    diesel::update(world_actors::table.find(character))
-        .set(world_actors::is_npc.eq(false))
-        .execute(&mut conn)
-        .expect("make the actor a character");
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world_id, player, "Player");
+    let scene = insert_test_scene_named(&mut db, world_id, gm, "Open Scene");
+    let character = insert_test_actor(&mut db, world_id, scene, gm);
+    sqlx::query!(
+        "UPDATE world_actors SET is_npc = false WHERE id = $1",
+        character
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("make the actor a character");
 
-    let member_id: Uuid = crate::schema::world_members::table
-        .filter(crate::schema::world_members::world_id.eq(world_id))
-        .filter(crate::schema::world_members::user_id.eq(player))
-        .select(crate::schema::world_members::id)
-        .first(&mut conn)
-        .expect("the player's membership row");
-    diesel::insert_into(world_actor_claims::table)
-        .values((
-            world_actor_claims::id.eq(Uuid::now_v7()),
-            world_actor_claims::actor_id.eq(character),
-            world_actor_claims::world_member_id.eq(member_id),
-        ))
-        .execute(&mut conn)
-        .expect("claim the character");
+    let member_id = sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        world_id,
+        player,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the player's membership row");
+    sqlx::query!(
+        "INSERT INTO world_actor_claims (id, actor_id, world_member_id) VALUES ($1, $2, $3)",
+        Uuid::now_v7(),
+        character,
+        member_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("claim the character");
 
     let combat_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_combats::table)
-        .values((
-            world_combats::id.eq(combat_id),
-            world_combats::world_id.eq(world_id),
-            world_combats::scene_id.eq(Some(scene)),
-            world_combats::round.eq(3),
-            world_combats::created_by.eq(gm),
-            world_combats::created_at.eq(now),
-            world_combats::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .expect("start a fight");
+    sqlx::query!(
+        "INSERT INTO world_combats (id, world_id, scene_id, round, created_by, created_at, updated_at)
+         VALUES ($1, $2, $3, 3, $4, $5, $5)",
+        combat_id,
+        world_id,
+        Some(scene),
+        gm,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("start a fight");
     for (index, label) in ["Hero", "Goblin"].iter().enumerate() {
-        diesel::insert_into(world_combatants::table)
-            .values((
-                world_combatants::id.eq(Uuid::now_v7()),
-                world_combatants::combat_id.eq(combat_id),
-                world_combatants::label.eq(*label),
-                world_combatants::initiative.eq(20 - index as i32),
-                world_combatants::tiebreak.eq(index as i32),
-                world_combatants::is_npc.eq(index == 1),
-                world_combatants::active.eq(index == 0),
-                world_combatants::kind.eq("creature"),
-                world_combatants::created_at.eq(now),
-                world_combatants::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("add a combatant");
+        sqlx::query!(
+            "INSERT INTO world_combatants
+                 (id, combat_id, label, initiative, tiebreak, is_npc, active, kind,
+                  created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, 'creature', $8, $8)",
+            Uuid::now_v7(),
+            combat_id,
+            *label,
+            20 - index as i32,
+            index as i32,
+            index == 1,
+            index == 0,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("add a combatant");
     }
 
-    let schema = schema(test_app_state());
+    let schema = schema(state.clone());
     let stats = data(ask(&schema, as_user(player), world_id).await);
     let stats = &stats["worldStatistics"];
 
@@ -272,14 +289,13 @@ async fn a_claimed_character_counts_its_holder_and_a_running_fight_is_reported()
 
 #[tokio::test]
 async fn a_stranger_is_refused() {
-    let Some(mut conn) = try_test_connection() else {
-        return;
-    };
-    let gm = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, gm);
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
 
-    let schema = schema(test_app_state());
+    let schema = schema(state.clone());
     let response = ask(&schema, as_user(stranger), world_id).await;
     assert!(
         !response.errors.is_empty(),
@@ -298,50 +314,48 @@ async fn a_stranger_is_refused() {
 // The timings are read by a person with --nocapture; the assertions are the test.
 #[allow(clippy::print_stdout)]
 async fn forty_scenes_and_two_thousand_tokens_are_counted_without_loading_them() {
-    use crate::schema::{scenes, tokens};
-
-    let Some(mut conn) = try_test_connection() else {
-        return;
-    };
-    let gm = insert_test_user(&mut conn);
-    let small_world = insert_test_world(&mut conn, gm);
-    let big_world = insert_test_world(&mut conn, gm);
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let gm = insert_test_user(&mut db);
+    let small_world = insert_test_world(&mut db, gm);
+    let big_world = insert_test_world(&mut db, gm);
     for index in 0..3 {
-        insert_test_scene_named(&mut conn, small_world, gm, &format!("Small {index}"));
+        insert_test_scene_named(&mut db, small_world, gm, &format!("Small {index}"));
     }
 
     let now = chrono::Utc::now().naive_utc();
     let mut scene_ids = Vec::with_capacity(40);
     for index in 0..40 {
-        let id = insert_test_scene_named(&mut conn, big_world, gm, &format!("Session {index}"));
+        let id = insert_test_scene_named(&mut db, big_world, gm, &format!("Session {index}"));
         scene_ids.push(id);
     }
-    diesel::update(scenes::table.filter(scenes::world_id.eq(big_world)))
-        .set(scenes::hidden.eq(false))
-        .execute(&mut conn)
-        .expect("open the scenes");
-    let rows: Vec<_> = (0..2_000)
-        .map(|index| {
-            (
-                tokens::token_id.eq(Uuid::now_v7()),
-                tokens::scene_id.eq(scene_ids[index % scene_ids.len()]),
-                tokens::x.eq(0.0),
-                tokens::y.eq(0.0),
-                tokens::rotation.eq(0.0),
-                tokens::scale.eq(1.0),
-                tokens::created_at.eq(now),
-                tokens::updated_at.eq(now),
-            )
-        })
+    sqlx::query!(
+        "UPDATE scenes SET hidden = false WHERE world_id = $1",
+        big_world
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("open the scenes");
+    let token_ids: Vec<Uuid> = (0..2_000).map(|_| Uuid::now_v7()).collect();
+    let token_scenes: Vec<Uuid> = (0..2_000)
+        .map(|index| scene_ids[index % scene_ids.len()])
         .collect();
-    for chunk in rows.chunks(500) {
-        diesel::insert_into(tokens::table)
-            .values(chunk)
-            .execute(&mut conn)
-            .expect("place two thousand tokens");
+    for (ids, scenes) in token_ids.chunks(500).zip(token_scenes.chunks(500)) {
+        sqlx::query!(
+            "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, created_at, updated_at)
+             SELECT id, scene, 0.0, 0.0, 0.0, 1.0, $3, $3
+             FROM UNNEST($1::uuid[], $2::uuid[]) AS t(id, scene)",
+            ids,
+            scenes,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("place two thousand tokens");
     }
 
-    let schema = schema(test_app_state());
+    let schema = schema(state.clone());
     // Warm the schema and the pool, so the first measurement is not paying
     // for either.
     let _ = ask(&schema, as_user(gm), small_world).await;

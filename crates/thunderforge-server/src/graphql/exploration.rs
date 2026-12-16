@@ -41,40 +41,36 @@ impl ExplorationQuery {
         let user_id = user.user_id;
         let is_admin = user.is_admin;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::scenes;
-            use diesel::prelude::*;
-
-            // Membership first. What a scene does is world-scoped, and a
-            // reset epoch would otherwise let anyone probe for a scene's
-            // existence.
-            let world_id: Uuid = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-
-            let state = crate::exploration::state_for(&mut conn, scene_id, user_id)
-                .map_err(|e| Error::new(format!("Failed to read exploration: {e}")))?;
-            Ok(GraphQLSceneExploration {
-                enabled: state.enabled,
-                epoch: state.epoch,
-                mine: state.mine,
-            })
-        })
+        // Membership first. What a scene does is world-scoped, and a
+        // reset epoch would otherwise let anyone probe for a scene's
+        // existence.
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id,
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        .map_err(|_| Error::new("Scene not found"))?;
+        let actor = crate::auth::world_membership::actor_in_world_pg(
+            &mut conn, user_id, is_admin, world_id,
+        )
+        .await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+
+        let state = crate::exploration::state_for_pg(&mut conn, scene_id, user_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to read exploration: {e}")))?;
+        Ok(GraphQLSceneExploration {
+            enabled: state.enabled,
+            epoch: state.epoch,
+            mine: state.mine,
+        })
     }
 }
 

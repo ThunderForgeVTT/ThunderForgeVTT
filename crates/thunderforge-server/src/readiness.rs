@@ -27,11 +27,9 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use diesel::prelude::*;
-
 use crate::auth::setup_requirements::publishes_beyond_world;
+use crate::db;
 use crate::repo_host::{RegistrationProblem, registration_from_env};
-use crate::schema::instance_settings;
 use crate::settings::registry::{Capability, SettingDeclaration, SetupVisibility, declarations};
 use crate::settings::resolver::{Settings, Source, resolve_all};
 use crate::settings::validate::placeholder_problem;
@@ -377,20 +375,16 @@ fn source_from_str(value: &str) -> Source {
 }
 
 async fn load_snapshot(state: &AppState) -> Result<BTreeMap<String, String>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let raw = tokio::task::spawn_blocking(move || {
-        instance_settings::table
-            .filter(instance_settings::key.eq(SNAPSHOT_KEY))
-            .select(instance_settings::value)
-            .first::<String>(&mut conn)
-            .optional()
-    })
+    let raw = sqlx::query_scalar!(
+        "SELECT value FROM instance_settings WHERE key = $1 LIMIT 1",
+        SNAPSHOT_KEY,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the source snapshot".to_string())?;
 
     Ok(raw
@@ -403,30 +397,21 @@ async fn store_snapshot(
     sources: &BTreeMap<String, String>,
 ) -> Result<(), String> {
     let json = serde_json::to_string(sources).map_err(|_| "Failed to encode".to_string())?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(instance_settings::table)
-            .values((
-                instance_settings::key.eq(SNAPSHOT_KEY),
-                instance_settings::value.eq(&json),
-                instance_settings::updated_at.eq(now),
-                instance_settings::created_at.eq(now),
-            ))
-            .on_conflict(instance_settings::key)
-            .do_update()
-            .set((
-                instance_settings::value.eq(&json),
-                instance_settings::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-    })
+    let now = chrono::Utc::now().naive_utc();
+    sqlx::query!(
+        "INSERT INTO instance_settings (key, value, updated_at, created_at)
+         VALUES ($1, $2, $3, $3)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = EXCLUDED.updated_at",
+        SNAPSHOT_KEY,
+        json,
+        now,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map(|_| ())
     .map_err(|_| "Failed to write the source snapshot".to_string())
 }
