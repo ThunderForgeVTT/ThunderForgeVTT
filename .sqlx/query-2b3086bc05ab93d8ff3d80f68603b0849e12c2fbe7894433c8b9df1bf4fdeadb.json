@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO admin_bootstrap_setup\n                         (id, setup_completed_at, admin_code_hash, admin_code_generated_at,\n                          created_at, updated_at)\n                     VALUES (1, $1, NULL, NULL, $1, $1)\n                     ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b3086bc05ab93d8ff3d80f68603b0849e12c2fbe7894433c8b9df1bf4fdeadb"
+}

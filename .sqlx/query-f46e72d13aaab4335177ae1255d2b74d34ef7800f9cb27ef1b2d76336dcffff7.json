@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, user_id, provider_id, provider_user_id, provider_email, challenge_code,\n                expires_at, consumed_at, pending_access_token_encrypted,\n                pending_refresh_token_encrypted, pending_token_expires_at, created_at\n         FROM oauth_link_challenges WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "provider_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "provider_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "provider_user_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "provider_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "provider_email",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "provider_email"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "challenge_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "challenge_code"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "consumed_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "consumed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "pending_access_token_encrypted",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "pending_access_token_encrypted"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "pending_refresh_token_encrypted",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "pending_refresh_token_encrypted"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "pending_token_expires_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "pending_token_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_link_challenges",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "f46e72d13aaab4335177ae1255d2b74d34ef7800f9cb27ef1b2d76336dcffff7"
+}

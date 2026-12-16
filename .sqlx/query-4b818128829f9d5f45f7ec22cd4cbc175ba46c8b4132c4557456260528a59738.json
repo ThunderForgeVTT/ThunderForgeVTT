@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT two_factor_enabled, two_factor_secret_encrypted FROM users WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "two_factor_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "two_factor_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "two_factor_secret_encrypted",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "two_factor_secret_encrypted"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "4b818128829f9d5f45f7ec22cd4cbc175ba46c8b4132c4557456260528a59738"
+}

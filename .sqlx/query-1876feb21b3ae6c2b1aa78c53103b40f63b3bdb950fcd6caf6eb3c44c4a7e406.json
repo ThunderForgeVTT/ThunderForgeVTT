@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_auth_codes SET used_at = $1 WHERE code_hash = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Bytea"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1876feb21b3ae6c2b1aa78c53103b40f63b3bdb950fcd6caf6eb3c44c4a7e406"
+}

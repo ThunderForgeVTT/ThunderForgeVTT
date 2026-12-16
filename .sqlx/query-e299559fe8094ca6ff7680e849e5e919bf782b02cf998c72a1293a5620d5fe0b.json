@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail_outbox\n         SET state = $1, sent_at = $2, next_attempt_at = NULL, last_failure_reason = NULL\n         WHERE id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e299559fe8094ca6ff7680e849e5e919bf782b02cf998c72a1293a5620d5fe0b"
+}

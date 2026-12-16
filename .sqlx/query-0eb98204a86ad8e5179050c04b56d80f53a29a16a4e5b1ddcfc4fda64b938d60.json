@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE shapes SET updated_by = created_by WHERE updated_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0eb98204a86ad8e5179050c04b56d80f53a29a16a4e5b1ddcfc4fda64b938d60"
+}

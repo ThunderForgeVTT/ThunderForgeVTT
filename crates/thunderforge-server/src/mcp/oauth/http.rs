@@ -369,8 +369,8 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
         Ok(mut conn) => person_of(&mut conn, &request).await,
         Err(response) => return response,
     };
-    match person {
-        Ok(Some(user)) => match may_connect_given(&oauth.state, user, oauth.switch).await {
+    if let Ok(Some(user)) = person {
+        match may_connect_given(&oauth.state, user, oauth.switch).await {
             Ok(Ok(())) => {}
             Ok(Err(refusal)) => {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", refusal.message());
@@ -382,8 +382,7 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
                     &e,
                 );
             }
-        },
-        _ => {}
+        }
     }
     let answer = match request.grant_type.as_deref() {
         Some("authorization_code") => {
@@ -446,10 +445,10 @@ pub struct RevokeRequest {
 }
 
 async fn revoke(State(oauth): State<Arc<OAuth>>, Form(request): Form<RevokeRequest>) -> Response {
-    if let (Some(token), Some(client_id)) = (request.token, request.client_id) {
-        if let Ok(mut conn) = connection(&oauth).await {
-            let _ = store::revoke(&mut conn, &token, &client_id, Utc::now()).await;
-        }
+    if let (Some(token), Some(client_id)) = (request.token, request.client_id)
+        && let Ok(mut conn) = connection(&oauth).await
+    {
+        let _ = store::revoke(&mut conn, &token, &client_id, Utc::now()).await;
     }
     StatusCode::OK.into_response()
 }

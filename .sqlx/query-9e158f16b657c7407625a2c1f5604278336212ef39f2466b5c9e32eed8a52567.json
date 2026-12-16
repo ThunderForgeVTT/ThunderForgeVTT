@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO oauth_providers\n                     (id, provider_key, display_name, authorization_url, token_url,\n                      userinfo_url, issuer_url, scopes, oauth_client_id, oauth_client_secret,\n                      configured, enabled, created_at, updated_at, config_source,\n                      admits_new_users)\n                 VALUES ($1, $2, 'Test', 'https://idp.example.invalid/authorize',\n                         'https://idp.example.invalid/token', NULL, NULL, $3, 'client',\n                         'secret', true, true, $4, $4, 'test', $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "TextArray",
+        "Timestamp",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e158f16b657c7407625a2c1f5604278336212ef39f2466b5c9e32eed8a52567"
+}

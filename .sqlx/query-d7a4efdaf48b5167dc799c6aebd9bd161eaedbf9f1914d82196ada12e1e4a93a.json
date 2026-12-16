@@ -1,0 +1,173 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, provider_id, oauth_provider_key, oauth_client_id, state, code_verifier,\n                redirect_uri, desired_username, return_to, expires_at, consumed_at, created_at,\n                operator_terms_version_id\n         FROM admin_bootstrap_oauth_sessions\n         WHERE oauth_provider_key = $1 AND state = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "provider_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "oauth_provider_key",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "oauth_provider_key"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "oauth_client_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "oauth_client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "code_verifier",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "code_verifier"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "redirect_uri",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "redirect_uri"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "desired_username",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "desired_username"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "return_to",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "return_to"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "expires_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "consumed_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "consumed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "operator_terms_version_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "admin_bootstrap_oauth_sessions",
+            "name": "operator_terms_version_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "d7a4efdaf48b5167dc799c6aebd9bd161eaedbf9f1914d82196ada12e1e4a93a"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_permissions SET level = 'Owner' WHERE actor_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "97e926764d31f86b9477b7215a58674e5c2c88887c2d7e866c3be36e7c0dd1b4"
+}

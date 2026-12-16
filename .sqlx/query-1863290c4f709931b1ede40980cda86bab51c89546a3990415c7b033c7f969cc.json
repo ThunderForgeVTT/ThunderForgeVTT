@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT target_objective_id, target_objective_task_id, to_actor_id\n             FROM world_reveals\n             WHERE world_id = $1\n               AND target_kind IN ('objective', 'objective_task')\n               AND (to_actor_id IS NULL OR to_actor_id = ANY($2))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "target_objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target_objective_task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "target_objective_task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "to_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "to_actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1863290c4f709931b1ede40980cda86bab51c89546a3990415c7b033c7f969cc"
+}

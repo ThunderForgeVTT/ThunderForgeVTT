@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE oauth_providers SET enabled = false WHERE provider_key = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9313da92e8cd8acc353f2e9d62e056376f51c7fedc988b617a6285c74a116d8a"
+}

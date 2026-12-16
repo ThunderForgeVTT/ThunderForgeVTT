@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT used_count FROM instance_invitations WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "used_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "instance_invitations",
+            "name": "used_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "928064cadd969660b64c642a79c4c0cfd5a16566eec61cb452340fcfff840bbf"
+}

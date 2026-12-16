@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT level_id, sort_order, is_entry FROM scene_levels\n         WHERE scene_id = $1\n         ORDER BY sort_order ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scene_levels",
+            "name": "level_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scene_levels",
+            "name": "sort_order"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_entry",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scene_levels",
+            "name": "is_entry"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0c2b45bb355f57e10c09b61200b5f9e368b192f24903b3bbea65d29967cf7b21"
+}

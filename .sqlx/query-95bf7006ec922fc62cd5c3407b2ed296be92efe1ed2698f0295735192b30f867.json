@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_ability_permissions WHERE user_id = $1 AND ability_id IN (SELECT id FROM world_abilities WHERE world_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95bf7006ec922fc62cd5c3407b2ed296be92efe1ed2698f0295735192b30f867"
+}

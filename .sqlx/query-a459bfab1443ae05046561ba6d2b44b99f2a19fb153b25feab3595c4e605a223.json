@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_recovery_codes SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a459bfab1443ae05046561ba6d2b44b99f2a19fb153b25feab3595c4e605a223"
+}

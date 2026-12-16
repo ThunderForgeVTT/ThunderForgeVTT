@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_recovery_codes (id, user_id, code_hash, used_at, created_at)\n             VALUES ($1, $2, $3, NULL, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "907352daae6c1f61ef0b124dcf44fcaa7b051c6f821293ef3629fb983022a6f9"
+}

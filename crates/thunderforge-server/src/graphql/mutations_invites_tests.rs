@@ -162,7 +162,6 @@ async fn join_world_rejects_expired_invite() {
     let past = Utc::now().naive_utc() - chrono::Duration::days(1);
     let (_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, Some(past));
     let joiner_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let result = join_world_impl(&state, joiner_id, JoinWorldInput { invite_code: code }).await;
     assert!(result.is_err(), "an expired invite must be rejected");
@@ -177,7 +176,6 @@ async fn join_world_rejects_exhausted_invite() {
     // max_uses == used_count: no uses remaining.
     let (_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
     let joiner_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let result = join_world_impl(&state, joiner_id, JoinWorldInput { invite_code: code }).await;
     assert!(result.is_err(), "an exhausted invite must be rejected");
@@ -192,7 +190,6 @@ async fn join_world_rejects_existing_member() {
     let (_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
     let existing_member_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, existing_member_id, "Player");
-    drop(conn);
 
     let result = join_world_impl(
         &state,
@@ -214,7 +211,6 @@ async fn join_world_success_creates_player_membership_and_increments_usage() {
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
     let joiner_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let payload = join_world_impl(&state, joiner_id, JoinWorldInput { invite_code: code })
         .await
@@ -242,7 +238,6 @@ async fn generate_invite_code_rejects_non_member() {
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let result = generate_invite_code_impl(
         &state,
@@ -266,7 +261,6 @@ async fn generate_invite_code_success_path() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let payload = generate_invite_code_impl(
         &state,
@@ -360,7 +354,6 @@ async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, old_code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
-    drop(conn);
 
     // Control: the code works before rotation.
     let first_joiner = {
@@ -431,7 +424,6 @@ async fn rotation_inherits_cap_and_expiry_but_resets_the_count() {
     let world_id = insert_test_world(&mut conn, owner_id);
     let expiry = Utc::now().naive_utc() + chrono::Duration::days(3);
     let (invite_id, _) = insert_test_invite(&mut conn, world_id, owner_id, 10, 3, Some(expiry));
-    drop(conn);
 
     let replacement = rotate_invite_code_impl(&state, owner_id, false, invite_id)
         .await
@@ -488,7 +480,6 @@ async fn rotation_leaves_existing_members_untouched() {
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
     let joiner = insert_test_user(&mut conn);
-    drop(conn);
 
     join_world_impl(&state, joiner, JoinWorldInput { invite_code: code })
         .await
@@ -539,7 +530,6 @@ async fn expired_and_exhausted_links_rotate_but_revoked_ones_do_not() {
     let (exhausted_id, _) = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
     let (revoked_id, _) =
         insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
-    drop(conn);
 
     let from_expired = rotate_invite_code_impl(&state, owner_id, false, expired_id)
         .await
@@ -572,7 +562,6 @@ async fn revoke_is_idempotent_and_both_operations_are_dm_only() {
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     // A plain member and a non-member are both refused, for both verbs.
     for actor in [player_id, outsider_id] {
@@ -619,7 +608,6 @@ async fn concurrent_joins_on_the_last_use_admit_exactly_one() {
     // Enough contenders that a lost update is near-certain if the race is
     // still present, rather than relying on catching a two-way tie.
     let racers: Vec<Uuid> = (0..8).map(|_| insert_test_user(&mut conn)).collect();
-    drop(conn);
 
     let attempts = racers.into_iter().map(|user_id| {
         let state = state.clone();
@@ -666,7 +654,6 @@ async fn an_existing_member_gets_a_distinct_message_and_consumes_no_use() {
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
     let joiner = insert_test_user(&mut conn);
-    drop(conn);
 
     join_world_impl(
         &state,

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT objective_id, hidden FROM world_objective_tasks WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objective_tasks",
+            "name": "objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hidden",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_objective_tasks",
+            "name": "hidden"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1f334207fd6c5739a80e6d299f1b0ebd8680844b893ce6e55c17cc4186a69622"
+}

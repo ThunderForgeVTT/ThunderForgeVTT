@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO users (id, username, email, is_admin, password_hash, created_at,\n                     updated_at, two_factor_enabled, two_factor_secret_encrypted,\n                     two_factor_confirmed_at, two_factor_admin_required)\n                 VALUES ($1, $2, $3, true, $4, $5, $5, false, NULL, NULL, false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "717bb7c354802793c9b22ddce334df4cf3fc3bc5032164a0512290a82c237570"
+}

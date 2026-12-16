@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT token_event FROM world_events\n                     WHERE world_id = $1 AND event_code = 2\n                     ORDER BY id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_event",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "token_event"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b4ce5ada5b70441bcf66998a6dee886b5f7434662fb51ea8ef84a00c3aaa25df"
+}

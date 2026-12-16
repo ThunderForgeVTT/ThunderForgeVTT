@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.name FROM world_collection_members m\n             INNER JOIN world_collections c ON c.id = m.collection_id\n             WHERE m.member_id = $1 AND c.world_id = $2\n             LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_collections",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4a294db410380eb3738a00b65fc7ecf00fb6f25a710cf11e454cf5346c785a41"
+}

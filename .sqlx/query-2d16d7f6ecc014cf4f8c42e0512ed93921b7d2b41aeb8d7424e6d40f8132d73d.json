@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT provider_key, display_name FROM oauth_providers\n             WHERE enabled = true AND configured = true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "provider_key",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "provider_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "display_name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2d16d7f6ecc014cf4f8c42e0512ed93921b7d2b41aeb8d7424e6d40f8132d73d"
+}

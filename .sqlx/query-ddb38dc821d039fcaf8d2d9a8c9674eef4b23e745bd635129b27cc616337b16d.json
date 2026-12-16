@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE user_oauth_accounts\n             SET provider_email = $2, access_token_encrypted = $3,\n                 refresh_token_encrypted = $4, token_expires_at = $5, updated_at = $6\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Text",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ddb38dc821d039fcaf8d2d9a8c9674eef4b23e745bd635129b27cc616337b16d"
+}

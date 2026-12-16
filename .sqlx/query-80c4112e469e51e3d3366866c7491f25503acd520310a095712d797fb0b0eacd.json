@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT level FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "level",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "level"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "80c4112e469e51e3d3366866c7491f25503acd520310a095712d797fb0b0eacd"
+}

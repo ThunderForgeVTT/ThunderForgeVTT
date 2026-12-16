@@ -1,0 +1,208 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,\n                      scopes AS \"scopes: Vec<Option<String>>\", oauth_client_id,\n                      oauth_client_secret, configured, enabled, created_at, updated_at,\n                      config_source, issuer_url, admits_new_users\n               FROM oauth_providers\n               WHERE provider_key = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_key",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "provider_key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "authorization_url",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "authorization_url"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "token_url",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "token_url"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "userinfo_url",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "userinfo_url"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "scopes: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "scopes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "oauth_client_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "oauth_client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "oauth_client_secret",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "oauth_client_secret"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "configured",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "configured"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "config_source",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "config_source"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "issuer_url",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "issuer_url"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "admits_new_users",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "admits_new_users"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "9d69485e90d2e185e5a25d3f7d96bd4924cc0aac9f455d53d3f3eca4ec1d5888"
+}

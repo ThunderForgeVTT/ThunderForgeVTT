@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,\n             terms_version_id, publishable_kind, publishable_id, share_id, world_id)\n         VALUES ($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f6c27fbe4321375d1c03b3c64843c06126d2074ea2f5a76d3b7174849424fff2"
+}

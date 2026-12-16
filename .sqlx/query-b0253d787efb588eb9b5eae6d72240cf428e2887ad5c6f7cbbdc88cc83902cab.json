@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin_bootstrap_setup\n                     SET setup_completed_at = NULL, admin_code_hash = $1\n                     WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b0253d787efb588eb9b5eae6d72240cf428e2887ad5c6f7cbbdc88cc83902cab"
+}

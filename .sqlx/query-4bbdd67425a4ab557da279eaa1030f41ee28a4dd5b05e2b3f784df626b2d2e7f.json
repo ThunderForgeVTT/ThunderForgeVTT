@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET two_factor_failed_attempts = 0, two_factor_locked_until = NULL\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4bbdd67425a4ab557da279eaa1030f41ee28a4dd5b05e2b3f784df626b2d2e7f"
+}

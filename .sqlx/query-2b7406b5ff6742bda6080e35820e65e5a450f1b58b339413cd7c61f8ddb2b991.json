@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT actor_id, ability_name_snapshot FROM world_actor_abilities\n             WHERE actor_id = ANY($1)\n             ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ability_name_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "ability_name_snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "2b7406b5ff6742bda6080e35820e65e5a450f1b58b339413cd7c61f8ddb2b991"
+}

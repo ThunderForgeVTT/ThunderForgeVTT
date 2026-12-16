@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.actor_id FROM world_actor_claims c\n             INNER JOIN world_members m ON m.id = c.world_member_id\n             WHERE m.user_id = $1 AND m.world_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_claims",
+            "name": "actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0f7699ffea0ba24bd7826f06438a21f3a4c13023b3b9f5a5d0f29e9238f2f3f7"
+}

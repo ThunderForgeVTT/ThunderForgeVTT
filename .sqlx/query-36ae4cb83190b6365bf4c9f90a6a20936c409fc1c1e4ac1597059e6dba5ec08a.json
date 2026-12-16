@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT collection_id, member_type, member_id FROM world_collection_members\n             WHERE collection_id = ANY($1)\n             ORDER BY sort_order ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "collection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_collection_members",
+            "name": "collection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "member_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_collection_members",
+            "name": "member_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "member_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_collection_members",
+            "name": "member_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "36ae4cb83190b6365bf4c9f90a6a20936c409fc1c1e4ac1597059e6dba5ec08a"
+}

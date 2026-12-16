@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT revoked_reason FROM assistant_connections WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revoked_reason",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "assistant_connections",
+            "name": "revoked_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "bfb9fe08136c4b1b2e0781cfdce4d5300298268a13eb36ba881c07c64a1ce6ff"
+}

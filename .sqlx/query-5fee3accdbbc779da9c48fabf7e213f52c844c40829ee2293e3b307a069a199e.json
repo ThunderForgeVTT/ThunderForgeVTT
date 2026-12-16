@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT granted_by_claim FROM world_actor_permissions\n         WHERE actor_id = $1 AND user_id = $2\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "granted_by_claim",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "granted_by_claim"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5fee3accdbbc779da9c48fabf7e213f52c844c40829ee2293e3b307a069a199e"
+}

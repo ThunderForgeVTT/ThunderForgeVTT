@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT admits_new_users FROM oauth_providers\n         WHERE provider_key = $1 AND enabled = true\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "admits_new_users",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "admits_new_users"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "afb0dd044922eb8a46cf4b8a122cff15813a3381eaf7942e3feda3f48d0f6819"
+}

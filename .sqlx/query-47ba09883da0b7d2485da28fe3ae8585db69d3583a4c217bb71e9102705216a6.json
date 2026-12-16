@@ -1,0 +1,122 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, actor_id, kind AS \"kind: ActorImportKind\", version_id,\n                  restored_from, written, applied_at\n           FROM actor_imports\n           WHERE actor_id = ANY($1)\n           ORDER BY applied_at ASC, id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind: ActorImportKind",
+        "type_info": {
+          "Custom": {
+            "name": "\"ActorImportKind\"",
+            "kind": {
+              "Enum": [
+                "import",
+                "rollback"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "restored_from",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "restored_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "written",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "written"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "applied_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "applied_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "47ba09883da0b7d2485da28fe3ae8585db69d3583a4c217bb71e9102705216a6"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT users.is_admin FROM user_sessions\n         INNER JOIN users ON users.id = user_sessions.user_id\n         WHERE user_sessions.id = $1 AND user_sessions.revoked_at IS NULL\n           AND user_sessions.expires_at > $2\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_admin",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "is_admin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ddc2351a27e42b5e27eb0fc249334ee8d20390027d0a8537c98613b4d97c80ab"
+}

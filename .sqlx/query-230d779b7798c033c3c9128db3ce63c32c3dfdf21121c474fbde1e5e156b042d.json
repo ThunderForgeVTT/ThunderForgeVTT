@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attempted_route, policy_at_attempt FROM instance_access_events\n         WHERE event_type = 'admitted_by_provider' AND actor_user_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attempted_route",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "attempted_route"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "policy_at_attempt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "policy_at_attempt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "230d779b7798c033c3c9128db3ce63c32c3dfdf21121c474fbde1e5e156b042d"
+}

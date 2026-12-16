@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM content_moderation_actions\n               WHERE case_id = $1 AND parent_case_id IS NOT NULL\n           ) AS \"is_child!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_child!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "57ab718905c549ea38750e6796f0b503c5deaaeac6bb1b2650a39f88618af71b"
+}

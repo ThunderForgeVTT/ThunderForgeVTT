@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_connections SET revoked_at = $1, revoked_reason = 'idle'\n                 WHERE id = $2 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "089f6de3875f3a23602c8da228b0f04c0923a3d53b3476326498b7ef76bf815e"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE mail_outbox SET state = $1, next_attempt_at = NULL WHERE id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0d5d9bd9e6d2b3d7fbb463ddb44daec86d59942c7ed0bbac993a0a007f7cba7"
+}

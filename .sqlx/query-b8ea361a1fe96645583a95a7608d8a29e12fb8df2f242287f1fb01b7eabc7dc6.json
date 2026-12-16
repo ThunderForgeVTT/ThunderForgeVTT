@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_staged_content\n             (world_id, player_user_id, kind, name, normalized_name, content_hash,\n              field_values, origin, differs_from, first_actor_id, created_by, updated_by)\n         VALUES ($1, $2, 'spell', 'Invented Bolt', 'invented bolt', $3, $4, $5, NULL, $6,\n                 $2, $2)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bpchar",
+        "Jsonb",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b8ea361a1fe96645583a95a7608d8a29e12fb8df2f242287f1fb01b7eabc7dc6"
+}

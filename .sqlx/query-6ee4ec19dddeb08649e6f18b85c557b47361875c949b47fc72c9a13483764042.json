@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                        (SELECT COUNT(*) FROM world_actor_claims WHERE actor_id = $1) AS \"claims!\",\n                        (SELECT COUNT(*) FROM world_actor_permissions\n                          WHERE actor_id = $1 AND user_id = $2) AS \"grants!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "claims!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "grants!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "6ee4ec19dddeb08649e6f18b85c557b47361875c949b47fc72c9a13483764042"
+}

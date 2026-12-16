@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE attestations SET subject_username = NULL WHERE subject_user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8e219a4d2b63b2614e9eb3f58c9e3ac10e99b2e2d7d68c8bb3abcfb758f72ad7"
+}

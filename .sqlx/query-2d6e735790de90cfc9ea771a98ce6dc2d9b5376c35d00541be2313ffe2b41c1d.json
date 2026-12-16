@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO user_oauth_accounts (id, user_id, provider_id, provider_user_id,\n                     provider_email, access_token_encrypted, refresh_token_encrypted,\n                     token_expires_at, linked_at, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Text",
+        "Text",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d6e735790de90cfc9ea771a98ce6dc2d9b5376c35d00541be2313ffe2b41c1d"
+}

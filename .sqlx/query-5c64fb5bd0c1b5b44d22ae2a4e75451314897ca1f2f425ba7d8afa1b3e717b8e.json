@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.art_locked, w.allow_player_actor_art\n         FROM world_actors a INNER JOIN worlds w ON w.id = a.world_id\n         WHERE a.id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "art_locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "art_locked"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "allow_player_actor_art",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_actor_art"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "5c64fb5bd0c1b5b44d22ae2a4e75451314897ca1f2f425ba7d8afa1b3e717b8e"
+}

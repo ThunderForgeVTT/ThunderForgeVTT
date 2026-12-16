@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE oauth_providers\n                         SET display_name = $2, authorization_url = $3, token_url = $4,\n                             userinfo_url = $5, issuer_url = $6, scopes = $7,\n                             oauth_client_id = $8, oauth_client_secret = $9, configured = true,\n                             config_source = 'env', enabled = $10, admits_new_users = $11,\n                             updated_at = $12\n                         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "TextArray",
+        "Varchar",
+        "Varchar",
+        "Bool",
+        "Bool",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52bae38f99dac666d31ec9ee95fd5dfa319fd720ecc8543359b520d16a0a5619"
+}

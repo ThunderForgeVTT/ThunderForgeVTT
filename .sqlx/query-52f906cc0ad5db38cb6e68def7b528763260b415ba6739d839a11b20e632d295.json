@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_authoring_tool_grants (world_member_id, tool, created_by, updated_by)\n             VALUES ($1, $2, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52f906cc0ad5db38cb6e68def7b528763260b415ba6739d839a11b20e632d295"
+}

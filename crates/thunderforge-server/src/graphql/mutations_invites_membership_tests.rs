@@ -59,7 +59,6 @@ async fn removing_a_member_clears_grants_on_every_content_type() {
         (1, 1, 1, 1),
         "setup failed — member should hold one grant of each type"
     );
-    drop(conn);
 
     remove_member_impl(&state, owner_id, world_id, member_id)
         .await
@@ -83,7 +82,6 @@ async fn a_readmitted_member_holds_no_elevated_rights() {
     let state = test_app_state();
     let mut conn = test_db();
     let (world_id, owner_id, member_id) = world_with_a_fully_granted_member(&mut conn, "Owner");
-    drop(conn);
 
     remove_member_impl(&state, owner_id, world_id, member_id)
         .await
@@ -130,7 +128,6 @@ async fn removal_is_world_scoped_and_tolerates_no_grants() {
         );
         world_b
     };
-    drop(conn);
 
     remove_member_impl(&state, owner_a, world_a, member_id)
         .await
@@ -146,7 +143,6 @@ async fn removal_is_world_scoped_and_tolerates_no_grants() {
     // A member with no grants at all removes cleanly rather than erroring.
     let bare_member = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_a, bare_member, "Player");
-    drop(conn);
 
     remove_member_impl(&state, owner_a, world_a, bare_member)
         .await
@@ -167,7 +163,6 @@ async fn owner_with_no_membership_row_can_change_roles_and_remove_members() {
     // what `create_world` actually leaves behind.
     let target_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, target_id, "Player");
-    drop(conn);
 
     let payload = update_member_role_impl(
         &state,
@@ -269,7 +264,6 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
     let target = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world, target, "Player");
     let stranger = insert_test_user(&mut conn);
-    drop(conn);
 
     for (who, caller, may) in [
         ("Owner", owner, true),
@@ -293,7 +287,6 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
             // below is a refusal to take something away.
             set_role(&mut conn, world, target, "TrustedPlayer");
         }
-        drop(conn);
 
         let revoked =
             update_member_role_impl(&state, caller, change_to(world, target, "Player")).await;
@@ -338,7 +331,6 @@ async fn a_game_master_cannot_make_anybody_an_owner() {
     insert_test_world_member(&mut conn, world, game_master, "GM");
     let player = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world, player, "Player");
-    drop(conn);
 
     assert!(
         update_member_role_impl(&state, game_master, change_to(world, player, "Owner"))
@@ -347,7 +339,6 @@ async fn a_game_master_cannot_make_anybody_an_owner() {
     );
     let mut conn = test_db();
     assert_eq!(stored_role(&mut conn, world, player), "Player");
-    drop(conn);
 
     // What a Game Master may still do is unchanged: make a co-GM.
     update_member_role_impl(&state, game_master, change_to(world, player, "GM"))
@@ -373,7 +364,6 @@ async fn a_game_master_may_remove_a_trusted_player() {
     insert_test_world_member(&mut conn, world, game_master, "GM");
     let trusted = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world, trusted, "TrustedPlayer");
-    drop(conn);
 
     assert!(
         remove_member_impl(&state, game_master, world, trusted)
@@ -471,7 +461,6 @@ async fn a_removed_claimant_keeps_neither_the_claim_nor_its_access() {
             .unwrap();
         })
     });
-    drop(conn);
     assert_eq!(
         effective_actor_permission(&state, player_id, false, actor_id)
             .await

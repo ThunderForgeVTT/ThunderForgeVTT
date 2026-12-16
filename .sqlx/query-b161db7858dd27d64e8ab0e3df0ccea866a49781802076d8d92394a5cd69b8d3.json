@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE auth_security_settings\n         SET two_factor_required_for_all_users = $1, updated_at = $2\n         WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bool",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b161db7858dd27d64e8ab0e3df0ccea866a49781802076d8d92394a5cd69b8d3"
+}

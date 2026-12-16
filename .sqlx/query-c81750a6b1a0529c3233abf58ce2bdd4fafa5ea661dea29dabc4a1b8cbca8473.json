@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT two_factor_failed_attempts, two_factor_locked_until FROM users WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "two_factor_failed_attempts",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "two_factor_failed_attempts"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "two_factor_locked_until",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "two_factor_locked_until"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "c81750a6b1a0529c3233abf58ce2bdd4fafa5ea661dea29dabc4a1b8cbca8473"
+}

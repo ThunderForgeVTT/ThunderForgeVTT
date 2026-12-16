@@ -271,8 +271,7 @@ permissioned_entities! {
         noun_capitalized: "Actor",
         world_sql: "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
         level_sql: "SELECT level FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
-        purge_sql: "DELETE FROM world_actor_permissions WHERE user_id = $1 \
-                    AND actor_id IN (SELECT id FROM world_actors WHERE world_id = $2)",
+        purge_sql: "DELETE FROM world_actor_permissions WHERE user_id = $1 AND actor_id IN (SELECT id FROM world_actors WHERE world_id = $2)",
     },
     item {
         effective: effective_item_permission,
@@ -287,8 +286,7 @@ permissioned_entities! {
         noun_capitalized: "Item",
         world_sql: "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
         level_sql: "SELECT level FROM world_item_permissions WHERE item_id = $1 AND user_id = $2 LIMIT 1",
-        purge_sql: "DELETE FROM world_item_permissions WHERE user_id = $1 \
-                    AND item_id IN (SELECT id FROM world_items WHERE world_id = $2)",
+        purge_sql: "DELETE FROM world_item_permissions WHERE user_id = $1 AND item_id IN (SELECT id FROM world_items WHERE world_id = $2)",
     },
     lore {
         effective: effective_lore_permission,
@@ -303,8 +301,7 @@ permissioned_entities! {
         noun_capitalized: "Lore entry",
         world_sql: "SELECT world_id FROM world_lore_entries WHERE id = $1 LIMIT 1",
         level_sql: "SELECT level FROM world_lore_permissions WHERE lore_entry_id = $1 AND world_member_user_id = $2 LIMIT 1",
-        purge_sql: "DELETE FROM world_lore_permissions WHERE world_member_user_id = $1 \
-                    AND lore_entry_id IN (SELECT id FROM world_lore_entries WHERE world_id = $2)",
+        purge_sql: "DELETE FROM world_lore_permissions WHERE world_member_user_id = $1 AND lore_entry_id IN (SELECT id FROM world_lore_entries WHERE world_id = $2)",
     },
     ability {
         effective: effective_ability_permission,
@@ -319,8 +316,7 @@ permissioned_entities! {
         noun_capitalized: "Ability",
         world_sql: "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
         level_sql: "SELECT level FROM world_ability_permissions WHERE ability_id = $1 AND user_id = $2 LIMIT 1",
-        purge_sql: "DELETE FROM world_ability_permissions WHERE user_id = $1 \
-                    AND ability_id IN (SELECT id FROM world_abilities WHERE world_id = $2)",
+        purge_sql: "DELETE FROM world_ability_permissions WHERE user_id = $1 AND ability_id IN (SELECT id FROM world_abilities WHERE world_id = $2)",
     },
 }
 

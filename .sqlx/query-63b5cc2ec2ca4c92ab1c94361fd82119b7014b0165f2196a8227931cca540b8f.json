@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET two_factor_enabled = true, two_factor_secret_encrypted = $1,\n             two_factor_confirmed_at = $2\n         WHERE id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63b5cc2ec2ca4c92ab1c94361fd82119b7014b0165f2196a8227931cca540b8f"
+}

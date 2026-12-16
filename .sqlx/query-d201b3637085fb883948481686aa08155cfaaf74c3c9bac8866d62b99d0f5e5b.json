@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT adopted_by FROM content_adoptions\n         WHERE copy_entity_type = $1 AND copy_entity_id = $2\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "adopted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "adopted_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d201b3637085fb883948481686aa08155cfaaf74c3c9bac8866d62b99d0f5e5b"
+}

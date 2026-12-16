@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE instance_invitations\n         SET used_count = used_count + 1, updated_at = $2\n         WHERE id = $1\n           AND revoked = false\n           AND (expires_at IS NULL OR expires_at > $2)\n           AND used_count < max_uses",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9e265937e5aecbfc2f5d94149e423e5e3125a6a38fb23d6b7d502fd026bf972"
+}

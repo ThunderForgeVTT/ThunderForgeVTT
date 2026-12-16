@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT paused_at FROM world_play_pauses\n         WHERE world_id = $1 AND lifted_at IS NULL\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paused_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "paused_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d849cc2d227c9704a97c130c45278ddb4880d38e7164d50833e7c8e451df2dbd"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE players_online SET last_seen = $3, idle_duration_secs = 0, updated_at = $3\n         WHERE player_id = $1 AND world_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a696cdf320c2cefc8b69cc6582751780cce9d7c69bf900671a21e7fe24f6a368"
+}

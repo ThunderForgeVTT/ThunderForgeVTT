@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE login_two_factor_challenges SET consumed_at = $1\n         WHERE id = $2 AND consumed_at IS NULL AND expires_at > $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f130deff1e423797897392a5748e8e9e92721e61f441e12b45fb7342e6fcdccc"
+}

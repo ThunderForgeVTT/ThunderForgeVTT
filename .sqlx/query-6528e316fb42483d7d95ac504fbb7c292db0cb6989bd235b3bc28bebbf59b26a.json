@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_invites (id, world_id, invite_code, max_uses, used_count, expires_at,\n             created_by, created_at, updated_at, revoked, rotated_from)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Int4",
+        "Int4",
+        "Timestamp",
+        "Uuid",
+        "Timestamp",
+        "Timestamp",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6528e316fb42483d7d95ac504fbb7c292db0cb6989bd235b3bc28bebbf59b26a"
+}

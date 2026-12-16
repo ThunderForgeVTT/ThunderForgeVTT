@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT connection_id, kind, replaced_by FROM assistant_tokens\n         WHERE token_hash = $1\n         LIMIT 1\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_tokens",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "assistant_tokens",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "replaced_by",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "assistant_tokens",
+            "name": "replaced_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "30368d9e7de743cfa8c118e40d5933f508bf7aeff3361f98d528d572d75a80e8"
+}

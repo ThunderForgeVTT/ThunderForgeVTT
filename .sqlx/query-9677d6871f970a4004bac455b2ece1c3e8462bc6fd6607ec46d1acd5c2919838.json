@@ -1,0 +1,110 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, event_type, occurred_at, actor_user_id, previous_policy,\n                        new_policy, attempted_route, policy_at_attempt\n                 FROM instance_access_events\n                 ORDER BY occurred_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "event_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "event_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "occurred_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "occurred_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "actor_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "previous_policy",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "previous_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "new_policy",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "new_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "attempted_route",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "attempted_route"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "policy_at_attempt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "policy_at_attempt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9677d6871f970a4004bac455b2ece1c3e8462bc6fd6607ec46d1acd5c2919838"
+}

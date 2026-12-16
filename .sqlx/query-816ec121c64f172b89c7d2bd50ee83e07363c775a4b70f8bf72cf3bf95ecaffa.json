@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM mail_outbox",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "816ec121c64f172b89c7d2bd50ee83e07363c775a4b70f8bf72cf3bf95ecaffa"
+}

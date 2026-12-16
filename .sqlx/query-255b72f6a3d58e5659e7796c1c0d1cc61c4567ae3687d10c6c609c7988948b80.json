@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT subject_username, terms_version_id, publishable_id FROM attestations\n             WHERE subject_user_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "subject_username"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "terms_version_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "terms_version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "publishable_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "publishable_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "255b72f6a3d58e5659e7796c1c0d1cc61c4567ae3687d10c6c609c7988948b80"
+}

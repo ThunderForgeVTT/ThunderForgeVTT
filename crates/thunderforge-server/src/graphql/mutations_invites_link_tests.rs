@@ -177,7 +177,6 @@ async fn each_dead_link_gives_its_own_code_and_message() {
     let (used_up_id, used_up) = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
     let (revoked_id, revoked) =
         insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, Some(past), true);
-    drop(conn);
 
     for (code, expected_code, expected_message) in [
         (revoked, "LINK_REVOKED", LINK_REVOKED_MESSAGE),

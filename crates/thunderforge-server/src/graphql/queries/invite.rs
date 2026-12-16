@@ -551,7 +551,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let result = world_invites_impl(&state, player_id, world_id).await;
 
@@ -568,7 +567,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
-        drop(conn);
 
         let invites = world_invites_impl(&state, owner_id, world_id)
             .await
@@ -583,7 +581,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let members = world_members_impl(&state, owner_id, world_id)
             .await
@@ -611,7 +608,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, owner_id, "Owner");
-        drop(conn);
 
         let members = world_members_impl(&state, owner_id, world_id)
             .await
@@ -628,7 +624,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = world_members_impl(&state, outsider_id, world_id).await;
 
@@ -646,7 +641,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let member = world_member_impl(&state, owner_id, world_id, player_id)
             .await
@@ -664,7 +658,6 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         let past = chrono::Utc::now().naive_utc() - chrono::Duration::hours(1);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, Some(past));
-        drop(conn);
 
         let result = world_by_invite_code_impl(&state, &code)
             .await
@@ -683,7 +676,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
-        drop(conn);
 
         let result = world_by_invite_code_impl(&state, &code)
             .await
@@ -702,7 +694,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 5, 1, None);
-        drop(conn);
 
         let result = world_by_invite_code_impl(&state, &code)
             .await
@@ -722,7 +713,6 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         let visitor = insert_test_user(&mut conn);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
-        drop(conn);
 
         let signed_out = super::world_by_invite_code_for(&state, None, &code)
             .await
@@ -747,7 +737,6 @@ mod tests {
         let visitor = insert_test_user(&mut conn);
         let revoked =
             insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
-        drop(conn);
 
         let err = super::world_by_invite_code_for(&state, Some(visitor), &revoked)
             .await
@@ -792,7 +781,6 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let code = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
-        drop(conn);
 
         let is_member = already_member_impl(&state, player_id, &code)
             .await
@@ -832,7 +820,6 @@ mod tests {
         let exhausted = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
         let revoked =
             insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
-        drop(conn);
 
         for (label, code) in [
             ("expired", expired),
@@ -863,7 +850,6 @@ mod tests {
         let active = insert_test_invite(&mut conn, world_id, owner_id, 5, 1, None);
         let revoked =
             insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
-        drop(conn);
 
         let listed = world_invites_impl(&state, owner_id, world_id)
             .await
@@ -896,7 +882,6 @@ mod tests {
         let revoked =
             insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
         let visitor = insert_test_user(&mut conn);
-        drop(conn);
 
         let unknown = already_member_impl(&state, visitor, "ZZZZZZZZZZZZZZZZZZZZ")
             .await

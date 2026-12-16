@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM admin_bootstrap_setup WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5bee3f8915fa0578cafdada1bf5c7acadf50ff39853c9675d8694f82ef49108e"
+}

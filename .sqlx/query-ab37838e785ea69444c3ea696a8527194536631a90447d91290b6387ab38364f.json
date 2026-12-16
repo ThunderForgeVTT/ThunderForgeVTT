@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE users SET is_admin = false WHERE is_admin = true",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ab37838e785ea69444c3ea696a8527194536631a90447d91290b6387ab38364f"
+}

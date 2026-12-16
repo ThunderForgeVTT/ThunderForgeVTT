@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_consent_requests SET user_id = $1\n                 WHERE id = $2 AND user_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3be6bbba781d41d58cc7f61548ac907f7dd855f5e713d633b3605a8ef16e8068"
+}
