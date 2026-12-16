@@ -107,151 +107,146 @@ impl ActorSystemDataMutation {
         .await?;
         refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let failed = |e: String| Error::new(format!("Failed to upsert actor system data: {}", e));
 
-        let upserted_data = tokio::task::spawn_blocking({
-            let game_system_id = game_system_id.clone();
-            let data_type = data_type.clone();
-            let data_value = data_value.clone();
-            move || {
-                use crate::schema::{world_actor_system_data, world_actors};
-                use diesel::prelude::*;
-
-                // Permission already verified above; just load the actor.
-                let actor = world_actors::table
-                    .filter(world_actors::id.eq(actor_id))
-                    .select(crate::models::WorldActor::as_select())
-                    .first::<crate::models::WorldActor>(&mut conn)
-                    .optional()
-                    .map_err(|e| format!("Failed to load actor: {}", e))?
-                    .ok_or_else(|| "Actor not found".to_string())?;
-
-                // 2. Validate: Actor's game_system_id must match the mutation's game_system_id
-                if actor.game_system_id.as_ref() != Some(&game_system_id) {
-                    return Err(
-                        "Game system mismatch: actor is not configured for this system".to_string(),
-                    );
-                }
-
-                // 3. Validate data_type and use registry-based validators
-                if !matches!(
-                    data_type.as_str(),
-                    "ability_data"
-                        | "resource_data"
-                        | "proficiency_data"
-                        | "trait_data"
-                        | "spell_data"
-                ) {
-                    return Err("Unknown data_type".to_string());
-                }
-
-                // 🔔 C2: Call system registry to validate data using game system's validators
-                crate::systems::validate_actor_system_data(
-                    &game_system_id,
-                    &data_type,
-                    &data_value,
-                )
-                .map_err(|e| format!("Validation failed: {}", e))?;
-
-                // 4. UPSERT actor system data with appropriate column
-                let result = match data_type.as_str() {
-                    "ability_data" => diesel::insert_into(world_actor_system_data::table)
-                        .values((
-                            world_actor_system_data::actor_id.eq(actor_id),
-                            world_actor_system_data::game_system_id.eq(&game_system_id),
-                            world_actor_system_data::ability_data.eq(&data_value),
-                            world_actor_system_data::created_by.eq(user_id),
-                            world_actor_system_data::updated_by.eq(user_id),
-                        ))
-                        .on_conflict(world_actor_system_data::actor_id)
-                        .do_update()
-                        .set((
-                            world_actor_system_data::ability_data.eq(&data_value),
-                            world_actor_system_data::updated_by.eq(user_id),
-                            world_actor_system_data::updated_at.eq(now),
-                        ))
-                        .returning(crate::models::ActorSystemData::as_returning())
-                        .get_result(&mut conn),
-                    "resource_data" => diesel::insert_into(world_actor_system_data::table)
-                        .values((
-                            world_actor_system_data::actor_id.eq(actor_id),
-                            world_actor_system_data::game_system_id.eq(&game_system_id),
-                            world_actor_system_data::resource_data.eq(&data_value),
-                            world_actor_system_data::created_by.eq(user_id),
-                            world_actor_system_data::updated_by.eq(user_id),
-                        ))
-                        .on_conflict(world_actor_system_data::actor_id)
-                        .do_update()
-                        .set((
-                            world_actor_system_data::resource_data.eq(&data_value),
-                            world_actor_system_data::updated_by.eq(user_id),
-                            world_actor_system_data::updated_at.eq(now),
-                        ))
-                        .returning(crate::models::ActorSystemData::as_returning())
-                        .get_result(&mut conn),
-                    "proficiency_data" => diesel::insert_into(world_actor_system_data::table)
-                        .values((
-                            world_actor_system_data::actor_id.eq(actor_id),
-                            world_actor_system_data::game_system_id.eq(&game_system_id),
-                            world_actor_system_data::proficiency_data.eq(&data_value),
-                            world_actor_system_data::created_by.eq(user_id),
-                            world_actor_system_data::updated_by.eq(user_id),
-                        ))
-                        .on_conflict(world_actor_system_data::actor_id)
-                        .do_update()
-                        .set((
-                            world_actor_system_data::proficiency_data.eq(&data_value),
-                            world_actor_system_data::updated_by.eq(user_id),
-                            world_actor_system_data::updated_at.eq(now),
-                        ))
-                        .returning(crate::models::ActorSystemData::as_returning())
-                        .get_result(&mut conn),
-                    "trait_data" => diesel::insert_into(world_actor_system_data::table)
-                        .values((
-                            world_actor_system_data::actor_id.eq(actor_id),
-                            world_actor_system_data::game_system_id.eq(&game_system_id),
-                            world_actor_system_data::trait_data.eq(&data_value),
-                            world_actor_system_data::created_by.eq(user_id),
-                            world_actor_system_data::updated_by.eq(user_id),
-                        ))
-                        .on_conflict(world_actor_system_data::actor_id)
-                        .do_update()
-                        .set((
-                            world_actor_system_data::trait_data.eq(&data_value),
-                            world_actor_system_data::updated_by.eq(user_id),
-                            world_actor_system_data::updated_at.eq(now),
-                        ))
-                        .returning(crate::models::ActorSystemData::as_returning())
-                        .get_result(&mut conn),
-                    "spell_data" => diesel::insert_into(world_actor_system_data::table)
-                        .values((
-                            world_actor_system_data::actor_id.eq(actor_id),
-                            world_actor_system_data::game_system_id.eq(&game_system_id),
-                            world_actor_system_data::spell_data.eq(&data_value),
-                            world_actor_system_data::created_by.eq(user_id),
-                            world_actor_system_data::updated_by.eq(user_id),
-                        ))
-                        .on_conflict(world_actor_system_data::actor_id)
-                        .do_update()
-                        .set((
-                            world_actor_system_data::spell_data.eq(&data_value),
-                            world_actor_system_data::updated_by.eq(user_id),
-                            world_actor_system_data::updated_at.eq(now),
-                        ))
-                        .returning(crate::models::ActorSystemData::as_returning())
-                        .get_result(&mut conn),
-                    _ => return Err("Invalid data type".to_string()),
-                };
-
-                result.map_err(|e| e.to_string())
-            }
-        })
+        // Permission already verified above; just load the actor.
+        let actor_system = sqlx::query_scalar!(
+            "SELECT game_system_id FROM world_actors WHERE id = $1 LIMIT 1",
+            actor_id
+        )
+        .fetch_optional(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| Error::new(format!("Failed to upsert actor system data: {}", e)))?;
+        .map_err(|e| failed(format!("Failed to load actor: {}", e)))?
+        .ok_or_else(|| failed("Actor not found".to_string()))?;
+
+        // 2. Validate: Actor's game_system_id must match the mutation's game_system_id
+        if actor_system.as_ref() != Some(&game_system_id) {
+            return Err(failed(
+                "Game system mismatch: actor is not configured for this system".to_string(),
+            ));
+        }
+
+        // 3. Validate data_type and use registry-based validators
+        if !matches!(
+            data_type.as_str(),
+            "ability_data" | "resource_data" | "proficiency_data" | "trait_data" | "spell_data"
+        ) {
+            return Err(failed("Unknown data_type".to_string()));
+        }
+
+        // 🔔 C2: Call system registry to validate data using game system's validators
+        crate::systems::validate_actor_system_data(&game_system_id, &data_type, &data_value)
+            .map_err(|e| failed(format!("Validation failed: {}", e)))?;
+
+        // 4. UPSERT actor system data with appropriate column
+        use crate::models::ActorSystemData;
+        let upserted_data = match data_type.as_str() {
+            "ability_data" => {
+                sqlx::query_as!(
+                    ActorSystemData,
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, ability_data, created_by, updated_by)
+                     VALUES ($1, $2, $3, $4, $4)
+                     ON CONFLICT (actor_id) DO UPDATE SET
+                         ability_data = $3, updated_by = $4, updated_at = $5
+                     RETURNING id, actor_id, game_system_id, ability_data, resource_data,
+                               proficiency_data, trait_data, spell_data, created_by,
+                               updated_by, created_at, updated_at",
+                    actor_id,
+                    game_system_id,
+                    data_value,
+                    user_id,
+                    now,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
+            "resource_data" => {
+                sqlx::query_as!(
+                    ActorSystemData,
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, resource_data, created_by, updated_by)
+                     VALUES ($1, $2, $3, $4, $4)
+                     ON CONFLICT (actor_id) DO UPDATE SET
+                         resource_data = $3, updated_by = $4, updated_at = $5
+                     RETURNING id, actor_id, game_system_id, ability_data, resource_data,
+                               proficiency_data, trait_data, spell_data, created_by,
+                               updated_by, created_at, updated_at",
+                    actor_id,
+                    game_system_id,
+                    data_value,
+                    user_id,
+                    now,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
+            "proficiency_data" => {
+                sqlx::query_as!(
+                    ActorSystemData,
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, proficiency_data, created_by, updated_by)
+                     VALUES ($1, $2, $3, $4, $4)
+                     ON CONFLICT (actor_id) DO UPDATE SET
+                         proficiency_data = $3, updated_by = $4, updated_at = $5
+                     RETURNING id, actor_id, game_system_id, ability_data, resource_data,
+                               proficiency_data, trait_data, spell_data, created_by,
+                               updated_by, created_at, updated_at",
+                    actor_id,
+                    game_system_id,
+                    data_value,
+                    user_id,
+                    now,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
+            "trait_data" => {
+                sqlx::query_as!(
+                    ActorSystemData,
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, trait_data, created_by, updated_by)
+                     VALUES ($1, $2, $3, $4, $4)
+                     ON CONFLICT (actor_id) DO UPDATE SET
+                         trait_data = $3, updated_by = $4, updated_at = $5
+                     RETURNING id, actor_id, game_system_id, ability_data, resource_data,
+                               proficiency_data, trait_data, spell_data, created_by,
+                               updated_by, created_at, updated_at",
+                    actor_id,
+                    game_system_id,
+                    data_value,
+                    user_id,
+                    now,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
+            "spell_data" => {
+                sqlx::query_as!(
+                    ActorSystemData,
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, spell_data, created_by, updated_by)
+                     VALUES ($1, $2, $3, $4, $4)
+                     ON CONFLICT (actor_id) DO UPDATE SET
+                         spell_data = $3, updated_by = $4, updated_at = $5
+                     RETURNING id, actor_id, game_system_id, ability_data, resource_data,
+                               proficiency_data, trait_data, spell_data, created_by,
+                               updated_by, created_at, updated_at",
+                    actor_id,
+                    game_system_id,
+                    data_value,
+                    user_id,
+                    now,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
+            _ => return Err(failed("Invalid data type".to_string())),
+        }
+        .map_err(|e| failed(e.to_string()))?;
 
         eprintln!(
             "[Phase4.8.1✅] updateActorSystemData complete: actor_id={}, system={}, data_type={}",
@@ -265,26 +260,25 @@ impl ActorSystemDataMutation {
         // reloaded. Best-effort, like every other announcement: the data is
         // written, and a failed notify is a stale board rather than a lost
         // edit.
-        if let Ok(mut conn) = state.db_pool.get() {
-            use crate::schema::world_actors;
-            if let Ok(Some(world_id)) = world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select(world_actors::world_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()
-            {
-                let _ = crate::world_events::record_world_event(
-                    &mut conn,
-                    world_id,
-                    crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "changed",
-                        "actorId": actor_id,
-                        "dataType": data_type,
-                    })),
-                    user_id,
-                );
-            }
+        if let Ok(Some(world_id)) = sqlx::query_scalar!(
+            "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+            actor_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        {
+            let _ = crate::world_events::record_world_event_pg(
+                &mut conn,
+                world_id,
+                crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
+                Some(serde_json::json!({
+                    "action": "changed",
+                    "actorId": actor_id,
+                    "dataType": data_type,
+                })),
+                user_id,
+            )
+            .await;
         }
 
         Ok(GraphQLActorSystemData::from(upserted_data))

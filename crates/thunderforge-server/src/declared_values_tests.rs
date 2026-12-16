@@ -469,12 +469,13 @@ fn no_bundled_system_stores_a_pool_it_never_declares() {
 #[tokio::test]
 async fn an_actor_reports_its_declared_values_without_a_token() {
     use crate::graphql::queries::actor::actor_declared_values_impl;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let mut state = test_app_state();
     state.directories.systems_dir = packs();
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
     let scene_id = insert_test_scene(&mut conn, world_id, owner);
@@ -483,36 +484,32 @@ async fn an_actor_reports_its_declared_values_without_a_token() {
     // after insertion rather than a second fixture being invented for it.
     let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner);
     {
-        use crate::schema::{world_actor_system_data, world_actors};
-        use diesel::prelude::*;
         let now = chrono::Utc::now().naive_utc();
 
-        diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set(world_actors::game_system_id.eq("genie"))
-            .execute(&mut conn)
-            .expect("actor bound to genie");
+        sqlx::query!(
+            "UPDATE world_actors SET game_system_id = 'genie' WHERE id = $1",
+            actor_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("actor bound to genie");
 
-        diesel::insert_into(world_actor_system_data::table)
-            .values((
-                world_actor_system_data::id.eq(uuid::Uuid::now_v7()),
-                world_actor_system_data::actor_id.eq(actor_id),
-                world_actor_system_data::game_system_id.eq("genie"),
-                world_actor_system_data::ability_data.eq(Some(
-                    serde_json::json!({ "might": 3, "cunning": 2, "spirit": 4 }),
-                )),
-                world_actor_system_data::resource_data.eq(Some(
-                    serde_json::json!({ "current_health": 6, "max_health": 10 }),
-                )),
-                world_actor_system_data::trait_data.eq(Some(serde_json::json!({ "level": 4 }))),
-                world_actor_system_data::created_by.eq(owner),
-                world_actor_system_data::updated_by.eq(owner),
-                world_actor_system_data::created_at.eq(now),
-                world_actor_system_data::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("system data inserted");
+        sqlx::query!(
+            "INSERT INTO world_actor_system_data (id, actor_id, game_system_id, ability_data,
+                 resource_data, trait_data, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'genie', $3, $4, $5, $6, $6, $7, $7)",
+            uuid::Uuid::now_v7(),
+            actor_id,
+            serde_json::json!({ "might": 3, "cunning": 2, "spirit": 4 }),
+            serde_json::json!({ "current_health": 6, "max_health": 10 }),
+            serde_json::json!({ "level": 4 }),
+            owner,
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("system data inserted");
     }
-    drop(conn);
 
     let values = actor_declared_values_impl(
         &state,

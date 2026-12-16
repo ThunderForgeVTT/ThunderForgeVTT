@@ -2,17 +2,17 @@
 //! `updateActor`). See contracts/actor-crud.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 
 use crate::auth::actor_permissions::require_actor_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{NewWorldActor, WorldActor};
+use crate::models::WorldActor;
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{scenes, world_actors, worlds};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -50,9 +50,8 @@ pub async fn create_actor_impl(
     refuse_world_if_paused(state, input.world_id).await?;
 
     let world_id = input.world_id;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let actor_type = input.actor_type.clone().unwrap_or_else(|| {
@@ -82,80 +81,81 @@ pub async fn create_actor_impl(
     let requested_system_id = input.game_system_id.clone();
     let description = input.description.clone();
 
-    tokio::task::spawn_blocking(move || {
-        let world_system_id = worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)
-            .ok()
-            .flatten();
-
-        // A character on a system its world does not play gets that system's
-        // sheet beside the world's session panel, rolls and statuses: two
-        // rulesets on one table, and nothing on screen says so. The app's own
-        // dialogs never name a system, so this only ever refuses a direct
-        // call — which is where the mismatch came from when it happened.
-        //
-        // A world that has chosen nothing has nothing to disagree with.
-        //
-        // TODO(system-conversion): bringing a character over from another
-        // system is wanted, as a deliberate conversion with its own flow (see
-        // MVP.md, Post-MVP). When that exists it is the way across; this
-        // refusal stays for everything else.
-        if let (Some(chosen), Some(world_system)) = (&requested_system_id, &world_system_id)
-            && chosen != world_system
-        {
-            return Err(format!(
-                "This world plays \"{world_system}\"; a character cannot be created \
-                 in it on \"{chosen}\""
-            ));
-        }
-
-        let game_system_id = Some(
-            requested_system_id
-                .or(world_system_id)
-                // A world that has itself chosen nothing. The DB check
-                // requires a non-null id for npc/character actors, so this is
-                // the placeholder of last resort rather than a default anyone
-                // picked.
-                .unwrap_or_else(|| "generic".to_string()),
-        );
-
-        let scene_id = scenes::table
-            .filter(scenes::world_id.eq(world_id))
-            .order(scenes::created_at.asc())
-            .select(scenes::scene_id)
-            .first::<uuid::Uuid>(&mut conn)
-            .map_err(|_| "World has no scenes to assign the new actor to".to_string())?;
-
-        let new_actor = NewWorldActor {
-            // Made here, by a person: authored (spec 048 FR-033a).
-            origin: crate::compendium::origin::ContentOrigin::Authored,
-            world_id,
-            scene_id,
-            actor_type,
-            game_system_id,
-            label,
-            created_by: user_id,
-            owned_by: user_id,
-            is_public: false,
-            is_npc,
-            description,
-            // An NPC is hidden from players until its Game Master shows it.
-            visible_to_players: false,
-            // Not a named individual until its Game Master says so.
-            is_unique: false,
-        };
-
-        diesel::insert_into(world_actors::table)
-            .values(&new_actor)
-            .returning(WorldActor::as_returning())
-            .get_result::<WorldActor>(&mut conn)
-            .map_err(|e| format!("Failed to create actor: {e}"))
-    })
+    let world_system_id = sqlx::query_scalar!(
+        "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .ok()
+    .flatten()
+    .flatten();
+
+    // A character on a system its world does not play gets that system's
+    // sheet beside the world's session panel, rolls and statuses: two
+    // rulesets on one table, and nothing on screen says so. The app's own
+    // dialogs never name a system, so this only ever refuses a direct
+    // call — which is where the mismatch came from when it happened.
+    //
+    // A world that has chosen nothing has nothing to disagree with.
+    //
+    // TODO(system-conversion): bringing a character over from another
+    // system is wanted, as a deliberate conversion with its own flow (see
+    // MVP.md, Post-MVP). When that exists it is the way across; this
+    // refusal stays for everything else.
+    if let (Some(chosen), Some(world_system)) = (&requested_system_id, &world_system_id)
+        && chosen != world_system
+    {
+        return Err(Error::new(format!(
+            "This world plays \"{world_system}\"; a character cannot be created \
+             in it on \"{chosen}\""
+        )));
+    }
+
+    let game_system_id = Some(
+        requested_system_id
+            .or(world_system_id)
+            // A world that has itself chosen nothing. The DB check
+            // requires a non-null id for npc/character actors, so this is
+            // the placeholder of last resort rather than a default anyone
+            // picked.
+            .unwrap_or_else(|| "generic".to_string()),
+    );
+
+    let scene_id = sqlx::query_scalar!(
+        "SELECT scene_id FROM scenes WHERE world_id = $1 ORDER BY created_at ASC LIMIT 1",
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("World has no scenes to assign the new actor to"))?;
+
+    // Made here, by a person: authored (spec 048 FR-033a). An NPC is hidden
+    // from players until its Game Master shows it, and is not a named
+    // individual until its Game Master says so.
+    sqlx::query_as!(
+        WorldActor,
+        r#"INSERT INTO world_actors
+               (origin, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                owned_by, is_public, is_npc, description, visible_to_players, is_unique)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $7, false, $8, $9, false, false)
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        ContentOrigin::Authored as ContentOrigin,
+        world_id,
+        scene_id,
+        actor_type,
+        game_system_id,
+        label,
+        user_id,
+        is_npc,
+        description,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to create actor: {e}")))
 }
 
 /// Testable core of `ActorMutation::update_actor`. Requires Editor or
@@ -177,48 +177,52 @@ pub async fn update_actor_impl(
     refuse_content_if_paused(state, PausableContent::Actor(input.actor_id)).await?;
 
     let actor_id = input.actor_id;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let label = input.label.clone();
-    let is_npc = input.is_npc;
-    let actor_type = input.actor_type.clone();
-    let description = input.description.clone();
-
-    tokio::task::spawn_blocking(move || {
-        let existing = world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(WorldActor::as_select())
-            .first::<WorldActor>(&mut conn)
-            .map_err(|_| "Actor not found".to_string())?;
-
-        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
-        if let Some(text) = description.as_deref() {
-            crate::markdown::links::save_links(
-                &mut conn,
-                existing.world_id,
-                crate::markdown::links::LinkSource::Actor(actor_id),
-                text,
-                crate::auth::viewer::Viewer::caller(user_id, is_admin),
-            )
-            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
-        }
-        diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set((
-                world_actors::label.eq(label.unwrap_or(existing.label)),
-                world_actors::is_npc.eq(is_npc.unwrap_or(existing.is_npc)),
-                world_actors::actor_type.eq(actor_type.unwrap_or(existing.actor_type)),
-                world_actors::description.eq(description.or(existing.description)),
-            ))
-            .returning(WorldActor::as_returning())
-            .get_result::<WorldActor>(&mut conn)
-            .map_err(|e| format!("Failed to update actor: {e}"))
-    })
+    let existing = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: ContentOrigin"
+           FROM world_actors WHERE id = $1 LIMIT 1"#,
+        actor_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Actor not found"))?;
+
+    // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+    if let Some(text) = input.description.as_deref() {
+        crate::markdown::links::save_links_pg(
+            &mut conn,
+            existing.world_id,
+            crate::markdown::links::LinkSource::Actor(actor_id),
+            text,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        )
+        .await
+        .map_err(|e| Error::new(format!("Failed to save the description's links: {e}")))?;
+    }
+    sqlx::query_as!(
+        WorldActor,
+        r#"UPDATE world_actors SET label = $2, is_npc = $3, actor_type = $4, description = $5
+           WHERE id = $1
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        actor_id,
+        input.label.unwrap_or(existing.label),
+        input.is_npc.unwrap_or(existing.is_npc),
+        input.actor_type.unwrap_or(existing.actor_type),
+        input.description.or(existing.description),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to update actor: {e}")))
 }
 
 /// Testable core of `ActorMutation::set_actor_visible_to_players`: a Game
@@ -238,51 +242,53 @@ pub async fn update_actor_impl(
 /// Tells every seat to re-read what this creature's tokens are called: the
 /// board (token-changed, per scene it stands on) and the tracker
 /// (combat-changed, for the world's running fight). Ids only, never a name.
-fn announce_names_changed(
+async fn announce_names_changed(
     conn: &mut PgConnection,
     world_id: uuid::Uuid,
     actor_id: uuid::Uuid,
     user_id: uuid::Uuid,
 ) {
-    use crate::schema::{tokens, world_combats};
-
-    let placed = tokens::table
-        .filter(tokens::actor_id.eq(actor_id))
-        .select((tokens::token_id, tokens::scene_id))
-        .load::<(uuid::Uuid, uuid::Uuid)>(conn)
-        .unwrap_or_default();
+    let placed = sqlx::query!(
+        "SELECT token_id, scene_id FROM tokens WHERE actor_id = $1",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap_or_default();
     let mut announced = std::collections::HashSet::new();
-    for (token_id, scene_id) in placed {
-        if !announced.insert(scene_id) {
+    for row in placed {
+        if !announced.insert(row.scene_id) {
             continue;
         }
-        let _ = crate::world_events::record_world_event(
+        let _ = crate::world_events::record_world_event_pg(
             conn,
             world_id,
             crate::world_events::EVENT_CODE_TOKEN_CHANGED,
             Some(serde_json::json!({
                 "action": "updated",
-                "token_id": token_id,
-                "scene_id": scene_id,
+                "token_id": row.token_id,
+                "scene_id": row.scene_id,
             })),
             user_id,
-        );
+        )
+        .await;
     }
 
-    if let Ok(Some(combat_id)) = world_combats::table
-        .filter(world_combats::world_id.eq(world_id))
-        .filter(world_combats::ended_at.is_null())
-        .select(world_combats::id)
-        .first::<uuid::Uuid>(conn)
-        .optional()
+    if let Ok(Some(combat_id)) = sqlx::query_scalar!(
+        "SELECT id FROM world_combats WHERE world_id = $1 AND ended_at IS NULL LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
     {
-        let _ = crate::world_events::record_world_event(
+        let _ = crate::world_events::record_world_event_pg(
             conn,
             world_id,
             crate::world_events::EVENT_CODE_COMBAT_CHANGED,
             Some(serde_json::json!({ "combatId": combat_id })),
             user_id,
-        );
+        )
+        .await;
     }
 }
 
@@ -293,65 +299,61 @@ pub async fn set_actor_visible_to_players_impl(
     actor_id: uuid::Uuid,
     visible: bool,
 ) -> GraphQLResult<WorldActor> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let found = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select((world_actors::world_id, world_actors::is_npc))
-            .first::<(uuid::Uuid, bool)>(&mut conn)
-            .optional()
-    })
+    let found = sqlx::query!(
+        "SELECT world_id, is_npc FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor"))?;
 
     // Not the Game Master: answered as if the actor were not there, since a
     // player may not know a hidden NPC exists.
-    let Some((world_id, is_npc)) = found else {
+    let Some(found) = found else {
         return Err(Error::new("Actor not found"));
     };
+    let (world_id, is_npc) = (found.world_id, found.is_npc);
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Actor not found"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<WorldActor> {
-        crate::play_pause::gate::refuse_if_paused(&mut conn, world_id)?;
-        if !is_npc {
-            return Err(Error::new(
-                "Only an NPC can be hidden from players; every player sees the characters",
-            ));
-        }
-        let actor = diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set((
-                world_actors::visible_to_players.eq(visible),
-                world_actors::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldActor::as_returning())
-            .get_result(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
-        let _ = crate::world_events::record_world_event(
-            &mut conn,
-            world_id,
-            crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
-            Some(serde_json::json!({
-                "action": "changed",
-                "actorId": actor_id,
-                "dataType": "visible_to_players",
-            })),
-            user_id,
-        );
-        announce_names_changed(&mut conn, world_id, actor_id, user_id);
-        Ok(actor)
-    })
+    crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
+    if !is_npc {
+        return Err(Error::new(
+            "Only an NPC can be hidden from players; every player sees the characters",
+        ));
+    }
+    let actor = sqlx::query_as!(
+        WorldActor,
+        r#"UPDATE world_actors SET visible_to_players = $2, updated_at = $3 WHERE id = $1
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        actor_id,
+        visible,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
+    let _ = crate::world_events::record_world_event_pg(
+        &mut conn,
+        world_id,
+        crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "actorId": actor_id,
+            "dataType": "visible_to_players",
+        })),
+        user_id,
+    )
+    .await;
+    announce_names_changed(&mut conn, world_id, actor_id, user_id).await;
+    Ok(actor)
 }
 
 /// Testable core of `ActorMutation::set_actor_art_locked`: spec 044 FR-030b.
@@ -368,56 +370,51 @@ pub async fn set_actor_art_locked_impl(
     actor_id: uuid::Uuid,
     locked: bool,
 ) -> GraphQLResult<WorldActor> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor"))?
     .ok_or_else(|| Error::new("Actor not found"))?;
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Actor not found"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<WorldActor> {
-        crate::play_pause::gate::refuse_if_paused(&mut conn, world_id)?;
-        let actor = diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set((
-                world_actors::art_locked.eq(locked),
-                world_actors::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldActor::as_returning())
-            .get_result(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
-        // The holder's page re-reads on it, so its "Build look" appears or
-        // goes without a reload. Ids only.
-        let _ = crate::world_events::record_world_event(
-            &mut conn,
-            world_id,
-            crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
-            Some(serde_json::json!({
-                "action": "changed",
-                "actorId": actor_id,
-                "dataType": "art_locked",
-            })),
-            user_id,
-        );
-        Ok(actor)
-    })
+    crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
+    let actor = sqlx::query_as!(
+        WorldActor,
+        r#"UPDATE world_actors SET art_locked = $2, updated_at = $3 WHERE id = $1
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        actor_id,
+        locked,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
+    // The holder's page re-reads on it, so its "Build look" appears or
+    // goes without a reload. Ids only.
+    let _ = crate::world_events::record_world_event_pg(
+        &mut conn,
+        world_id,
+        crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "actorId": actor_id,
+            "dataType": "art_locked",
+        })),
+        user_id,
+    )
+    .await;
+    Ok(actor)
 }
 
 #[derive(Default)]
@@ -498,21 +495,21 @@ impl ActorMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
+        test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// FR-019: the DM (Owner via `worlds.created_by` fallback) can create
     /// an actor, and it lands on the world's default (earliest) scene.
     #[tokio::test]
     async fn dm_can_create_actor_on_default_scene() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor = create_actor_impl(
             &state,
@@ -535,11 +532,20 @@ mod tests {
         assert!(actor.is_npc);
     }
 
-    fn set_world_system(conn: &mut PgConnection, world_id: uuid::Uuid, system: &str) {
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::game_system_id.eq(system))
-            .execute(conn)
-            .expect("set the world's system");
+    fn set_world_system(db: &mut TestDb, world_id: uuid::Uuid, system: &str) {
+        let system = system.to_string();
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+                    world_id,
+                    system
+                )
+                .execute(c)
+                .await
+                .expect("set the world's system");
+            })
+        });
     }
 
     fn a_character_on(world_id: uuid::Uuid, system: Option<&str>) -> CreateActorInput {
@@ -559,12 +565,11 @@ mod tests {
     #[tokio::test]
     async fn a_character_must_be_on_its_worlds_system() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
         set_world_system(&mut conn, world_id, "roll_for_shoes");
-        drop(conn);
 
         let refusal = create_actor_impl(
             &state,
@@ -580,14 +585,14 @@ mod tests {
             refusal.message
         );
 
-        let mut conn = state.db_pool.get().unwrap();
-        let left_behind: i64 = world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let left_behind: i64 = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!" FROM world_actors WHERE world_id = $1"#,
+            world_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(left_behind, 0, "a refused character is not stored");
-        drop(conn);
 
         for named in [Some("roll_for_shoes"), None] {
             let actor = create_actor_impl(&state, owner_id, false, a_character_on(world_id, named))
@@ -601,11 +606,10 @@ mod tests {
     #[tokio::test]
     async fn a_world_without_a_system_takes_the_one_named() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor = create_actor_impl(
             &state,
@@ -622,13 +626,12 @@ mod tests {
     #[tokio::test]
     async fn non_dm_cannot_create_actor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let result = create_actor_impl(
             &state,
@@ -655,11 +658,10 @@ mod tests {
     #[tokio::test]
     async fn update_actor_requires_editor_or_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor = create_actor_impl(
             &state,
@@ -677,10 +679,9 @@ mod tests {
         .await
         .expect("DM should be able to create an actor");
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let viewer_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, viewer_id, "Player");
-        drop(conn);
 
         let viewer_result = update_actor_impl(
             &state,

@@ -5,7 +5,6 @@
 //! nor the image. B8 — an image written without a spec has none, so a file
 //! replacing a built image clears that role's spec in the same write.
 
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -16,11 +15,9 @@ use crate::graphql::mutations_actor_images::{
     ROLE_PORTRAIT, ROLE_TOKEN, UploadActorImageError, actor_images_impl, upload_actor_image_impl,
 };
 use crate::graphql::mutations_actors::{CreateActorInput, create_actor_impl};
-use crate::schema::world_actor_images;
 use crate::state::AppState;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, test_app_state, tiny_png_bytes,
-};
+use crate::test_support::pg::{insert_test_scene, insert_test_user, insert_test_world, test_db};
+use crate::test_support::{test_app_state, tiny_png_bytes};
 
 fn sir_pip() -> Value {
     json!({
@@ -159,11 +156,10 @@ struct Fixture {
 
 async fn fixture() -> Fixture {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
     let actor_id = create_actor_impl(
         &state,
         owner_id,
@@ -204,18 +200,18 @@ async fn upload(
     .await
 }
 
-fn image_rows(f: &Fixture) -> Vec<(String, Uuid, Option<Value>)> {
-    let mut conn = f.state.db_pool.get().unwrap();
-    world_actor_images::table
-        .filter(world_actor_images::actor_id.eq(f.actor_id))
-        .order(world_actor_images::role.asc())
-        .select((
-            world_actor_images::role,
-            world_actor_images::asset_id,
-            world_actor_images::hero_spec,
-        ))
-        .load(&mut conn)
-        .unwrap()
+async fn image_rows(f: &Fixture) -> Vec<(String, Uuid, Option<Value>)> {
+    sqlx::query!(
+        "SELECT role, asset_id, hero_spec FROM world_actor_images
+         WHERE actor_id = $1 ORDER BY role ASC",
+        f.actor_id
+    )
+    .fetch_all(&f.state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.role, r.asset_id, r.hero_spec))
+    .collect()
 }
 
 #[tokio::test]
@@ -249,7 +245,10 @@ async fn a_refused_spec_writes_no_image_row() {
             "{bad} refused by B7, got {refusal:?}"
         );
     }
-    assert!(image_rows(&f).is_empty(), "neither the spec nor the image");
+    assert!(
+        image_rows(&f).await.is_empty(),
+        "neither the spec nor the image"
+    );
 }
 
 #[tokio::test]
@@ -264,7 +263,7 @@ async fn a_refused_spec_leaves_the_stored_image_and_spec_alone() {
     .await
     .expect_err("refused");
     assert_eq!(
-        image_rows(&f),
+        image_rows(&f).await,
         vec![(ROLE_PORTRAIT.to_string(), first.asset_id, Some(sir_pip()))]
     );
 }
@@ -278,7 +277,7 @@ async fn an_upload_without_a_spec_clears_that_roles_spec_only() {
     let replaced = upload(&f, ROLE_TOKEN, None).await.expect("a plain file");
     assert_eq!(replaced.hero_spec, None);
 
-    let rows = image_rows(&f);
+    let rows = image_rows(&f).await;
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].0, ROLE_PORTRAIT);
     assert_eq!(rows[0].2, Some(sir_pip()), "the portrait keeps its spec");

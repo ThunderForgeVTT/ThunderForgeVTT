@@ -21,9 +21,10 @@ pub use crate::graphql::permissioned_entity_resolvers::{
 mod tests {
     use super::*;
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// FR-014: only the DM may view or change the ownership block — a
     /// non-DM member (even one holding explicit Owner on the actor via a
@@ -31,13 +32,12 @@ mod tests {
     #[tokio::test]
     async fn only_dm_can_set_or_view_permissions() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let actor = crate::graphql::mutations_actors::create_actor_impl(
             &state,
@@ -109,14 +109,13 @@ mod tests {
     #[tokio::test]
     async fn removing_permission_reverts_to_default_viewer() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, owner_id, "Owner");
-        crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let actor = crate::graphql::mutations_actors::create_actor_impl(
             &state,
@@ -165,38 +164,36 @@ mod tests {
     /// edit that changed nothing announces nothing.
     #[tokio::test]
     async fn a_hand_edit_announces_the_access_change() {
-        use crate::schema::world_events;
         use crate::world_events::EVENT_CODE_ACTOR_ACCESS_CHANGED;
-        use diesel::prelude::*;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id =
-            crate::test_support::insert_test_actor(&mut conn, world_id, scene_id, owner_id);
+            crate::test_support::pg::insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
-        let announced = || -> Vec<serde_json::Value> {
-            let mut conn = state.db_pool.get().unwrap();
-            world_events::table
-                .filter(world_events::world_id.eq(world_id))
-                .filter(world_events::event_code.eq(EVENT_CODE_ACTOR_ACCESS_CHANGED))
-                .select(world_events::token_event)
-                .load::<Option<serde_json::Value>>(&mut conn)
-                .unwrap()
-                .into_iter()
-                .flatten()
-                .collect()
+        let announced = || async {
+            sqlx::query_scalar!(
+                "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+                world_id,
+                EVENT_CODE_ACTOR_ACCESS_CHANGED,
+            )
+            .fetch_all(&state.pg)
+            .await
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<serde_json::Value>>()
         };
 
         remove_actor_permission_impl(&state, owner_id, false, actor_id, player_id)
             .await
             .expect("removing a grant that is not there is not an error");
-        assert!(announced().is_empty(), "nothing was removed");
+        assert!(announced().await.is_empty(), "nothing was removed");
 
         set_actor_permission_impl(
             &state,
@@ -210,12 +207,12 @@ mod tests {
         )
         .await
         .expect("DM should grant Editor");
-        assert_eq!(announced().len(), 1);
+        assert_eq!(announced().await.len(), 1);
 
         remove_actor_permission_impl(&state, owner_id, false, actor_id, player_id)
             .await
             .expect("DM should remove the grant");
-        let all = announced();
+        let all = announced().await;
         assert_eq!(all.len(), 2);
         for payload in all {
             assert_eq!(

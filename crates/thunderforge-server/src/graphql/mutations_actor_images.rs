@@ -30,7 +30,6 @@
 //! `assets_serve/lore.rs` in the same way.
 
 use async_graphql::{Context, Error, ErrorExtensions, Json, Result as GraphQLResult, Upload};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::assets_serve::actor::{actor_image_full_key, actor_image_thumb_key};
@@ -39,8 +38,7 @@ use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_cont
 use crate::graphql::types::GraphQLActorImage;
 use crate::graphql::{app_state, authenticated_user};
 use crate::heroes::spec_schema::{HeroSpecRefusal, check_hero_spec};
-use crate::models::{NewWorldActorImage, WorldActorImage};
-use crate::schema::world_actor_images;
+use crate::models::WorldActorImage;
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, write_object};
 use crate::storage::transcode::{TranscodeError, transcode_to_lore_renditions};
@@ -166,35 +164,27 @@ pub async fn upload_actor_image_impl(
     .await
     .map_err(|e| UploadActorImageError::Storage(e.to_string()))?;
 
-    let new_image = NewWorldActorImage {
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| UploadActorImageError::Database(e.to_string()))?;
+    sqlx::query_as!(
+        WorldActorImage,
+        "INSERT INTO world_actor_images
+             (actor_id, role, asset_id, created_by, updated_by, hero_spec)
+         VALUES ($1, $2, $3, $4, $4, $5)
+         ON CONFLICT (actor_id, role) DO UPDATE SET
+             asset_id = $3, hero_spec = $5, updated_by = $4, updated_at = $6
+         RETURNING id, actor_id, role, asset_id, created_by, updated_by, created_at,
+                   updated_at, hero_spec",
         actor_id,
         role,
         asset_id,
-        created_by: user_id,
-        updated_by: user_id,
+        user_id,
         hero_spec,
-    };
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| UploadActorImageError::Database(e.to_string()))?;
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_actor_images::table)
-            .values(&new_image)
-            .on_conflict((world_actor_images::actor_id, world_actor_images::role))
-            .do_update()
-            .set((
-                world_actor_images::asset_id.eq(new_image.asset_id),
-                world_actor_images::hero_spec.eq(new_image.hero_spec.clone()),
-                world_actor_images::updated_by.eq(user_id),
-                world_actor_images::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldActorImage::as_returning())
-            .get_result::<WorldActorImage>(&mut conn)
-    })
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|e| UploadActorImageError::Database(e.to_string()))?
     .map_err(|e| UploadActorImageError::Database(e.to_string()))
 }
 
@@ -207,20 +197,15 @@ pub async fn actor_images_impl(
     state: &AppState,
     actor_id: Uuid,
 ) -> GraphQLResult<Vec<WorldActorImage>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_actor_images::table
-            .filter(world_actor_images::actor_id.eq(actor_id))
-            .order(world_actor_images::role.asc())
-            .select(WorldActorImage::as_select())
-            .load::<WorldActorImage>(&mut conn)
-    })
+    sqlx::query_as!(
+        WorldActorImage,
+        "SELECT id, actor_id, role, asset_id, created_by, updated_by, created_at, updated_at,
+                hero_spec
+         FROM world_actor_images WHERE actor_id = $1 ORDER BY role ASC",
+        actor_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor images"))
 }
 
@@ -240,22 +225,15 @@ pub async fn remove_actor_image_impl(
     require_actor_imagery(state, user_id, is_admin, actor_id).await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let deleted = tokio::task::spawn_blocking(move || {
-        diesel::delete(
-            world_actor_images::table
-                .filter(world_actor_images::actor_id.eq(actor_id))
-                .filter(world_actor_images::role.eq(role)),
-        )
-        .execute(&mut conn)
-    })
+    let deleted = sqlx::query!(
+        "DELETE FROM world_actor_images WHERE actor_id = $1 AND role = $2",
+        actor_id,
+        role
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to remove actor image"))?;
+    .map_err(|_| Error::new("Failed to remove actor image"))?
+    .rows_affected();
 
     Ok(deleted > 0)
 }
@@ -316,10 +294,20 @@ impl ActorImageMutation {
 mod tests {
     use super::*;
     use crate::graphql::mutations_actors::{CreateActorInput, create_actor_impl};
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state, tiny_png_bytes,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::{test_app_state, tiny_png_bytes};
+
+    async fn image_rows(state: &AppState, actor_id: Uuid) -> i64 {
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!" FROM world_actor_images WHERE actor_id = $1"#,
+            actor_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap()
+    }
 
     async fn actor_for_test(state: &AppState, owner_id: Uuid, world_id: Uuid) -> Uuid {
         create_actor_impl(
@@ -345,11 +333,10 @@ mod tests {
     #[tokio::test]
     async fn upload_actor_image_keeps_roles_apart() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor_id = actor_for_test(&state, owner_id, world_id).await;
 
@@ -392,11 +379,10 @@ mod tests {
     #[tokio::test]
     async fn upload_actor_image_replaces_the_same_role() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor_id = actor_for_test(&state, owner_id, world_id).await;
 
@@ -429,12 +415,7 @@ mod tests {
         );
         assert_ne!(first.asset_id, second.asset_id);
 
-        let mut conn = state.db_pool.get().unwrap();
-        let count: i64 = world_actor_images::table
-            .filter(world_actor_images::actor_id.eq(actor_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count: i64 = image_rows(&state, actor_id).await;
         assert_eq!(count, 1);
     }
 
@@ -443,13 +424,12 @@ mod tests {
     #[tokio::test]
     async fn upload_actor_image_rejects_viewer_level_caller() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
         let viewer_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, viewer_id, "Player");
-        drop(conn);
 
         let actor_id = actor_for_test(&state, owner_id, world_id).await;
 
@@ -468,12 +448,7 @@ mod tests {
             Err(UploadActorImageError::Forbidden(ImageryRefusal::NotHolder))
         ));
 
-        let mut conn = state.db_pool.get().unwrap();
-        let count: i64 = world_actor_images::table
-            .filter(world_actor_images::actor_id.eq(actor_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count: i64 = image_rows(&state, actor_id).await;
         assert_eq!(count, 0, "a refused upload leaves no row behind");
     }
 
@@ -482,11 +457,10 @@ mod tests {
     #[tokio::test]
     async fn upload_actor_image_rejects_unknown_role() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor_id = actor_for_test(&state, owner_id, world_id).await;
 
@@ -507,11 +481,10 @@ mod tests {
     #[tokio::test]
     async fn remove_actor_image_removes_only_that_role() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let actor_id = actor_for_test(&state, owner_id, world_id).await;
         for role in KNOWN_ROLES {

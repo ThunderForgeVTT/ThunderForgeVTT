@@ -14,7 +14,6 @@
 //! module loads what they need and shapes the answer.
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -262,159 +261,149 @@ impl TokenAttributesQuery {
         let state = app_state(ctx)?;
         let systems_dir = state.directories.systems_dir.clone();
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, tokens, world_actor_system_data, worlds};
-
-            // Membership before anything is read. A character sheet is
-            // world-scoped information about other people.
-            let world_id: Uuid = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-
-            let system_id: Option<String> = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::game_system_id)
-                .first(&mut conn)
-                .optional()
-                .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
-                .flatten();
-
-            let declarations: Vec<AttributeDeclaration> = match system_id.as_deref() {
-                Some(id) => attribute_declarations_for_system(&systems_dir, id),
-                // A world with no system has no attribute set. Not an error.
-                None => Vec::new(),
-            };
-            let movement: Vec<MovementDeclaration> = match system_id.as_deref() {
-                Some(id) => movement_declarations_for_system(&systems_dir, id),
-                None => Vec::new(),
-            };
-
-            // A system may declare movement but no attributes, or the
-            // reverse — Blades measures no movement at all. Only bail when
-            // it declares neither.
-            if declarations.is_empty() && movement.is_empty() {
-                return Ok(Vec::new());
-            }
-
-            let rows: Vec<(Uuid, Option<Uuid>)> = tokens::table
-                .filter(tokens::scene_id.eq(scene_id))
-                .select((tokens::token_id, tokens::actor_id))
-                .load(&mut conn)
-                .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?;
-
-            let actor_ids: Vec<Uuid> = rows.iter().filter_map(|(_, a)| *a).collect();
-
-            // One read for the whole scene rather than one per token.
-            // Every slot, not only `ability_data`: a system's rules read from
-            // wherever their inputs live, and Genie's by-level Wish Points
-            // rule reads a `level` that sits in the trait slot.
-            type SlotRow = (
-                Uuid,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-            );
-            let slots: HashMap<Uuid, ActorSlots> = world_actor_system_data::table
-                .filter(world_actor_system_data::actor_id.eq_any(&actor_ids))
-                .select((
-                    world_actor_system_data::actor_id,
-                    world_actor_system_data::ability_data,
-                    world_actor_system_data::resource_data,
-                    world_actor_system_data::proficiency_data,
-                    world_actor_system_data::trait_data,
-                ))
-                .load::<SlotRow>(&mut conn)
-                .unwrap_or_default()
-                .into_iter()
-                .map(
-                    |(id, ability_data, resource_data, proficiency_data, trait_data)| {
-                        (
-                            id,
-                            ActorSlots {
-                                ability_data,
-                                resource_data,
-                                proficiency_data,
-                                trait_data,
-                            },
-                        )
-                    },
-                )
-                .collect();
-
-            let mut out = Vec::new();
-            for (token_id, actor_id) in rows {
-                // A token bound to no actor is a marker, not a creature.
-                let Some(actor_id) = actor_id else {
-                    continue;
-                };
-                let Some(slot) = slots.get(&actor_id) else {
-                    continue;
-                };
-                let Some(data) = slot.ability_data.as_ref() else {
-                    continue;
-                };
-
-                let resolved = attributes_from(data, &declarations);
-                let speeds = speeds_from(data, &movement);
-                let values = match system_id.as_deref() {
-                    Some(id) => declared_values_for_actor(&systems_dir, id, slot),
-                    None => Vec::new(),
-                };
-                if resolved.is_empty() && speeds.is_empty() && values.is_empty() {
-                    continue;
-                }
-
-                // Labels come from the declarations; the resolved speeds
-                // carry only ids and values.
-                let labelled: Vec<GraphQLSpeed> = {
-                    let mut ordered: Vec<&MovementDeclaration> = movement.iter().collect();
-                    ordered.sort_by_key(|d| d.order);
-                    ordered
-                        .into_iter()
-                        .filter_map(|declaration| {
-                            speeds.get(&declaration.id).map(|value| GraphQLSpeed {
-                                id: declaration.id.clone(),
-                                label: declaration.label.clone(),
-                                value: value as f64,
-                            })
-                        })
-                        .collect()
-                };
-
-                out.push(GraphQLTokenAttributes {
-                    token_id,
-                    attributes: resolved
-                        .into_iter()
-                        .map(|a| GraphQLAttribute {
-                            id: a.id,
-                            label: a.label,
-                            abbreviation: a.abbreviation,
-                            value: a.value,
-                        })
-                        .collect(),
-                    values: values.into_iter().map(Into::into).collect(),
-                    speeds: labelled,
-                });
-            }
-
-            Ok(out)
-        })
+        // Membership before anything is read. A character sheet is
+        // world-scoped information about other people.
+        let world_id: Uuid = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        .map_err(|_| Error::new("Scene not found"))?;
+
+        let actor = crate::auth::world_membership::actor_in_world_pg(
+            &mut conn, user_id, is_admin, world_id,
+        )
+        .await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+
+        let system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
+        .flatten();
+
+        let declarations: Vec<AttributeDeclaration> = match system_id.as_deref() {
+            Some(id) => attribute_declarations_for_system(&systems_dir, id),
+            // A world with no system has no attribute set. Not an error.
+            None => Vec::new(),
+        };
+        let movement: Vec<MovementDeclaration> = match system_id.as_deref() {
+            Some(id) => movement_declarations_for_system(&systems_dir, id),
+            None => Vec::new(),
+        };
+
+        // A system may declare movement but no attributes, or the
+        // reverse — Blades measures no movement at all. Only bail when
+        // it declares neither.
+        if declarations.is_empty() && movement.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query!(
+            "SELECT token_id, actor_id FROM tokens WHERE scene_id = $1",
+            scene_id
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?
+        .into_iter()
+        .map(|r| (r.token_id, r.actor_id))
+        .collect();
+
+        let actor_ids: Vec<Uuid> = rows.iter().filter_map(|(_, a)| *a).collect();
+
+        // One read for the whole scene rather than one per token.
+        // Every slot, not only `ability_data`: a system's rules read from
+        // wherever their inputs live, and Genie's by-level Wish Points
+        // rule reads a `level` that sits in the trait slot.
+        let slots: HashMap<Uuid, ActorSlots> = sqlx::query!(
+            "SELECT actor_id, ability_data, resource_data, proficiency_data, trait_data
+                 FROM world_actor_system_data WHERE actor_id = ANY($1)",
+            &actor_ids
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            (
+                r.actor_id,
+                ActorSlots {
+                    ability_data: r.ability_data,
+                    resource_data: r.resource_data,
+                    proficiency_data: r.proficiency_data,
+                    trait_data: r.trait_data,
+                },
+            )
+        })
+        .collect();
+
+        let mut out = Vec::new();
+        for (token_id, actor_id) in rows {
+            // A token bound to no actor is a marker, not a creature.
+            let Some(actor_id) = actor_id else {
+                continue;
+            };
+            let Some(slot) = slots.get(&actor_id) else {
+                continue;
+            };
+            let Some(data) = slot.ability_data.as_ref() else {
+                continue;
+            };
+
+            let resolved = attributes_from(data, &declarations);
+            let speeds = speeds_from(data, &movement);
+            let values = match system_id.as_deref() {
+                Some(id) => declared_values_for_actor(&systems_dir, id, slot),
+                None => Vec::new(),
+            };
+            if resolved.is_empty() && speeds.is_empty() && values.is_empty() {
+                continue;
+            }
+
+            // Labels come from the declarations; the resolved speeds
+            // carry only ids and values.
+            let labelled: Vec<GraphQLSpeed> = {
+                let mut ordered: Vec<&MovementDeclaration> = movement.iter().collect();
+                ordered.sort_by_key(|d| d.order);
+                ordered
+                    .into_iter()
+                    .filter_map(|declaration| {
+                        speeds.get(&declaration.id).map(|value| GraphQLSpeed {
+                            id: declaration.id.clone(),
+                            label: declaration.label.clone(),
+                            value: value as f64,
+                        })
+                    })
+                    .collect()
+            };
+
+            out.push(GraphQLTokenAttributes {
+                token_id,
+                attributes: resolved
+                    .into_iter()
+                    .map(|a| GraphQLAttribute {
+                        id: a.id,
+                        label: a.label,
+                        abbreviation: a.abbreviation,
+                        value: a.value,
+                    })
+                    .collect(),
+                values: values.into_iter().map(Into::into).collect(),
+                speeds: labelled,
+            });
+        }
+
+        Ok(out)
     }
 }

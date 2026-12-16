@@ -10,7 +10,6 @@
 //! equips an NPC with a spell the players can't read yet" work.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
@@ -19,9 +18,8 @@ use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_cont
 use crate::graphql::types::{ActorPermissionLevel, GraphQLActorAbilityEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{ActorAbilityEntry, NewActorAbilityEntry};
+use crate::models::ActorAbilityEntry;
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_abilities, world_actor_abilities, world_actors};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -61,20 +59,12 @@ fn to_graphql(row: EntryRow, caller_is_dm: bool) -> GraphQLActorAbilityEntry {
 }
 
 async fn actor_world_id(state: &AppState, actor_id: Uuid) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor"))?
     .ok_or_else(|| Error::new("Actor not found"))
 }
@@ -119,31 +109,43 @@ pub async fn actor_abilities_impl(
     let world_id = actor_world_id(state, actor_id).await?;
     let caller_is_dm = is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        world_actor_abilities::table
-            .left_join(
-                world_abilities::table
-                    .on(world_actor_abilities::ability_id.eq(world_abilities::id.nullable())),
-            )
-            .filter(world_actor_abilities::actor_id.eq(actor_id))
-            // Spec 048 FR-037: a link to staged content is not delivered.
-            .filter(world_actor_abilities::staged_id.is_null())
-            .order(world_actor_abilities::ability_name_snapshot.asc())
-            .select((
-                ActorAbilityEntry::as_select(),
-                world_abilities::classification.nullable(),
-                world_abilities::gm_only.nullable(),
-            ))
-            .load::<EntryRow>(&mut conn)
-    })
+    // Spec 048 FR-037: a link to staged content is not delivered.
+    let rows: Vec<EntryRow> = sqlx::query!(
+        r#"SELECT aa.id, aa.actor_id, aa.ability_id, aa.ability_name_snapshot, aa.created_at,
+                  aa.updated_at, aa.staged_id, aa.prepared, aa.granted_by, aa.uses_max,
+                  aa.uses_used, aa.recharge,
+                  ab.classification AS "classification?", ab.gm_only AS "gm_only?"
+           FROM world_actor_abilities aa
+           LEFT JOIN world_abilities ab ON aa.ability_id = ab.id
+           WHERE aa.actor_id = $1 AND aa.staged_id IS NULL
+           ORDER BY aa.ability_name_snapshot ASC"#,
+        actor_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load actor abilities"))?;
+    .map_err(|_| Error::new("Failed to load actor abilities"))?
+    .into_iter()
+    .map(|r| {
+        (
+            ActorAbilityEntry {
+                id: r.id,
+                actor_id: r.actor_id,
+                ability_id: r.ability_id,
+                ability_name_snapshot: r.ability_name_snapshot,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+                staged_id: r.staged_id,
+                prepared: r.prepared,
+                granted_by: r.granted_by,
+                uses_max: r.uses_max,
+                uses_used: r.uses_used,
+                recharge: r.recharge,
+            },
+            r.classification,
+            r.gm_only,
+        )
+    })
+    .collect();
 
     Ok(rows
         .into_iter()
@@ -177,32 +179,25 @@ pub async fn attach_ability_to_actor_impl(
     let actor_world = actor_world_id(state, input.actor_id).await?;
     refuse_world_if_paused(state, actor_world).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     let ability_id = input.ability_id;
     let actor_id = input.actor_id;
 
-    let ability = tokio::task::spawn_blocking(move || {
-        world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select((
-                world_abilities::world_id,
-                world_abilities::name,
-                world_abilities::classification,
-                world_abilities::gm_only,
-            ))
-            .first::<(Uuid, String, String, bool)>(&mut conn)
-            .optional()
-    })
+    let ability = sqlx::query!(
+        "SELECT world_id, name, classification, gm_only FROM world_abilities
+         WHERE id = $1 LIMIT 1",
+        ability_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load ability"))?
     .ok_or_else(|| Error::new("Ability not found"))?;
 
-    let (ability_world, ability_name, classification, gm_only) = ability;
+    let (ability_world, ability_name, classification, gm_only) = (
+        ability.world_id,
+        ability.name,
+        ability.classification,
+        ability.gm_only,
+    );
 
     // Neither the FKs nor the UNIQUE constraint prevent a cross-world
     // reference, so it needs an explicit guard.
@@ -212,42 +207,48 @@ pub async fn attach_ability_to_actor_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let name_for_insert = ability_name.clone();
-    let entry = tokio::task::spawn_blocking(move || {
-        // FR-021: re-attaching is a no-op. DO NOTHING returns no row, so fall
-        // back to selecting the existing one.
-        let inserted = diesel::insert_into(world_actor_abilities::table)
-            .values(&NewActorAbilityEntry {
-                actor_id,
-                ability_id: Some(ability_id),
-                ability_name_snapshot: name_for_insert,
-            })
-            .on_conflict((
-                world_actor_abilities::actor_id,
-                world_actor_abilities::ability_id,
-            ))
-            .do_nothing()
-            .returning(ActorAbilityEntry::as_returning())
-            .get_result::<ActorAbilityEntry>(&mut conn)
-            .optional()?;
+    // FR-021: re-attaching is a no-op. DO NOTHING returns no row, so fall
+    // back to selecting the existing one.
+    let attach = async {
+        let inserted = sqlx::query_as!(
+            ActorAbilityEntry,
+            "INSERT INTO world_actor_abilities (actor_id, ability_id, ability_name_snapshot)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (actor_id, ability_id) DO NOTHING
+             RETURNING id, actor_id, ability_id, ability_name_snapshot, created_at, updated_at,
+                       staged_id, prepared, granted_by, uses_max, uses_used, recharge",
+            actor_id,
+            ability_id,
+            ability_name,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
 
         match inserted {
             Some(row) => Ok(row),
-            None => world_actor_abilities::table
-                .filter(world_actor_abilities::actor_id.eq(actor_id))
-                .filter(world_actor_abilities::ability_id.eq(ability_id))
-                .select(ActorAbilityEntry::as_select())
-                .first::<ActorAbilityEntry>(&mut conn),
+            None => {
+                sqlx::query_as!(
+                    ActorAbilityEntry,
+                    "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,
+                            updated_at, staged_id, prepared, granted_by, uses_max, uses_used,
+                            recharge
+                     FROM world_actor_abilities
+                     WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
+                    actor_id,
+                    ability_id,
+                )
+                .fetch_one(&mut *conn)
+                .await
+            }
         }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to attach ability to actor"))?;
+    };
+    let entry = attach
+        .await
+        .map_err(|_: sqlx::Error| Error::new("Failed to attach ability to actor"))?;
 
     // A freshly attached entry is never a tombstone, so redaction cannot
     // apply — pass `true` rather than re-deriving DM status.
@@ -266,20 +267,12 @@ pub async fn detach_ability_from_actor_impl(
     is_admin: bool,
     entry_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let actor_id = tokio::task::spawn_blocking(move || {
-        world_actor_abilities::table
-            .filter(world_actor_abilities::id.eq(entry_id))
-            .select(world_actor_abilities::actor_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    let actor_id = sqlx::query_scalar!(
+        "SELECT actor_id FROM world_actor_abilities WHERE id = $1 LIMIT 1",
+        entry_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load known-ability entry"))?
     .ok_or_else(|| Error::new("Known-ability entry not found"))?;
 
@@ -293,20 +286,11 @@ pub async fn detach_ability_from_actor_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_actor_abilities::table.filter(world_actor_abilities::id.eq(entry_id)))
-            .execute(&mut conn)
-            .map(|rows| rows > 0)
-            .map_err(|e| format!("Failed to detach ability: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    sqlx::query!("DELETE FROM world_actor_abilities WHERE id = $1", entry_id)
+        .execute(&state.pg)
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(|e| Error::new(format!("Failed to detach ability: {e}")))
 }
 
 #[derive(Default)]
@@ -357,55 +341,59 @@ impl ActorAbilityMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compendium::origin::ContentOrigin;
     use crate::graphql::mutations_abilities::{
         CreateAbilityInput, create_ability_impl, delete_ability_impl,
     };
-    use crate::schema::{world_ability_permissions, world_actor_permissions};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
-    fn make_actor(
-        conn: &mut diesel::PgConnection,
-        world_id: Uuid,
-        scene_id: Uuid,
-        owner_id: Uuid,
-    ) -> Uuid {
-        let id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("character"),
-                world_actors::game_system_id.eq("generic"),
-                world_actors::label.eq("Test Villain"),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(true),
+    fn make_actor(conn: &mut TestDb, world_id: Uuid, scene_id: Uuid, owner_id: Uuid) -> Uuid {
+        conn.run(move |c| {
+            Box::pin(async move {
+                let id = Uuid::now_v7();
+                let now = chrono::Utc::now().naive_utc();
                 // Shown to players: these tests are about which of a known
                 // NPC's abilities a player reads, not whether they may read
                 // the NPC (`auth::npc_visibility`).
-                world_actors::visible_to_players.eq(true),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("insert test actor");
-        id
+                sqlx::query!(
+                    "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type,
+                         game_system_id, label, created_by, owned_by, is_public, is_npc,
+                         visible_to_players, created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, 'character', 'generic', 'Test Villain', $5, $5,
+                             false, true, true, $6, $6)",
+                    ContentOrigin::Authored as ContentOrigin,
+                    id,
+                    world_id,
+                    scene_id,
+                    owner_id,
+                    now,
+                )
+                .execute(c)
+                .await
+                .expect("insert test actor");
+                id
+            })
+        })
     }
 
-    fn grant_actor(conn: &mut diesel::PgConnection, actor_id: Uuid, user_id: Uuid, level: &str) {
-        diesel::insert_into(world_actor_permissions::table)
-            .values((
-                world_actor_permissions::id.eq(Uuid::now_v7()),
-                world_actor_permissions::actor_id.eq(actor_id),
-                world_actor_permissions::user_id.eq(user_id),
-                world_actor_permissions::level.eq(level),
-            ))
-            .execute(conn)
-            .expect("grant actor permission");
+    fn grant_actor(conn: &mut TestDb, actor_id: Uuid, user_id: Uuid, level: &str) {
+        let level = level.to_string();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_actor_permissions (id, actor_id, user_id, level)
+                     VALUES ($1, $2, $3, $4)",
+                    Uuid::now_v7(),
+                    actor_id,
+                    user_id,
+                    level,
+                )
+                .execute(c)
+                .await
+                .expect("grant actor permission");
+            })
+        })
     }
 
     fn ability_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
@@ -426,7 +414,7 @@ mod tests {
     async fn actor_ability_permission_follows_actor_not_ability() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let editor_id = insert_test_user(&mut conn);
         let viewer_id = insert_test_user(&mut conn);
@@ -435,27 +423,26 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, editor_id, "Player");
         insert_test_world_member(&mut conn, world_id, viewer_id, "Player");
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let ability =
             create_ability_impl(&state, owner_id, false, ability_input(world_id, "Fireball"))
                 .await
                 .unwrap();
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         // editor: Editor on the ACTOR, nothing on the ability (=> Viewer).
         grant_actor(&mut conn, actor_id, editor_id, "Editor");
         // viewer: Owner on the ABILITY, nothing on the actor (=> Viewer).
-        diesel::insert_into(world_ability_permissions::table)
-            .values((
-                world_ability_permissions::id.eq(Uuid::now_v7()),
-                world_ability_permissions::ability_id.eq(ability.id),
-                world_ability_permissions::user_id.eq(viewer_id),
-                world_ability_permissions::level.eq("Owner"),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO world_ability_permissions (id, ability_id, user_id, level)
+             VALUES ($1, $2, $3, 'Owner')",
+            Uuid::now_v7(),
+            ability.id,
+            viewer_id,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         attach_ability_to_actor_impl(
             &state,
@@ -488,12 +475,11 @@ mod tests {
     async fn attaching_same_ability_twice_is_a_noop() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let ability =
             create_ability_impl(&state, owner_id, false, ability_input(world_id, "Cleave"))
@@ -528,13 +514,12 @@ mod tests {
     async fn attaching_cross_world_ability_is_rejected() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_a = insert_test_world(&mut conn, owner_id);
         let world_b = insert_test_world(&mut conn, owner_id);
         let scene_a = insert_test_scene(&mut conn, world_a, owner_id);
         let actor_id = make_actor(&mut conn, world_a, scene_a, owner_id);
-        drop(conn);
 
         let foreign = create_ability_impl(&state, owner_id, false, ability_input(world_b, "Alien"))
             .await
@@ -559,12 +544,11 @@ mod tests {
     async fn deleting_an_ability_tombstones_actor_entries_instead_of_blocking() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let ability =
             create_ability_impl(&state, owner_id, false, ability_input(world_id, "Doomed"))
@@ -609,7 +593,7 @@ mod tests {
     async fn tombstoned_ability_names_are_redacted_for_non_dms() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -617,7 +601,6 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
         grant_actor(&mut conn, actor_id, player_id, "Viewer");
-        drop(conn);
 
         // A GM-only ability the player could never see while it existed...
         let mut secret_input = ability_input(world_id, "Soul Harvest");
@@ -678,7 +661,7 @@ mod tests {
     async fn gm_only_abilities_are_omitted_from_a_non_dms_known_list() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -686,7 +669,6 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
         grant_actor(&mut conn, actor_id, player_id, "Viewer");
-        drop(conn);
 
         let open = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Cleave"))
             .await
@@ -736,12 +718,11 @@ mod tests {
     async fn detaching_does_not_delete_the_ability() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = make_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let ability =
             create_ability_impl(&state, owner_id, false, ability_input(world_id, "Keeper"))

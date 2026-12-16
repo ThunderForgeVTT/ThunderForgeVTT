@@ -17,19 +17,18 @@ pub async fn world_actors_impl(
     // 🔐 SECURITY: same visibility rule as `scenes(worldId)`.
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .select(WorldActor::as_select())
-            .load::<WorldActor>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors
+           WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load world actors"))?;
 
     // A hidden NPC is withheld from a player here, at the data boundary, not
@@ -61,42 +60,30 @@ pub async fn actor_system_data_impl(
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<Option<crate::models::ActorSystemData>> {
     let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Look up the actor's world first so we can apply the same
     // membership-visibility rule every other actor-scoped read uses —
     // mirrors world_actors_impl's require_visible_world check.
-    let world_id = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select(world_actors::world_id)
-                .first::<uuid::Uuid>(&mut conn)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Actor not found"))?
-    };
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .map_err(|_| Error::new("Actor not found"))?;
 
     require_visible_world(state, user_id, is_admin, world_id).await?;
     crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        crate::schema::world_actor_system_data::table
-            .filter(crate::schema::world_actor_system_data::actor_id.eq(actor_id))
-            .select(crate::models::ActorSystemData::as_select())
-            .first::<crate::models::ActorSystemData>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query_as!(
+        crate::models::ActorSystemData,
+        "SELECT id, actor_id, game_system_id, ability_data, resource_data, proficiency_data,
+                trait_data, spell_data, created_by, updated_by, created_at, updated_at
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor system data"))?;
 
     Ok(row)
@@ -154,20 +141,15 @@ pub async fn actor_sheet_values_impl(
     actor_id: uuid::Uuid,
 ) -> GraphQLResult<crate::declared_values::ActorSheetValues> {
     let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let (world_id, system_id) = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select((world_actors::world_id, world_actors::game_system_id))
-            .first::<(uuid::Uuid, Option<String>)>(&mut conn)
-    })
+    let found = sqlx::query!(
+        "SELECT world_id, game_system_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Actor not found"))?;
+    let (world_id, system_id) = (found.world_id, found.game_system_id);
 
     require_visible_world(state, user_id, is_admin, world_id).await?;
     crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
@@ -178,41 +160,22 @@ pub async fn actor_sheet_values_impl(
         return Ok(crate::declared_values::ActorSheetValues::default());
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let stored = tokio::task::spawn_blocking(move || {
-        use crate::schema::world_actor_system_data as d;
-        d::table
-            .filter(d::actor_id.eq(actor_id))
-            .select((
-                d::ability_data,
-                d::resource_data,
-                d::proficiency_data,
-                d::trait_data,
-            ))
-            .first::<(
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-            )>(&mut conn)
-            .optional()
-    })
+    let stored = sqlx::query!(
+        "SELECT ability_data, resource_data, proficiency_data, trait_data
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor system data"))?;
 
     let slots = match stored {
-        Some((ability_data, resource_data, proficiency_data, trait_data)) => {
-            crate::declared_values::ActorSlots {
-                ability_data,
-                resource_data,
-                proficiency_data,
-                trait_data,
-            }
-        }
+        Some(row) => crate::declared_values::ActorSlots {
+            ability_data: row.ability_data,
+            resource_data: row.resource_data,
+            proficiency_data: row.proficiency_data,
+            trait_data: row.trait_data,
+        },
         // A sheet nobody has filled in still has its tracks and its ladders —
         // the boxes exist whether or not any are ticked — so this resolves
         // against empty slots rather than returning nothing.
@@ -259,26 +222,21 @@ pub async fn search_actors_impl(
     let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     let pattern = format!("%{}%", query.replace('%', "\\%").replace('_', "\\_"));
 
-    let rows = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(
-                world_actors::label
-                    .ilike(pattern.clone())
-                    .or(world_actors::description.ilike(pattern)),
-            )
-            .select(WorldActor::as_select())
-            .load::<WorldActor>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors
+           WHERE world_id = $1 AND (label ILIKE $2 OR description ILIKE $2)"#,
+        world_id,
+        pattern
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search world actors"))?;
 
     let rows =
@@ -401,12 +359,12 @@ impl ActorQuery {
 #[cfg(test)]
 mod tests {
     use super::{actor_system_data_impl, search_actors_impl, world_actors_impl};
-    use crate::schema::world_actors;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
-    use diesel::prelude::*;
+    use crate::compendium::origin::ContentOrigin;
+    use crate::test_support::pg::{TestDb, insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     fn insert_test_actor(
-        conn: &mut diesel::PgConnection,
+        conn: &mut TestDb,
         world_id: uuid::Uuid,
         scene_id: uuid::Uuid,
         owner_id: uuid::Uuid,
@@ -424,7 +382,7 @@ mod tests {
     }
 
     fn insert_test_actor_with_label(
-        conn: &mut diesel::PgConnection,
+        conn: &mut TestDb,
         world_id: uuid::Uuid,
         scene_id: uuid::Uuid,
         owner_id: uuid::Uuid,
@@ -432,28 +390,34 @@ mod tests {
         label: &str,
         description: Option<&str>,
     ) -> uuid::Uuid {
-        let id = uuid::Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq(if is_npc { "npc" } else { "character" }),
-                world_actors::game_system_id.eq("dnd5e"),
-                world_actors::label.eq(label),
-                world_actors::description.eq(description),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(is_npc),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test actor");
-        id
+        let label = label.to_string();
+        let description = description.map(str::to_string);
+        conn.run(move |c| {
+            Box::pin(async move {
+                let id = uuid::Uuid::now_v7();
+                let now = chrono::Utc::now().naive_utc();
+                sqlx::query!(
+                    "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type,
+                         game_system_id, label, description, created_by, owned_by, is_public,
+                         is_npc, created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, $5, 'dnd5e', $6, $7, $8, $8, false, $9, $10, $10)",
+                    ContentOrigin::Authored as ContentOrigin,
+                    id,
+                    world_id,
+                    scene_id,
+                    if is_npc { "npc" } else { "character" },
+                    label,
+                    description,
+                    owner_id,
+                    is_npc,
+                    now,
+                )
+                .execute(c)
+                .await
+                .expect("failed to insert test actor");
+                id
+            })
+        })
     }
 
     /// Spec 009 (T003): a world member sees the world's actors, including
@@ -462,13 +426,12 @@ mod tests {
     #[tokio::test]
     async fn world_actors_returns_npc_and_non_npc_rows_for_a_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
         insert_test_actor(&mut conn, world_id, scene_id, owner_id, false);
-        drop(conn);
 
         let actors = world_actors_impl(
             &state,
@@ -488,11 +451,10 @@ mod tests {
     #[tokio::test]
     async fn world_actors_rejects_non_member_non_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = world_actors_impl(
             &state,
@@ -512,10 +474,10 @@ mod tests {
     #[tokio::test]
     async fn search_actors_matches_label_or_description_case_insensitively() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         insert_test_actor_with_label(
             &mut conn,
             world_id,
@@ -534,7 +496,6 @@ mod tests {
             "Greta the Grim",
             None,
         );
-        drop(conn);
 
         let by_label = search_actors_impl(
             &state,
@@ -573,11 +534,10 @@ mod tests {
     #[tokio::test]
     async fn search_actors_rejects_non_member_non_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = search_actors_impl(
             &state,
@@ -600,12 +560,11 @@ mod tests {
     #[tokio::test]
     async fn actor_system_data_returns_none_when_no_row_exists() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
-        drop(conn);
 
         let result = actor_system_data_impl(
             &state,
@@ -626,28 +585,26 @@ mod tests {
     #[tokio::test]
     async fn actor_system_data_returns_the_row_once_written() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
 
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(crate::schema::world_actor_system_data::table)
-            .values((
-                crate::schema::world_actor_system_data::id.eq(uuid::Uuid::now_v7()),
-                crate::schema::world_actor_system_data::actor_id.eq(actor_id),
-                crate::schema::world_actor_system_data::game_system_id.eq("genie"),
-                crate::schema::world_actor_system_data::trait_data
-                    .eq(serde_json::json!({"size_category": "colossal"})),
-                crate::schema::world_actor_system_data::created_by.eq(owner_id),
-                crate::schema::world_actor_system_data::updated_by.eq(owner_id),
-                crate::schema::world_actor_system_data::created_at.eq(now),
-                crate::schema::world_actor_system_data::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("failed to insert test actor system data");
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO world_actor_system_data (id, actor_id, game_system_id, trait_data,
+                 created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'genie', $3, $4, $4, $5, $5)",
+            uuid::Uuid::now_v7(),
+            actor_id,
+            serde_json::json!({"size_category": "colossal"}),
+            owner_id,
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to insert test actor system data");
 
         let result = actor_system_data_impl(
             &state,
@@ -668,13 +625,12 @@ mod tests {
     #[tokio::test]
     async fn actor_system_data_rejects_non_member_non_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id, true);
-        drop(conn);
 
         let result = actor_system_data_impl(
             &state,
