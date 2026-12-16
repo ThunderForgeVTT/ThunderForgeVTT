@@ -1,7 +1,7 @@
-.PHONY: ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
+.PHONY: ci gc base-maps image push landing-image push-landing telemetry-gateway-image push-telemetry-gateway clean-builds test-db-reset dev dev-tunnel seed services-up services-down services-down-clean migrate build clean format help lint lint-host lint-wasm check-file-length sqlx-areas test-rust e2e-stacks e2e-stacks-rm test-mail bench-blob-store test-torture-session test-torture-session-5 test-torture-session-10 test-torture-session-25 test-torture-session-50 test-torture-session-100 test-torture-clean container container-up container-down container-down-clean observability observability-check
 
 # Loads DATABASE_URL (and anything else) from the repo-root .env for targets
-# that shell out to tools which don't read it themselves (diesel-cli).
+# that shell out to tools which don't read it themselves.
 ifneq (,$(wildcard .env))
 include .env
 export
@@ -99,12 +99,10 @@ services-down:
 services-down-clean:
 	docker compose -f compose.dev.yml down -v
 
+# Spec 109: the server binary migrates (baselining a database Diesel
+# migrated); no separate CLI to install.
 migrate:
-	@command -v diesel >/dev/null 2>&1 || { \
-		echo "diesel-cli not found. Install it with: cargo install diesel_cli --no-default-features --features postgres"; \
-		exit 1; \
-	}
-	cd crates/thunderforge-server && diesel migration run
+	cargo run -q -p thunderforge -- migrate
 
 # Local demo logins and a world that is ready to play, so a fresh clone can
 # be tested by a person instead of only by the e2e suite.
@@ -121,7 +119,7 @@ seed:
 	@command -v psql >/dev/null 2>&1 || { 		echo "psql not found — skipping the demo seed. Install postgresql-client to get local logins."; 		exit 0; 	}
 	@case "$(DATABASE_URL)" in 		*@localhost*|*@127.0.0.1*|*@postgres*|*@db*) ;; 		*) echo "Refusing to seed demo accounts into a non-local DATABASE_URL."; 		   echo "These passwords are below the app's own minimum and exist for local testing only."; 		   exit 1 ;; 	esac
 	@# A DATABASE_URL with no port does not mean the same thing to every tool.
-	@# diesel and the server fall back to 5432; a psql from a multi-cluster
+	@# the server falls back to 5432; a psql from a multi-cluster
 	@# install can default to 5433 and then report "connection refused" for a
 	@# database that is running perfectly well. Naming the port when the URL
 	@# omits one makes this agree with the application rather than with
@@ -324,6 +322,10 @@ lint-wasm:
 
 check-file-length:
 	@./scripts/check-file-length.sh
+
+# Spec 109: which files each area of the sqlx cutover still has to move.
+sqlx-areas:
+	@python3 scripts/sqlx-areas.py
 
 # `cargo test`, with the stack the server crate needs.
 #

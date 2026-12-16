@@ -9,6 +9,7 @@
 // query/mutation module will need this headroom too.
 #![recursion_limit = "512"]
 
+mod cli; // Spec 109: the command line, split out of this file
 mod mcp_mount; // Spec 107: AI assistants through MCP
 /// Spec 107 T021: no read tool reaches a world outside the grant.
 #[cfg(test)]
@@ -19,6 +20,7 @@ mod mcp_surface_tests;
 /// Spec 107 T046: an assistant's write is refused as a person's would be.
 #[cfg(test)]
 mod mcp_write_refusals_tests;
+mod migrate; // Spec 109: migrations at start, and `thunderforge migrate`
 /// Spec 051 T074: the merged schema's root fields, packs' included, are each
 /// gated against a paused world or say why not.
 #[cfg(test)]
@@ -214,59 +216,6 @@ async fn status_handler(State(state): State<AppState>) -> impl IntoResponse {
     })
 }
 
-#[derive(Parser, Debug)]
-#[command(name = "thunderforge")]
-#[command(about = "A virtual tabletop for the modern era.")]
-struct Cli {
-    #[arg(
-        short,
-        long,
-        default_value = "127.0.0.1",
-        help = "IP address to bind the server to"
-    )]
-    ip_address: String,
-    #[arg(
-        short,
-        long,
-        default_value_t = 30000,
-        help = "Port to bind the server to"
-    )]
-    port: u16,
-    #[arg(short, long, help = "Where do you want ThunderForgeVTT to store data?")]
-    data_path: Option<String>,
-    #[arg(
-        long,
-        env = "STATIC_DIR",
-        help = "Where the built web client is served from (default: <data-path>/client)"
-    )]
-    static_dir: Option<String>,
-    #[arg(
-        long,
-        env = "DEMO_DIR",
-        help = "Where the built demo is served from, at /demo (default: no demo)"
-    )]
-    demo_dir: Option<String>,
-    #[arg(
-        long,
-        env = "THUNDERFORGE_BASE_MAPS_DIR",
-        help = "Where the base maps a new world can open on are (`make base-maps`; default: none)"
-    )]
-    base_maps_dir: Option<String>,
-    #[arg(
-        long,
-        env = "THUNDERFORGE_BASE_MAPS_DEFAULT",
-        help = "The base map a new world opens on when none is named, or `none` (default: grassy-path-ambush)"
-    )]
-    base_maps_default: Option<String>,
-    #[arg(
-        short,
-        long,
-        default_value = "redis://127.0.0.1/",
-        help = "What redis url would you like to connect to?"
-    )]
-    redis_url: String,
-}
-
 /// Spec 024 (FR-004, FR-005), ADR-047: which `SessionAdjudicator`
 /// implementation `CRUCIBLE_MODE`/`CRUCIBLE_ENDPOINT` resolve to — the pure,
 /// testable half of adjudicator selection (see T016, quickstart.md §3).
@@ -374,7 +323,14 @@ fn main() {
 
 async fn run() {
     dotenvy::dotenv().ok();
-    let cli = Cli::parse();
+    let cli = cli::Cli::parse();
+
+    // Spec 109 (contracts §1–§2): migrations run here, before anything
+    // touches the database, and no longer from the container entrypoint.
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set in .env");
+    if migrate::before_serving(&database_url, cli.command.as_ref()).await {
+        return;
+    }
 
     let mut config = Config::from_env();
     if let Some(data_path) = cli.data_path {
@@ -400,8 +356,7 @@ async fn run() {
 
     let key = Key::from(&general_purpose::STANDARD.decode(&config.secret).unwrap());
 
-    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set in .env");
-    let manager = ConnectionManager::<PgConnection>::new(database_url);
+    let manager = ConnectionManager::<PgConnection>::new(database_url.clone());
 
     // Sized on purpose, because the default is a number nobody chose.
     //
@@ -435,6 +390,15 @@ async fn run() {
         ))
         .build(manager)
         .expect("Failed to create DB pool.");
+
+    // Spec 109: the sqlx pool, same sizing. While both drivers are in the
+    // branch it keeps no idle connections, so the two pools together hold no
+    // more than the busier of them needs; T035 removes the r2d2 pool and
+    // restores `min_idle` here.
+    let pg = thunderforge_server::db::pool_options(&sizing)
+        .min_connections(0)
+        .connect_lazy(&database_url)
+        .expect("Failed to create the sqlx pool.");
 
     eprintln!(
         "[Server] 🗄️  Database pool: max_size={} min_idle={} connection_timeout={}s",
@@ -506,6 +470,7 @@ async fn run() {
         presence: presence.clone(),
         key,
         db_pool: db_pool.clone(),
+        pg: pg.clone(),
         adjudicator,
         // Spec 040 US4: no pinned transport. The mail settings are resolved
         // per send, so an operator correcting an SMTP host does not restart.

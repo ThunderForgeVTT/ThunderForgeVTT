@@ -17,7 +17,7 @@
  * else `DATABASE_URL` with the database renamed, else the local default — and
  * the same names are refused: the development database and the e2e shards'.
  * The rebuild follows `scripts/e2e-parallel.mjs`'s template: drop with
- * `FORCE`, create, `diesel migration run`.
+ * `FORCE`, create, `thunderforge migrate`.
  */
 
 import { execFileSync } from "node:child_process";
@@ -64,7 +64,7 @@ export function withDatabaseName(url, name) {
 }
 
 /**
- * A URL with no port means 5432 to diesel and the server, but a `psql` from a
+ * A URL with no port means 5432 to the server, but a `psql` from a
  * multi-cluster install may default elsewhere (the Makefile's `seed` target
  * has the story). Name it, so this talks to the same server the tests do.
  */
@@ -112,12 +112,12 @@ function reset() {
   console.log(`test-db: dropping and rebuilding ${name}`);
   psql(maintenance, `DROP DATABASE IF EXISTS "${name}" WITH (FORCE);`);
   psql(maintenance, `CREATE DATABASE "${name}";`);
-  execFileSync("diesel", ["migration", "run"], {
-    cwd: join(ROOT, "crates/thunderforge-server"),
+  execFileSync("cargo", ["run", "-q", "-p", "thunderforge", "--", "migrate"], {
+    cwd: ROOT,
     env: { ...process.env, DATABASE_URL: withExplicitPort(url) },
     stdio: ["ignore", "ignore", "inherit"],
   });
-  const migrations = psql(url, "SELECT count(*) FROM __diesel_schema_migrations;").trim();
+  const migrations = psql(url, "SELECT count(*) FROM _sqlx_migrations;").trim();
   console.log(
     `test-db: ${name} is empty and migrated (${migrations} migrations, ${Math.round(performance.now() - started)} ms)`,
   );

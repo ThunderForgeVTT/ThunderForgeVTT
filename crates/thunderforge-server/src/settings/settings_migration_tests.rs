@@ -30,9 +30,8 @@ use diesel::prelude::*;
 use crate::settings::test_env;
 use crate::test_support::test_app_state;
 
-const UP: &str = include_str!("../../migrations/2026-09-07-120000-0000_instance_settings/up.sql");
-const DOWN: &str =
-    include_str!("../../migrations/2026-09-07-120000-0000_instance_settings/down.sql");
+const UP: &str = include_str!("../../migrations/202609071200000000_instance_settings.up.sql");
+const DOWN: &str = include_str!("../../migrations/202609071200000000_instance_settings.down.sql");
 
 /// Every column the resolver and the change writer actually read, by table.
 /// Named here rather than counted, so a migration that adds a column does not

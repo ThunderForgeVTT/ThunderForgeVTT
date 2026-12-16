@@ -30,12 +30,12 @@ T015 on, builds use `SQLX_OFFLINE=true` and refresh `.sqlx/` with
 **Purpose**: numbers and tests taken before anything changes, so "the same"
 has a meaning.
 
-- [ ] T001 Confirm the latest stable sqlx (0.9.x expected, R1) and whether its macros honour `SQLX_OFFLINE_DIR` with `DATABASE_URL` set (R2); record both in `specs/109-sqlx-cutover/research.md` R1/R2
-- [ ] T002 [P] Measure on main (R14): clean `cargo build -p thunderforge` and `cargo clippy -p thunderforge-server -p thunderforge --all-targets -- -D warnings` under `/usr/bin/time -v`, `CARGO_BUILD_JOBS=2`, `CARGO_INCREMENTAL=0`; save to `specs/109-sqlx-cutover/measurements.md` (wall time, peak RSS, machine, commit)
-- [ ] T003 [P] Parity tests, written against Diesel: one round-trip per Postgres enum (the 6 `DbEnum` files), per timestamp kind to the microsecond, per JSON column family, per `bytea`/`interval`/`inet` use, in `S/db_parity_tests.rs` (R8)
-- [ ] T004 [P] Error-message parity tests against Diesel: not found, unique, foreign-key and check violations as each surfaces to GraphQL today, in `S/db_parity_errors_tests.rs` (R9)
-- [ ] T005 [P] Schema-dump fixture: `scripts/sqlx-schema-dump.mjs` dumps `--schema-only --no-owner` of a database migrated by main's Diesel migrations, bookkeeping tables filtered, to compare against in T013 (SC-004)
-- [ ] T006 Commit `scripts/sqlx-areas.py` and `specs/109-sqlx-cutover/areas.md` (already generated) and a `make sqlx-areas` target that regenerates it
+- [x] T001 Confirm the latest stable sqlx (0.9.x expected, R1) and whether its macros honour `SQLX_OFFLINE_DIR` with `DATABASE_URL` set (R2); record both in `specs/109-sqlx-cutover/research.md` R1/R2
+- [x] T002 [P] Measure on main (R14): clean `cargo build -p thunderforge` and `cargo clippy -p thunderforge-server -p thunderforge --all-targets -- -D warnings` under `/usr/bin/time -v`, `CARGO_BUILD_JOBS=2`, `CARGO_INCREMENTAL=0`; save to `specs/109-sqlx-cutover/measurements.md` (wall time, peak RSS, machine, commit)
+- [x] T003 [P] Parity tests, written against Diesel: one round-trip per Postgres enum (the 6 `DbEnum` files), per timestamp kind to the microsecond, per JSON column family, per `bytea`/`interval`/`inet` use, in `S/db_parity_tests.rs` (R8)
+- [x] T004 [P] Error-message parity tests against Diesel: not found, unique, foreign-key and check violations as each surfaces to GraphQL today, in `S/db_parity_errors_tests.rs` (R9)
+- [x] T005 [P] Schema-dump fixture: `scripts/sqlx-schema-dump.mjs` dumps `--schema-only --no-owner` of a database migrated by main's Diesel migrations, bookkeeping tables filtered, to compare against in T013 (SC-004)
+- [x] T006 Commit `scripts/sqlx-areas.py` and `specs/109-sqlx-cutover/areas.md` (already generated) and a `make sqlx-areas` target that regenerates it
 
 **Checkpoint**: T003–T004 pass on Diesel; T002's numbers saved.
 
@@ -48,17 +48,17 @@ query. **Independent test**: quickstart §1–§3.
 
 ### Tests for US2 (write first, watch fail)
 
-- [ ] T007 [US2] Baseline tests in `S/db/baseline_tests.rs`, one per contracts §1 row: empty DB builds all; Diesel up-to-date DB baselines 173 and runs 0 with no row changed; Diesel DB missing the newest 3 applies only those; second start writes nothing; a Diesel version with no shipped file refuses naming it; an edited applied migration refuses naming it
+- [x] T007 [US2] Baseline tests in `S/db/baseline_tests.rs`, one per contracts §1 row: empty DB builds all; Diesel up-to-date DB baselines 173 and runs 0 with no row changed; Diesel DB missing the newest 3 applies only those; second start writes nothing; a Diesel version with no shipped file refuses naming it; an edited applied migration refuses naming it
 
 ### Implementation for US2
 
-- [ ] T008 [US2] `scripts/sqlx-rename-migrations.mjs`: `M/<YYYY-MM-DD-HHMMSS-NNNN>_<name>/{up,down}.sql` → `M/<digits>_<name>.{up,down}.sql`, `00000000000000_diesel_initial_setup` → `0_diesel_initial_setup`; refuses on a version collision; writes a sha256 list before and after and fails unless every SQL file is byte-identical (FR-007, R10.1)
-- [ ] T009 [US2] Run T008 over all 173 migrations; commit the rename alone (`git log --follow` keeps history)
-- [ ] T010 [US2] Add the `sqlx` workspace dependency (T001's version, R1 features) to `Cargo.toml` and `crates/thunderforge-server/Cargo.toml`; Diesel stays
-- [ ] T011 [US2] `S/db/baseline.rs`: detect `__diesel_schema_migrations` without `_sqlx_migrations`; refuse on an unshipped Diesel version; create the migrator's table and insert one row per Diesel-recorded version with the migrator's checksum, `success = true`, `execution_time = 0`, in one transaction; never write Diesel's table (FR-008, FR-010, FR-011; data-model.md)
-- [ ] T012 [US2] Run baseline + embedded `sqlx::migrate!("../../crates/thunderforge-server/migrations")` at server start in `A/main.rs`, with the three log lines of contracts §1; add `thunderforge migrate [--check]` (contracts §2)
-- [ ] T013 [US2] `S/test_support.rs`: build the test database with a runtime `sqlx::migrate::Migrator::new(<dir>)` (no rebuild for a new migration, as its comment requires) plus the baseline; prove SC-004 by comparing its dump with T005's fixture
-- [ ] T014 [US2] Scripts: `scripts/test-db.mjs`, `scripts/journeys.mjs` and the e2e stack setup (`scripts/e2e/*`) call `thunderforge migrate` instead of `diesel migration run`; the e2e harness stops regenerating `S/schema.rs` (FR-014)
+- [x] T008 [US2] `scripts/sqlx-rename-migrations.mjs`: `M/<YYYY-MM-DD-HHMMSS-NNNN>_<name>/{up,down}.sql` → `M/<digits>_<name>.{up,down}.sql`, `00000000000000_diesel_initial_setup` keeps its digits (version 0); refuses on a version collision; writes a sha256 list before and after and fails unless every SQL file is byte-identical (FR-007, R10.1)
+- [x] T009 [US2] Run T008 over all 173 migrations; commit the rename alone (`git log --follow` keeps history)
+- [x] T010 [US2] Add the `sqlx` workspace dependency (T001's version, R1 features) to `Cargo.toml` and `crates/thunderforge-server/Cargo.toml`; Diesel stays
+- [x] T011 [US2] `S/db/baseline.rs`: detect `__diesel_schema_migrations` without `_sqlx_migrations`; refuse on an unshipped Diesel version; create the migrator's table and record each Diesel-recorded version through the migrator's own `skip` (its checksum, `success = true`, `execution_time = -1`, sqlx's mark for a skipped migration), in one transaction; never write Diesel's table (FR-008, FR-010, FR-011; data-model.md)
+- [x] T012 [US2] Run baseline + embedded `sqlx::migrate!("../../crates/thunderforge-server/migrations")` at server start in `A/main.rs`, with the three log lines of contracts §1; add `thunderforge migrate [--check]` (contracts §2)
+- [x] T013 [US2] `S/test_support.rs`: build the test database with a runtime `sqlx::migrate::Migrator::new(<dir>)` (no rebuild for a new migration, as its comment requires) plus the baseline; prove SC-004 by comparing its dump with T005's fixture
+- [x] T014 [US2] Scripts: `scripts/test-db.mjs`, `scripts/journeys.mjs` and the e2e stack setup (`scripts/e2e/*`) call `thunderforge migrate` instead of `diesel migration run`; the e2e harness stops regenerating `S/schema.rs` (FR-014)
 
 **Checkpoint**: T007 green; the lore and accounts slices pass with
 migrations applied by the new runner; Diesel still runs every query.
@@ -70,7 +70,7 @@ migrations applied by the new runner; Diesel still runs every query.
 **Purpose**: the shapes every area uses, settled once in code.
 
 - [ ] T015 [US3] `make sqlx-prepare` and `make check-sqlx` (contracts §3), `scripts/check-sqlx-offline.mjs` (stale metadata fails), `.sqlx/` at the workspace root, `make ci` running `check-sqlx` (FR-012, FR-013)
-- [ ] T016 `S/db/mod.rs`: `PgPool` in `AppState` beside the r2d2 pool, `db::acquire` (timed), `S/db/errors.rs` mapping `RowNotFound` and SQLSTATE 23505/23503/23514 to today's messages (R9); `crates/thunderforge-pg` sizing feeds `PgPoolOptions` with the same numbers (R5)
+- [x] T016 `S/db/mod.rs`: `PgPool` in `AppState` beside the r2d2 pool, `db::acquire` (timed), `S/db/errors.rs` mapping `RowNotFound` and SQLSTATE 23505/23503/23514 to today's messages (R9); `crates/thunderforge-pg` sizing feeds `PgPoolOptions` with the same numbers (R5)
 - [ ] T017 [P] `S/telemetry/pool_events.rs`: checkout wait from `db::acquire`, timeouts from `PoolTimedOut`, counts from `size()`/`num_idle()`; metric names unchanged (R5, Principle VII)
 - [ ] T018 [P] Postgres enums: add `#[derive(sqlx::Type)]` beside `DbEnum` on the 6 enums (both until T035); T003's round-trips pass on both
 - [ ] T019 Shared helpers (areas.md, last section): give each of the 7 an async sqlx twin beside its Diesel version — `collections::rescue`, `sheet_import::account`, `graphql::mutations_invites` (the part authoring tools call), `graphql::reveals`, `attestation`, `moderation::standing`, `moderation::reach`

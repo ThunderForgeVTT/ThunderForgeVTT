@@ -484,9 +484,10 @@ async function main() {
   const databaseUrl = `postgres://postgres:password@127.0.0.1:${pgPort}/thunderforge`;
   // A full migrate, since the database is empty every run — so a broken
   // migration fails here, named, rather than inside a journey.
-  await runCommand("diesel migration run", {
+  // Spec 109: the server binary migrates (built above).
+  await runCommand("./target/debug/thunderforge migrate", {
     name: "migrate",
-    cwd: join(ROOT_DIR, "crates/thunderforge-server"),
+    cwd: ROOT_DIR,
     prefix: "journeys",
     env: { DATABASE_URL: databaseUrl },
   });

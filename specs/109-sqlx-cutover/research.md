@@ -30,10 +30,11 @@ Files per area in the server library (top): `graphql` 136, `auth` 39 (+17
 
 ## R1. Which sqlx
 
-**Decision**: sqlx 0.9.x (0.9.1 is the newest in the local registry cache at
-plan time; T001 confirms the latest stable and pins it), with features
-`runtime-tokio`, `tls-rustls`, `postgres`, `macros`, `migrate`, `chrono`,
-`uuid`, `json`. Default features off.
+**Decision**: sqlx **0.9.1** (T001, 2026-12-15: the latest on crates.io;
+MSRV 1.94, we build with 1.100), with features `runtime-tokio`,
+`tls-rustls-ring`, `postgres`, `macros`, `migrate`, `chrono`, `uuid`,
+`json`. Default features off. `ring` is already in `Cargo.lock` (as is
+`aws-lc-rs`), so the TLS backend adds no new crypto library.
 
 **Rationale**: The owner's global default is Axum + sqlx. 0.9 is the current
 line; 0.8 is the previous one. Rustls rather than native-tls, as the rest of
@@ -66,9 +67,11 @@ the cargo-chef Docker build database-free.
 safety; typos become runtime errors); `sqlx-cli prepare` (a pinned tool,
 the problem we are leaving).
 
-**Verify in T001**: that 0.9's macros still honour `SQLX_OFFLINE_DIR` when
-`DATABASE_URL` is set. If not, pin `sqlx-cli` to the same version for the
-prepare step only, as a dev tool, never in the image.
+**Verified in T001** (sqlx-macros-core 0.9.1, `src/query/mod.rs`): when a
+macro describes a query against a live `DATABASE_URL`, it saves the query's
+metadata into `SQLX_OFFLINE_DIR` if set; offline, it looks in
+`SQLX_OFFLINE_DIR`, then the crate's `.sqlx/`, then the workspace's. So
+`make sqlx-prepare` needs no `sqlx-cli`.
 
 ## R3. Dynamic queries
 
@@ -188,7 +191,7 @@ assert messages are the check.
    three timestamp collisions on main (`2026-08-23-030129`,
    `2026-08-24-194440`, `2026-08-24-200000`) differ in their last four
    digits, so every version stays unique and the order is unchanged.
-   `00000000000000_diesel_initial_setup` becomes version `0`; it defines the
+   `00000000000000_diesel_initial_setup` keeps its name and is version `0`; it defines the
    `diesel_manage_updated_at` trigger helpers, which existing tables use, so
    its SQL stays as it is.
 2. **Baseline (FR-008).** Before running the migrator, the server checks:

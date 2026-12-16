@@ -44,6 +44,7 @@ pub mod config;
 pub mod content;
 pub mod content_patterns;
 pub mod crypto;
+pub mod db;
 pub mod db_types;
 pub mod declared_values;
 pub mod door_effects;
@@ -127,6 +128,12 @@ pub mod systems;
 pub mod telemetry;
 #[cfg(test)]
 pub mod test_packs;
+// Spec 109: what values and errors look like through the driver, pinned
+// before the cutover and kept through it.
+#[cfg(test)]
+mod db_parity_errors_tests;
+#[cfg(test)]
+mod db_parity_tests;
 /// Shared database fixtures.
 ///
 /// Compiled for this crate's own tests, and for anyone who turns on

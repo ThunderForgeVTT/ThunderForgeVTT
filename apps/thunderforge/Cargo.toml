@@ -47,6 +47,7 @@ schema-sdl = []
 demo-maps = []
 
 [dependencies]
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres"] }
 thunderforge-server = { path = "../../crates/thunderforge-server", default-features = false }
 
 # What `main.rs` itself touches: the router, the schema, the CLI, logging.

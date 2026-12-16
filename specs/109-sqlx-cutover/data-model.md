@@ -10,12 +10,12 @@ in the baseline.
 
 | Column | Type | Notes |
 |---|---|---|
-| `version` | `bigint` PK | the migration's digits, e.g. `202612141000040000`; `0` for the initial setup |
+| `version` | `bigint` PK | the migration's digits, e.g. `202612141000040000`; `0` for the initial setup (file `00000000000000_diesel_initial_setup.*`) |
 | `description` | `text` | from the file name, underscores as spaces |
 | `installed_on` | `timestamptz` | the baseline's time for baselined rows |
 | `success` | `boolean` | `true` for every baselined row |
 | `checksum` | `bytea` | the migrator's checksum of the `up.sql` as shipped |
-| `execution_time` | `bigint` | `0` for baselined rows |
+| `execution_time` | `bigint` | `-1` for baselined rows: sqlx's own mark for a migration recorded without running |
 
 **Rules**
 
@@ -34,7 +34,7 @@ text.
 
 | | Before | After |
 |---|---|---|
-| layout | `migrations/<YYYY-MM-DD-HHMMSS-NNNN>_<name>/up.sql`, `down.sql` | `migrations/<YYYYMMDDHHMMSSNNNN>_<name>.up.sql`, `.down.sql` |
+| layout | `migrations/<YYYY-MM-DD-HHMMSS-NNNN>_<name>/up.sql`, `down.sql` | `migrations/<YYYYMMDDHHMMSSNNNN>_<name>.up.sql`, `.down.sql`; one-way `<V>_<name>.sql` where there was no `down.sql` (1 migration) |
 | version | the digits of the directory name | the same digits, as `i64` |
 | SQL | — | byte-identical (FR-007) |
 | count | 173 | 173, plus whatever main adds before landing |

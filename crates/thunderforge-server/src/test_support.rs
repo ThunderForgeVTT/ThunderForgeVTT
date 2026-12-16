@@ -125,8 +125,6 @@ pub fn choose_test_database_url(
 /// Create the database if it is missing and run any pending migrations, under
 /// an advisory lock so two test binaries starting at once do not both try.
 fn ensure_test_database(url: &str) -> Result<(), TestDatabaseError> {
-    use diesel_migrations::{FileBasedMigrations, MigrationHarness};
-
     let unavailable = |what: &str, e: &dyn std::fmt::Display| {
         TestDatabaseError::Unavailable(format!("{what}: {e}"))
     };
@@ -161,14 +159,11 @@ fn ensure_test_database(url: &str) -> Result<(), TestDatabaseError> {
                 .map_err(|e| unavailable("could not create the test database", &e))?;
         }
 
-        let migrations =
-            FileBasedMigrations::from_path(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
-                .map_err(|e| {
-                    unavailable("could not read crates/thunderforge-server/migrations", &e)
-                })?;
-        let mut conn = PgConnection::establish(url)
-            .map_err(|e| unavailable("could not connect to the test database", &e))?;
-        conn.run_pending_migrations(migrations)
+        // Spec 109: the sqlx migrator, read from the directory at run time
+        // so a new migration needs no rebuild, behind the same baseline the
+        // server runs (a test database Diesel migrated is recorded, not
+        // re-run).
+        migrate_with_sqlx(url)
             .map_err(|e| unavailable("could not migrate the test database", &e))?;
         Ok(())
     })();
@@ -176,6 +171,35 @@ fn ensure_test_database(url: &str) -> Result<(), TestDatabaseError> {
     let _ = diesel::sql_query(format!("SELECT pg_advisory_unlock({LOCK_KEY})"))
         .execute(&mut maintenance);
     result
+}
+
+/// Run the baseline and the migrator on a thread with its own runtime: the
+/// caller may be a plain `#[test]` or already inside a Tokio runtime, where
+/// blocking on another future would panic.
+fn migrate_with_sqlx(url: &str) -> Result<(), String> {
+    let url = url.to_owned();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(async move {
+            use sqlx::Connection as _;
+            let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+            let migrator = sqlx::migrate::Migrator::new(dir).await.map_err(|e| {
+                format!("could not read crates/thunderforge-server/migrations: {e}")
+            })?;
+            let mut conn = sqlx::PgConnection::connect(&url)
+                .await
+                .map_err(|e| e.to_string())?;
+            crate::db::baseline::migrate(&mut conn, &migrator)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    })
+    .join()
+    .map_err(|_| "the migration thread panicked".to_owned())?
 }
 
 fn prepared_test_database() -> &'static Result<String, TestDatabaseError> {
@@ -256,6 +280,18 @@ pub fn test_app_state() -> AppState {
         .build(manager)
         .expect("failed to build test DB pool");
 
+    // Spec 109: the sqlx pool, as small and as lazy as the r2d2 one above.
+    // No idle timeout, no lifetime and no minimum, so building it spawns no
+    // maintenance task: plain `#[test]`s call this outside any runtime, and
+    // sqlx needs one only to spawn that task. A test's pool lives seconds.
+    let pg = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .min_connections(0)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .connect_lazy(&test_database_url())
+        .expect("failed to build the test sqlx pool");
+
     let (presence_sender, _) = tokio::sync::broadcast::channel(16);
 
     AppState {
@@ -266,6 +302,7 @@ pub fn test_app_state() -> AppState {
         presence: std::sync::Arc::new(thunderforge_presence::PresenceRegistry::new()),
         key: Key::generate(),
         db_pool,
+        pg,
         adjudicator: std::sync::Arc::new(thunderforge_crucible::local::LocalAdjudicator),
         // No override: a test that cares about mail sets one, and a test that
         // does not gets an instance with no mail configured — which is what

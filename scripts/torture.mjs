@@ -219,7 +219,8 @@ try {
   // Schema. The stack is empty every run, so this is a full migrate, not an
   // incremental one — which incidentally means a broken migration fails here
   // rather than halfway through a load test.
-  await run("diesel", ["migration", "run"], {
+  // Spec 109: the server binary migrates.
+  await run("cargo", ["run", "-q", "--bin", "thunderforge", "--", "migrate"], {
     env: { ...composeEnv, DATABASE_URL: databaseUrl },
   });
 

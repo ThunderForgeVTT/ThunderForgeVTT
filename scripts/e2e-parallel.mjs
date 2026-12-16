@@ -418,9 +418,10 @@ async function provisionTemplate() {
   psql("postgres", `CREATE DATABASE ${TEMPLATE_DB};`);
 
   const templateUrl = stack.databaseUrl(TEMPLATE_DB);
-  await runCommand("diesel migration run", {
+  // Spec 109: the server binary migrates (built above, before any template).
+  await runCommand("./target/debug/thunderforge migrate", {
     name: "migrate template",
-    cwd: join(ROOT_DIR, "crates/thunderforge-server"),
+    cwd: ROOT_DIR,
     prefix: "e2e",
     env: { DATABASE_URL: templateUrl },
   });
@@ -439,7 +440,7 @@ async function provisionTemplate() {
  * The same migration chain, and none of the seeds.
  *
  * Built only when a first-run spec is actually selected, because it costs a
- * full `diesel migration run` and almost every run of this script has nothing
+ * full migration run and almost every run of this script has nothing
  * to do with setup.
  */
 async function provisionFirstRunTemplate() {
@@ -458,9 +459,9 @@ async function provisionFirstRunTemplate() {
   );
   psql("postgres", `CREATE DATABASE ${FIRST_RUN_TEMPLATE_DB};`);
 
-  await runCommand("diesel migration run", {
+  await runCommand("./target/debug/thunderforge migrate", {
     name: "migrate first-run template",
-    cwd: join(ROOT_DIR, "crates/thunderforge-server"),
+    cwd: ROOT_DIR,
     prefix: "e2e",
     env: {
       DATABASE_URL: stack.databaseUrl(FIRST_RUN_TEMPLATE_DB),
@@ -748,7 +749,7 @@ async function startShard(
     //
     // Each shard runs `--workers=1`, so a backend here serves one browser and
     // never needs 32. Eight leaves the whole harness under 40 connections at
-    // four shards, with the rest free for diesel, the seeds and a dev stack.
+    // four shards, with the rest free for migrations, the seeds and a dev stack.
     DATABASE_POOL_MAX_SIZE: "8",
     // Feedback delivery talks to this instead of github.com. Both bases are
     // set: the web base decides the `html_url` a delivered issue is recorded

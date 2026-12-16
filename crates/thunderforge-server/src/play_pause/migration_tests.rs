@@ -16,10 +16,9 @@ use uuid::Uuid;
 
 use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
 
-const UP: &str =
-    include_str!("../../migrations/2026-09-13-170000-0000_pausing_a_worlds_play/up.sql");
+const UP: &str = include_str!("../../migrations/202609131700000000_pausing_a_worlds_play.up.sql");
 const DOWN: &str =
-    include_str!("../../migrations/2026-09-13-170000-0000_pausing_a_worlds_play/down.sql");
+    include_str!("../../migrations/202609131700000000_pausing_a_worlds_play.down.sql");
 
 /// Whether the database refused `sql`. The attempt is rolled back to a
 /// savepoint either way, so a refusal does not poison the test's transaction
