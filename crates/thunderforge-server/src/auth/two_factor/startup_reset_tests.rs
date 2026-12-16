@@ -1,7 +1,6 @@
 //! The startup reset: who it reaches, and that it leaves everybody else alone.
 
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::super::events::{self, event_type};
@@ -9,44 +8,50 @@ use super::{
     RESET_VAR, StartupReset, apply_startup_second_factor_reset, reset_admin_second_factor,
     startup_reset_decision,
 };
-use crate::schema::users;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::{db_sync, test_app_state};
 
 /// Make the account an administrator or not, enrolled or not, and hand back
 /// its username — which is what the variable names.
 fn prepare(
-    state: &crate::state::AppState,
+    _state: &crate::state::AppState,
     user_id: Uuid,
     is_admin: bool,
     enrolled: bool,
 ) -> String {
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set((
-            users::is_admin.eq(is_admin),
-            users::two_factor_enabled.eq(enrolled),
-            users::two_factor_secret_encrypted.eq(enrolled.then(|| "ciphertext".to_string())),
-            users::two_factor_confirmed_at.eq(enrolled.then(|| Utc::now().naive_utc())),
-        ))
-        .execute(&mut conn)
-        .expect("prepared");
-    users::table
-        .filter(users::id.eq(user_id))
-        .select(users::username)
-        .first(&mut conn)
-        .expect("username")
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "UPDATE users SET is_admin = $1, two_factor_enabled = $2,
+                     two_factor_secret_encrypted = $3, two_factor_confirmed_at = $4
+                 WHERE id = $5
+                 RETURNING username",
+                is_admin,
+                enrolled,
+                enrolled.then(|| "ciphertext".to_string()),
+                enrolled.then(|| Utc::now().naive_utc()),
+                user_id,
+            )
+            .fetch_one(c)
+            .await
+            .expect("prepared")
+        })
+    })
 }
 
-fn factor(state: &crate::state::AppState, user_id: Uuid) -> (bool, Option<String>) {
-    let mut conn = state.db_pool.get().expect("conn");
-    users::table
-        .filter(users::id.eq(user_id))
-        .select((
-            users::two_factor_enabled,
-            users::two_factor_secret_encrypted,
-        ))
-        .first(&mut conn)
-        .expect("read")
+fn factor(_state: &crate::state::AppState, user_id: Uuid) -> (bool, Option<String>) {
+    db_sync(move |c| {
+        Box::pin(async move {
+            let row = sqlx::query!(
+                "SELECT two_factor_enabled, two_factor_secret_encrypted FROM users WHERE id = $1",
+                user_id,
+            )
+            .fetch_one(c)
+            .await
+            .expect("read");
+            (row.two_factor_enabled, row.two_factor_secret_encrypted)
+        })
+    })
 }
 
 #[test]
@@ -77,9 +82,7 @@ fn the_decision_reaches_only_an_administrator_with_something_to_clear() {
 #[tokio::test]
 async fn the_named_administrator_is_cleared_and_the_reset_is_recorded() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let admin = insert_test_user(&mut conn);
-    drop(conn);
+    let admin = insert_test_user(&mut test_db());
     let username = prepare(&state, admin, true, true);
 
     let outcome = reset_admin_second_factor(&state, &username)
@@ -114,9 +117,7 @@ async fn the_named_administrator_is_cleared_and_the_reset_is_recorded() {
 #[tokio::test]
 async fn an_ordinary_account_and_an_unknown_name_are_left_alone() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let player = insert_test_user(&mut conn);
-    drop(conn);
+    let player = insert_test_user(&mut test_db());
     let username = prepare(&state, player, false, true);
 
     assert_eq!(
@@ -144,9 +145,7 @@ async fn an_ordinary_account_and_an_unknown_name_are_left_alone() {
 #[test]
 fn the_variable_is_what_asks_for_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let admin = insert_test_user(&mut conn);
-    drop(conn);
+    let admin = insert_test_user(&mut test_db());
     let username = prepare(&state, admin, true, true);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()

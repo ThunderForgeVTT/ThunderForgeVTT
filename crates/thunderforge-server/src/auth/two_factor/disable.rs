@@ -33,14 +33,13 @@
 //! them try again.
 
 use axum::{Json, extract::State, http::StatusCode};
-use diesel::prelude::*;
+use sqlx::Connection as _;
 use tower_cookies::Cookies;
 
-use super::recovery::{delete_recovery_codes_sync, verify_second_factor_proof};
+use super::recovery::{delete_recovery_codes, verify_second_factor_proof};
 use super::requirement::second_factor_required;
 use crate::auth::types::TwoFactorDisableRequest;
 use crate::auth_middleware::resolve_authenticated_user;
-use crate::schema::users;
 use crate::state::AppState;
 
 /// Why removal is refused, when it is.
@@ -117,36 +116,39 @@ pub(crate) fn refusal_for(
 /// not, which is the whole reason `two_factor_events` carries two user
 /// columns — collapsing them here would lose the distinction at the only
 /// moment it exists.
-pub(crate) fn clear_second_factor_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn clear_second_factor(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
     actor_user_id: Option<uuid::Uuid>,
     event_type: &str,
-) -> Result<(), diesel::result::Error> {
-    conn.transaction::<_, diesel::result::Error, _>(|conn| {
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_enabled.eq(false),
-                users::two_factor_secret_encrypted.eq(None::<String>),
-                users::two_factor_confirmed_at.eq(None::<chrono::NaiveDateTime>),
-                users::two_factor_pending_secret_encrypted.eq(None::<String>),
-                users::two_factor_pending_started_at.eq(None::<chrono::NaiveDateTime>),
-            ))
-            .execute(conn)?;
-        delete_recovery_codes_sync(conn, user_id)?;
-        super::events::record_sync(conn, user_id, actor_user_id, event_type)?;
+) -> Result<(), sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    sqlx::query!(
+        "UPDATE users SET
+             two_factor_enabled = false,
+             two_factor_secret_encrypted = NULL,
+             two_factor_confirmed_at = NULL,
+             two_factor_pending_secret_encrypted = NULL,
+             two_factor_pending_started_at = NULL
+         WHERE id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    delete_recovery_codes(&mut tx, user_id).await?;
+    super::events::record(&mut tx, user_id, actor_user_id, event_type).await?;
 
-        // FR-017's counter goes with it. An account whose factor an operator
-        // has just reset must not still be serving a cooling-off from the
-        // guesses that led somebody to ask for the reset.
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_failed_attempts.eq(0),
-                users::two_factor_locked_until.eq(None::<chrono::NaiveDateTime>),
-            ))
-            .execute(conn)?;
-        Ok(())
-    })
+    // FR-017's counter goes with it. An account whose factor an operator
+    // has just reset must not still be serving a cooling-off from the
+    // guesses that led somebody to ask for the reset.
+    sqlx::query!(
+        "UPDATE users SET two_factor_failed_attempts = 0, two_factor_locked_until = NULL
+         WHERE id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -188,7 +190,7 @@ pub(crate) async fn two_factor_disable(
     // costs the caller nothing and spends no recovery code — a person told
     // "your administrator requires this" should not also have burned one of
     // their ten codes finding out.
-    let mut conn = match state.db_pool.get() {
+    let mut conn = match crate::db::acquire(&state.pg).await {
         Ok(conn) => conn,
         Err(_) => {
             return refuse(
@@ -198,21 +200,22 @@ pub(crate) async fn two_factor_disable(
             );
         }
     };
-    let row = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((
-                users::password_hash,
-                users::two_factor_enabled,
-                users::two_factor_admin_required,
-                users::is_admin,
-            ))
-            .first::<(String, bool, bool, bool)>(&mut conn)
-    })
+    let row = sqlx::query!(
+        "SELECT password_hash, two_factor_enabled, two_factor_admin_required, is_admin
+         FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await;
+    drop(conn);
 
     let (password_hash, enabled, admin_required, is_admin) = match row {
-        Ok(Ok(row)) => row,
+        Ok(row) => (
+            row.password_hash,
+            row.two_factor_enabled,
+            row.two_factor_admin_required,
+            row.is_admin,
+        ),
         _ => {
             return refuse(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -300,7 +303,7 @@ pub(crate) async fn two_factor_disable(
 
     // One transaction. A factor cleared while its recovery codes survive is an
     // account that can still be "verified" by a code nothing now protects.
-    let mut conn = match state.db_pool.get() {
+    let mut conn = match crate::db::acquire(&state.pg).await {
         Ok(conn) => conn,
         Err(_) => {
             return refuse(
@@ -310,22 +313,21 @@ pub(crate) async fn two_factor_disable(
             );
         }
     };
-    let cleared = tokio::task::spawn_blocking(move || {
-        // `removed`, not `reset_by_operator`: this is the account holder
-        // turning their own factor off, having paid password *and* possession
-        // for it. The operator path is `operator_reset`, and the record has to
-        // be able to tell them apart.
-        clear_second_factor_sync(
-            &mut conn,
-            user_id,
-            Some(user_id),
-            super::events::event_type::REMOVED,
-        )
-    })
+    // `removed`, not `reset_by_operator`: this is the account holder
+    // turning their own factor off, having paid password *and* possession
+    // for it. The operator path is `operator_reset`, and the record has to
+    // be able to tell them apart.
+    let cleared = clear_second_factor(
+        &mut conn,
+        user_id,
+        Some(user_id),
+        super::events::event_type::REMOVED,
+    )
     .await;
+    drop(conn);
 
     match cleared {
-        Ok(Ok(())) => {
+        Ok(()) => {
             // FR-015, after the commit and unable to fail this request: the
             // person who just weakened their own account is told, because the
             // case that matters is the one where it was not them.

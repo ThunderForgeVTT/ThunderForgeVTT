@@ -1,26 +1,26 @@
 //! Spec 041 FR-015 / FR-025: the record, and its limits.
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 #[tokio::test]
 async fn an_account_reads_its_own_history_most_recent_first() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     for kind in [
         event_type::ENROLLED,
         event_type::RECOVERY_CODES_ISSUED,
         event_type::RECOVERY_CODE_USED,
     ] {
-        record_sync(
-            &mut state.db_pool.get().expect("conn"),
+        record(
+            &mut state.pg.acquire().await.expect("conn"),
             user_id,
             Some(user_id),
             kind,
         )
+        .await
         .expect("recorded");
     }
 
@@ -47,17 +47,17 @@ async fn an_account_reads_its_own_history_most_recent_first() {
 #[tokio::test]
 async fn an_operator_reset_is_marked_as_somebody_elses_doing() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let subject = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
-    drop(conn);
+    let mut db = test_db();
+    let subject = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
 
-    record_sync(
-        &mut state.db_pool.get().expect("conn"),
+    record(
+        &mut state.pg.acquire().await.expect("conn"),
         subject,
         Some(operator),
         event_type::RESET_BY_OPERATOR,
     )
+    .await
     .expect("recorded");
 
     let listed = events_for(&state, subject, 50).await.expect("listed");
@@ -73,17 +73,17 @@ async fn an_operator_reset_is_marked_as_somebody_elses_doing() {
 #[tokio::test]
 async fn one_account_cannot_read_anothers_history() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let subject = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    drop(conn);
+    let mut db = test_db();
+    let subject = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
 
-    record_sync(
-        &mut state.db_pool.get().expect("conn"),
+    record(
+        &mut state.pg.acquire().await.expect("conn"),
         subject,
         Some(subject),
         event_type::ENROLLED,
     )
+    .await
     .expect("recorded");
 
     assert!(
@@ -101,8 +101,8 @@ async fn one_account_cannot_read_anothers_history() {
 #[tokio::test]
 async fn every_declared_event_type_is_accepted_and_an_invented_one_is_not() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = state.pg.acquire().await.expect("conn");
 
     for kind in [
         event_type::ENROLLED,
@@ -113,12 +113,15 @@ async fn every_declared_event_type_is_accepted_and_an_invented_one_is_not() {
         event_type::REQUIREMENT_SET,
         event_type::REQUIREMENT_CLEARED,
     ] {
-        record_sync(&mut conn, user_id, Some(user_id), kind)
+        record(&mut conn, user_id, Some(user_id), kind)
+            .await
             .unwrap_or_else(|e| panic!("{kind} must satisfy the CHECK constraint: {e}"));
     }
 
     assert!(
-        record_sync(&mut conn, user_id, Some(user_id), "adopted_a_cat").is_err(),
+        record(&mut conn, user_id, Some(user_id), "adopted_a_cat")
+            .await
+            .is_err(),
         "the constraint must refuse a type the migration does not know",
     );
 }
@@ -130,17 +133,14 @@ async fn every_declared_event_type_is_accepted_and_an_invented_one_is_not() {
 #[tokio::test]
 async fn a_row_can_hold_nothing_that_describes_a_person() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
 
-    let columns: Vec<String> = diesel::sql_query(
-        "SELECT column_name FROM information_schema.columns \
-         WHERE table_name = 'two_factor_events'",
+    let columns: Vec<String> = sqlx::query_scalar!(
+        r#"SELECT column_name AS "column_name!" FROM information_schema.columns
+           WHERE table_name = 'two_factor_events'"#
     )
-    .load::<ColumnName>(&mut conn)
-    .expect("read the table's columns")
-    .into_iter()
-    .map(|c| c.column_name)
-    .collect();
+    .fetch_all(&state.pg)
+    .await
+    .expect("read the table's columns");
 
     let mut sorted = columns.clone();
     sorted.sort();
@@ -156,10 +156,4 @@ async fn a_row_can_hold_nothing_that_describes_a_person() {
         "a column added here is a place to put something this table must not \
          keep — see the migration's header",
     );
-}
-
-#[derive(diesel::QueryableByName)]
-struct ColumnName {
-    #[diesel(sql_type = diesel::sql_types::Text)]
-    column_name: String,
 }

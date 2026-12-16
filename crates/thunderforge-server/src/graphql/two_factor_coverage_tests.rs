@@ -10,11 +10,9 @@
 //! regardless of who else is inserting rows is the *arithmetic between* the
 //! figures, and that is what would break if the query were wrong.
 
-use diesel::prelude::*;
-
 use crate::admin::load_two_factor_coverage;
-use crate::schema::users;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// The three figures have to describe one population.
 ///
@@ -32,9 +30,7 @@ use crate::test_support::{insert_test_user, test_app_state};
 #[tokio::test]
 async fn the_counts_describe_one_population() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    insert_test_user(&mut conn);
-    drop(conn);
+    insert_test_user(&mut test_db());
 
     let coverage = load_two_factor_coverage(&state).await.expect("coverage");
 
@@ -62,21 +58,17 @@ async fn the_counts_describe_one_population() {
 #[tokio::test]
 async fn promoting_an_account_moves_it_into_required_and_not_enrolled() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     let before = load_two_factor_coverage(&state)
         .await
         .expect("coverage")
         .required_not_enrolled;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::is_admin.eq(true))
-        .execute(&mut conn)
+    sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", user_id)
+        .execute(&state.pg)
+        .await
         .expect("promote");
-    drop(conn);
 
     let after = load_two_factor_coverage(&state)
         .await

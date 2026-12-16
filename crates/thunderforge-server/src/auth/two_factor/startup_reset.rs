@@ -42,7 +42,7 @@
 //! loud rather than clever on purpose — a guard that refused a second reset
 //! would also refuse the second time somebody genuinely needed one.
 
-use super::disable::clear_second_factor_sync;
+use super::disable::clear_second_factor;
 use super::events;
 use super::*;
 
@@ -86,46 +86,37 @@ pub(crate) async fn reset_admin_second_factor(
     state: &AppState,
     username: &str,
 ) -> Result<StartupReset, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-    let username = username.to_string();
 
-    let (outcome, user_id) = tokio::task::spawn_blocking(
-        move || -> Result<(StartupReset, Option<uuid::Uuid>), String> {
-            let row = users::table
-                .filter(users::username.eq(&username))
-                .select((
-                    users::id,
-                    users::is_admin,
-                    users::two_factor_enabled,
-                    users::two_factor_pending_secret_encrypted.is_not_null(),
-                ))
-                .first::<(uuid::Uuid, bool, bool, bool)>(&mut conn)
-                .optional()
-                .map_err(|_| "Failed to look up the named administrator".to_string())?;
-
-            let decision = startup_reset_decision(
-                row.map(|(_, is_admin, enabled, pending)| (is_admin, enabled, pending)),
-            );
-            let user_id = row.map(|(id, ..)| id);
-
-            if let (StartupReset::Cleared, Some(user_id)) = (&decision, user_id) {
-                clear_second_factor_sync(
-                    &mut conn,
-                    user_id,
-                    None,
-                    events::event_type::RESET_BY_OPERATOR,
-                )
-                .map_err(|_| "Failed to clear the second factor".to_string())?;
-            }
-
-            Ok((decision, user_id))
-        },
+    let row = sqlx::query!(
+        r#"SELECT id, is_admin, two_factor_enabled,
+                  two_factor_pending_secret_encrypted IS NOT NULL AS "pending!"
+           FROM users WHERE username = $1"#,
+        username,
     )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())??;
+    .map_err(|_| "Failed to look up the named administrator".to_string())?
+    .map(|row| (row.id, row.is_admin, row.two_factor_enabled, row.pending));
+
+    let outcome = startup_reset_decision(
+        row.map(|(_, is_admin, enabled, pending)| (is_admin, enabled, pending)),
+    );
+    let user_id = row.map(|(id, ..)| id);
+
+    if let (StartupReset::Cleared, Some(user_id)) = (&outcome, user_id) {
+        clear_second_factor(
+            &mut conn,
+            user_id,
+            None,
+            events::event_type::RESET_BY_OPERATOR,
+        )
+        .await
+        .map_err(|_| "Failed to clear the second factor".to_string())?;
+    }
+    drop(conn);
 
     if let (StartupReset::Cleared, Some(user_id)) = (&outcome, user_id) {
         // After the commit, and unable to fail the reset — the same order and

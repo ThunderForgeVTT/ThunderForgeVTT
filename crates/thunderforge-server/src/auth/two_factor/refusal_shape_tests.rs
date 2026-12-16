@@ -23,8 +23,8 @@ use super::verification::CREDENTIAL_REFUSED;
 use super::*;
 use crate::auth::client_hint::ClientDescription;
 use crate::auth::types::TwoFactorVerifyRequest;
-use crate::schema::{login_two_factor_challenges, users};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// A live challenge for `user_id`, as the login path would have minted it.
 async fn challenge_for(state: &AppState, user_id: Uuid) -> Uuid {
@@ -63,11 +63,11 @@ async fn verify(
 #[tokio::test]
 async fn every_credential_refusal_is_the_same_refusal() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut db = test_db();
     // Holds no second factor at all, and no recovery codes: two of the rows
     // for free, and the state a probe against an arbitrary username finds.
-    let bare = insert_test_user(&mut conn);
-    let enrolled = insert_test_user(&mut conn);
+    let bare = insert_test_user(&mut db);
+    let enrolled = insert_test_user(&mut db);
     // A *real* encrypted secret, not a placeholder. A placeholder fails to
     // decrypt, which is a 500 rather than a refusal — and this test would then
     // have been asserting that an internal error looks like a wrong code,
@@ -79,14 +79,15 @@ async fn every_credential_refusal_is_the_same_refusal() {
     // wrong code.
     let secret =
         crate::crypto::encrypt_secret("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", &key).expect("a secret");
-    diesel::update(users::table.filter(users::id.eq(enrolled)))
-        .set((
-            users::two_factor_enabled.eq(true),
-            users::two_factor_secret_encrypted.eq(Some(secret)),
-        ))
-        .execute(&mut conn)
-        .expect("enrol");
-    drop(conn);
+    sqlx::query!(
+        "UPDATE users SET two_factor_enabled = true, two_factor_secret_encrypted = $1
+         WHERE id = $2",
+        Some(secret),
+        enrolled,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("enrol");
 
     let mut answers = Vec::new();
     for (label, user, code, recovery) in [
@@ -138,23 +139,21 @@ async fn every_credential_refusal_is_the_same_refusal() {
 #[tokio::test]
 async fn an_expired_sign_in_is_told_apart_because_the_person_must_act_differently() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user = insert_test_user(&mut conn);
-    drop(conn);
+    let user = insert_test_user(&mut test_db());
 
     let unknown = verify(&state, Uuid::now_v7(), Some("000000"), None).await;
     assert_eq!(unknown.0, StatusCode::BAD_REQUEST);
     assert_ne!(unknown.2, CREDENTIAL_REFUSED);
 
     let live = challenge_for(&state, user).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(
-        login_two_factor_challenges::table.filter(login_two_factor_challenges::id.eq(live)),
+    sqlx::query!(
+        "UPDATE login_two_factor_challenges SET consumed_at = $1 WHERE id = $2",
+        Some(chrono::Utc::now().naive_utc()),
+        live,
     )
-    .set(login_two_factor_challenges::consumed_at.eq(Some(chrono::Utc::now().naive_utc())))
-    .execute(&mut conn)
+    .execute(&state.pg)
+    .await
     .expect("consume");
-    drop(conn);
 
     let consumed = verify(&state, live, Some("000000"), None).await;
     assert_eq!(

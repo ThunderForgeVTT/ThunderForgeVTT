@@ -6,6 +6,7 @@
 //! small enough to read in one sitting.
 
 use super::*;
+use sqlx::Connection as _;
 
 pub(crate) async fn two_factor_setup_start(
     State(state): State<AppState>,
@@ -78,28 +79,31 @@ pub(crate) async fn two_factor_setup_start(
         }
     };
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let started_at = Utc::now().naive_utc();
-    tokio::task::spawn_blocking(move || {
-        // ADR-081 / spec 041 FR-013: an enrolment in progress lives *beside*
-        // the live second factor, never on top of it.
-        //
-        // This used to write the new secret over the live one and set
-        // `two_factor_enabled = false` in the same statement, on a password
-        // alone — which made starting an enrolment a way to remove a
-        // confirmed factor without ever proving possession of it. Nothing
-        // live is touched here now; `two_factor_setup_confirm` promotes the
-        // pending secret once a code has proved it works.
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_pending_secret_encrypted.eq(Some(encrypted_secret)),
-                users::two_factor_pending_started_at.eq(Some(started_at)),
-            ))
-            .execute(&mut conn)
-    })
+    // ADR-081 / spec 041 FR-013: an enrolment in progress lives *beside*
+    // the live second factor, never on top of it.
+    //
+    // This used to write the new secret over the live one and set
+    // `two_factor_enabled = false` in the same statement, on a password
+    // alone — which made starting an enrolment a way to remove a
+    // confirmed factor without ever proving possession of it. Nothing
+    // live is touched here now; `two_factor_setup_confirm` promotes the
+    // pending secret once a code has proved it works.
+    sqlx::query!(
+        "UPDATE users SET two_factor_pending_secret_encrypted = $1,
+             two_factor_pending_started_at = $2
+         WHERE id = $3",
+        Some(encrypted_secret),
+        Some(started_at),
+        user_id,
+    )
+    .execute(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
     .expect("Failed to update user 2FA secret");
+    drop(conn);
 
     let otpauth = format!(
         "otpauth://totp/ThunderForge:{}?secret={}&issuer=ThunderForge",
@@ -142,18 +146,18 @@ pub(crate) async fn two_factor_setup_confirm(
     let username = authorised.username;
     let ticket = authorised.ticket;
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let secret_encrypted = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::two_factor_pending_secret_encrypted)
-            .first::<Option<String>>(&mut conn)
-            .optional()
-    })
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
+    let secret_encrypted = sqlx::query_scalar!(
+        "SELECT two_factor_pending_secret_encrypted FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
     .expect("Failed to query DB")
     .flatten();
+    drop(conn);
 
     // No enrolment in progress. Deliberately the same answer whether the
     // account has a live second factor or none at all: confirming is about the
@@ -211,64 +215,73 @@ pub(crate) async fn two_factor_setup_confirm(
                 }
             };
 
-            let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-            let committed = tokio::task::spawn_blocking(move || {
-                conn.transaction::<_, diesel::result::Error, _>(|conn| {
-                    // FR-019/FR-020: when a login challenge authorised this,
-                    // spending it is part of the same commit that turns the
-                    // factor on. Zero rows means somebody else spent it
-                    // between the authorisation and here, and the enrolment
-                    // rolls back rather than half-happening.
-                    if let Some(ticket) = ticket
-                        && consume_enrolment_ticket_sync(conn, ticket, now)? == 0
-                    {
-                        return Err(diesel::result::Error::RollbackTransaction);
-                    }
+            let mut conn = crate::db::acquire(&state.pg)
+                .await
+                .expect("Failed to get DB connection");
+            let committed: Result<(), sqlx::Error> = async {
+                let mut tx = conn.begin().await?;
+                // FR-019/FR-020: when a login challenge authorised this,
+                // spending it is part of the same commit that turns the
+                // factor on. Zero rows means somebody else spent it
+                // between the authorisation and here, and the enrolment
+                // rolls back rather than half-happening.
+                if let Some(ticket) = ticket
+                    && consume_enrolment_ticket(&mut tx, ticket, now).await? == 0
+                {
+                    // Dropping `tx` uncommitted is the rollback; the error
+                    // only carries the refusal out, as Diesel's
+                    // `RollbackTransaction` did.
+                    return Err(sqlx::Error::RowNotFound);
+                }
 
-                    // The code proved the pending secret works, so it becomes
-                    // the live one and the pending slot is emptied. Until this
-                    // statement runs, whatever the account had before is still
-                    // what it has.
-                    diesel::update(users::table.filter(users::id.eq(user_id)))
-                        .set((
-                            users::two_factor_secret_encrypted
-                                .eq(users::two_factor_pending_secret_encrypted.nullable()),
-                            users::two_factor_enabled.eq(true),
-                            users::two_factor_confirmed_at.eq(Some(now)),
-                            users::two_factor_pending_secret_encrypted.eq::<Option<String>>(None),
-                            users::two_factor_pending_started_at
-                                .eq::<Option<chrono::NaiveDateTime>>(None),
-                        ))
-                        .execute(conn)?;
+                // The code proved the pending secret works, so it becomes
+                // the live one and the pending slot is emptied. Until this
+                // statement runs, whatever the account had before is still
+                // what it has.
+                sqlx::query!(
+                    "UPDATE users SET
+                         two_factor_secret_encrypted = two_factor_pending_secret_encrypted,
+                         two_factor_enabled = true,
+                         two_factor_confirmed_at = $1,
+                         two_factor_pending_secret_encrypted = NULL,
+                         two_factor_pending_started_at = NULL
+                     WHERE id = $2",
+                    Some(now),
+                    user_id,
+                )
+                .execute(&mut *tx)
+                .await?;
 
-                    // Same transaction as the promotion: an account is never
-                    // enabled without a way back in, and never handed codes for
-                    // an enrolment that did not take. Re-confirming replaces
-                    // the previous set outright (FR-010).
-                    replace_recovery_codes_sync(conn, user_id, &rows)?;
+                // Same transaction as the promotion: an account is never
+                // enabled without a way back in, and never handed codes for
+                // an enrolment that did not take. Re-confirming replaces
+                // the previous set outright (FR-010).
+                replace_recovery_codes(&mut tx, user_id, &rows).await?;
 
-                    // FR-015, in the transaction it describes. Two events,
-                    // because they are two facts: a factor was enabled, and a
-                    // set of codes was issued. Re-confirming an existing
-                    // factor writes both again, which is correct — the codes
-                    // it replaced are dead and the account holder should see
-                    // that happen.
-                    events::record_sync(
-                        conn,
-                        user_id,
-                        Some(user_id),
-                        events::event_type::ENROLLED,
-                    )?;
-                    events::record_sync(
-                        conn,
-                        user_id,
-                        Some(user_id),
-                        events::event_type::RECOVERY_CODES_ISSUED,
-                    )
-                })
-            })
-            .await
-            .expect("Failed to spawn blocking task");
+                // FR-015, in the transaction it describes. Two events,
+                // because they are two facts: a factor was enabled, and a
+                // set of codes was issued. Re-confirming an existing
+                // factor writes both again, which is correct — the codes
+                // it replaced are dead and the account holder should see
+                // that happen.
+                events::record(
+                    &mut tx,
+                    user_id,
+                    Some(user_id),
+                    events::event_type::ENROLLED,
+                )
+                .await?;
+                events::record(
+                    &mut tx,
+                    user_id,
+                    Some(user_id),
+                    events::event_type::RECOVERY_CODES_ISSUED,
+                )
+                .await?;
+                tx.commit().await
+            }
+            .await;
+            drop(conn);
 
             if committed.is_err() {
                 return confirm_error(

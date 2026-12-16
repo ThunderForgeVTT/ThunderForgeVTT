@@ -1,10 +1,9 @@
 use crate::auth_middleware::resolve_authenticated_user;
 use crate::models::{
-    AdminBootstrapOAuthSession, AdminBootstrapSetup, AuthSecuritySetting, LoginTwoFactorChallenge,
+    AdminBootstrapOAuthSession, AdminBootstrapSetup, LoginTwoFactorChallenge,
     NewLoginTwoFactorChallenge, NewOAuthAuthorizationSession, NewUserOAuthAccount,
     OAuthAuthorizationSession, OAuthLinkChallenge, OAuthProvider,
 };
-use crate::schema::{auth_security_settings, login_two_factor_challenges, users};
 use crate::state::AppState;
 use crate::users::{PublicUser, load_public_user, record_auth_audit_event};
 // Moved to `crate::crypto` so spec 034's repository credentials can use the
@@ -21,7 +20,6 @@ use axum::{
 };
 use chrono::Utc;
 use data_encoding::BASE32_NOPAD;
-use diesel::prelude::*;
 use rand::RngExt;
 use serde::{Deserialize, Serialize};
 use thunderforge_axum_auth_core::random::random_urlsafe;

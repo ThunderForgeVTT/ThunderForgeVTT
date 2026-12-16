@@ -27,9 +27,8 @@
 //! front of a second factor.
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::Connection as _;
 
-use crate::schema::users;
 use crate::state::AppState;
 
 /// Consecutive failures that buy a pause.
@@ -85,27 +84,25 @@ pub(crate) fn after_failure(attempts: i32, now: NaiveDateTime) -> (i32, Option<N
 /// May this account attempt a second factor right now?
 pub(crate) async fn check(state: &AppState, user_id: uuid::Uuid) -> ThrottleState {
     let now = Utc::now().naive_utc();
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         // Unreadable state refuses. This is the one direction to be wrong in:
         // failing open here would make a database blip the moment to guess.
         return ThrottleState::CoolingOff;
     };
 
-    let locked_until = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::two_factor_locked_until)
-            .first::<Option<NaiveDateTime>>(&mut conn)
-            .optional()
-    })
+    let locked_until = sqlx::query_scalar!(
+        "SELECT two_factor_locked_until FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
     .await;
 
     match locked_until {
-        Ok(Ok(Some(until))) if is_cooling_off(until, now) => ThrottleState::CoolingOff,
+        Ok(Some(until)) if is_cooling_off(until, now) => ThrottleState::CoolingOff,
         // An account that does not exist is not throttled *here* — the caller
         // refuses it for being absent, and answering differently would make
         // this a way to ask whether an account exists.
-        Ok(Ok(_)) => ThrottleState::Allowed,
+        Ok(_) => ThrottleState::Allowed,
         _ => ThrottleState::CoolingOff,
     }
 }
@@ -113,54 +110,53 @@ pub(crate) async fn check(state: &AppState, user_id: uuid::Uuid) -> ThrottleStat
 /// Record a failed attempt, starting a cooling-off period if it is the fifth.
 pub(crate) async fn record_failure(state: &AppState, user_id: uuid::Uuid) {
     let now = Utc::now().naive_utc();
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
 
-    let _ = tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            // Both read in one go, and the row is locked for the rest of the
-            // transaction: two failures arriving together must not both read
-            // the same count and both write "one more than it".
-            let (attempts, existing_lock) = users::table
-                .filter(users::id.eq(user_id))
-                .select((
-                    users::two_factor_failed_attempts,
-                    users::two_factor_locked_until,
-                ))
-                .for_update()
-                .first::<(i32, Option<NaiveDateTime>)>(conn)?;
+    let _ = async {
+        let mut tx = conn.begin().await?;
+        // Both read in one go, and the row is locked for the rest of the
+        // transaction: two failures arriving together must not both read
+        // the same count and both write "one more than it".
+        let row = sqlx::query!(
+            "SELECT two_factor_failed_attempts, two_factor_locked_until
+             FROM users WHERE id = $1 FOR UPDATE",
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            let (attempts, started_lock) = after_failure(attempts, now);
-            diesel::update(users::table.filter(users::id.eq(user_id)))
-                .set((
-                    users::two_factor_failed_attempts.eq(attempts),
-                    // A failure that does not reach the bound must leave a
-                    // pause already running exactly as it was, rather than
-                    // clearing it — otherwise a steady trickle of guesses
-                    // would keep resetting its own punishment.
-                    users::two_factor_locked_until.eq(started_lock.or(existing_lock)),
-                ))
-                .execute(conn)?;
-            Ok(())
-        })
-    })
+        let (attempts, started_lock) = after_failure(row.two_factor_failed_attempts, now);
+        sqlx::query!(
+            "UPDATE users SET two_factor_failed_attempts = $1, two_factor_locked_until = $2
+             WHERE id = $3",
+            attempts,
+            // A failure that does not reach the bound must leave a
+            // pause already running exactly as it was, rather than
+            // clearing it — otherwise a steady trickle of guesses
+            // would keep resetting its own punishment.
+            started_lock.or(row.two_factor_locked_until),
+            user_id,
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
     .await;
 }
 
 /// Clear the count and any pause. Called on every success.
 pub(crate) async fn record_success(state: &AppState, user_id: uuid::Uuid) {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
-    let _ = tokio::task::spawn_blocking(move || {
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_failed_attempts.eq(0),
-                users::two_factor_locked_until.eq(None::<NaiveDateTime>),
-            ))
-            .execute(&mut conn)
-    })
+    let _ = sqlx::query!(
+        "UPDATE users SET two_factor_failed_attempts = 0, two_factor_locked_until = NULL
+         WHERE id = $1",
+        user_id,
+    )
+    .execute(&mut *conn)
     .await;
 }
 

@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use super::*;
 use crate::crypto::{encrypt_secret, encryption_key_from_config_secret};
-use crate::schema::users;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::{db_sync, test_app_state};
 use thunderforge_axum_auth_core::totp::{STEP_SECONDS, generate_code_at};
 
 /// A real base32 secret, the length RFC 4226 recommends.
@@ -24,36 +24,48 @@ const SECRET: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 /// An account with a confirmed factor whose secret this test knows, so it can
 /// produce codes the server will genuinely accept.
 fn enrolled_user(state: &crate::state::AppState) -> (Uuid, String) {
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    let username: String = users::table
-        .filter(users::id.eq(user_id))
-        .select(users::username)
-        .first(&mut conn)
-        .expect("the user exists");
+    let user_id = insert_test_user(&mut test_db());
 
     let key = encryption_key_from_config_secret(&state.config.secret).expect("key");
     let encrypted = encrypt_secret(SECRET, &key).expect("encrypted");
 
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set((
-            users::two_factor_enabled.eq(true),
-            users::two_factor_secret_encrypted.eq(Some(encrypted)),
-            users::two_factor_confirmed_at.eq(Some(chrono::Utc::now().naive_utc())),
-        ))
-        .execute(&mut conn)
-        .expect("enrolled");
+    let username: String = db_sync(move |c| {
+        Box::pin(async move {
+            let username = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", user_id)
+                .fetch_one(&mut *c)
+                .await
+                .expect("the user exists");
+
+            sqlx::query!(
+                "UPDATE users SET two_factor_enabled = true, two_factor_secret_encrypted = $1,
+                     two_factor_confirmed_at = $2
+                 WHERE id = $3",
+                Some(encrypted),
+                Some(chrono::Utc::now().naive_utc()),
+                user_id,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("enrolled");
+            username
+        })
+    });
 
     (user_id, username)
 }
 
-fn spent_step(state: &crate::state::AppState, user_id: Uuid) -> Option<i64> {
-    let mut conn = state.db_pool.get().expect("conn");
-    users::table
-        .filter(users::id.eq(user_id))
-        .select(users::two_factor_last_used_step)
-        .first(&mut conn)
-        .expect("read the account")
+fn spent_step(_state: &crate::state::AppState, user_id: Uuid) -> Option<i64> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT two_factor_last_used_step FROM users WHERE id = $1",
+                user_id
+            )
+            .fetch_one(c)
+            .await
+            .expect("read the account")
+        })
+    })
 }
 
 /// The headline: the same code, offered twice, works once.
@@ -164,7 +176,7 @@ async fn the_previous_steps_code_cannot_be_used_after_the_current_one() {
 /// carrying the same code is not a hypothetical — it is what a replay looks
 /// like when the attacker is quick.
 ///
-/// # Why real threads and the sync function
+/// # Why real threads and the claim itself
 ///
 /// The race being tested lives in one SQL statement, so this calls that
 /// statement directly from two OS threads rather than going through the async
@@ -195,12 +207,18 @@ fn two_simultaneous_uses_of_one_code_admit_exactly_one() {
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
     let handles: Vec<_> = (0..2)
         .map(|_| {
-            let pool = state.db_pool.clone();
             let barrier = std::sync::Arc::clone(&barrier);
             std::thread::spawn(move || {
-                let mut conn = pool.get().expect("conn");
-                barrier.wait();
-                claim_totp_step_sync(&mut conn, user_id, step).expect("the claim runs")
+                // `db_sync` opens the connection before running the work, so
+                // both threads are connected when they meet at the barrier.
+                db_sync(move |c| {
+                    Box::pin(async move {
+                        barrier.wait();
+                        claim_totp_step(c, user_id, step)
+                            .await
+                            .expect("the claim runs")
+                    })
+                })
             })
         })
         .collect();

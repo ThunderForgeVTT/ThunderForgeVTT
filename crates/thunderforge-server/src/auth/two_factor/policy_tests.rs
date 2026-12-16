@@ -8,38 +8,42 @@
 //! a per-account name — every account on the instance required to enrol, from
 //! a control whose label says it affects one person.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::events::{self, event_type};
-use super::policy::set_user_requirement_sync;
-use crate::schema::users;
-use crate::test_support::{insert_test_user, test_app_state};
+use super::policy::set_user_requirement;
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
+
+async fn admin_required(conn: &mut sqlx::PgConnection, user_id: Uuid) -> bool {
+    sqlx::query_scalar!(
+        "SELECT two_factor_admin_required FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_one(conn)
+    .await
+    .expect("read")
+}
 
 /// FR-023 and FR-025 in one act: the column moves on the named account, and
 /// the operator who moved it is on the record.
 #[tokio::test]
 async fn requiring_a_factor_of_one_account_names_who_required_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let subject = insert_test_user(&mut conn);
-    let bystander = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let subject = insert_test_user(&mut db);
+    let bystander = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
+    let mut conn = state.pg.acquire().await.expect("conn");
 
-    let updated = set_user_requirement_sync(&mut conn, subject, Some(operator), true).expect("set");
+    let updated = set_user_requirement(&mut conn, subject, Some(operator), true)
+        .await
+        .expect("set");
     assert_eq!(updated, 1, "exactly the account named, and no other");
 
     let (required, untouched): (bool, bool) = (
-        users::table
-            .filter(users::id.eq(subject))
-            .select(users::two_factor_admin_required)
-            .first(&mut conn)
-            .expect("read"),
-        users::table
-            .filter(users::id.eq(bystander))
-            .select(users::two_factor_admin_required)
-            .first(&mut conn)
-            .expect("read"),
+        admin_required(&mut conn, subject).await,
+        admin_required(&mut conn, bystander).await,
     );
     assert!(required, "the requirement lands on the account it names");
     assert!(
@@ -77,18 +81,19 @@ async fn requiring_a_factor_of_one_account_names_who_required_it() {
 #[tokio::test]
 async fn clearing_the_requirement_is_recorded_as_its_own_act() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let subject = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let subject = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
+    let mut conn = state.pg.acquire().await.expect("conn");
 
-    set_user_requirement_sync(&mut conn, subject, Some(operator), true).expect("set");
-    set_user_requirement_sync(&mut conn, subject, Some(operator), false).expect("clear");
+    set_user_requirement(&mut conn, subject, Some(operator), true)
+        .await
+        .expect("set");
+    set_user_requirement(&mut conn, subject, Some(operator), false)
+        .await
+        .expect("clear");
 
-    let required: bool = users::table
-        .filter(users::id.eq(subject))
-        .select(users::two_factor_admin_required)
-        .first(&mut conn)
-        .expect("read");
+    let required: bool = admin_required(&mut conn, subject).await;
     assert!(!required);
     drop(conn);
 
@@ -108,11 +113,13 @@ async fn clearing_the_requirement_is_recorded_as_its_own_act() {
 #[tokio::test]
 async fn a_requirement_placed_on_nobody_writes_nothing() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let operator = insert_test_user(&mut conn);
+    let operator = insert_test_user(&mut test_db());
     let nobody = Uuid::now_v7();
+    let mut conn = state.pg.acquire().await.expect("conn");
 
-    let updated = set_user_requirement_sync(&mut conn, nobody, Some(operator), true).expect("set");
+    let updated = set_user_requirement(&mut conn, nobody, Some(operator), true)
+        .await
+        .expect("set");
     assert_eq!(
         updated, 0,
         "the handler answers 404 on the strength of this"

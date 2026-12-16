@@ -61,18 +61,21 @@ pub(crate) async fn create_login_two_factor_challenge(
         created_at: now,
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection")?;
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(login_two_factor_challenges::table)
-            .values(&challenge)
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "INSERT INTO login_two_factor_challenges (id, user_id, expires_at, consumed_at, created_at)
+         VALUES ($1, $2, $3, $4, $5)",
+        challenge.id,
+        challenge.user_id,
+        challenge.expires_at,
+        challenge.consumed_at,
+        challenge.created_at,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to create 2FA challenge".to_string()))?;
+    .map_err(|_| "Failed to create 2FA challenge".to_string())?;
 
     Ok(challenge_id)
 }
@@ -84,18 +87,20 @@ pub(crate) async fn two_factor_verify(
     Json(request): Json<TwoFactorVerifyRequest>,
 ) -> (StatusCode, Json<TwoFactorVerifyResponse>) {
     let now = Utc::now().naive_utc();
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
 
-    let challenge = tokio::task::spawn_blocking(move || {
-        login_two_factor_challenges::table
-            .filter(login_two_factor_challenges::id.eq(request.challenge_id))
-            .select(LoginTwoFactorChallenge::as_select())
-            .first::<LoginTwoFactorChallenge>(&mut conn)
-            .optional()
-    })
+    let challenge = sqlx::query_as!(
+        LoginTwoFactorChallenge,
+        "SELECT id, user_id, expires_at, consumed_at, created_at
+         FROM login_two_factor_challenges WHERE id = $1",
+        request.challenge_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
     .expect("Failed to query 2FA challenge");
+    drop(conn);
 
     let Some(challenge) = challenge else {
         return verify_error(
@@ -163,18 +168,18 @@ pub(crate) async fn two_factor_verify(
 
     match held.map(|outcome| outcome == throttle::SecondFactor::Held) {
         Ok(true) => {
-            let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-            tokio::task::spawn_blocking(move || {
-                diesel::update(
-                    login_two_factor_challenges::table
-                        .filter(login_two_factor_challenges::id.eq(challenge.id)),
-                )
-                .set(login_two_factor_challenges::consumed_at.eq(Some(now)))
-                .execute(&mut conn)
-            })
+            let mut conn = crate::db::acquire(&state.pg)
+                .await
+                .expect("Failed to get DB connection");
+            sqlx::query!(
+                "UPDATE login_two_factor_challenges SET consumed_at = $1 WHERE id = $2",
+                Some(now),
+                challenge.id,
+            )
+            .execute(&mut *conn)
             .await
-            .expect("Failed to spawn blocking task")
             .expect("Failed to consume 2FA challenge");
+            drop(conn);
 
             if let Err(msg) = issue_session_cookie(&state, &cookies, user_id, client).await {
                 return verify_error(
@@ -227,20 +232,21 @@ pub(crate) async fn two_factor_verify(
 /// stated and tested in isolation. **Strictly less-than**, not "different":
 /// with a skew of one the *previous* step's code is still cryptographically
 /// valid and carries a lower step number, so a `<>` comparison would admit it.
-pub(crate) fn claim_totp_step_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn claim_totp_step(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
     step: i64,
-) -> Result<bool, diesel::result::Error> {
-    let claimed = diesel::update(
-        users::table.filter(users::id.eq(user_id)).filter(
-            users::two_factor_last_used_step
-                .is_null()
-                .or(users::two_factor_last_used_step.lt(step)),
-        ),
+) -> Result<bool, sqlx::Error> {
+    let claimed = sqlx::query!(
+        "UPDATE users SET two_factor_last_used_step = $1
+         WHERE id = $2
+           AND (two_factor_last_used_step IS NULL OR two_factor_last_used_step < $1)",
+        step,
+        user_id,
     )
-    .set(users::two_factor_last_used_step.eq(Some(step)))
-    .execute(conn)?;
+    .execute(conn)
+    .await?
+    .rows_affected();
 
     Ok(claimed > 0)
 }
@@ -266,13 +272,11 @@ pub(crate) async fn verify_and_spend_step(
     // i64 in any timeframe this comment survives.
     let step = i64::try_from(step).map_err(|_| "TOTP step out of range".to_string())?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-    tokio::task::spawn_blocking(move || claim_totp_step_sync(&mut conn, user_id, step))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| "Failed to spawn blocking task".to_string())?
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    claim_totp_step(&mut conn, user_id, step)
+        .await
         .map_err(|_| "Failed to record the code as spent".to_string())
 }
 
@@ -281,20 +285,19 @@ pub(crate) async fn verify_two_factor_for_user(
     user_id: uuid::Uuid,
     code: &str,
 ) -> Result<bool, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection")?;
-    let user = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((users::username, users::two_factor_secret_encrypted))
-            .first::<(String, Option<String>)>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to query user for 2FA".to_string()))?;
+    let user = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| "Failed to get DB connection")?;
+        sqlx::query!(
+            "SELECT username, two_factor_secret_encrypted FROM users WHERE id = $1",
+            user_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| "Failed to query user for 2FA".to_string())?
+        .map(|row| (row.username, row.two_factor_secret_encrypted))
+    };
 
     let Some((username, secret_encrypted)) = user else {
         return Ok(false);

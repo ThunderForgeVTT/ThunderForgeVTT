@@ -37,7 +37,7 @@ use axum::{
 };
 use tower_cookies::Cookies;
 
-use super::disable::clear_second_factor_sync;
+use super::disable::clear_second_factor;
 use super::events;
 use crate::auth::admin_setup::verify_admin_request;
 use crate::auth::types::OAuthResponse;
@@ -79,7 +79,7 @@ pub(crate) async fn reset_second_factor(
         .ok()
         .map(|user| user.user_id);
 
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "two_factor_error",
@@ -87,18 +87,17 @@ pub(crate) async fn reset_second_factor(
         );
     };
 
-    let cleared = tokio::task::spawn_blocking(move || {
-        clear_second_factor_sync(
-            &mut conn,
-            user_id,
-            actor_user_id,
-            events::event_type::RESET_BY_OPERATOR,
-        )
-    })
+    let cleared = clear_second_factor(
+        &mut conn,
+        user_id,
+        actor_user_id,
+        events::event_type::RESET_BY_OPERATOR,
+    )
     .await;
+    drop(conn);
 
     match cleared {
-        Ok(Ok(())) => {
+        Ok(()) => {
             // FR-015/FR-025, and the most important of the three notices: the
             // account holder did not do this and may not know it happened.
             // After the commit, and it cannot fail the reset — an instance

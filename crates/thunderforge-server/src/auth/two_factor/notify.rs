@@ -33,10 +33,7 @@
 //! to forward. The record in `two_factor_events` holds the actor; the message
 //! holds the fact.
 
-use diesel::prelude::*;
-
 use crate::mail::outbox::{self, NewOutboxMessage};
-use crate::schema::users;
 use crate::state::AppState;
 
 /// What happened, in the words the person reads.
@@ -95,19 +92,15 @@ impl Change {
 /// is no return value on purpose: there is nothing a caller could correctly do
 /// with a failure here, and offering one invites somebody to `?` it.
 pub(crate) async fn tell(state: &AppState, user_id: uuid::Uuid, change: Change) {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
-    let address = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::email)
-            .first::<String>(&mut conn)
-            .optional()
-    })
-    .await;
+    let address = sqlx::query_scalar!("SELECT email FROM users WHERE id = $1", user_id)
+        .fetch_optional(&mut *conn)
+        .await;
+    drop(conn);
 
-    let Ok(Ok(Some(address))) = address else {
+    let Ok(Some(address)) = address else {
         return;
     };
     if address.trim().is_empty() {

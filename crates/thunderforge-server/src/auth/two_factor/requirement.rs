@@ -100,24 +100,23 @@ pub(crate) async fn login_second_factor_step_for_user(
     user_id: uuid::Uuid,
 ) -> Result<LoginSecondFactorStep, String> {
     let instance_required = load_global_two_factor_requirement(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection")?;
-    let row = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((
-                users::two_factor_enabled,
-                users::is_admin,
-                users::two_factor_admin_required,
-            ))
-            .first::<(bool, bool, bool)>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT two_factor_enabled, is_admin, two_factor_admin_required FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to query user 2FA state".to_string()))?;
+    .map_err(|_| "Failed to query user 2FA state".to_string())?
+    .map(|row| {
+        (
+            row.two_factor_enabled,
+            row.is_admin,
+            row.two_factor_admin_required,
+        )
+    });
 
     let Some((enabled, is_admin, admin_required)) = row else {
         return Ok(LoginSecondFactorStep::SignIn);
@@ -240,8 +239,7 @@ async fn authorise_enrolment_by_password(
     password: &str,
 ) -> Result<AuthorisedEnrolment, EnrolmentAuthorisationError> {
     let username = username.to_string();
-    let username_for_query = username.clone();
-    let mut conn = state.db_pool.get().map_err(|_| {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
         EnrolmentAuthorisationError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "two_factor_error",
@@ -249,16 +247,15 @@ async fn authorise_enrolment_by_password(
         )
     })?;
 
-    let user = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::username.eq(&username_for_query))
-            .select((users::id, users::password_hash))
-            .first::<(uuid::Uuid, String)>(&mut conn)
-            .optional()
-    })
+    let user = sqlx::query!(
+        "SELECT id, password_hash FROM users WHERE username = $1",
+        username,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to query DB");
+    .expect("Failed to query DB")
+    .map(|row| (row.id, row.password_hash));
+    drop(conn);
 
     let invalid = || {
         EnrolmentAuthorisationError::new(StatusCode::UNAUTHORIZED, "failure", "Invalid credentials")
@@ -290,7 +287,7 @@ async fn authorise_enrolment_by_ticket(
     challenge_id: uuid::Uuid,
 ) -> Result<AuthorisedEnrolment, EnrolmentAuthorisationError> {
     let now = Utc::now().naive_utc();
-    let mut conn = state.db_pool.get().map_err(|_| {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
         EnrolmentAuthorisationError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
             "two_factor_error",
@@ -298,29 +295,26 @@ async fn authorise_enrolment_by_ticket(
         )
     })?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        login_two_factor_challenges::table
-            .filter(login_two_factor_challenges::id.eq(challenge_id))
-            .inner_join(users::table)
-            .select((
-                login_two_factor_challenges::expires_at,
-                login_two_factor_challenges::consumed_at,
-                users::id,
-                users::username,
-                users::two_factor_enabled,
-            ))
-            .first::<(
-                chrono::NaiveDateTime,
-                Option<chrono::NaiveDateTime>,
-                uuid::Uuid,
-                String,
-                bool,
-            )>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT c.expires_at, c.consumed_at, u.id, u.username, u.two_factor_enabled
+         FROM login_two_factor_challenges c
+         INNER JOIN users u ON u.id = c.user_id
+         WHERE c.id = $1",
+        challenge_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to query 2FA challenge");
+    .expect("Failed to query 2FA challenge")
+    .map(|row| {
+        (
+            row.expires_at,
+            row.consumed_at,
+            row.id,
+            row.username,
+            row.two_factor_enabled,
+        )
+    });
+    drop(conn);
 
     let invalid = || {
         EnrolmentAuthorisationError::new(
@@ -355,75 +349,84 @@ async fn authorise_enrolment_by_ticket(
 /// Spend the ticket. Zero rows means somebody else spent it first, and the
 /// caller rolls the enrolment back rather than issuing a session for a
 /// challenge that is already gone.
-pub(crate) fn consume_enrolment_ticket_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn consume_enrolment_ticket(
+    conn: &mut sqlx::PgConnection,
     challenge_id: uuid::Uuid,
     now: chrono::NaiveDateTime,
-) -> QueryResult<usize> {
-    diesel::update(
-        login_two_factor_challenges::table
-            .filter(login_two_factor_challenges::id.eq(challenge_id))
-            .filter(login_two_factor_challenges::consumed_at.is_null())
-            .filter(login_two_factor_challenges::expires_at.gt(now)),
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "UPDATE login_two_factor_challenges SET consumed_at = $1
+         WHERE id = $2 AND consumed_at IS NULL AND expires_at > $3",
+        Some(now),
+        challenge_id,
+        now,
     )
-    .set(login_two_factor_challenges::consumed_at.eq(Some(now)))
     .execute(conn)
+    .await?
+    .rows_affected())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
 
     /// Put a confirmed factor on an account, the way a completed enrolment
     /// leaves it.
-    fn enrol(state: &AppState, user_id: uuid::Uuid) {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_enabled.eq(true),
-                users::two_factor_secret_encrypted.eq(Some("ciphertext".to_string())),
-                users::two_factor_confirmed_at.eq(Some(Utc::now().naive_utc())),
-            ))
-            .execute(&mut conn)
-            .expect("failed to enrol the test account");
+    async fn enrol(state: &AppState, user_id: uuid::Uuid) {
+        sqlx::query!(
+            "UPDATE users SET two_factor_enabled = true, two_factor_secret_encrypted = $1,
+                 two_factor_confirmed_at = $2
+             WHERE id = $3",
+            Some("ciphertext".to_string()),
+            Some(Utc::now().naive_utc()),
+            user_id,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to enrol the test account");
     }
 
-    fn insert_challenge(
+    async fn insert_challenge(
         state: &AppState,
         user_id: uuid::Uuid,
         expires_at: chrono::NaiveDateTime,
         consumed_at: Option<chrono::NaiveDateTime>,
     ) -> uuid::Uuid {
         let id = uuid::Uuid::now_v7();
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::insert_into(login_two_factor_challenges::table)
-            .values(&NewLoginTwoFactorChallenge {
-                id,
-                user_id,
-                expires_at,
-                consumed_at,
-                created_at: Utc::now().naive_utc(),
-            })
-            .execute(&mut conn)
-            .expect("failed to insert the test challenge");
+        sqlx::query!(
+            "INSERT INTO login_two_factor_challenges (id, user_id, expires_at, consumed_at, created_at)
+             VALUES ($1, $2, $3, $4, $5)",
+            id,
+            user_id,
+            expires_at,
+            consumed_at,
+            Utc::now().naive_utc(),
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to insert the test challenge");
         id
     }
 
-    fn factor_columns(
+    async fn factor_columns(
         state: &AppState,
         user_id: uuid::Uuid,
     ) -> (bool, Option<String>, Option<chrono::NaiveDateTime>) {
-        let mut conn = state.db_pool.get().unwrap();
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((
-                users::two_factor_enabled,
-                users::two_factor_secret_encrypted,
-                users::two_factor_confirmed_at,
-            ))
-            .first(&mut conn)
-            .expect("failed to read the account")
+        let row = sqlx::query!(
+            "SELECT two_factor_enabled, two_factor_secret_encrypted, two_factor_confirmed_at
+             FROM users WHERE id = $1",
+            user_id,
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("failed to read the account");
+        (
+            row.two_factor_enabled,
+            row.two_factor_secret_encrypted,
+            row.two_factor_confirmed_at,
+        )
     }
 
     /// FR-019. The row that used to be a locked door: required, not enrolled.
@@ -518,26 +521,30 @@ mod tests {
     #[tokio::test]
     async fn clearing_a_requirement_leaves_the_factor_in_force() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
-        enrol(&state, user_id);
-        let before = factor_columns(&state, user_id);
+        enrol(&state, user_id).await;
+        let before = factor_columns(&state, user_id).await;
 
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::two_factor_admin_required.eq(true))
-            .execute(&mut conn)
-            .unwrap();
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::two_factor_admin_required.eq(false))
-            .execute(&mut conn)
-            .unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
+        sqlx::query!(
+            "UPDATE users SET two_factor_admin_required = true WHERE id = $1",
+            user_id
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "UPDATE users SET two_factor_admin_required = false WHERE id = $1",
+            user_id
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
         drop(conn);
 
         assert_eq!(
-            factor_columns(&state, user_id),
+            factor_columns(&state, user_id).await,
             before,
             "clearing a requirement must not touch the factor it required"
         );
@@ -555,16 +562,15 @@ mod tests {
     #[tokio::test]
     async fn a_fresh_challenge_authorises_the_account_it_names_to_enrol() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
         let challenge_id = insert_challenge(
             &state,
             user_id,
             Utc::now().naive_utc() + chrono::Duration::minutes(10),
             None,
-        );
+        )
+        .await;
 
         let authorised = authorise_enrolment(&state, None, None, Some(challenge_id))
             .await
@@ -579,17 +585,16 @@ mod tests {
     #[tokio::test]
     async fn a_challenge_for_an_enrolled_account_is_not_an_enrolment_ticket() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
-        enrol(&state, user_id);
+        let user_id = insert_test_user(&mut test_db());
+        enrol(&state, user_id).await;
 
         let challenge_id = insert_challenge(
             &state,
             user_id,
             Utc::now().naive_utc() + chrono::Duration::minutes(10),
             None,
-        );
+        )
+        .await;
 
         assert!(
             authorise_enrolment(&state, None, None, Some(challenge_id))
@@ -604,9 +609,7 @@ mod tests {
     #[tokio::test]
     async fn a_spent_or_expired_or_doubled_authorisation_is_refused() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
         let now = Utc::now().naive_utc();
 
         let spent = insert_challenge(
@@ -614,7 +617,8 @@ mod tests {
             user_id,
             now + chrono::Duration::minutes(10),
             Some(now),
-        );
+        )
+        .await;
         assert!(
             authorise_enrolment(&state, None, None, Some(spent))
                 .await
@@ -622,7 +626,8 @@ mod tests {
             "a consumed challenge must not authorise an enrolment"
         );
 
-        let expired = insert_challenge(&state, user_id, now - chrono::Duration::minutes(1), None);
+        let expired =
+            insert_challenge(&state, user_id, now - chrono::Duration::minutes(1), None).await;
         assert!(
             authorise_enrolment(&state, None, None, Some(expired))
                 .await
@@ -630,7 +635,8 @@ mod tests {
             "an expired challenge must not authorise an enrolment"
         );
 
-        let live = insert_challenge(&state, user_id, now + chrono::Duration::minutes(10), None);
+        let live =
+            insert_challenge(&state, user_id, now + chrono::Duration::minutes(10), None).await;
         assert!(
             authorise_enrolment(&state, Some("someone"), Some("hunter2"), Some(live))
                 .await
@@ -648,20 +654,22 @@ mod tests {
     #[tokio::test]
     async fn a_ticket_is_spent_exactly_once() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
         let now = Utc::now().naive_utc();
         let challenge_id =
-            insert_challenge(&state, user_id, now + chrono::Duration::minutes(10), None);
+            insert_challenge(&state, user_id, now + chrono::Duration::minutes(10), None).await;
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         assert_eq!(
-            consume_enrolment_ticket_sync(&mut conn, challenge_id, now).unwrap(),
+            consume_enrolment_ticket(&mut conn, challenge_id, now)
+                .await
+                .unwrap(),
             1
         );
         assert_eq!(
-            consume_enrolment_ticket_sync(&mut conn, challenge_id, now).unwrap(),
+            consume_enrolment_ticket(&mut conn, challenge_id, now)
+                .await
+                .unwrap(),
             0,
             "the second spend must find the ticket already gone"
         );

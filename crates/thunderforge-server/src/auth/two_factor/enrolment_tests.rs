@@ -16,23 +16,25 @@ use uuid::Uuid;
 use super::*;
 use crate::auth::client_hint::ClientDescription;
 use crate::auth::types::{TwoFactorSetupConfirmRequest, TwoFactorSetupStartRequest};
-use crate::schema::users;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 const PASSWORD: &str = "correct horse battery staple";
 
 /// A user with a password that actually verifies, because `insert_test_user`
 /// stores a placeholder and every entrance here goes through a real Argon2
 /// check.
-fn user_with_a_password(state: &AppState) -> (Uuid, String) {
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+async fn user_with_a_password(state: &AppState) -> (Uuid, String) {
+    let user_id = insert_test_user(&mut test_db());
     let hash = thunderforge_axum_auth_core::hashing::hash(PASSWORD).expect("hash");
-    let username: String = diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::password_hash.eq(hash))
-        .returning(users::username)
-        .get_result(&mut conn)
-        .expect("set password");
+    let username: String = sqlx::query_scalar!(
+        "UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING username",
+        hash,
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("set password");
     (user_id, username)
 }
 
@@ -44,30 +46,36 @@ type FactorColumns = (
     Option<String>,
 );
 
-fn factor_columns(state: &AppState, user_id: Uuid) -> FactorColumns {
-    let mut conn = state.db_pool.get().expect("conn");
-    users::table
-        .filter(users::id.eq(user_id))
-        .select((
-            users::two_factor_enabled,
-            users::two_factor_secret_encrypted,
-            users::two_factor_confirmed_at,
-            users::two_factor_pending_secret_encrypted,
-        ))
-        .first(&mut conn)
-        .expect("read the account")
+async fn factor_columns(state: &AppState, user_id: Uuid) -> FactorColumns {
+    let row = sqlx::query!(
+        "SELECT two_factor_enabled, two_factor_secret_encrypted, two_factor_confirmed_at,
+                two_factor_pending_secret_encrypted
+         FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("read the account");
+    (
+        row.two_factor_enabled,
+        row.two_factor_secret_encrypted,
+        row.two_factor_confirmed_at,
+        row.two_factor_pending_secret_encrypted,
+    )
 }
 
-fn enrol(state: &AppState, user_id: Uuid) {
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set((
-            users::two_factor_enabled.eq(true),
-            users::two_factor_secret_encrypted.eq(Some("the-live-secret".to_string())),
-            users::two_factor_confirmed_at.eq(Some(chrono::Utc::now().naive_utc())),
-        ))
-        .execute(&mut conn)
-        .expect("enrol");
+async fn enrol(state: &AppState, user_id: Uuid) {
+    sqlx::query!(
+        "UPDATE users SET two_factor_enabled = true, two_factor_secret_encrypted = $1,
+             two_factor_confirmed_at = $2
+         WHERE id = $3",
+        Some("the-live-secret".to_string()),
+        Some(chrono::Utc::now().naive_utc()),
+        user_id,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("enrol");
 }
 
 async fn start(state: &AppState, username: &str) -> StatusCode {
@@ -110,14 +118,15 @@ async fn confirm(state: &AppState, username: &str, code: &str) -> StatusCode {
 #[tokio::test]
 async fn starting_an_enrolment_writes_no_live_column() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
-    enrol(&state, user_id);
+    let (user_id, username) = user_with_a_password(&state).await;
+    enrol(&state, user_id).await;
 
-    let (enabled_before, secret_before, confirmed_before, _) = factor_columns(&state, user_id);
+    let (enabled_before, secret_before, confirmed_before, _) =
+        factor_columns(&state, user_id).await;
 
     assert_eq!(start(&state, &username).await, StatusCode::OK);
 
-    let (enabled, secret, confirmed, pending) = factor_columns(&state, user_id);
+    let (enabled, secret, confirmed, pending) = factor_columns(&state, user_id).await;
     assert_eq!(
         (enabled, secret, confirmed),
         (enabled_before, secret_before, confirmed_before),
@@ -139,13 +148,13 @@ async fn starting_an_enrolment_writes_no_live_column() {
 #[tokio::test]
 async fn an_abandoned_enrolment_leaves_the_confirmed_factor_in_force() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
-    enrol(&state, user_id);
+    let (user_id, username) = user_with_a_password(&state).await;
+    enrol(&state, user_id).await;
 
     assert_eq!(start(&state, &username).await, StatusCode::OK);
     // …and then nothing. No confirm, no code, no second request.
 
-    let (enabled, secret, confirmed, _) = factor_columns(&state, user_id);
+    let (enabled, secret, confirmed, _) = factor_columns(&state, user_id).await;
     assert!(
         enabled,
         "an enrolment nobody finished must not turn the factor off"
@@ -168,10 +177,10 @@ async fn an_abandoned_enrolment_leaves_the_confirmed_factor_in_force() {
 #[tokio::test]
 async fn a_wrong_confirmation_code_leaves_the_pending_enrolment_retryable() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
+    let (user_id, username) = user_with_a_password(&state).await;
 
     assert_eq!(start(&state, &username).await, StatusCode::OK);
-    let (_, _, _, pending_before) = factor_columns(&state, user_id);
+    let (_, _, _, pending_before) = factor_columns(&state, user_id).await;
     assert!(pending_before.is_some(), "the enrolment started");
 
     let refused = confirm(&state, &username, "000000").await;
@@ -181,7 +190,7 @@ async fn a_wrong_confirmation_code_leaves_the_pending_enrolment_retryable() {
         "a wrong code must not confirm an enrolment"
     );
 
-    let (enabled, _, _, pending_after) = factor_columns(&state, user_id);
+    let (enabled, _, _, pending_after) = factor_columns(&state, user_id).await;
     assert!(
         !enabled,
         "a wrong code must not enable the factor it failed to prove"
@@ -201,7 +210,7 @@ async fn a_wrong_confirmation_code_leaves_the_pending_enrolment_retryable() {
 #[tokio::test]
 async fn enrolment_refuses_a_request_carrying_both_proofs_or_neither() {
     let state = test_app_state();
-    let (_, username) = user_with_a_password(&state);
+    let (_, username) = user_with_a_password(&state).await;
 
     let neither = authorise_enrolment(&state, None, None, None).await;
     assert!(

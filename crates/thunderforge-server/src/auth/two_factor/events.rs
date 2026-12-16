@@ -19,7 +19,7 @@
 //! # Written in the transaction it describes
 //!
 //! Every caller records inside the transaction that performed the act, which
-//! is why [`record_sync`] is the only writer. A removal that was not recorded
+//! is why [`record`] is the only writer. A removal that was not recorded
 //! did not happen, and a factor cleared whose row rolled back would be a
 //! security history with a hole in exactly the place somebody would look.
 //!
@@ -30,10 +30,9 @@
 //! maintains.
 
 use axum::{Json, extract::State, http::StatusCode};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use tower_cookies::Cookies;
 
-use crate::schema::two_factor_events;
 use crate::state::AppState;
 
 /// The vocabulary, mirrored by a CHECK constraint in the spec-041 migration.
@@ -58,20 +57,22 @@ pub(crate) mod event_type {
 ///
 /// The form to prefer: inside the transaction that performed the act, so a
 /// removal that was not recorded did not happen.
-pub(crate) fn record_sync(
+pub(crate) async fn record(
     conn: &mut PgConnection,
     subject_user_id: uuid::Uuid,
     actor_user_id: Option<uuid::Uuid>,
     event_type: &str,
-) -> Result<(), diesel::result::Error> {
-    diesel::insert_into(two_factor_events::table)
-        .values((
-            two_factor_events::id.eq(uuid::Uuid::now_v7()),
-            two_factor_events::subject_user_id.eq(subject_user_id),
-            two_factor_events::actor_user_id.eq(actor_user_id),
-            two_factor_events::event_type.eq(event_type),
-        ))
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO two_factor_events (id, subject_user_id, actor_user_id, event_type)
+         VALUES ($1, $2, $3, $4)",
+        uuid::Uuid::now_v7(),
+        subject_user_id,
+        actor_user_id,
+        event_type,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -96,35 +97,31 @@ pub(crate) async fn events_for(
     subject_user_id: uuid::Uuid,
     limit: i64,
 ) -> Result<Vec<TwoFactorEvent>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        two_factor_events::table
-            .filter(two_factor_events::subject_user_id.eq(subject_user_id))
-            .order(two_factor_events::occurred_at.desc())
-            .limit(limit)
-            .select((
-                two_factor_events::occurred_at,
-                two_factor_events::event_type,
-                two_factor_events::actor_user_id,
-            ))
-            .load::<(chrono::NaiveDateTime, String, Option<uuid::Uuid>)>(&mut conn)
-    })
+    let rows = sqlx::query!(
+        "SELECT occurred_at, event_type, actor_user_id
+         FROM two_factor_events
+         WHERE subject_user_id = $1
+         ORDER BY occurred_at DESC
+         LIMIT $2",
+        subject_user_id,
+        limit,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the second-factor history".to_string())?;
 
     Ok(rows
         .into_iter()
-        .map(|(occurred_at, event_type, actor)| TwoFactorEvent {
-            occurred_at,
-            event_type,
+        .map(|row| TwoFactorEvent {
+            occurred_at: row.occurred_at,
+            event_type: row.event_type,
             // An absent actor is an operator whose account has since been
             // deleted (`ON DELETE SET NULL`), which is still not the subject.
-            by_someone_else: actor != Some(subject_user_id),
+            by_someone_else: row.actor_user_id != Some(subject_user_id),
         })
         .collect())
 }

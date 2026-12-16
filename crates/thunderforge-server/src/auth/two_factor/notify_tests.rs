@@ -2,7 +2,8 @@
 //! one is a normal instance.
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// SC-010, and the reason this is a seam at all: a fresh instance has no mail
 /// configured, and every one of these acts still has to complete.
@@ -13,9 +14,7 @@ use crate::test_support::{insert_test_user, test_app_state};
 #[tokio::test]
 async fn telling_somebody_on_an_instance_with_no_mail_is_not_a_failure() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     // Would panic or hang if the seam consulted a transport it must not need.
     tell(&state, user_id, Change::ResetByOperator).await;

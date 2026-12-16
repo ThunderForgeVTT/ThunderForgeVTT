@@ -4,60 +4,71 @@ use chrono::Utc;
 use uuid::Uuid;
 
 use super::*;
-use crate::models::NewUserRecoveryCode;
-use crate::schema::{user_recovery_codes, users};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
-fn enrol_with_codes(state: &crate::state::AppState, user_id: Uuid) {
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set((
-            users::two_factor_enabled.eq(true),
-            users::two_factor_secret_encrypted.eq(Some("ciphertext".to_string())),
-            users::two_factor_confirmed_at.eq(Some(Utc::now().naive_utc())),
-            // A half-started enrolment sitting alongside a live factor. Left
-            // here on purpose: it is the thing that must not survive removal.
-            users::two_factor_pending_secret_encrypted.eq(Some("pending".to_string())),
-            users::two_factor_pending_started_at.eq(Some(Utc::now().naive_utc())),
-        ))
-        .execute(&mut conn)
-        .expect("enrolled");
+async fn enrol_with_codes(state: &crate::state::AppState, user_id: Uuid) {
+    sqlx::query!(
+        "UPDATE users SET
+             two_factor_enabled = true,
+             two_factor_secret_encrypted = $1,
+             two_factor_confirmed_at = $2,
+             two_factor_pending_secret_encrypted = $3,
+             two_factor_pending_started_at = $4
+         WHERE id = $5",
+        Some("ciphertext".to_string()),
+        Some(Utc::now().naive_utc()),
+        // A half-started enrolment sitting alongside a live factor. Left
+        // here on purpose: it is the thing that must not survive removal.
+        Some("pending".to_string()),
+        Some(Utc::now().naive_utc()),
+        user_id,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("enrolled");
 
-    let rows: Vec<NewUserRecoveryCode> = (0..3)
-        .map(|i| NewUserRecoveryCode {
-            id: Uuid::now_v7(),
+    for i in 0..3 {
+        sqlx::query!(
+            "INSERT INTO user_recovery_codes (id, user_id, code_hash, used_at, created_at)
+             VALUES ($1, $2, $3, NULL, $4)",
+            Uuid::now_v7(),
             user_id,
-            code_hash: format!("$argon2id$not-a-real-hash-{i}"),
-            created_at: Utc::now().naive_utc(),
-            used_at: None,
-        })
-        .collect();
-    diesel::insert_into(user_recovery_codes::table)
-        .values(&rows)
-        .execute(&mut conn)
+            format!("$argon2id$not-a-real-hash-{i}"),
+            Utc::now().naive_utc(),
+        )
+        .execute(&state.pg)
+        .await
         .expect("codes issued");
+    }
 }
 
-fn factor_state(
+async fn factor_state(
     state: &crate::state::AppState,
     user_id: Uuid,
 ) -> (bool, Option<String>, Option<String>, i64) {
-    let mut conn = state.db_pool.get().expect("conn");
-    let (enabled, secret, pending) = users::table
-        .filter(users::id.eq(user_id))
-        .select((
-            users::two_factor_enabled,
-            users::two_factor_secret_encrypted,
-            users::two_factor_pending_secret_encrypted,
-        ))
-        .first::<(bool, Option<String>, Option<String>)>(&mut conn)
-        .expect("read the account");
-    let codes: i64 = user_recovery_codes::table
-        .filter(user_recovery_codes::user_id.eq(user_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count codes");
-    (enabled, secret, pending, codes)
+    let row = sqlx::query!(
+        "SELECT two_factor_enabled, two_factor_secret_encrypted,
+                two_factor_pending_secret_encrypted
+         FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("read the account");
+    let codes = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM user_recovery_codes WHERE user_id = $1"#,
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count codes");
+    (
+        row.two_factor_enabled,
+        row.two_factor_secret_encrypted,
+        row.two_factor_pending_secret_encrypted,
+        codes,
+    )
 }
 
 /// FR-027, FR-019, FR-023 — the three refusals, exhaustively, and the one case
@@ -141,10 +152,8 @@ fn every_refusal_says_what_to_do_about_it() {
 #[tokio::test]
 async fn possession_is_not_optional_and_is_not_doubled() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
-    enrol_with_codes(&state, user_id);
+    let user_id = insert_test_user(&mut test_db());
+    enrol_with_codes(&state, user_id).await;
 
     let neither =
         super::super::recovery::verify_second_factor_proof(&state, user_id, None, None).await;
@@ -176,12 +185,10 @@ async fn possession_is_not_optional_and_is_not_doubled() {
 #[tokio::test]
 async fn removal_takes_the_secret_the_pending_enrolment_and_every_recovery_code() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
-    enrol_with_codes(&state, user_id);
-    let before = factor_state(&state, user_id);
+    enrol_with_codes(&state, user_id).await;
+    let before = factor_state(&state, user_id).await;
     assert_eq!(
         before,
         (
@@ -193,65 +200,67 @@ async fn removal_takes_the_secret_the_pending_enrolment_and_every_recovery_code(
         "the fixture did not set up an enrolled account, so this would prove nothing"
     );
 
-    let mut conn = state.db_pool.get().expect("conn");
-    clear_second_factor_sync(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    clear_second_factor(
         &mut conn,
         user_id,
         Some(user_id),
         super::super::events::event_type::REMOVED,
     )
+    .await
     .expect("cleared");
 
-    assert_eq!(factor_state(&state, user_id), (false, None, None, 0));
+    assert_eq!(factor_state(&state, user_id).await, (false, None, None, 0));
 }
 
 /// Idempotent: clearing an account that has nothing is not an error.
 #[tokio::test]
 async fn clearing_an_account_with_no_factor_is_not_an_error() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = state.pg.acquire().await.expect("conn");
 
-    clear_second_factor_sync(
+    clear_second_factor(
         &mut conn,
         user_id,
         Some(user_id),
         super::super::events::event_type::REMOVED,
     )
+    .await
     .expect("cleared");
     drop(conn);
-    assert_eq!(factor_state(&state, user_id), (false, None, None, 0));
+    assert_eq!(factor_state(&state, user_id).await, (false, None, None, 0));
 }
 
 /// One account's removal does not reach another's.
 ///
-/// `delete_recovery_codes_sync` deletes by `user_id`; a missing filter there
+/// `delete_recovery_codes` deletes by `user_id`; a missing filter there
 /// would empty the table for everybody, and every other test in this file
 /// would still pass.
 #[tokio::test]
 async fn removal_reaches_only_the_account_that_asked() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let mine = insert_test_user(&mut conn);
-    let theirs = insert_test_user(&mut conn);
-    drop(conn);
+    let mut db = test_db();
+    let mine = insert_test_user(&mut db);
+    let theirs = insert_test_user(&mut db);
 
-    enrol_with_codes(&state, mine);
-    enrol_with_codes(&state, theirs);
+    enrol_with_codes(&state, mine).await;
+    enrol_with_codes(&state, theirs).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    clear_second_factor_sync(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    clear_second_factor(
         &mut conn,
         mine,
         Some(mine),
         super::super::events::event_type::REMOVED,
     )
+    .await
     .expect("cleared");
     drop(conn);
 
-    assert_eq!(factor_state(&state, mine), (false, None, None, 0));
+    assert_eq!(factor_state(&state, mine).await, (false, None, None, 0));
     assert_eq!(
-        factor_state(&state, theirs),
+        factor_state(&state, theirs).await,
         (
             true,
             Some("ciphertext".to_string()),

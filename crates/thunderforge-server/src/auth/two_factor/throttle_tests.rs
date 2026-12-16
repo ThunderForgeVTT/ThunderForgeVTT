@@ -1,7 +1,8 @@
 //! Spec 041 FR-017: limited, and not a lockout.
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 fn at(seconds: i64) -> NaiveDateTime {
     chrono::DateTime::from_timestamp(1_760_000_000 + seconds, 0)
@@ -71,9 +72,7 @@ fn the_pause_outlasts_the_code_being_guessed() {
 #[tokio::test]
 async fn an_account_is_allowed_until_it_is_not_and_then_recovers() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     assert_eq!(check(&state, user_id).await, ThrottleState::Allowed);
 
@@ -97,9 +96,7 @@ async fn an_account_is_allowed_until_it_is_not_and_then_recovers() {
 #[tokio::test]
 async fn a_success_resets_the_count_so_mistypes_do_not_accumulate() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     for _ in 0..(MAX_CONSECUTIVE_FAILURES - 1) {
         record_failure(&state, user_id).await;
@@ -148,9 +145,7 @@ async fn an_account_that_cannot_be_read_is_not_allowed_to_proceed() {
 #[tokio::test]
 async fn every_verification_is_bounded_because_the_bound_is_under_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     // Five refusals through `guarded` — whichever route they arrived by.
     for _ in 0..MAX_CONSECUTIVE_FAILURES {
@@ -183,9 +178,7 @@ async fn every_verification_is_bounded_because_the_bound_is_under_it() {
 #[tokio::test]
 async fn a_failure_to_check_is_not_counted_as_a_failed_attempt() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     for _ in 0..(MAX_CONSECUTIVE_FAILURES * 3) {
         let outcome = guarded(&state, user_id, || async {

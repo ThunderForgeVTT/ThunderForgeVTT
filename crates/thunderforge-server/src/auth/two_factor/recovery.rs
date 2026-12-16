@@ -14,9 +14,9 @@
 //! out of.
 
 use super::*;
+use sqlx::Connection as _;
 
 use crate::models::NewUserRecoveryCode;
-use crate::schema::user_recovery_codes;
 
 /// Ten codes to a set. A person files one sheet away and does not come back
 /// for more until they ask.
@@ -50,21 +50,18 @@ pub(crate) async fn count_unspent_recovery_codes(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> Result<i64, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        user_recovery_codes::table
-            .filter(user_recovery_codes::user_id.eq(user_id))
-            .filter(user_recovery_codes::used_at.is_null())
-            .count()
-            .get_result::<i64>(&mut conn)
-    })
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM user_recovery_codes
+           WHERE user_id = $1 AND used_at IS NULL"#,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to count recovery codes".to_string()))
+    .map_err(|_| "Failed to count recovery codes".to_string())
 }
 
 pub(crate) fn recovery_codes_low(remaining: i64) -> bool {
@@ -86,19 +83,17 @@ pub(crate) async fn issue_recovery_codes(
 ) -> Result<Vec<String>, String> {
     let (codes, rows) = generate_recovery_code_rows(user_id)?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            replace_recovery_codes_sync(conn, user_id, &rows)
-        })
-    })
+    async {
+        let mut tx = conn.begin().await?;
+        replace_recovery_codes(&mut tx, user_id, &rows).await?;
+        tx.commit().await
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to issue recovery codes".to_string()))?;
+    .map_err(|_| "Failed to issue recovery codes".to_string())?;
 
     Ok(codes)
 }
@@ -141,30 +136,52 @@ pub(crate) fn generate_recovery_code_rows(
 /// remembered to filter on a flag. Callers run this inside a transaction.
 /// Remove every recovery code an account holds.
 ///
-/// Separate from [`replace_recovery_codes_sync`] because removal is not a
+/// Separate from [`replace_recovery_codes`] because removal is not a
 /// replacement with an empty set: the caller that turns a factor off wants the
 /// codes gone, and expressing that as "replace with nothing" would put an
 /// insert of zero rows in the path and invite somebody to optimise it away
 /// along with the delete.
-pub(crate) fn delete_recovery_codes_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn delete_recovery_codes(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
-) -> QueryResult<()> {
-    diesel::delete(user_recovery_codes::table.filter(user_recovery_codes::user_id.eq(user_id)))
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM user_recovery_codes WHERE user_id = $1",
+        user_id
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
-pub(crate) fn replace_recovery_codes_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn replace_recovery_codes(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
     rows: &[NewUserRecoveryCode],
-) -> QueryResult<()> {
-    diesel::delete(user_recovery_codes::table.filter(user_recovery_codes::user_id.eq(user_id)))
-        .execute(conn)?;
-    diesel::insert_into(user_recovery_codes::table)
-        .values(rows)
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM user_recovery_codes WHERE user_id = $1",
+        user_id
+    )
+    .execute(&mut *conn)
+    .await?;
+    // One statement for the whole set, as the Diesel multi-row insert was.
+    let ids: Vec<uuid::Uuid> = rows.iter().map(|r| r.id).collect();
+    let user_ids: Vec<uuid::Uuid> = rows.iter().map(|r| r.user_id).collect();
+    let hashes: Vec<String> = rows.iter().map(|r| r.code_hash.clone()).collect();
+    let used: Vec<Option<chrono::NaiveDateTime>> = rows.iter().map(|r| r.used_at).collect();
+    let created: Vec<chrono::NaiveDateTime> = rows.iter().map(|r| r.created_at).collect();
+    sqlx::query!(
+        "INSERT INTO user_recovery_codes (id, user_id, code_hash, used_at, created_at)
+         SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::text[], $4::timestamp[], $5::timestamp[])",
+        &ids,
+        &user_ids,
+        &hashes,
+        &used as &[Option<chrono::NaiveDateTime>],
+        &created,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -195,26 +212,29 @@ pub(crate) async fn consume_recovery_code(
         return Ok(false);
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        let candidates = user_recovery_codes::table
-            .filter(user_recovery_codes::user_id.eq(user_id))
-            .filter(user_recovery_codes::used_at.is_null())
-            .order(user_recovery_codes::created_at.asc())
-            .select((user_recovery_codes::id, user_recovery_codes::code_hash))
-            .load::<(uuid::Uuid, String)>(&mut conn)
-            .map_err(|_| "Failed to load recovery codes".to_string())?;
+    let candidates = sqlx::query!(
+        "SELECT id, code_hash FROM user_recovery_codes
+         WHERE user_id = $1 AND used_at IS NULL
+         ORDER BY created_at ASC",
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|_| "Failed to load recovery codes".to_string())?;
 
+    // The Argon2 work is CPU-bound and runs off the async workers, as it did
+    // when the whole of this ran under `spawn_blocking`.
+    let matched = tokio::task::spawn_blocking(move || {
         let mut matched: Option<uuid::Uuid> = None;
-        for (id, stored) in &candidates {
+        for row in &candidates {
             // No `break`, and no `?` that could leave early either: a row whose
             // stored hash will not parse is a corrupt row, not a reason to stop
             // hashing.
-            let verified = PasswordHash::new(stored)
+            let verified = PasswordHash::new(&row.code_hash)
                 .ok()
                 .map(|parsed| {
                     Argon2::default()
@@ -223,39 +243,42 @@ pub(crate) async fn consume_recovery_code(
                 })
                 .unwrap_or(false);
             if verified && matched.is_none() {
-                matched = Some(*id);
+                matched = Some(row.id);
             }
         }
-
-        let Some(matched) = matched else {
-            return Ok(false);
-        };
-
-        let spent = diesel::update(
-            user_recovery_codes::table
-                .filter(user_recovery_codes::id.eq(matched))
-                .filter(user_recovery_codes::used_at.is_null()),
-        )
-        .set(user_recovery_codes::used_at.eq(Some(Utc::now().naive_utc())))
-        .execute(&mut conn)
-        .map_err(|_| "Failed to spend recovery code".to_string())?;
-
-        if spent == 1 {
-            // FR-015. The row says a code was used; it never says which, and
-            // there is nowhere in this table's shape to put that even by
-            // accident.
-            let _ = super::events::record_sync(
-                &mut conn,
-                user_id,
-                Some(user_id),
-                super::events::event_type::RECOVERY_CODE_USED,
-            );
-        }
-
-        Ok(spent == 1)
+        matched
     })
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
+    .map_err(|_| "Failed to spawn blocking task".to_string())?;
+
+    let Some(matched) = matched else {
+        return Ok(false);
+    };
+
+    let spent = sqlx::query!(
+        "UPDATE user_recovery_codes SET used_at = $1 WHERE id = $2 AND used_at IS NULL",
+        Some(Utc::now().naive_utc()),
+        matched,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|_| "Failed to spend recovery code".to_string())?
+    .rows_affected();
+
+    if spent == 1 {
+        // FR-015. The row says a code was used; it never says which, and
+        // there is nowhere in this table's shape to put that even by
+        // accident.
+        let _ = super::events::record(
+            &mut conn,
+            user_id,
+            Some(user_id),
+            super::events::event_type::RECOVERY_CODE_USED,
+        )
+        .await;
+    }
+
+    Ok(spent == 1)
 }
 
 /// `POST /authentication/2fa/recovery-codes` — a fresh set.
@@ -476,21 +499,25 @@ pub(crate) async fn two_factor_status(
     };
     let user_id = authenticated.user_id;
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let row = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((
-                users::two_factor_enabled,
-                users::two_factor_confirmed_at,
-                users::two_factor_pending_secret_encrypted,
-            ))
-            .first::<(bool, Option<chrono::NaiveDateTime>, Option<String>)>(&mut conn)
-            .optional()
-    })
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
+    let row = sqlx::query!(
+        "SELECT two_factor_enabled, two_factor_confirmed_at, two_factor_pending_secret_encrypted
+         FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to read the account");
+    .expect("Failed to read the account")
+    .map(|row| {
+        (
+            row.two_factor_enabled,
+            row.two_factor_confirmed_at,
+            row.two_factor_pending_secret_encrypted,
+        )
+    });
+    drop(conn);
 
     let Some((enabled, confirmed_at, pending)) = row else {
         return (
@@ -536,20 +563,25 @@ pub(crate) async fn two_factor_status(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
 
     /// The whole set as it is stored — hashes and spend marks, never codes.
-    fn stored_rows(
+    async fn stored_rows(
         state: &AppState,
         user_id: uuid::Uuid,
     ) -> Vec<(String, Option<chrono::NaiveDateTime>)> {
-        let mut conn = state.db_pool.get().unwrap();
-        user_recovery_codes::table
-            .filter(user_recovery_codes::user_id.eq(user_id))
-            .order(user_recovery_codes::created_at.asc())
-            .select((user_recovery_codes::code_hash, user_recovery_codes::used_at))
-            .load(&mut conn)
-            .expect("failed to read the stored recovery codes")
+        sqlx::query!(
+            "SELECT code_hash, used_at FROM user_recovery_codes
+             WHERE user_id = $1 ORDER BY created_at ASC",
+            user_id,
+        )
+        .fetch_all(&state.pg)
+        .await
+        .expect("failed to read the stored recovery codes")
+        .into_iter()
+        .map(|row| (row.code_hash, row.used_at))
+        .collect()
     }
 
     /// FR-006, FR-008. The two halves of what a recovery code is: it gets a
@@ -557,9 +589,8 @@ mod tests {
     #[tokio::test]
     async fn a_recovery_code_admits_once_and_is_refused_the_second_time() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let codes = issue_recovery_codes(&state, user_id)
             .await
@@ -616,10 +647,9 @@ mod tests {
     #[tokio::test]
     async fn matching_the_first_code_costs_what_matching_the_last_one_costs() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let first_user = insert_test_user(&mut conn);
         let last_user = insert_test_user(&mut conn);
-        drop(conn);
 
         let first_set = issue_recovery_codes(&state, first_user).await.unwrap();
         let last_set = issue_recovery_codes(&state, last_user).await.unwrap();
@@ -663,9 +693,8 @@ mod tests {
     #[tokio::test]
     async fn the_remaining_count_falls_with_use_and_reports_running_low() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         assert_eq!(
             count_unspent_recovery_codes(&state, user_id).await.unwrap(),
@@ -698,9 +727,8 @@ mod tests {
     #[tokio::test]
     async fn a_fresh_set_stops_every_code_from_the_old_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let first = issue_recovery_codes(&state, user_id).await.unwrap();
         let second = issue_recovery_codes(&state, user_id).await.unwrap();
@@ -719,7 +747,7 @@ mod tests {
         );
 
         assert_eq!(
-            stored_rows(&state, user_id).len(),
+            stored_rows(&state, user_id).await.len(),
             RECOVERY_CODE_SET_SIZE,
             "the replaced rows must be deleted, not kept as dead hashes"
         );
@@ -734,9 +762,8 @@ mod tests {
     #[tokio::test]
     async fn an_account_with_no_codes_is_never_admitted() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         for presented in ["", "   ", "----", "AAAA-BBBB-CCCC"] {
             assert!(
@@ -749,9 +776,8 @@ mod tests {
 
         // And once a set exists, a code belonging to somebody else is refused
         // in exactly the same way — never "wrong account".
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let stranger = insert_test_user(&mut conn);
-        drop(conn);
         let theirs = issue_recovery_codes(&state, stranger).await.unwrap();
         issue_recovery_codes(&state, user_id).await.unwrap();
 
@@ -775,12 +801,11 @@ mod tests {
     #[tokio::test]
     async fn what_is_stored_is_a_hash_and_never_the_code() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let codes = issue_recovery_codes(&state, user_id).await.unwrap();
-        let rows = stored_rows(&state, user_id);
+        let rows = stored_rows(&state, user_id).await;
         assert_eq!(rows.len(), RECOVERY_CODE_SET_SIZE);
 
         for (stored, used_at) in &rows {
@@ -809,9 +834,8 @@ mod tests {
     #[tokio::test]
     async fn a_code_is_matched_however_the_person_retypes_it() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let codes = issue_recovery_codes(&state, user_id).await.unwrap();
         let retyped = format!("  {}  ", codes[0].to_lowercase().replace('-', " "));

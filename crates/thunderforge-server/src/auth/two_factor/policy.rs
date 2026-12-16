@@ -8,6 +8,7 @@
 //! `two_factor.rs` by T005 — pure movement, no behaviour change.
 
 use super::*;
+use sqlx::Connection as _;
 
 pub(crate) async fn set_admin_two_factor_requirement(
     cookies: Cookies,
@@ -19,19 +20,20 @@ pub(crate) async fn set_admin_two_factor_requirement(
     }
 
     let now = Utc::now().naive_utc();
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let required = request.required_for_all_users;
 
-    let result = tokio::task::spawn_blocking(move || {
-        diesel::update(auth_security_settings::table.filter(auth_security_settings::id.eq(1)))
-            .set((
-                auth_security_settings::two_factor_required_for_all_users.eq(required),
-                auth_security_settings::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-    })
-    .await
-    .expect("Failed to spawn blocking task");
+    let result = sqlx::query!(
+        "UPDATE auth_security_settings
+         SET two_factor_required_for_all_users = $1, updated_at = $2
+         WHERE id = 1",
+        required,
+        now,
+    )
+    .execute(&mut *conn)
+    .await;
 
     if result.is_err() {
         return error_response(
@@ -72,13 +74,11 @@ pub(crate) async fn set_admin_user_two_factor_required(
         .ok()
         .map(|user| user.user_id);
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let required = request.required;
-    let result = tokio::task::spawn_blocking(move || {
-        set_user_requirement_sync(&mut conn, user_id, actor_user_id, required)
-    })
-    .await
-    .expect("Failed to spawn blocking task");
+    let result = set_user_requirement(&mut conn, user_id, actor_user_id, required).await;
 
     match result {
         Ok(0) => error_response(StatusCode::NOT_FOUND, "not_found", "User not found"),
@@ -100,24 +100,17 @@ pub(crate) async fn set_admin_user_two_factor_required(
 }
 
 pub(crate) async fn load_global_two_factor_requirement(state: &AppState) -> Result<bool, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection")?;
-    let result = tokio::task::spawn_blocking(move || {
-        auth_security_settings::table
-            .filter(auth_security_settings::id.eq(1))
-            .select(AuthSecuritySetting::as_select())
-            .first::<AuthSecuritySetting>(&mut conn)
-            .optional()
-    })
+    let result = sqlx::query_scalar!(
+        "SELECT two_factor_required_for_all_users FROM auth_security_settings WHERE id = 1"
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to query auth security settings".to_string()))?;
+    .map_err(|_| "Failed to query auth security settings".to_string())?;
 
-    Ok(result
-        .map(|s| s.two_factor_required_for_all_users)
-        .unwrap_or(false))
+    Ok(result.unwrap_or(false))
 }
 
 /// The write itself: one column, and the record of who changed it, together.
@@ -132,30 +125,36 @@ pub(crate) async fn load_global_two_factor_requirement(state: &AppState) -> Resu
 ///
 /// Returns the number of rows updated: zero means no such account, which the
 /// handler answers as a 404 rather than as a silent success.
-pub(crate) fn set_user_requirement_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn set_user_requirement(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
     actor_user_id: Option<uuid::Uuid>,
     required: bool,
-) -> Result<usize, diesel::result::Error> {
-    conn.transaction::<_, diesel::result::Error, _>(|conn| {
-        let updated = diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::two_factor_admin_required.eq(required))
-            .execute(conn)?;
-        if updated > 0 {
-            events::record_sync(
-                conn,
-                user_id,
-                actor_user_id,
-                if required {
-                    events::event_type::REQUIREMENT_SET
-                } else {
-                    events::event_type::REQUIREMENT_CLEARED
-                },
-            )?;
-        }
-        Ok(updated)
-    })
+) -> Result<u64, sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let updated = sqlx::query!(
+        "UPDATE users SET two_factor_admin_required = $1 WHERE id = $2",
+        required,
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if updated > 0 {
+        events::record(
+            &mut tx,
+            user_id,
+            actor_user_id,
+            if required {
+                events::event_type::REQUIREMENT_SET
+            } else {
+                events::event_type::REQUIREMENT_CLEARED
+            },
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(updated)
 }
 
 #[cfg(test)]
