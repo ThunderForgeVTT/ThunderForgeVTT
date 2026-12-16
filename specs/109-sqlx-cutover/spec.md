@@ -341,8 +341,9 @@ the timer.
 - **SC-004**: A fresh database built by the cut-over server and one built by
   main's migrations produce identical schema dumps.
 - **SC-005**: Zero references to Diesel remain in the repository's source,
-  build files, scripts and container build after landing (history and ADRs
-  excepted).
+  build files, scripts and container build after landing (history, ADRs
+  and the migrations' unchanged SQL excepted: existing triggers call a
+  function whose name contains it).
 - **SC-006**: The server's lint run peaks at no more memory than on main,
   measured on the same machine; the measurement is recorded.
 - **SC-007**: vtt-dev runs the cut-over image with no downtime beyond a
