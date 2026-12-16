@@ -26,7 +26,7 @@
 //! So: locked governs the hand on the door. What the GM wired up is the GM's
 //! own instrument.
 
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use thunderforge_canvas_core::wall::{
@@ -44,26 +44,27 @@ pub fn handles(effect_id: &str) -> bool {
 /// the effect asked for something that no longer makes sense — a wall that has
 /// been deleted, or a state nothing recognises — which is reported rather than
 /// guessed at.
-pub fn perform(
+pub async fn perform(
     conn: &mut PgConnection,
     effect_id: &str,
     config: &serde_json::Value,
     scene_id: Uuid,
-) -> Result<Option<Uuid>, diesel::result::Error> {
+) -> Result<Option<Uuid>, sqlx::Error> {
     // A transaction, because the read below takes a row lock and a lock
     // outside one is released immediately — which would make it decoration
     // rather than protection.
-    conn.transaction(|conn| perform_locked(conn, effect_id, config, scene_id))
+    let mut tx = conn.begin().await?;
+    let changed = perform_locked(&mut tx, effect_id, config, scene_id).await?;
+    tx.commit().await?;
+    Ok(changed)
 }
 
-fn perform_locked(
+async fn perform_locked(
     conn: &mut PgConnection,
     effect_id: &str,
     config: &serde_json::Value,
     scene_id: Uuid,
-) -> Result<Option<Uuid>, diesel::result::Error> {
-    use crate::schema::walls;
-
+) -> Result<Option<Uuid>, sqlx::Error> {
     let Some(target) = target_of(config).and_then(|t| Uuid::parse_str(t).ok()) else {
         return Ok(None);
     };
@@ -79,18 +80,19 @@ fn perform_locked(
     // Serialising the pair here is what makes concurrent activation resolve to
     // one answer (SC-005), and it is one line rather than a reconciliation
     // protocol.
-    let existing: Option<(String, bool, bool)> = walls::table
-        .filter(walls::wall_id.eq(target))
-        .filter(walls::scene_id.eq(scene_id))
-        .select((walls::door_state, walls::locked, walls::secret))
-        .for_update()
-        .first(conn)
-        .optional()?;
+    let existing = sqlx::query!(
+        "SELECT door_state, locked, secret FROM walls
+         WHERE wall_id = $1 AND scene_id = $2 LIMIT 1 FOR UPDATE",
+        target,
+        scene_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
 
-    let Some((door_state, _locked, _secret)) = existing else {
+    let Some(existing) = existing else {
         return Ok(None);
     };
-    let current = DoorState::from_str_loose(&door_state);
+    let current = DoorState::from_str_loose(&existing.door_state);
     let now = chrono::Utc::now().naive_utc();
 
     match effect_id {
@@ -104,28 +106,39 @@ fn perform_locked(
             if current == DoorState::None {
                 return Ok(None);
             }
-            diesel::update(walls::table.filter(walls::wall_id.eq(target)))
-                .set((
-                    walls::door_state.eq(next.as_str()),
-                    walls::updated_at.eq(now),
-                ))
-                .execute(conn)?;
+            sqlx::query!(
+                "UPDATE walls SET door_state = $2, updated_at = $3 WHERE wall_id = $1",
+                target,
+                next.as_str(),
+                now,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
         SET_LOCK => {
             let Some(locked) = requested_lock(config) else {
                 return Ok(None);
             };
-            diesel::update(walls::table.filter(walls::wall_id.eq(target)))
-                .set((walls::locked.eq(locked), walls::updated_at.eq(now)))
-                .execute(conn)?;
+            sqlx::query!(
+                "UPDATE walls SET locked = $2, updated_at = $3 WHERE wall_id = $1",
+                target,
+                locked,
+                now,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
         REVEAL => {
             // One-way, deliberately. Re-hiding a door the table has already
             // seen is a fiction problem, not a state problem, and no scenario
             // asks for it.
-            diesel::update(walls::table.filter(walls::wall_id.eq(target)))
-                .set((walls::secret.eq(false), walls::updated_at.eq(now)))
-                .execute(conn)?;
+            sqlx::query!(
+                "UPDATE walls SET secret = false, updated_at = $2 WHERE wall_id = $1",
+                target,
+                now,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
         _ => return Ok(None),
     }

@@ -15,17 +15,15 @@
 
 use async_graphql::{Context, Error, InputObject, Json, Result as GraphQLResult, SimpleObject};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::interaction::{ActivationOutcome, FireMode, validate_draft};
 
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::{refusal_or, refuse_if_paused, refuse_scene_if_paused};
+use crate::play_pause::gate::{refusal_or_pg, refuse_if_paused_pg, refuse_scene_if_paused_pg};
 use crate::world_events::{
-    EVENT_CODE_INTERACTION_REQUEST, EVENT_CODE_INTERACTIVE_CHANGED, record_world_event,
-    world_id_for_scene,
+    EVENT_CODE_INTERACTION_REQUEST, EVENT_CODE_INTERACTIVE_CHANGED, record_world_event_pg,
+    world_id_for_scene_pg,
 };
 
 #[derive(InputObject, Debug, Clone)]
@@ -315,74 +313,74 @@ pub(crate) async fn create_interactive_impl(
     is_admin: bool,
     input: GraphQLCreateInteractiveInput,
 ) -> GraphQLResult<super::queries::interactives::GraphQLInteractive> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let draft = draft_from_create(&input)?;
     validate_draft(&draft, crate::interaction::registry())
         .map_err(|errors| Error::new(describe(&errors)))?;
 
-    let scene_id = input.scene_id;
-    let level_id = input.level_id;
-    let now = Utc::now().naive_utc();
-    let interactive_id = Uuid::now_v7();
-    let subject_kind = input.subject_kind.clone();
-    let subject_ref = input.subject_ref;
-    let geometry = input.geometry.map(|j| j.0);
-    let effect_id = input.effect_id.clone();
-    let effect_config = input.effect_config.map(|j| j.0);
-    let trigger = input.trigger.clone();
-    let activation = input.activation.clone();
-    let fire_mode = input.fire_mode.unwrap_or_else(|| String::from("always"));
-
-    let row = tokio::task::spawn_blocking(move || {
-        use crate::schema::interactives;
-
-        // 🔐 Authoring follows the world role — the Owner and any GM,
-        // never a Player.
-        if !crate::auth::world_membership::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)? {
-            return Err(DieselError::NotFound);
-        }
-        refuse_scene_if_paused(&mut conn, scene_id)?;
-
-        let row: crate::models::Interactive = diesel::insert_into(interactives::table)
-            .values((
-                interactives::interactive_id.eq(interactive_id),
-                interactives::scene_id.eq(scene_id),
-                // Left unset, the database places it: on its subject's
-                // level, or the entry level for a region.
-                level_id.map(|level| interactives::level_id.eq(level)),
-                interactives::subject_kind.eq(&subject_kind),
-                interactives::subject_ref.eq(subject_ref),
-                interactives::geometry.eq(&geometry),
-                interactives::effect_id.eq(&effect_id),
-                interactives::effect_config.eq(&effect_config),
-                interactives::trigger.eq(&trigger),
-                interactives::activation.eq(&activation),
-                interactives::fire_mode.eq(&fire_mode),
-                interactives::created_by.eq(user_id),
-                interactives::updated_by.eq(user_id),
-                interactives::created_at.eq(now),
-                interactives::updated_at.eq(now),
-            ))
-            .returning(crate::models::Interactive::as_returning())
-            .get_result(&mut conn)?;
-
-        announce(&mut conn, scene_id, "created", interactive_id, user_id);
-        Ok(row)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| {
-        refusal_or(
-            e,
-            "Failed to create interactive (scene not found or not yours)",
-        )
-    })?;
+    let row = create_interactive(&mut conn, user_id, is_admin, input)
+        .await
+        .map_err(|e| {
+            refusal_or_pg(
+                e,
+                "Failed to create interactive (scene not found or not yours)",
+            )
+        })?;
 
     Ok(gm_view(row))
+}
+
+async fn create_interactive(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    input: GraphQLCreateInteractiveInput,
+) -> Result<crate::models::Interactive, sqlx::Error> {
+    let scene_id = input.scene_id;
+    let now = Utc::now().naive_utc();
+    let interactive_id = Uuid::now_v7();
+
+    // 🔐 Authoring follows the world role — the Owner and any GM,
+    // never a Player.
+    if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id).await? {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    refuse_scene_if_paused_pg(conn, scene_id).await?;
+
+    // A level left unset (NULL) is placed by the database's insert trigger:
+    // on its subject's level, or the entry level for a region.
+    let row = sqlx::query_as!(
+        crate::models::Interactive,
+        "INSERT INTO interactives
+             (interactive_id, scene_id, level_id, subject_kind, subject_ref, geometry,
+              effect_id, effect_config, trigger, activation, fire_mode, created_by,
+              updated_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $13)
+         RETURNING interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                   effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                   updated_by, created_at, updated_at, level_id",
+        interactive_id,
+        scene_id,
+        input.level_id,
+        input.subject_kind,
+        input.subject_ref,
+        input.geometry.map(|j| j.0),
+        input.effect_id,
+        input.effect_config.map(|j| j.0),
+        input.trigger,
+        input.activation,
+        input.fire_mode.unwrap_or_else(|| String::from("always")),
+        user_id,
+        now,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    announce(conn, scene_id, "created", interactive_id, user_id).await;
+    Ok(row)
 }
 
 pub(crate) async fn update_interactive_impl(
@@ -392,76 +390,86 @@ pub(crate) async fn update_interactive_impl(
     interactive_id: Uuid,
     input: GraphQLUpdateInteractiveInput,
 ) -> GraphQLResult<super::queries::interactives::GraphQLInteractive> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        use crate::schema::interactives;
-
-        let existing: crate::models::Interactive = interactives::table
-            .filter(interactives::interactive_id.eq(interactive_id))
-            .select(crate::models::Interactive::as_select())
-            .first(&mut conn)?;
-
-        if !crate::auth::world_membership::is_dm_of_scene(
-            &mut conn,
-            user_id,
-            is_admin,
-            existing.scene_id,
-        )? {
-            return Err(DieselError::NotFound);
-        }
-        refuse_scene_if_paused(&mut conn, existing.scene_id)?;
-
-        // Validate the *result*, not the patch. A partial edit that leaves
-        // an interactive in a shape authoring would have refused is the
-        // same invalid state, arrived at in two steps.
-        let merged = merge(&existing, &input);
-        let draft = draft_from_row(&merged)?;
-        validate_draft(&draft, crate::interaction::registry())
-            .map_err(|_| DieselError::RollbackTransaction)?;
-
-        let clear = input.clear_effect.unwrap_or(false);
-        let now = Utc::now().naive_utc();
-        let row: crate::models::Interactive = diesel::update(
-            interactives::table.filter(interactives::interactive_id.eq(interactive_id)),
-        )
-        .set((
-            interactives::geometry.eq(merged.geometry.clone()),
-            interactives::effect_id.eq(if clear {
-                None
-            } else {
-                merged.effect_id.clone()
-            }),
-            interactives::effect_config.eq(if clear {
-                None
-            } else {
-                merged.effect_config.clone()
-            }),
-            interactives::trigger.eq(merged.trigger.clone()),
-            interactives::activation.eq(merged.activation.clone()),
-            interactives::fire_mode.eq(merged.fire_mode.clone()),
-            interactives::updated_by.eq(user_id),
-            interactives::updated_at.eq(now),
-        ))
-        .returning(crate::models::Interactive::as_returning())
-        .get_result(&mut conn)?;
-
-        announce(&mut conn, row.scene_id, "updated", interactive_id, user_id);
-        Ok(row)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| {
-        refusal_or(
-            e,
-            "Failed to update interactive (not found, not yours, or invalid)",
-        )
-    })?;
+    let row = update_interactive(&mut conn, user_id, is_admin, interactive_id, input)
+        .await
+        .map_err(|e| {
+            refusal_or_pg(
+                e,
+                "Failed to update interactive (not found, not yours, or invalid)",
+            )
+        })?;
 
     Ok(gm_view(row))
+}
+
+async fn update_interactive(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    interactive_id: Uuid,
+    input: GraphQLUpdateInteractiveInput,
+) -> Result<crate::models::Interactive, sqlx::Error> {
+    let existing = sqlx::query_as!(
+        crate::models::Interactive,
+        "SELECT interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                updated_by, created_at, updated_at, level_id
+         FROM interactives WHERE interactive_id = $1 LIMIT 1",
+        interactive_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, existing.scene_id).await? {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    refuse_scene_if_paused_pg(conn, existing.scene_id).await?;
+
+    // Validate the *result*, not the patch. A partial edit that leaves
+    // an interactive in a shape authoring would have refused is the
+    // same invalid state, arrived at in two steps.
+    let merged = merge(&existing, &input);
+    let draft = draft_from_row(&merged)?;
+    validate_draft(&draft, crate::interaction::registry()).map_err(|_| unreadable_draft())?;
+
+    let clear = input.clear_effect.unwrap_or(false);
+    let now = Utc::now().naive_utc();
+    let row = sqlx::query_as!(
+        crate::models::Interactive,
+        "UPDATE interactives
+         SET geometry = $2, effect_id = $3, effect_config = $4, trigger = $5,
+             activation = $6, fire_mode = $7, updated_by = $8, updated_at = $9
+         WHERE interactive_id = $1
+         RETURNING interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                   effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                   updated_by, created_at, updated_at, level_id",
+        interactive_id,
+        merged.geometry.clone(),
+        if clear {
+            None
+        } else {
+            merged.effect_id.clone()
+        },
+        if clear {
+            None
+        } else {
+            merged.effect_config.clone()
+        },
+        merged.trigger.clone(),
+        merged.activation.clone(),
+        merged.fire_mode.clone(),
+        user_id,
+        now,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    announce(conn, row.scene_id, "updated", interactive_id, user_id).await;
+    Ok(row)
 }
 
 pub(crate) async fn delete_interactive_impl(
@@ -470,33 +478,42 @@ pub(crate) async fn delete_interactive_impl(
     is_admin: bool,
     interactive_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::interactives;
+    delete_interactive(&mut conn, user_id, is_admin, interactive_id)
+        .await
+        .map_err(|e| refusal_or_pg(e, "Failed to delete interactive (not found or not yours)"))
+}
 
-        let scene_id: Uuid = interactives::table
-            .filter(interactives::interactive_id.eq(interactive_id))
-            .select(interactives::scene_id)
-            .first(&mut conn)?;
+async fn delete_interactive(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    interactive_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let scene_id = sqlx::query_scalar!(
+        "SELECT scene_id FROM interactives WHERE interactive_id = $1 LIMIT 1",
+        interactive_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-        if !crate::auth::world_membership::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)? {
-            return Err(DieselError::NotFound);
-        }
-        refuse_scene_if_paused(&mut conn, scene_id)?;
+    if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id).await? {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-        diesel::delete(interactives::table.filter(interactives::interactive_id.eq(interactive_id)))
-            .execute(&mut conn)?;
+    sqlx::query!(
+        "DELETE FROM interactives WHERE interactive_id = $1",
+        interactive_id
+    )
+    .execute(&mut *conn)
+    .await?;
 
-        announce(&mut conn, scene_id, "deleted", interactive_id, user_id);
-        Ok(true)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to delete interactive (not found or not yours)"))
+    announce(conn, scene_id, "deleted", interactive_id, user_id).await;
+    Ok(true)
 }
 
 pub(crate) async fn reset_interactive_impl(
@@ -505,44 +522,52 @@ pub(crate) async fn reset_interactive_impl(
     is_admin: bool,
     interactive_id: Uuid,
 ) -> GraphQLResult<super::queries::interactives::GraphQLInteractive> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        use crate::schema::interactives;
-
-        let scene_id: Uuid = interactives::table
-            .filter(interactives::interactive_id.eq(interactive_id))
-            .select(interactives::scene_id)
-            .first(&mut conn)?;
-
-        if !crate::auth::world_membership::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)? {
-            return Err(DieselError::NotFound);
-        }
-        refuse_scene_if_paused(&mut conn, scene_id)?;
-
-        let now = Utc::now().naive_utc();
-        let row: crate::models::Interactive = diesel::update(
-            interactives::table.filter(interactives::interactive_id.eq(interactive_id)),
-        )
-        .set((
-            interactives::fired_at.eq(None::<chrono::NaiveDateTime>),
-            interactives::updated_by.eq(user_id),
-            interactives::updated_at.eq(now),
-        ))
-        .returning(crate::models::Interactive::as_returning())
-        .get_result(&mut conn)?;
-
-        announce(&mut conn, scene_id, "reset", interactive_id, user_id);
-        Ok(row)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to reset interactive (not found or not yours)"))?;
+    let row = reset_interactive(&mut conn, user_id, is_admin, interactive_id)
+        .await
+        .map_err(|e| refusal_or_pg(e, "Failed to reset interactive (not found or not yours)"))?;
 
     Ok(gm_view(row))
+}
+
+async fn reset_interactive(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    interactive_id: Uuid,
+) -> Result<crate::models::Interactive, sqlx::Error> {
+    let scene_id = sqlx::query_scalar!(
+        "SELECT scene_id FROM interactives WHERE interactive_id = $1 LIMIT 1",
+        interactive_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id).await? {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    refuse_scene_if_paused_pg(conn, scene_id).await?;
+
+    let now = Utc::now().naive_utc();
+    let row = sqlx::query_as!(
+        crate::models::Interactive,
+        "UPDATE interactives SET fired_at = NULL, updated_by = $2, updated_at = $3
+         WHERE interactive_id = $1
+         RETURNING interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                   effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                   updated_by, created_at, updated_at, level_id",
+        interactive_id,
+        user_id,
+        now,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    announce(conn, scene_id, "reset", interactive_id, user_id).await;
+    Ok(row)
 }
 
 #[cfg(test)]
@@ -563,172 +588,175 @@ pub(crate) async fn activate_interactive_as(
     interactive_id: Uuid,
     token_id: Option<Uuid>,
 ) -> GraphQLResult<GraphQLActivationResult> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let conn = &mut *conn;
 
-    tokio::task::spawn_blocking(move || {
-        let loaded = crate::interaction::load(&mut conn, interactive_id)
-            .map_err(|_| Error::new("Interactive not found"))?;
+    let loaded = crate::interaction::load(conn, interactive_id)
+        .await
+        .map_err(|_| Error::new("Interactive not found"))?;
 
-        let world_id = world_id_for_scene(&mut conn, loaded.row.scene_id)?;
-        let actor =
-            crate::auth::world_membership::actor_in_world(&mut conn, user_id, is_admin, world_id);
-        if actor.role.is_none() && !actor.is_site_admin {
-            return Err(Error::new("Not a member of this world"));
-        }
-        refuse_if_paused(&mut conn, world_id)?;
-        let runs_the_world = actor.runs_the_world();
+    let world_id = world_id_for_scene_pg(conn, loaded.row.scene_id).await?;
+    let actor = crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id).await;
+    if actor.role.is_none() && !actor.is_site_admin {
+        return Err(Error::new("Not a member of this world"));
+    }
+    refuse_if_paused_pg(conn, world_id).await?;
+    let runs_the_world = actor.runs_the_world();
 
-        let outcome = loaded.outcome(runs_the_world);
-        let mut result = GraphQLActivationResult::from_outcome(outcome);
+    let outcome = loaded.outcome(runs_the_world);
+    let mut result = GraphQLActivationResult::from_outcome(outcome);
 
-        // Scene levels. A way between floors has to know who is going, and
-        // it is settled before anything is claimed or raised. A *region* is
-        // walked into, not clicked: the server sees that move land
-        // (`level_travel::on_entering`), so a click on one does nothing.
-        let travels = crate::level_travel::is_travel(&loaded.row);
-        if travels && loaded.row.subject_kind == "region" {
-            return Ok(GraphQLActivationResult::from_outcome(
-                ActivationOutcome::NoEffect,
-            ));
-        }
-        let traveller = if travels
-            && matches!(
-                outcome,
-                ActivationOutcome::Performed | ActivationOutcome::Requested
-            ) {
-            Some(
-                crate::level_travel::traveller_for_click(
-                    &mut conn,
-                    &loaded.row,
-                    token_id,
-                    user_id,
-                    is_admin,
-                )
-                .map_err(Error::new)?,
+    // Scene levels. A way between floors has to know who is going, and
+    // it is settled before anything is claimed or raised. A *region* is
+    // walked into, not clicked: the server sees that move land
+    // (`level_travel::on_entering`), so a click on one does nothing.
+    let travels = crate::level_travel::is_travel(&loaded.row);
+    if travels && loaded.row.subject_kind == "region" {
+        return Ok(GraphQLActivationResult::from_outcome(
+            ActivationOutcome::NoEffect,
+        ));
+    }
+    let traveller = if travels
+        && matches!(
+            outcome,
+            ActivationOutcome::Performed | ActivationOutcome::Requested
+        ) {
+        Some(
+            crate::level_travel::traveller_for_click(
+                conn,
+                &loaded.row,
+                token_id,
+                user_id,
+                is_admin,
             )
-        } else {
-            None
-        };
+            .await
+            .map_err(Error::new)?,
+        )
+    } else {
+        None
+    };
 
-        match outcome {
-            ActivationOutcome::Requested => {
-                let request_id = crate::interaction::raise_request(
-                    &mut conn,
-                    interactive_id,
+    match outcome {
+        ActivationOutcome::Requested => {
+            let request_id = crate::interaction::raise_request(
+                conn,
+                interactive_id,
+                loaded.row.scene_id,
+                user_id,
+            )
+            .await
+            .map_err(|e| Error::new(format!("Failed to raise request: {e}")))?;
+            if let Some(token_id) = traveller {
+                crate::level_travel::remember_traveller(conn, request_id, token_id)
+                    .await
+                    .map_err(|_| Error::new("Failed to raise request"))?;
+            }
+            result.request_id = Some(request_id);
+            let _ = record_world_event_pg(
+                conn,
+                world_id,
+                EVENT_CODE_INTERACTION_REQUEST,
+                Some(serde_json::json!({
+                    "action": "raised",
+                    "request_id": request_id,
+                    "interactive_id": interactive_id,
+                    "scene_id": loaded.row.scene_id,
+                })),
+                user_id,
+            )
+            .await;
+        }
+        ActivationOutcome::Performed => {
+            // Claim the single firing *conditionally*, so two players
+            // clicking one `once` interactive resolve to one outcome
+            // rather than both believing they were first (SC-005).
+            if loaded.fire_mode() == FireMode::Once
+                && !claim_firing(conn, interactive_id, user_id).await?
+            {
+                return Ok(GraphQLActivationResult::from_outcome(
+                    ActivationOutcome::Refused {
+                        reason: thunderforge_canvas_core::interaction::RefusalReason::AlreadyFired,
+                    },
+                ));
+            }
+            result.effect_id = loaded.row.effect_id.clone();
+            result.effect_config = loaded.row.effect_config.clone().map(Json);
+
+            if let Some(token_id) = traveller {
+                crate::level_travel::travel(conn, token_id, &loaded.row, user_id)
+                    .await
+                    .map_err(|e| Error::new(e.to_string()))?;
+            }
+
+            // The authoritative half. The engine applies the same change
+            // locally for responsiveness, but a door that only swung in
+            // one browser is a door that closes again on reload.
+            let changed_subject = match &loaded.row.effect_id {
+                Some(effect_id) => crate::interaction::perform(
+                    conn,
+                    effect_id,
+                    loaded
+                        .row
+                        .effect_config
+                        .as_ref()
+                        .unwrap_or(&serde_json::Value::Null),
                     loaded.row.scene_id,
+                )
+                .await
+                .map_err(|e| Error::new(format!("Failed to perform effect: {e}")))?,
+                None => crate::interaction::Performed::default(),
+            };
+            if let Some(subject) = changed_subject.door {
+                // Through the one announcer, so an approved request opens
+                // the door on every board exactly as a direct activation
+                // does. This path was missed when the others were fixed,
+                // and the server test for it is what noticed.
+                announce_door(conn, loaded.row.scene_id, subject, user_id).await;
+            }
+            if runs_the_world {
+                result.notices = changed_subject.notices.clone();
+            }
+            if changed_subject.lights_changed {
+                // The existing light code, reused rather than replaced.
+                // A switch changing lighting and a Game Master editing a
+                // lamp are the same fact to a client: re-read the scene's
+                // lights and re-resolve shadows.
+                let _ = record_world_event_pg(
+                    conn,
+                    world_id,
+                    crate::world_events::EVENT_CODE_LIGHT_SOURCE_CHANGED,
+                    Some(serde_json::json!({
+                        "action": "updated",
+                        "scene_id": loaded.row.scene_id,
+                    })),
                     user_id,
                 )
-                .map_err(|e| Error::new(format!("Failed to raise request: {e}")))?;
-                if let Some(token_id) = traveller {
-                    crate::level_travel::remember_traveller(&mut conn, request_id, token_id)
-                        .map_err(|_| Error::new("Failed to raise request"))?;
-                }
-                result.request_id = Some(request_id);
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_INTERACTION_REQUEST,
-                    Some(serde_json::json!({
-                        "action": "raised",
-                        "request_id": request_id,
-                        "interactive_id": interactive_id,
-                        "scene_id": loaded.row.scene_id,
-                    })),
-                    user_id,
-                );
+                .await;
             }
-            ActivationOutcome::Performed => {
-                // Claim the single firing *conditionally*, so two players
-                // clicking one `once` interactive resolve to one outcome
-                // rather than both believing they were first (SC-005).
-                if loaded.fire_mode() == FireMode::Once
-                    && !claim_firing(&mut conn, interactive_id, user_id)?
-                {
-                    return Ok(GraphQLActivationResult::from_outcome(
-                        ActivationOutcome::Refused {
-                            reason:
-                                thunderforge_canvas_core::interaction::RefusalReason::AlreadyFired,
-                        },
-                    ));
-                }
-                result.effect_id = loaded.row.effect_id.clone();
-                result.effect_config = loaded.row.effect_config.clone().map(Json);
 
-                if let Some(token_id) = traveller {
-                    crate::level_travel::travel(&mut conn, token_id, &loaded.row, user_id)
-                        .map_err(|e| Error::new(e.to_string()))?;
-                }
-
-                // The authoritative half. The engine applies the same change
-                // locally for responsiveness, but a door that only swung in
-                // one browser is a door that closes again on reload.
-                let changed_subject = match &loaded.row.effect_id {
-                    Some(effect_id) => crate::interaction::perform(
-                        &mut conn,
-                        effect_id,
-                        loaded
-                            .row
-                            .effect_config
-                            .as_ref()
-                            .unwrap_or(&serde_json::Value::Null),
-                        loaded.row.scene_id,
-                    )
-                    .map_err(|e| Error::new(format!("Failed to perform effect: {e}")))?,
-                    None => crate::interaction::Performed::default(),
-                };
-                if let Some(subject) = changed_subject.door {
-                    // Through the one announcer, so an approved request opens
-                    // the door on every board exactly as a direct activation
-                    // does. This path was missed when the others were fixed,
-                    // and the server test for it is what noticed.
-                    announce_door(&mut conn, loaded.row.scene_id, subject, user_id);
-                }
-                if runs_the_world {
-                    result.notices = changed_subject.notices.clone();
-                }
-                if changed_subject.lights_changed {
-                    // The existing light code, reused rather than replaced.
-                    // A switch changing lighting and a Game Master editing a
-                    // lamp are the same fact to a client: re-read the scene's
-                    // lights and re-resolve shadows.
-                    let _ = record_world_event(
-                        &mut conn,
-                        world_id,
-                        crate::world_events::EVENT_CODE_LIGHT_SOURCE_CHANGED,
-                        Some(serde_json::json!({
-                            "action": "updated",
-                            "scene_id": loaded.row.scene_id,
-                        })),
-                        user_id,
-                    );
-                }
-
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_INTERACTIVE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "activated",
-                        "interactive_id": interactive_id,
-                        "scene_id": loaded.row.scene_id,
-                        "effect_id": loaded.row.effect_id,
-                    })),
-                    user_id,
-                );
-            }
-            // Refused, Unavailable and NoEffect change nothing and are
-            // announced to nobody. An interactive that did not run is not
-            // news for the rest of the table.
-            _ => {}
+            let _ = record_world_event_pg(
+                conn,
+                world_id,
+                EVENT_CODE_INTERACTIVE_CHANGED,
+                Some(serde_json::json!({
+                    "action": "activated",
+                    "interactive_id": interactive_id,
+                    "scene_id": loaded.row.scene_id,
+                    "effect_id": loaded.row.effect_id,
+                })),
+                user_id,
+            )
+            .await;
         }
+        // Refused, Unavailable and NoEffect change nothing and are
+        // announced to nobody. An interactive that did not run is not
+        // news for the rest of the table.
+        _ => {}
+    }
 
-        Ok(result)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    Ok(result)
 }
 
 #[path = "mutations_interactives_support.rs"]

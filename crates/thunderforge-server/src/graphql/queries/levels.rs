@@ -7,7 +7,7 @@
 //! what it is called, and who is on it are all things a player is not told.
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::graphql::{app_state, authenticated_user};
@@ -65,36 +65,41 @@ impl GraphQLSceneLevel {
 }
 
 /// The levels of `scene_id` this viewer may read, in order.
-pub(crate) fn scene_levels_for(
+pub(crate) async fn scene_levels_for(
     conn: &mut PgConnection,
     user_id: Uuid,
     is_admin: bool,
     scene_id: Uuid,
-) -> QueryResult<Vec<GraphQLSceneLevel>> {
-    use crate::schema::scene_levels;
-
-    let is_gm = crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)?;
-    let may_read = crate::auth::level_visibility::readable_levels(conn, user_id, is_gm, scene_id)?;
+) -> Result<Vec<GraphQLSceneLevel>, sqlx::Error> {
+    let is_gm = crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id).await?;
+    let may_read = crate::world::twins::readable_levels(conn, user_id, is_gm, scene_id).await?;
     let counts = if is_gm {
-        Some(crate::scene_levels::token_counts(conn, scene_id)?)
+        Some(crate::scene_levels::token_counts(conn, scene_id).await?)
     } else {
         None
     };
 
-    Ok(scene_levels::table
-        .filter(scene_levels::scene_id.eq(scene_id))
-        .filter(scene_levels::level_id.eq_any(&may_read))
-        .order(scene_levels::sort_order.asc())
-        .select(SceneLevel::as_select())
-        .load::<SceneLevel>(conn)?
-        .into_iter()
-        .map(|level| {
-            let count = counts.as_ref().map(|counts| {
-                i32::try_from(counts.get(&level.level_id).copied().unwrap_or(0)).unwrap_or(i32::MAX)
-            });
-            GraphQLSceneLevel::from_row(level, count)
-        })
-        .collect())
+    Ok(sqlx::query_as!(
+        SceneLevel,
+        "SELECT level_id, scene_id, name, sort_order, is_entry, hidden, background_image_path,
+                background_asset_id, width, height, ambient_light, created_by, updated_by,
+                created_at, updated_at
+         FROM scene_levels
+         WHERE scene_id = $1 AND level_id = ANY($2)
+         ORDER BY sort_order ASC",
+        scene_id,
+        &may_read,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|level| {
+        let count = counts.as_ref().map(|counts| {
+            i32::try_from(counts.get(&level.level_id).copied().unwrap_or(0)).unwrap_or(i32::MAX)
+        });
+        GraphQLSceneLevel::from_row(level, count)
+    })
+    .collect())
 }
 
 #[derive(Default)]
@@ -129,15 +134,11 @@ impl SceneLevelQuery {
             return Ok(Vec::new());
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            scene_levels_for(&mut conn, user_id, is_admin, scene_id)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load levels"))
+        scene_levels_for(&mut conn, user_id, is_admin, scene_id)
+            .await
+            .map_err(|_| Error::new("Failed to load levels"))
     }
 }

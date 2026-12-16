@@ -22,7 +22,7 @@
 
 use std::sync::OnceLock;
 
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::interaction::{
@@ -116,14 +116,14 @@ pub fn is_available(effect_id: Option<&str>) -> bool {
 /// nothing durable happened, which covers both an effect that lives entirely in
 /// the client (opening a lore page) and one that asked for something that no
 /// longer makes sense.
-pub fn perform(
+pub async fn perform(
     conn: &mut PgConnection,
     effect_id: &str,
     config: &serde_json::Value,
     scene_id: Uuid,
-) -> Result<Performed, diesel::result::Error> {
+) -> Result<Performed, sqlx::Error> {
     if crate::door_effects::handles(effect_id) {
-        let wall = crate::door_effects::perform(conn, effect_id, config, scene_id)?;
+        let wall = crate::door_effects::perform(conn, effect_id, config, scene_id).await?;
         return Ok(Performed {
             door: wall,
             lights_changed: false,
@@ -131,7 +131,7 @@ pub fn perform(
         });
     }
     if crate::light_effects::handles(effect_id) {
-        let switched = crate::light_effects::perform(conn, effect_id, config, scene_id)?;
+        let switched = crate::light_effects::perform(conn, effect_id, config, scene_id).await?;
         let notices = if switched.missing.is_empty() {
             Vec::new()
         } else {
@@ -222,27 +222,32 @@ impl LoadedInteractive {
 }
 
 /// Load one interactive, and whatever its subject says about permission.
-pub fn load(
+pub async fn load(
     conn: &mut PgConnection,
     interactive_id: Uuid,
-) -> Result<LoadedInteractive, diesel::result::Error> {
-    use crate::schema::{interactives, walls};
-
-    let row: crate::models::Interactive = interactives::table
-        .filter(interactives::interactive_id.eq(interactive_id))
-        .select(crate::models::Interactive::as_select())
-        .first(conn)?;
+) -> Result<LoadedInteractive, sqlx::Error> {
+    let row = sqlx::query_as!(
+        crate::models::Interactive,
+        "SELECT interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                updated_by, created_at, updated_at, level_id
+         FROM interactives WHERE interactive_id = $1 LIMIT 1",
+        interactive_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
     // A door's lock lives on the wall, because the lock is a property of the
     // door rather than of the interactive pointing at it. Two interactives on
     // one door therefore cannot disagree about whether it is locked.
     let subject_locked = match (row.subject_kind.as_str(), row.subject_ref) {
-        ("door", Some(wall_id)) => walls::table
-            .filter(walls::wall_id.eq(wall_id))
-            .select(walls::locked)
-            .first::<bool>(conn)
-            .optional()?
-            .unwrap_or(false),
+        ("door", Some(wall_id)) => sqlx::query_scalar!(
+            "SELECT locked FROM walls WHERE wall_id = $1 LIMIT 1",
+            wall_id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .unwrap_or(false),
         _ => false,
     };
 
@@ -253,19 +258,22 @@ pub fn load(
 }
 
 /// Every interactive on a scene.
-pub fn for_scene(
+pub async fn for_scene(
     conn: &mut PgConnection,
     scene_id: Uuid,
-) -> Result<Vec<crate::models::Interactive>, diesel::result::Error> {
-    use crate::schema::interactives;
-
-    interactives::table
-        .filter(interactives::scene_id.eq(scene_id))
-        // Stable order, so a token crossing two overlapping regions at once
-        // fires them reproducibly rather than however the planner felt.
-        .order(interactives::interactive_id.asc())
-        .select(crate::models::Interactive::as_select())
-        .load(conn)
+) -> Result<Vec<crate::models::Interactive>, sqlx::Error> {
+    // Stable order, so a token crossing two overlapping regions at once
+    // fires them reproducibly rather than however the planner felt.
+    sqlx::query_as!(
+        crate::models::Interactive,
+        "SELECT interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                updated_by, created_at, updated_at, level_id
+         FROM interactives WHERE scene_id = $1 ORDER BY interactive_id ASC",
+        scene_id
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// Delete every interactive whose subject has gone.
@@ -273,14 +281,17 @@ pub fn for_scene(
 /// A door on a deleted wall is not a thing. Done explicitly rather than by a
 /// foreign key because `subject_ref` points at two tables and which one is
 /// decided by `subject_kind`.
-pub fn drop_for_subject(
+pub async fn drop_for_subject(
     conn: &mut PgConnection,
     subject_ref: Uuid,
-) -> Result<usize, diesel::result::Error> {
-    use crate::schema::interactives;
-
-    diesel::delete(interactives::table.filter(interactives::subject_ref.eq(subject_ref)))
-        .execute(conn)
+) -> Result<usize, sqlx::Error> {
+    let done = sqlx::query!(
+        "DELETE FROM interactives WHERE subject_ref = $1",
+        subject_ref
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() as usize)
 }
 
 // ---------------------------------------------------------------------------
@@ -293,45 +304,48 @@ pub const REQUEST_REFUSED: &str = "refused";
 pub const REQUEST_CANCELLED: &str = "cancelled";
 
 /// Raise a request for a Game Master to decide.
-pub fn raise_request(
+pub async fn raise_request(
     conn: &mut PgConnection,
     interactive_id: Uuid,
     scene_id: Uuid,
     requested_by: Uuid,
-) -> Result<Uuid, diesel::result::Error> {
-    use crate::schema::interaction_requests as r;
-
+) -> Result<Uuid, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
     let request_id = Uuid::now_v7();
-    diesel::insert_into(r::table)
-        .values((
-            r::request_id.eq(request_id),
-            r::interactive_id.eq(interactive_id),
-            r::scene_id.eq(scene_id),
-            r::requested_by.eq(requested_by),
-            r::state.eq(REQUEST_PENDING),
-            r::created_by.eq(requested_by),
-            r::updated_by.eq(requested_by),
-            r::created_at.eq(now),
-            r::updated_at.eq(now),
-        ))
-        .execute(conn)?;
+    sqlx::query!(
+        "INSERT INTO interaction_requests
+             (request_id, interactive_id, scene_id, requested_by, state,
+              created_by, updated_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $4, $4, $6, $6)",
+        request_id,
+        interactive_id,
+        scene_id,
+        requested_by,
+        REQUEST_PENDING,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(request_id)
 }
 
 /// Everything still waiting on a decision in this scene.
-pub fn pending_for_scene(
+pub async fn pending_for_scene(
     conn: &mut PgConnection,
     scene_id: Uuid,
-) -> Result<Vec<crate::models::InteractionRequest>, diesel::result::Error> {
-    use crate::schema::interaction_requests as r;
-
-    r::table
-        .filter(r::scene_id.eq(scene_id))
-        .filter(r::state.eq(REQUEST_PENDING))
-        .order(r::created_at.asc())
-        .select(crate::models::InteractionRequest::as_select())
-        .load(conn)
+) -> Result<Vec<crate::models::InteractionRequest>, sqlx::Error> {
+    sqlx::query_as!(
+        crate::models::InteractionRequest,
+        "SELECT request_id, interactive_id, scene_id, requested_by, state, decided_by,
+                decided_at, created_by, updated_by, created_at, updated_at, token_id
+         FROM interaction_requests
+         WHERE scene_id = $1 AND state = $2
+         ORDER BY created_at ASC",
+        scene_id,
+        REQUEST_PENDING,
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// Move a pending request to a decided state.
@@ -340,28 +354,26 @@ pub fn pending_for_scene(
 /// second decision on the same request a no-op rather than an overwrite: two
 /// Game Masters clicking approve and refuse must not race into whichever
 /// transaction committed last.
-pub fn decide(
+pub async fn decide(
     conn: &mut PgConnection,
     request_id: Uuid,
     state: &str,
     decided_by: Uuid,
-) -> Result<bool, diesel::result::Error> {
-    use crate::schema::interaction_requests as r;
-
+) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
-    let changed = diesel::update(
-        r::table
-            .filter(r::request_id.eq(request_id))
-            .filter(r::state.eq(REQUEST_PENDING)),
+    let changed = sqlx::query!(
+        "UPDATE interaction_requests
+         SET state = $3, decided_by = $4, decided_at = $5, updated_by = $4, updated_at = $5
+         WHERE request_id = $1 AND state = $2",
+        request_id,
+        REQUEST_PENDING,
+        state,
+        decided_by,
+        now,
     )
-    .set((
-        r::state.eq(state),
-        r::decided_by.eq(decided_by),
-        r::decided_at.eq(now),
-        r::updated_by.eq(decided_by),
-        r::updated_at.eq(now),
-    ))
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok(changed > 0)
 }
 
@@ -370,26 +382,25 @@ pub fn decide(
 /// Cancelled rather than left pending: a Game Master should not be asked to
 /// decide something for a player who is no longer at the table, and a queue
 /// that accumulates those is a queue nobody trusts.
-pub fn cancel_for_requester(
+pub async fn cancel_for_requester(
     conn: &mut PgConnection,
     scene_id: Uuid,
     requested_by: Uuid,
-) -> Result<usize, diesel::result::Error> {
-    use crate::schema::interaction_requests as r;
-
+) -> Result<usize, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
-    diesel::update(
-        r::table
-            .filter(r::scene_id.eq(scene_id))
-            .filter(r::requested_by.eq(requested_by))
-            .filter(r::state.eq(REQUEST_PENDING)),
+    let done = sqlx::query!(
+        "UPDATE interaction_requests
+         SET state = $4, updated_by = $3, updated_at = $5
+         WHERE scene_id = $1 AND requested_by = $3 AND state = $2",
+        scene_id,
+        REQUEST_PENDING,
+        requested_by,
+        REQUEST_CANCELLED,
+        now,
     )
-    .set((
-        r::state.eq(REQUEST_CANCELLED),
-        r::updated_by.eq(requested_by),
-        r::updated_at.eq(now),
-    ))
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?;
+    Ok(done.rows_affected() as usize)
 }
 
 #[cfg(test)]
@@ -468,21 +479,20 @@ mod tests {
         assert_eq!(loaded.row.effect_config, before.effect_config);
     }
 
-    #[test]
-    fn performing_an_unknown_effect_changes_nothing_rather_than_erroring() {
+    #[tokio::test]
+    async fn performing_an_unknown_effect_changes_nothing_rather_than_erroring() {
         // The other end of the same rule. If dispatch were ever reached for an
         // absent contributor, it must be inert — an error here would turn a
         // display state into a failure a Game Master has to clear.
-        let mut conn = crate::test_support::test_app_state()
-            .db_pool
-            .get()
-            .expect("a connection");
+        let state = crate::test_support::test_app_state();
+        let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
         let performed = perform(
             &mut conn,
             "audio.play",
             &serde_json::json!({ "clip": "thunder" }),
             Uuid::now_v7(),
         )
+        .await
         .expect("an unknown effect is not an error");
         assert_eq!(performed, Performed::default());
     }

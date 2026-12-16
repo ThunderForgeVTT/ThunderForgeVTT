@@ -14,7 +14,6 @@
 //! would invite some future client to render it.
 
 use async_graphql::{Context, Error, Json, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::interaction::{ActivationOutcome, ConfigFieldKind};
@@ -144,66 +143,62 @@ impl InteractiveQuery {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let conn = &mut *conn;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{interactives, users};
-
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )
+        if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id)
+            .await
             .map_err(|_| Error::new("Failed to check permission"))?
-            {
-                return Err(Error::new("Only the Game Master sees the queue"));
-            }
+        {
+            return Err(Error::new("Only the Game Master sees the queue"));
+        }
 
-            let rows = crate::interaction::pending_for_scene(&mut conn, scene_id)
-                .map_err(|e| Error::new(format!("Failed to load requests: {e}")))?;
+        let rows = crate::interaction::pending_for_scene(conn, scene_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to load requests: {e}")))?;
 
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                let requested_by_name: Option<String> = users::table
-                    .filter(users::id.eq(row.requested_by))
-                    .select(users::username)
-                    .first(&mut conn)
-                    .optional()
-                    .ok()
-                    .flatten();
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let requested_by_name: Option<String> = sqlx::query_scalar!(
+                "SELECT username FROM users WHERE id = $1 LIMIT 1",
+                row.requested_by
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten();
 
-                // What the effect is, rather than which effect it is. A GM
-                // deciding mid-session should not have to translate
-                // `nav.request_scene` in their head.
-                let proposed = interactives::table
-                    .filter(interactives::interactive_id.eq(row.interactive_id))
-                    .select(interactives::effect_id)
-                    .first::<Option<String>>(&mut conn)
-                    .optional()
-                    .ok()
-                    .flatten()
-                    .flatten()
-                    .and_then(|id| {
-                        crate::interaction::registry()
-                            .get(&id)
-                            .map(|d| d.label.clone())
-                    });
+            // What the effect is, rather than which effect it is. A GM
+            // deciding mid-session should not have to translate
+            // `nav.request_scene` in their head.
+            let proposed = sqlx::query_scalar!(
+                "SELECT effect_id FROM interactives WHERE interactive_id = $1 LIMIT 1",
+                row.interactive_id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+            .and_then(|id| {
+                crate::interaction::registry()
+                    .get(&id)
+                    .map(|d| d.label.clone())
+            });
 
-                out.push(GraphQLInteractionRequest {
-                    request_id: row.request_id,
-                    interactive_id: row.interactive_id,
-                    scene_id: row.scene_id,
-                    requested_by: row.requested_by,
-                    requested_by_name,
-                    proposed,
-                    created_at: row.created_at,
-                });
-            }
-            Ok(out)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+            out.push(GraphQLInteractionRequest {
+                request_id: row.request_id,
+                interactive_id: row.interactive_id,
+                scene_id: row.scene_id,
+                requested_by: row.requested_by,
+                requested_by_name,
+                proposed,
+                created_at: row.created_at,
+            });
+        }
+        Ok(out)
     }
 
     /// Every interactive on a scene, as this viewer may know it.
@@ -219,84 +214,76 @@ impl InteractiveQuery {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let conn = &mut *conn;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, walls};
-
-            // Membership before anything is read. What a scene contains is
-            // world-scoped.
-            let world_id: Uuid = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-            let runs_the_world = actor.runs_the_world();
-
-            let Some(level_id) = crate::auth::level_visibility::level_for_read(
-                &mut conn,
-                user_id,
-                runs_the_world,
-                scene_id,
-                level_id,
-            )
-            .map_err(|_| Error::new("Failed to load interactives"))?
-            else {
-                return Ok(Vec::new());
-            };
-
-            let rows: Vec<_> = crate::interaction::for_scene(&mut conn, scene_id)
-                .map_err(|e| Error::new(format!("Failed to load interactives: {e}")))?
-                .into_iter()
-                .filter(|row| row.level_id == level_id)
-                .collect();
-
-            // Every locked wall in the scene, in one read rather than per row.
-            let locked_walls: std::collections::HashSet<Uuid> = walls::table
-                .filter(walls::scene_id.eq(scene_id))
-                .filter(walls::locked.eq(true))
-                .select(walls::wall_id)
-                .load::<Uuid>(&mut conn)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-
-            let mut out = Vec::with_capacity(rows.len());
-            for row in rows {
-                let subject_locked = row
-                    .subject_ref
-                    .is_some_and(|id| row.subject_kind == "door" && locked_walls.contains(&id));
-                let loaded = crate::interaction::LoadedInteractive {
-                    row,
-                    subject_locked,
-                };
-                let can_activate = matches!(
-                    loaded.outcome(runs_the_world),
-                    ActivationOutcome::Performed | ActivationOutcome::Requested
-                );
-
-                // A region is invisible to players, always. Nothing about it
-                // is sent, not even that it exists.
-                if !runs_the_world && loaded.row.subject_kind == "region" {
-                    continue;
-                }
-
-                out.push(to_graphql(loaded, runs_the_world, can_activate));
-            }
-            Ok(out)
-        })
+        // Membership before anything is read. What a scene contains is
+        // world-scoped.
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Scene not found"))?;
+
+        let actor = crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+        let runs_the_world = actor.runs_the_world();
+
+        let Some(level_id) =
+            crate::world::twins::level_for_read(conn, user_id, runs_the_world, scene_id, level_id)
+                .await
+                .map_err(|_| Error::new("Failed to load interactives"))?
+        else {
+            return Ok(Vec::new());
+        };
+
+        let rows: Vec<_> = crate::interaction::for_scene(conn, scene_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to load interactives: {e}")))?
+            .into_iter()
+            .filter(|row| row.level_id == level_id)
+            .collect();
+
+        // Every locked wall in the scene, in one read rather than per row.
+        let locked_walls: std::collections::HashSet<Uuid> = sqlx::query_scalar!(
+            "SELECT wall_id FROM walls WHERE scene_id = $1 AND locked = true",
+            scene_id
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let subject_locked = row
+                .subject_ref
+                .is_some_and(|id| row.subject_kind == "door" && locked_walls.contains(&id));
+            let loaded = crate::interaction::LoadedInteractive {
+                row,
+                subject_locked,
+            };
+            let can_activate = matches!(
+                loaded.outcome(runs_the_world),
+                ActivationOutcome::Performed | ActivationOutcome::Requested
+            );
+
+            // A region is invisible to players, always. Nothing about it
+            // is sent, not even that it exists.
+            if !runs_the_world && loaded.row.subject_kind == "region" {
+                continue;
+            }
+
+            out.push(to_graphql(loaded, runs_the_world, can_activate));
+        }
+        Ok(out)
     }
 }
 

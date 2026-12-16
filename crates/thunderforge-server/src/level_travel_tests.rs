@@ -6,6 +6,7 @@
 use super::*;
 use crate::graphql::mutations_interactives::{activate_interactive_as, decide_request_impl};
 use crate::scene_levels::tests::{Table, seat_a_table};
+use crate::test_support::db_sync;
 
 const STEP: f64 = 100.0;
 
@@ -33,35 +34,52 @@ fn place(
     trigger: &str,
     activation: &str,
 ) -> Uuid {
-    use crate::schema::interactives;
-    diesel::insert_into(interactives::table)
-        .values((
-            interactives::scene_id.eq(t.scene_id),
-            interactives::level_id.eq(level),
-            interactives::subject_kind.eq(kind),
-            interactives::subject_ref.eq(subject),
-            interactives::geometry.eq(geometry),
-            interactives::trigger.eq(trigger),
-            interactives::activation.eq(activation),
-            interactives::fire_mode.eq("repeatable"),
-            interactives::created_by.eq(t.gm),
-            interactives::updated_by.eq(t.gm),
-        ))
-        .returning(interactives::interactive_id)
-        .get_result(&mut t.conn())
-        .expect("an interactive is placed")
+    let (scene_id, gm) = (t.scene_id, t.gm);
+    let (kind, trigger, activation) = (
+        kind.to_string(),
+        trigger.to_string(),
+        activation.to_string(),
+    );
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "INSERT INTO interactives
+                     (scene_id, level_id, subject_kind, subject_ref, geometry, trigger,
+                      activation, fire_mode, created_by, updated_by)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'repeatable', $8, $8)
+                 RETURNING interactive_id",
+                scene_id,
+                level,
+                kind,
+                subject,
+                geometry,
+                trigger,
+                activation,
+                gm,
+            )
+            .fetch_one(c)
+            .await
+        })
+    })
+    .expect("an interactive is placed")
 }
 
 /// Point `from` at `to` as its way between levels.
-fn lead(t: &Table, from: Uuid, to: Uuid) {
-    use crate::schema::interactives;
-    diesel::update(interactives::table.filter(interactives::interactive_id.eq(from)))
-        .set((
-            interactives::effect_id.eq(TRAVEL),
-            interactives::effect_config.eq(serde_json::json!({ "partner": to.to_string() })),
-        ))
-        .execute(&mut t.conn())
-        .unwrap();
+fn lead(_t: &Table, from: Uuid, to: Uuid) {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE interactives SET effect_id = $2, effect_config = $3
+                 WHERE interactive_id = $1",
+                from,
+                TRAVEL,
+                serde_json::json!({ "partner": to.to_string() }),
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .unwrap();
 }
 
 /// Stairs: a region on each of two levels, each leading to the other.
@@ -89,27 +107,39 @@ async fn walk(t: &Table, user: Uuid, token: Uuid, to: (f64, f64)) -> serde_json:
     response.data.into_json().unwrap()["moveOwnToken"].clone()
 }
 
-fn where_is(t: &Table, token: Uuid) -> (Uuid, f64, f64) {
-    use crate::schema::tokens;
-    tokens::table
-        .filter(tokens::token_id.eq(token))
-        .select((tokens::level_id, tokens::x, tokens::y))
-        .first(&mut t.conn())
-        .unwrap()
+fn where_is(_t: &Table, token: Uuid) -> (Uuid, f64, f64) {
+    let row = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT level_id, x, y FROM tokens WHERE token_id = $1 LIMIT 1",
+                token
+            )
+            .fetch_one(c)
+            .await
+        })
+    })
+    .unwrap();
+    (row.level_id, row.x, row.y)
 }
 
 fn events_of(t: &Table, code: i32) -> Vec<serde_json::Value> {
-    use crate::schema::world_events;
-    world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .filter(world_events::event_code.eq(code))
-        .order(world_events::id.asc())
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(&mut t.conn())
-        .unwrap()
-        .into_iter()
-        .flatten()
-        .collect()
+    let world_id = t.world_id;
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT token_event FROM world_events
+                 WHERE world_id = $1 AND event_code = $2 ORDER BY id ASC",
+                world_id,
+                code,
+            )
+            .fetch_all(c)
+            .await
+        })
+    })
+    .unwrap()
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 #[test]
@@ -126,26 +156,23 @@ fn arrivals_fan_out_instead_of_stacking() {
 
 #[tokio::test]
 async fn walking_onto_the_stairs_takes_the_token_and_its_torch_and_does_not_bounce() {
-    use crate::schema::light_sources;
     let t = seat_a_table();
     let loft = t.level("Loft");
     stairs(&t, t.ground, loft, "anyone");
     let ann = t.token(t.ann, None, (100.0, 100.0));
-    let torch: Uuid = diesel::insert_into(light_sources::table)
-        .values((
-            light_sources::scene_id.eq(t.scene_id),
-            light_sources::x.eq(100.0),
-            light_sources::y.eq(100.0),
-            light_sources::radius.eq(40.0),
-            light_sources::bright_radius.eq(20.0),
-            light_sources::intensity.eq(1.0),
-            light_sources::attached_token_id.eq(ann),
-            light_sources::created_by.eq(t.gm),
-            light_sources::updated_by.eq(t.gm),
-        ))
-        .returning(light_sources::light_id)
-        .get_result(&mut t.conn())
-        .unwrap();
+    let torch = sqlx::query_scalar!(
+        "INSERT INTO light_sources
+             (scene_id, x, y, radius, bright_radius, intensity, attached_token_id,
+              created_by, updated_by)
+         VALUES ($1, 100.0, 100.0, 40.0, 20.0, 1.0, $2, $3, $3)
+         RETURNING light_id",
+        t.scene_id,
+        ann,
+        t.gm,
+    )
+    .fetch_one(&mut *t.conn().await)
+    .await
+    .unwrap();
 
     // A step that does not reach the stairs is only a step.
     let stepped = walk(&t, t.ann, ann, (300.0, 300.0)).await;
@@ -162,11 +189,14 @@ async fn walking_onto_the_stairs_takes_the_token_and_its_torch_and_does_not_boun
     assert_eq!(where_is(&t, ann), (loft, 950.0, 150.0));
 
     // The torch is where she is.
-    let lit: (Uuid, f64, f64) = light_sources::table
-        .filter(light_sources::light_id.eq(torch))
-        .select((light_sources::level_id, light_sources::x, light_sources::y))
-        .first(&mut t.conn())
-        .unwrap();
+    let lit = sqlx::query!(
+        "SELECT level_id, x, y FROM light_sources WHERE light_id = $1 LIMIT 1",
+        torch
+    )
+    .fetch_one(&mut *t.conn().await)
+    .await
+    .map(|row| (row.level_id, row.x, row.y))
+    .unwrap();
     assert_eq!(lit, (loft, 950.0, 150.0));
 
     // She arrived *inside* the head of the stairs, and was not sent back:
@@ -223,14 +253,14 @@ async fn stairs_that_need_approval_ask_and_take_the_token_when_approved() {
     // She walks on and stays; a request is waiting, and it knows who asked.
     let stood = walk(&t, t.ann, ann, (550.0, 550.0)).await;
     assert_eq!(stood["levelId"], t.ground.to_string());
-    let (request_id, traveller): (Uuid, Option<Uuid>) = {
-        use crate::schema::interaction_requests as r;
-        r::table
-            .filter(r::scene_id.eq(t.scene_id))
-            .select((r::request_id, r::token_id))
-            .first(&mut t.conn())
-            .expect("a request was raised")
-    };
+    let (request_id, traveller): (Uuid, Option<Uuid>) = sqlx::query!(
+        "SELECT request_id, token_id FROM interaction_requests WHERE scene_id = $1 LIMIT 1",
+        t.scene_id
+    )
+    .fetch_one(&mut *t.conn().await)
+    .await
+    .map(|row| (row.request_id, row.token_id))
+    .expect("a request was raised");
     assert_eq!(traveller, Some(ann));
 
     let decided = decide_request_impl(&t.state, t.gm, false, request_id, true)
@@ -242,27 +272,22 @@ async fn stairs_that_need_approval_ask_and_take_the_token_when_approved() {
 
 #[tokio::test]
 async fn a_locked_door_refuses_and_an_open_one_is_clicked_through_by_a_named_token() {
-    use crate::schema::walls;
     let t = seat_a_table();
     let cellar = t.level("Cellar");
     let ann = t.token(t.ann, None, (100.0, 100.0));
 
     // A trapdoor on the ground floor, leading to a region in the cellar.
-    let trapdoor: Uuid = diesel::insert_into(walls::table)
-        .values((
-            walls::scene_id.eq(t.scene_id),
-            walls::x1.eq(200.0),
-            walls::y1.eq(200.0),
-            walls::x2.eq(300.0),
-            walls::y2.eq(200.0),
-            walls::door_state.eq("closed"),
-            walls::locked.eq(true),
-            walls::created_by.eq(t.gm),
-            walls::updated_by.eq(t.gm),
-        ))
-        .returning(walls::wall_id)
-        .get_result(&mut t.conn())
-        .unwrap();
+    let trapdoor = sqlx::query_scalar!(
+        "INSERT INTO walls
+             (scene_id, x1, y1, x2, y2, door_state, locked, created_by, updated_by)
+         VALUES ($1, 200.0, 200.0, 300.0, 200.0, 'closed', true, $2, $2)
+         RETURNING wall_id",
+        t.scene_id,
+        t.gm,
+    )
+    .fetch_one(&mut *t.conn().await)
+    .await
+    .unwrap();
     let hatch = place(
         &t,
         t.ground,
@@ -284,10 +309,13 @@ async fn a_locked_door_refuses_and_an_open_one_is_clicked_through_by_a_named_tok
     );
     assert_eq!(where_is(&t, ann).0, t.ground);
 
-    diesel::update(walls::table.filter(walls::wall_id.eq(trapdoor)))
-        .set(walls::locked.eq(false))
-        .execute(&mut t.conn())
-        .unwrap();
+    sqlx::query!(
+        "UPDATE walls SET locked = false WHERE wall_id = $1",
+        trapdoor
+    )
+    .execute(&mut *t.conn().await)
+    .await
+    .unwrap();
 
     // A click has to say who is going, and it has to be the caller's token.
     assert!(
@@ -327,49 +355,49 @@ async fn a_way_that_leads_nowhere_takes_nobody() {
     let ann = t.token(t.ann, None, (100.0, 100.0));
 
     // Its partner is in another scene.
-    let other = {
-        let mut conn = t.conn();
-        crate::test_support::insert_test_scene_named(&mut conn, t.world_id, t.gm, "Elsewhere")
-    };
+    let other = crate::test_support::pg::insert_test_scene_named(
+        &mut crate::test_support::pg::test_db(),
+        t.world_id,
+        t.gm,
+        "Elsewhere",
+    );
     let foot = region(&t, t.ground, (500.0, 500.0), "anyone");
-    let abroad = {
-        use crate::schema::interactives;
-        diesel::insert_into(interactives::table)
-            .values((
-                interactives::scene_id.eq(other),
-                interactives::subject_kind.eq("region"),
-                interactives::geometry.eq(serde_json::json!({
-                    "shape": "rect", "x": 0.0, "y": 0.0, "width": STEP, "height": STEP,
-                })),
-                interactives::trigger.eq("enter"),
-                interactives::activation.eq("anyone"),
-                interactives::fire_mode.eq("repeatable"),
-                interactives::created_by.eq(t.gm),
-                interactives::updated_by.eq(t.gm),
-            ))
-            .returning(interactives::interactive_id)
-            .get_result::<Uuid>(&mut t.conn())
-            .unwrap()
-    };
+    let abroad = sqlx::query_scalar!(
+        "INSERT INTO interactives
+             (scene_id, subject_kind, geometry, trigger, activation, fire_mode,
+              created_by, updated_by)
+         VALUES ($1, 'region', $2, 'enter', 'anyone', 'repeatable', $3, $3)
+         RETURNING interactive_id",
+        other,
+        serde_json::json!({
+            "shape": "rect", "x": 0.0, "y": 0.0, "width": STEP, "height": STEP,
+        }),
+        t.gm,
+    )
+    .fetch_one(&mut *t.conn().await)
+    .await
+    .unwrap();
     lead(&t, foot, abroad);
 
     let stood = walk(&t, t.ann, ann, (550.0, 550.0)).await;
     assert_eq!(stood["levelId"], t.ground.to_string());
     assert_eq!(where_is(&t, ann), (t.ground, 550.0, 550.0));
 
-    let via = crate::interaction::load(&mut t.conn(), foot).unwrap().row;
+    let mut conn = t.conn().await;
+    let via = crate::interaction::load(&mut conn, foot).await.unwrap().row;
     assert_eq!(
-        travel(&mut t.conn(), ann, &via, t.gm).unwrap_err(),
+        travel(&mut conn, ann, &via, t.gm).await.unwrap_err(),
         TravelError::NoDestination
     );
 
     // Its partner is gone entirely.
     lead(&t, foot, Uuid::now_v7());
-    let via = crate::interaction::load(&mut t.conn(), foot).unwrap().row;
+    let via = crate::interaction::load(&mut conn, foot).await.unwrap().row;
     assert_eq!(
-        travel(&mut t.conn(), ann, &via, t.gm).unwrap_err(),
+        travel(&mut conn, ann, &via, t.gm).await.unwrap_err(),
         TravelError::NoDestination
     );
+    drop(conn);
 
     // A partner on the same level is allowed: that is a teleporter.
     let pad = region(&t, t.ground, (800.0, 800.0), "anyone");

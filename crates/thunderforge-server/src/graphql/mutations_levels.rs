@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::graphql::queries::levels::GraphQLSceneLevel;
 use crate::graphql::{GraphQLToken, app_state, authenticated_user};
-use crate::play_pause::gate::refusal_or;
+use crate::play_pause::gate::refusal_or_pg;
 use crate::scene_levels::{self, LevelChanges, LevelError, NewLevel};
 
 #[derive(InputObject, Debug, Clone)]
@@ -50,31 +50,29 @@ fn said(e: LevelError, fallback: &str) -> Error {
     match e {
         LevelError::Refused(why) => Error::new(why),
         // A paused world's refusal travels inside the database error.
-        LevelError::Database(e) => refusal_or(e, fallback),
+        LevelError::Database(e) => refusal_or_pg(e, fallback),
     }
 }
 
-/// Run one of `scene_levels`' functions on a pooled connection.
-async fn run<T, F>(ctx: &Context<'_>, fallback: &'static str, work: F) -> GraphQLResult<T>
-where
-    T: Send + 'static,
-    F: FnOnce(&mut diesel::PgConnection, Uuid, bool) -> Result<T, LevelError> + Send + 'static,
-{
+/// The caller and a pooled connection, for one of `scene_levels`' functions.
+async fn connect(
+    ctx: &Context<'_>,
+) -> GraphQLResult<(sqlx::pool::PoolConnection<sqlx::Postgres>, Uuid, bool)> {
     let auth_user = authenticated_user(ctx)?;
     let (user_id, is_admin) = (auth_user.user_id, auth_user.is_admin);
-    let mut conn = app_state(ctx)?
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || work(&mut conn, user_id, is_admin))
+    let conn = crate::db::acquire(&app_state(ctx)?.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| said(e, fallback))
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    Ok((conn, user_id, is_admin))
 }
 
 /// A level as its Game Master sees it, head count included.
-fn gm_view(conn: &mut diesel::PgConnection, level: crate::models::SceneLevel) -> GraphQLSceneLevel {
+async fn gm_view(
+    conn: &mut sqlx::PgConnection,
+    level: crate::models::SceneLevel,
+) -> GraphQLSceneLevel {
     let count = scene_levels::token_counts(conn, level.scene_id)
+        .await
         .ok()
         .map(|counts| counts.get(&level.level_id).copied().unwrap_or(0))
         .map(|count| i32::try_from(count).unwrap_or(i32::MAX));
@@ -92,28 +90,24 @@ impl SceneLevelMutation {
         ctx: &Context<'_>,
         input: GraphQLCreateSceneLevelInput,
     ) -> GraphQLResult<GraphQLSceneLevel> {
-        run(
-            ctx,
-            "Failed to create the level",
-            move |conn, user_id, is_admin| {
-                let level = scene_levels::create_level(
-                    conn,
-                    user_id,
-                    is_admin,
-                    input.scene_id,
-                    NewLevel {
-                        name: input.name,
-                        hidden: input.hidden,
-                        width: input.width,
-                        height: input.height,
-                        ambient_light: input.ambient_light,
-                        background_asset_id: input.background_asset_id,
-                    },
-                )?;
-                Ok(gm_view(conn, level))
+        let (mut conn, user_id, is_admin) = connect(ctx).await?;
+        let level = scene_levels::create_level(
+            &mut conn,
+            user_id,
+            is_admin,
+            input.scene_id,
+            NewLevel {
+                name: input.name,
+                hidden: input.hidden,
+                width: input.width,
+                height: input.height,
+                ambient_light: input.ambient_light,
+                background_asset_id: input.background_asset_id,
             },
         )
         .await
+        .map_err(|e| said(e, "Failed to create the level"))?;
+        Ok(gm_view(&mut conn, level).await)
     }
 
     /// Rename a level, hide it, change its board, or make it the entry.
@@ -123,31 +117,27 @@ impl SceneLevelMutation {
         level_id: Uuid,
         input: GraphQLUpdateSceneLevelInput,
     ) -> GraphQLResult<GraphQLSceneLevel> {
-        run(
-            ctx,
-            "Failed to update the level",
-            move |conn, user_id, is_admin| {
-                let level = scene_levels::update_level(
-                    conn,
-                    user_id,
-                    is_admin,
-                    level_id,
-                    LevelChanges {
-                        name: input.name,
-                        hidden: input.hidden,
-                        width: input.width,
-                        height: input.height,
-                        ambient_light: input.ambient_light,
-                        background_asset_id: input.background_asset_id,
-                        clear_background: input.clear_background.unwrap_or(false),
-                        make_entry: input.make_entry.unwrap_or(false),
-                        wall_edges: input.wall_edges.unwrap_or(true),
-                    },
-                )?;
-                Ok(gm_view(conn, level))
+        let (mut conn, user_id, is_admin) = connect(ctx).await?;
+        let level = scene_levels::update_level(
+            &mut conn,
+            user_id,
+            is_admin,
+            level_id,
+            LevelChanges {
+                name: input.name,
+                hidden: input.hidden,
+                width: input.width,
+                height: input.height,
+                ambient_light: input.ambient_light,
+                background_asset_id: input.background_asset_id,
+                clear_background: input.clear_background.unwrap_or(false),
+                make_entry: input.make_entry.unwrap_or(false),
+                wall_edges: input.wall_edges.unwrap_or(true),
             },
         )
         .await
+        .map_err(|e| said(e, "Failed to update the level"))?;
+        Ok(gm_view(&mut conn, level).await)
     }
 
     /// Put the scene's levels in the order given, lowest first. `levelIds`
@@ -158,33 +148,26 @@ impl SceneLevelMutation {
         scene_id: Uuid,
         level_ids: Vec<Uuid>,
     ) -> GraphQLResult<Vec<GraphQLSceneLevel>> {
-        run(
-            ctx,
-            "Failed to reorder the levels",
-            move |conn, user_id, is_admin| {
-                let levels =
-                    scene_levels::reorder_levels(conn, user_id, is_admin, scene_id, &level_ids)?;
-                Ok(levels
-                    .into_iter()
-                    .map(|level| gm_view(conn, level))
-                    .collect())
-            },
-        )
-        .await
+        let (mut conn, user_id, is_admin) = connect(ctx).await?;
+        let levels =
+            scene_levels::reorder_levels(&mut conn, user_id, is_admin, scene_id, &level_ids)
+                .await
+                .map_err(|e| said(e, "Failed to reorder the levels"))?;
+        let mut out = Vec::with_capacity(levels.len());
+        for level in levels {
+            out.push(gm_view(&mut conn, level).await);
+        }
+        Ok(out)
     }
 
     /// Delete a level and the walls, lights, shapes, interactives and fog on
     /// it. Refused for the last level, for the entry level, and while any
     /// token stands on it. Returns the deleted level's id.
     async fn delete_scene_level(&self, ctx: &Context<'_>, level_id: Uuid) -> GraphQLResult<Uuid> {
-        run(
-            ctx,
-            "Failed to delete the level",
-            move |conn, user_id, is_admin| {
-                scene_levels::delete_level(conn, user_id, is_admin, level_id)
-            },
-        )
-        .await
+        let (mut conn, user_id, is_admin) = connect(ctx).await?;
+        scene_levels::delete_level(&mut conn, user_id, is_admin, level_id)
+            .await
+            .map_err(|e| said(e, "Failed to delete the level"))
     }
 
     /// Carry tokens to another level of their scene. With `x` and `y` they
@@ -202,16 +185,12 @@ impl SceneLevelMutation {
             (None, None) => None,
             _ => return Err(Error::new("Give both x and y, or neither")),
         };
-        run(
-            ctx,
-            "Failed to move the tokens",
-            move |conn, user_id, is_admin| {
-                let tokens = scene_levels::move_tokens_to_level(
-                    conn, user_id, is_admin, &token_ids, level_id, at,
-                )?;
-                Ok(tokens.into_iter().map(GraphQLToken::from).collect())
-            },
+        let (mut conn, user_id, is_admin) = connect(ctx).await?;
+        let tokens = scene_levels::move_tokens_to_level(
+            &mut conn, user_id, is_admin, &token_ids, level_id, at,
         )
         .await
+        .map_err(|e| said(e, "Failed to move the tokens"))?;
+        Ok(tokens.into_iter().map(GraphQLToken::from).collect())
     }
 }

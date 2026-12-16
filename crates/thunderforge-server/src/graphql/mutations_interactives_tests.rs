@@ -1,8 +1,8 @@
 use super::*;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::{db_sync, test_app_state};
 
 /// A world with a Game Master and a player, and one scene.
 struct Table {
@@ -14,13 +14,12 @@ struct Table {
 
 fn seat_a_table() -> Table {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, gm);
-    let scene_id = insert_test_scene(&mut conn, world_id, gm);
-    let player = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, world_id, player, "Player");
-    drop(conn);
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    let scene_id = insert_test_scene(&mut db, world_id, gm);
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world_id, player, "Player");
     Table {
         state,
         gm,
@@ -88,8 +87,9 @@ async fn a_player_cannot_author_edit_delete_or_reset_an_interactive() {
     assert!(deleted.is_err(), "a player must not delete an interactive");
 
     // And it is still there, because a refused delete must not half-happen.
-    let mut conn = t.state.db_pool.get().unwrap();
-    assert!(crate::interaction::load(&mut conn, id).is_ok());
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    assert!(crate::interaction::load(&mut conn, id).await.is_ok());
+    drop(conn);
 
     let _ = delete_interactive_impl(&t.state, t.gm, false, id).await;
 }
@@ -122,10 +122,7 @@ async fn a_stranger_cannot_activate_anything_in_a_world_they_are_not_in() {
             .await
             .expect("authored");
 
-    let stranger = {
-        let mut conn = t.state.db_pool.get().unwrap();
-        insert_test_user(&mut conn)
-    };
+    let stranger = insert_test_user(&mut test_db());
     let refused =
         activate_interactive_impl(&t.state, stranger, false, created.interactive_id).await;
     assert!(
@@ -153,53 +150,56 @@ async fn an_effect_no_contributor_declares_is_refused_at_authoring_time() {
 
 /// A wall on the table's scene, closed and unlocked.
 fn a_wall(t: &Table) -> Uuid {
-    use crate::schema::walls;
-    let mut conn = t.state.db_pool.get().unwrap();
+    let (scene_id, gm) = (t.scene_id, t.gm);
     let wall_id = Uuid::now_v7();
     let now = Utc::now().naive_utc();
-    diesel::insert_into(walls::table)
-        .values((
-            walls::wall_id.eq(wall_id),
-            walls::scene_id.eq(t.scene_id),
-            walls::x1.eq(0.0f64),
-            walls::y1.eq(0.0f64),
-            walls::x2.eq(100.0f64),
-            walls::y2.eq(0.0f64),
-            walls::blocks_vision.eq(true),
-            walls::blocks_movement.eq(true),
-            walls::door_state.eq("closed"),
-            walls::created_by.eq(t.gm),
-            walls::updated_by.eq(t.gm),
-            walls::created_at.eq(now),
-            walls::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .expect("insert wall");
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO walls
+                     (wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                      door_state, created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, 0.0, 0.0, 100.0, 0.0, true, true, 'closed', $3, $3, $4, $4)",
+                wall_id,
+                scene_id,
+                gm,
+                now,
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .expect("insert wall");
     wall_id
 }
 
-fn door_state_of(t: &Table, wall_id: Uuid) -> String {
-    use crate::schema::walls;
-    let mut conn = t.state.db_pool.get().unwrap();
-    walls::table
-        .filter(walls::wall_id.eq(wall_id))
-        .select(walls::door_state)
-        .first(&mut conn)
-        .expect("wall exists")
+fn door_state_of(_t: &Table, wall_id: Uuid) -> String {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT door_state FROM walls WHERE wall_id = $1 LIMIT 1",
+                wall_id
+            )
+            .fetch_one(c)
+            .await
+        })
+    })
+    .expect("wall exists")
 }
 
 /// The interactive `setDoorDesignation` creates for a door.
 async fn designate(t: &Table, wall_id: Uuid) -> Uuid {
-    use crate::schema::interactives;
     set_door_designation_impl(&t.state, t.gm, false, wall_id, true)
         .await
         .expect("the Game Master designates a door");
-    let mut conn = t.state.db_pool.get().unwrap();
-    interactives::table
-        .filter(interactives::subject_ref.eq(wall_id))
-        .select(interactives::interactive_id)
-        .first(&mut conn)
-        .expect("designating a door gives it an interactive")
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    sqlx::query_scalar!(
+        "SELECT interactive_id FROM interactives WHERE subject_ref = $1 LIMIT 1",
+        wall_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("designating a door gives it an interactive")
 }
 
 #[tokio::test]
@@ -298,7 +298,6 @@ async fn toggling_a_door_twice_returns_it_to_where_it_started() {
 async fn undesignating_a_door_takes_its_interactive_with_it() {
     // A door on a wall that is no longer a door is not a thing, and an
     // interactive left behind would be a click that does nothing.
-    use crate::schema::interactives;
     let t = seat_a_table();
     let wall_id = a_wall(&t);
     designate(&t, wall_id).await;
@@ -307,12 +306,15 @@ async fn undesignating_a_door_takes_its_interactive_with_it() {
         .await
         .expect("undesignated");
 
-    let mut conn = t.state.db_pool.get().unwrap();
-    let remaining: i64 = interactives::table
-        .filter(interactives::subject_ref.eq(wall_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    let remaining = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM interactives WHERE subject_ref = $1"#,
+        wall_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    drop(conn);
     assert_eq!(remaining, 0);
     assert_eq!(door_state_of(&t, wall_id), "none");
 }
@@ -358,8 +360,10 @@ async fn a_request_never_expires_into_approval() {
     // Nothing happened, and nothing will until somebody decides.
     assert_eq!(door_state_of(&t, wall_id), "closed");
 
-    let mut conn = t.state.db_pool.get().unwrap();
-    let still_pending = crate::interaction::pending_for_scene(&mut conn, t.scene_id).unwrap();
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    let still_pending = crate::interaction::pending_for_scene(&mut conn, t.scene_id)
+        .await
+        .unwrap();
     assert_eq!(still_pending.len(), 1);
     assert_eq!(still_pending[0].state, crate::interaction::REQUEST_PENDING);
     drop(conn);
@@ -500,14 +504,15 @@ async fn opening_a_door_announces_a_wall_change_too() {
     let t = seat_a_table();
     let (wall_id, interactive_id) = a_gated_door(&t).await;
 
-    use crate::schema::world_events::dsl as ev;
-    let mut conn = t.state.db_pool.get().unwrap();
-    let high_water: i64 = ev::world_events
-        .filter(ev::created_by.eq(t.gm))
-        .select(diesel::dsl::max(ev::id))
-        .first::<Option<i64>>(&mut conn)
-        .expect("the events are readable")
-        .unwrap_or(0);
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    let high_water: i64 = sqlx::query_scalar!(
+        "SELECT max(id) FROM world_events WHERE created_by = $1",
+        t.gm
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the events are readable")
+    .unwrap_or(0);
     drop(conn);
 
     let performed = activate_interactive_impl(&t.state, t.gm, false, interactive_id)
@@ -516,13 +521,16 @@ async fn opening_a_door_announces_a_wall_change_too() {
     assert_eq!(performed.outcome, "performed");
     assert_eq!(door_state_of(&t, wall_id), "open");
 
-    let mut conn = t.state.db_pool.get().unwrap();
-    let codes: Vec<i32> = ev::world_events
-        .filter(ev::created_by.eq(t.gm))
-        .filter(ev::id.gt(high_water))
-        .select(ev::event_code)
-        .load(&mut conn)
-        .expect("the events are readable");
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    let codes: Vec<i32> = sqlx::query_scalar!(
+        "SELECT event_code FROM world_events WHERE created_by = $1 AND id > $2",
+        t.gm,
+        high_water,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .expect("the events are readable");
+    drop(conn);
 
     assert!(
         codes.contains(&crate::world_events::EVENT_CODE_DOOR_CHANGED),

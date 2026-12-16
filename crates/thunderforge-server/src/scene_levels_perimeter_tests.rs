@@ -5,36 +5,51 @@ use super::tests::{Table, seat_a_table};
 use super::*;
 use crate::map_import::WallInsert;
 use crate::map_import::perimeter::{is_marked, lies_on_bounds};
+use crate::test_support::db_sync;
 
 /// An image uploaded to the table's world, `w` x `h` pixels.
 fn image(t: &Table, w: i32, h: i32) -> Uuid {
-    use crate::schema::canvas_image_assets;
+    let (world_id, scene_id, gm) = (t.world_id, t.scene_id, t.gm);
     let asset_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(canvas_image_assets::table)
-        .values((
-            canvas_image_assets::asset_id.eq(asset_id),
-            canvas_image_assets::world_id.eq(t.world_id),
-            canvas_image_assets::scene_id.eq(Some(t.scene_id)),
-            canvas_image_assets::owner_user_id.eq(t.gm),
-            canvas_image_assets::storage_path.eq(format!("test/{asset_id}.webp")),
-            canvas_image_assets::original_format.eq("webp"),
-            canvas_image_assets::width_px.eq(w),
-            canvas_image_assets::height_px.eq(h),
-            canvas_image_assets::byte_size.eq(1_i64),
-            canvas_image_assets::kind.eq(crate::db_types::CanvasImageAssetKindEnum::Background),
-            canvas_image_assets::created_by.eq(t.gm),
-            canvas_image_assets::updated_by.eq(t.gm),
-            canvas_image_assets::created_at.eq(now),
-            canvas_image_assets::updated_at.eq(now),
-        ))
-        .execute(&mut t.conn())
-        .expect("an image is uploaded");
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO canvas_image_assets
+                     (asset_id, world_id, scene_id, owner_user_id, storage_path,
+                      original_format, width_px, height_px, byte_size, kind, created_by,
+                      updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, 'webp', $6, $7, 1, $8, $4, $4, $9, $9)",
+                asset_id,
+                world_id,
+                Some(scene_id),
+                gm,
+                format!("test/{asset_id}.webp"),
+                w,
+                h,
+                crate::db_types::CanvasImageAssetKindEnum::Background
+                    as crate::db_types::CanvasImageAssetKindEnum,
+                now,
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .expect("an image is uploaded");
     asset_id
 }
 
 fn change(t: &Table, level_id: Uuid, changes: LevelChanges) {
-    update_level(&mut t.conn(), t.gm, false, level_id, changes).expect("the GM changes the level");
+    let gm = t.gm;
+    db_sync(move |c| {
+        Box::pin(async move {
+            update_level(c, gm, false, level_id, changes)
+                .await
+                .map(|_| ())
+                .map_err(|e| format!("{e:?}"))
+        })
+    })
+    .expect("the GM changes the level");
 }
 
 fn background(asset: Uuid) -> LevelChanges {
@@ -46,25 +61,30 @@ fn background(asset: Uuid) -> LevelChanges {
 }
 
 /// The level's walls, with their marks.
-fn walls_on(t: &Table, level_id: Uuid) -> Vec<WallInsert> {
-    use crate::schema::walls;
-    walls::table
-        .filter(walls::level_id.eq(level_id))
-        .select((walls::x1, walls::y1, walls::x2, walls::y2, walls::metadata))
-        .load::<(f64, f64, f64, f64, Option<serde_json::Value>)>(&mut t.conn())
-        .unwrap()
-        .into_iter()
-        .map(|(x1, y1, x2, y2, metadata)| WallInsert {
-            x1,
-            y1,
-            x2,
-            y2,
-            blocks_vision: true,
-            blocks_movement: true,
-            door_state: "none",
-            perimeter: is_marked(metadata.as_ref()),
+fn walls_on(_t: &Table, level_id: Uuid) -> Vec<WallInsert> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT x1, y1, x2, y2, metadata FROM walls WHERE level_id = $1",
+                level_id
+            )
+            .fetch_all(c)
+            .await
         })
-        .collect()
+    })
+    .unwrap()
+    .into_iter()
+    .map(|row| WallInsert {
+        x1: row.x1,
+        y1: row.y1,
+        x2: row.x2,
+        y2: row.y2,
+        blocks_vision: true,
+        blocks_movement: true,
+        door_state: "none",
+        perimeter: is_marked(row.metadata.as_ref()),
+    })
+    .collect()
 }
 
 fn all_on(walls: &[WallInsert], w: f64, h: f64) -> bool {
@@ -135,7 +155,6 @@ fn clearing_the_background_or_renaming_leaves_the_walls() {
 
 #[test]
 fn an_upper_floors_edges_are_its_own_and_are_announced() {
-    use crate::schema::world_events;
     let t = seat_a_table();
     let loft = t.level("Loft");
     change(&t, loft, background(image(&t, 640, 640)));
@@ -145,15 +164,22 @@ fn an_upper_floors_edges_are_its_own_and_are_announced() {
         "the ground floor is untouched"
     );
 
-    let created = world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_WALL_CHANGED))
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(&mut t.conn())
-        .unwrap()
-        .into_iter()
-        .flatten()
-        .filter(|payload| payload["action"] == "created")
-        .count();
+    let world_id = t.world_id;
+    let created = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+                world_id,
+                crate::world_events::EVENT_CODE_WALL_CHANGED,
+            )
+            .fetch_all(c)
+            .await
+        })
+    })
+    .unwrap()
+    .into_iter()
+    .flatten()
+    .filter(|payload| payload["action"] == "created")
+    .count();
     assert_eq!(created, 4, "every client hears of each wall");
 }

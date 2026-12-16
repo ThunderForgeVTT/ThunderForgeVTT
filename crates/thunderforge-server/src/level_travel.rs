@@ -42,7 +42,7 @@
 //! just left would light a room for people who can no longer see who holds
 //! it.
 
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use thunderforge_canvas_core::Vec2;
@@ -52,7 +52,7 @@ use thunderforge_canvas_core::navigation::{TRAVEL, partner_of};
 use crate::models::{Interactive, Token};
 use crate::world_events::{
     EVENT_CODE_INTERACTION_REQUEST, EVENT_CODE_LIGHT_SOURCE_CHANGED, EVENT_CODE_TOKEN_CHANGED,
-    EVENT_CODE_TOKEN_TRAVELLED, record_world_event, world_id_for_scene,
+    EVENT_CODE_TOKEN_TRAVELLED, record_world_event_pg, world_id_for_scene_pg,
 };
 
 /// Why a traveller did not arrive.
@@ -65,8 +65,8 @@ pub enum TravelError {
     Database(String),
 }
 
-impl From<diesel::result::Error> for TravelError {
-    fn from(error: diesel::result::Error) -> Self {
+impl From<sqlx::Error> for TravelError {
+    fn from(error: sqlx::Error) -> Self {
         TravelError::Database(error.to_string())
     }
 }
@@ -122,12 +122,10 @@ fn centre_of(geometry: &RegionGeometry) -> Option<(f64, f64)> {
 
 /// Where a traveller arriving at `partner` is set down: the middle of a
 /// region, the token a prop is, the midpoint of a door.
-fn arrival_point(
+async fn arrival_point(
     conn: &mut PgConnection,
     partner: &Interactive,
-) -> QueryResult<Option<(f64, f64)>> {
-    use crate::schema::{tokens, walls};
-
+) -> Result<Option<(f64, f64)>, sqlx::Error> {
     match partner.subject_kind.as_str() {
         "region" => Ok(partner
             .geometry
@@ -138,22 +136,25 @@ fn arrival_point(
             let Some(token_id) = partner.subject_ref else {
                 return Ok(None);
             };
-            tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select((tokens::x, tokens::y))
-                .first::<(f64, f64)>(conn)
-                .optional()
+            Ok(sqlx::query!(
+                "SELECT x, y FROM tokens WHERE token_id = $1 LIMIT 1",
+                token_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|row| (row.x, row.y)))
         }
         "door" => {
             let Some(wall_id) = partner.subject_ref else {
                 return Ok(None);
             };
-            Ok(walls::table
-                .filter(walls::wall_id.eq(wall_id))
-                .select((walls::x1, walls::y1, walls::x2, walls::y2))
-                .first::<(f64, f64, f64, f64)>(conn)
-                .optional()?
-                .map(|(x1, y1, x2, y2)| ((x1 + x2) / 2.0, (y1 + y2) / 2.0)))
+            Ok(sqlx::query!(
+                "SELECT x1, y1, x2, y2 FROM walls WHERE wall_id = $1 LIMIT 1",
+                wall_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|w| ((w.x1 + w.x2) / 2.0, (w.y1 + w.y2) / 2.0)))
         }
         _ => Ok(None),
     }
@@ -203,14 +204,12 @@ pub fn free_spot(centre: (f64, f64), step: f64, taken: &[(f64, f64)]) -> (f64, f
 /// may go. Refuses when the partner is gone or is in another scene — a
 /// transition never leaves its scene — and allows a partner on the same
 /// level, which is a teleporter.
-pub fn travel(
+pub async fn travel(
     conn: &mut PgConnection,
     token_id: Uuid,
     via: &Interactive,
     user_id: Uuid,
 ) -> Result<Token, TravelError> {
-    use crate::schema::{interactives, light_sources, scenes, tokens};
-
     let partner_id = via
         .effect_config
         .as_ref()
@@ -218,62 +217,92 @@ pub fn travel(
         .and_then(|raw| Uuid::parse_str(raw).ok())
         .ok_or(TravelError::NoDestination)?;
 
-    let partner = interactives::table
-        .filter(interactives::interactive_id.eq(partner_id))
-        .select(Interactive::as_select())
-        .first::<Interactive>(conn)
-        .optional()?
-        .filter(|partner| partner.scene_id == via.scene_id)
-        .ok_or(TravelError::NoDestination)?;
+    let partner = sqlx::query_as!(
+        Interactive,
+        "SELECT interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                updated_by, created_at, updated_at, level_id
+         FROM interactives WHERE interactive_id = $1 LIMIT 1",
+        partner_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .filter(|partner| partner.scene_id == via.scene_id)
+    .ok_or(TravelError::NoDestination)?;
 
-    let centre = arrival_point(conn, &partner)?.ok_or(TravelError::NoDestination)?;
+    let centre = arrival_point(conn, &partner)
+        .await?
+        .ok_or(TravelError::NoDestination)?;
     let scene_id = via.scene_id;
     let level_id = partner.level_id;
 
-    let (token, lights_moved) = conn.transaction::<_, TravelError, _>(|conn| {
-        let step: i32 = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::grid_size)
-            .first(conn)?;
-        let taken = tokens::table
-            .filter(tokens::scene_id.eq(scene_id))
-            .filter(tokens::level_id.eq(level_id))
-            .filter(tokens::token_id.ne(token_id))
-            .select((tokens::x, tokens::y))
-            .load::<(f64, f64)>(conn)?;
-        let (x, y) = free_spot(centre, f64::from(step.max(1)), &taken);
+    // An error inside drops the transaction, which rolls it back.
+    let mut tx = conn.begin().await?;
+    let (token, lights_moved) = place(&mut tx, scene_id, level_id, token_id, centre).await?;
+    tx.commit().await?;
 
-        let token = diesel::update(
-            tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .filter(tokens::scene_id.eq(scene_id)),
-        )
-        .set((
-            tokens::level_id.eq(level_id),
-            tokens::x.eq(x),
-            tokens::y.eq(y),
-        ))
-        .returning(Token::as_returning())
-        .get_result::<Token>(conn)
-        .optional()?
-        .ok_or(TravelError::NotHere)?;
-
-        // The lights it carries go with it.
-        let lights_moved = diesel::update(
-            light_sources::table.filter(light_sources::attached_token_id.eq(token_id)),
-        )
-        .set((
-            light_sources::level_id.eq(level_id),
-            light_sources::x.eq(x),
-            light_sources::y.eq(y),
-        ))
-        .execute(conn)?;
-
-        Ok((token, lights_moved))
-    })?;
-
-    announce(conn, &token, lights_moved > 0, user_id);
+    announce(conn, &token, lights_moved > 0, user_id).await;
     Ok(token)
+}
+
+/// The transaction of [`travel`]: find a free spot, move the token and the
+/// lights it carries.
+async fn place(
+    conn: &mut PgConnection,
+    scene_id: Uuid,
+    level_id: Uuid,
+    token_id: Uuid,
+    centre: (f64, f64),
+) -> Result<(Token, u64), TravelError> {
+    let step: i32 = sqlx::query_scalar!(
+        "SELECT grid_size FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let taken: Vec<(f64, f64)> = sqlx::query!(
+        "SELECT x, y FROM tokens WHERE scene_id = $1 AND level_id = $2 AND token_id <> $3",
+        scene_id,
+        level_id,
+        token_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.x, row.y))
+    .collect();
+    let (x, y) = free_spot(centre, f64::from(step.max(1)), &taken);
+
+    let token = sqlx::query_as!(
+        Token,
+        "UPDATE tokens SET level_id = $3, x = $4, y = $5
+         WHERE token_id = $1 AND scene_id = $2
+         RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                   updated_at, owner_user_id, is_primary, photo_url, token_type,
+                   name_visible_to_players, linked, system_data, level_id",
+        token_id,
+        scene_id,
+        level_id,
+        x,
+        y,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or(TravelError::NotHere)?;
+
+    // The lights it carries go with it.
+    let lights_moved = sqlx::query!(
+        "UPDATE light_sources SET level_id = $2, x = $3, y = $4 WHERE attached_token_id = $1",
+        token_id,
+        level_id,
+        x,
+        y,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+
+    Ok((token, lights_moved))
 }
 
 /// Tell the table a token changed level.
@@ -286,12 +315,12 @@ pub fn travel(
 ///
 /// Shared with `moveTokensToLevel`, which is the same fact from a Game
 /// Master's hand.
-pub fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user_id: Uuid) {
-    crate::scene_fingerprint::refresh_scene_fingerprint(conn, token.scene_id, user_id);
-    let Ok(world_id) = world_id_for_scene(conn, token.scene_id) else {
+pub async fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user_id: Uuid) {
+    crate::scene_fingerprint::refresh_scene_fingerprint_pg(conn, token.scene_id, user_id).await;
+    let Ok(world_id) = world_id_for_scene_pg(conn, token.scene_id).await else {
         return;
     };
-    let _ = record_world_event(
+    let _ = record_world_event_pg(
         conn,
         world_id,
         EVENT_CODE_TOKEN_TRAVELLED,
@@ -300,8 +329,9 @@ pub fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user
             "scene_id": token.scene_id,
         })),
         user_id,
-    );
-    let _ = record_world_event(
+    )
+    .await;
+    let _ = record_world_event_pg(
         conn,
         world_id,
         EVENT_CODE_TOKEN_CHANGED,
@@ -311,9 +341,10 @@ pub fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user
             "scene_id": token.scene_id,
         })),
         user_id,
-    );
+    )
+    .await;
     if lights_moved {
-        let _ = record_world_event(
+        let _ = record_world_event_pg(
             conn,
             world_id,
             EVENT_CODE_LIGHT_SOURCE_CHANGED,
@@ -322,7 +353,8 @@ pub fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user
                 "scene_id": token.scene_id,
             })),
             user_id,
-        );
+        )
+        .await;
     }
 }
 
@@ -331,21 +363,22 @@ pub fn announce(conn: &mut PgConnection, token: &Token, lights_moved: bool, user
 /// The same conditional update `activateInteractive` makes, for the same
 /// reason: two tokens stepping onto a one-way trapdoor in the same instant
 /// must resolve to one of them falling.
-fn claim_firing(conn: &mut PgConnection, interactive_id: Uuid, user_id: Uuid) -> QueryResult<bool> {
-    use crate::schema::interactives;
-
+async fn claim_firing(
+    conn: &mut PgConnection,
+    interactive_id: Uuid,
+    user_id: Uuid,
+) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
-    let claimed = diesel::update(
-        interactives::table
-            .filter(interactives::interactive_id.eq(interactive_id))
-            .filter(interactives::fired_at.is_null()),
+    let claimed = sqlx::query!(
+        "UPDATE interactives SET fired_at = $2, updated_by = $3, updated_at = $2
+         WHERE interactive_id = $1 AND fired_at IS NULL",
+        interactive_id,
+        now,
+        user_id,
     )
-    .set((
-        interactives::fired_at.eq(now),
-        interactives::updated_by.eq(user_id),
-        interactives::updated_at.eq(now),
-    ))
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok(claimed > 0)
 }
 
@@ -354,45 +387,46 @@ fn claim_firing(conn: &mut PgConnection, interactive_id: Uuid, user_id: Uuid) ->
 /// The token is stored on the request because an approval arrives later and
 /// from someone else: by then "the token that walked in" is not something
 /// anyone can reconstruct.
-pub fn raise_request(
+pub async fn raise_request(
     conn: &mut PgConnection,
     via: &Interactive,
     token_id: Uuid,
     user_id: Uuid,
-) -> QueryResult<Uuid> {
+) -> Result<Uuid, sqlx::Error> {
     let request_id =
-        crate::interaction::raise_request(conn, via.interactive_id, via.scene_id, user_id)?;
-    remember_traveller(conn, request_id, token_id)?;
+        crate::interaction::raise_request(conn, via.interactive_id, via.scene_id, user_id).await?;
+    remember_traveller(conn, request_id, token_id).await?;
     Ok(request_id)
 }
 
 /// Record which token a request is for.
-pub fn remember_traveller(
+pub async fn remember_traveller(
     conn: &mut PgConnection,
     request_id: Uuid,
     token_id: Uuid,
-) -> QueryResult<()> {
-    use crate::schema::interaction_requests as r;
-
-    diesel::update(r::table.filter(r::request_id.eq(request_id)))
-        .set(r::token_id.eq(Some(token_id)))
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE interaction_requests SET token_id = $2 WHERE request_id = $1",
+        request_id,
+        token_id,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
 /// The token an approved travel request was raised for, if it still exists.
-pub fn traveller_of_request(
+pub async fn traveller_of_request(
     conn: &mut PgConnection,
     request_id: Uuid,
-) -> QueryResult<Option<Uuid>> {
-    use crate::schema::interaction_requests as r;
-
-    Ok(r::table
-        .filter(r::request_id.eq(request_id))
-        .select(r::token_id)
-        .first::<Option<Uuid>>(conn)
-        .optional()?
-        .flatten())
+) -> Result<Option<Uuid>, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT token_id FROM interaction_requests WHERE request_id = $1 LIMIT 1",
+        request_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
 }
 
 /// What a player's own move walked into, if anything.
@@ -404,26 +438,30 @@ pub fn traveller_of_request(
 /// leaves the move standing and does nothing else — the player walked onto
 /// the stairs and the stairs did not take them, which is not an error in
 /// their move. Returns `None` for all of those.
-pub fn on_entering(
+pub async fn on_entering(
     conn: &mut PgConnection,
     token: &Token,
     from: (f64, f64),
     user_id: Uuid,
     is_gm: bool,
-) -> QueryResult<Option<Arrival>> {
-    use crate::schema::interactives;
-
-    let regions = interactives::table
-        .filter(interactives::scene_id.eq(token.scene_id))
-        .filter(interactives::level_id.eq(token.level_id))
-        .filter(interactives::subject_kind.eq("region"))
-        .filter(interactives::trigger.eq("enter"))
-        .filter(interactives::effect_id.eq(TRAVEL))
-        // By id, so a token crossing into two overlapping stairwells takes
-        // the same one every time.
-        .order(interactives::interactive_id.asc())
-        .select(Interactive::as_select())
-        .load::<Interactive>(conn)?;
+) -> Result<Option<Arrival>, sqlx::Error> {
+    // By id, so a token crossing into two overlapping stairwells takes the
+    // same one every time.
+    let regions = sqlx::query_as!(
+        Interactive,
+        "SELECT interactive_id, scene_id, subject_kind, subject_ref, geometry, effect_id,
+                effect_config, trigger, activation, fire_mode, fired_at, created_by,
+                updated_by, created_at, updated_at, level_id
+         FROM interactives
+         WHERE scene_id = $1 AND level_id = $2 AND subject_kind = 'region'
+           AND trigger = 'enter' AND effect_id = $3
+         ORDER BY interactive_id ASC",
+        token.scene_id,
+        token.level_id,
+        TRAVEL,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     let previous = Vec2::new(from.0 as f32, from.1 as f32);
     let current = Vec2::new(token.x as f32, token.y as f32);
@@ -444,11 +482,11 @@ pub fn on_entering(
     match loaded.outcome(is_gm) {
         ActivationOutcome::Performed => {
             if loaded.fire_mode() == FireMode::Once
-                && !claim_firing(conn, loaded.row.interactive_id, user_id)?
+                && !claim_firing(conn, loaded.row.interactive_id, user_id).await?
             {
                 return Ok(None);
             }
-            match travel(conn, token.token_id, &loaded.row, user_id) {
+            match travel(conn, token.token_id, &loaded.row, user_id).await {
                 Ok(arrived) => Ok(Some(Arrival::Travelled(Box::new(arrived)))),
                 Err(TravelError::Database(reason)) => {
                     tracing::warn!(
@@ -462,9 +500,9 @@ pub fn on_entering(
             }
         }
         ActivationOutcome::Requested => {
-            let request_id = raise_request(conn, &loaded.row, token.token_id, user_id)?;
-            if let Ok(world_id) = world_id_for_scene(conn, token.scene_id) {
-                let _ = record_world_event(
+            let request_id = raise_request(conn, &loaded.row, token.token_id, user_id).await?;
+            if let Ok(world_id) = world_id_for_scene_pg(conn, token.scene_id).await {
+                let _ = record_world_event_pg(
                     conn,
                     world_id,
                     EVENT_CODE_INTERACTION_REQUEST,
@@ -475,7 +513,8 @@ pub fn on_entering(
                         "scene_id": token.scene_id,
                     })),
                     user_id,
-                );
+                )
+                .await;
             }
             Ok(Some(Arrival::Requested(request_id)))
         }
@@ -489,29 +528,34 @@ pub fn on_entering(
 /// and the server does not guess. The token must be the caller's to move, and
 /// must be standing on the level the transition is on — a ladder is not
 /// climbed from another floor.
-pub fn traveller_for_click(
+pub async fn traveller_for_click(
     conn: &mut PgConnection,
     via: &Interactive,
     token_id: Option<Uuid>,
     user_id: Uuid,
     is_admin: bool,
 ) -> Result<Uuid, String> {
-    use crate::schema::tokens;
-
     let token_id = token_id.ok_or_else(|| String::from("Choose which token travels"))?;
     let refused = || String::from("That token cannot travel this way");
 
-    let control = crate::combat::controllers::token_control(conn, token_id)
+    let control = crate::world::twins::token_control(conn, token_id)
+        .await
         .map_err(|_| refused())?
         .ok_or_else(refused)?;
-    if !crate::combat::controllers::may_move(conn, user_id, is_admin, &control).unwrap_or(false) {
+    if !crate::world::twins::may_move(conn, user_id, is_admin, &control)
+        .await
+        .unwrap_or(false)
+    {
         return Err(refused());
     }
-    let (scene_id, level_id) = tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select((tokens::scene_id, tokens::level_id))
-        .first::<(Uuid, Uuid)>(conn)
-        .map_err(|_| refused())?;
+    let row = sqlx::query!(
+        "SELECT scene_id, level_id FROM tokens WHERE token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| refused())?;
+    let (scene_id, level_id) = (row.scene_id, row.level_id);
     if scene_id != via.scene_id || level_id != via.level_id {
         return Err(refused());
     }

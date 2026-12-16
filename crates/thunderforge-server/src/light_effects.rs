@@ -20,7 +20,7 @@
 //! asks for; silently doing nothing is what makes a GM think the whole switch
 //! is broken.
 
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use thunderforge_canvas_core::lighting::{
@@ -46,12 +46,12 @@ pub struct Switched {
 }
 
 /// Perform a `light.toggle`, authoritatively.
-pub fn perform(
+pub async fn perform(
     conn: &mut PgConnection,
     effect_id: &str,
     config: &serde_json::Value,
     scene_id: Uuid,
-) -> Result<Switched, diesel::result::Error> {
+) -> Result<Switched, sqlx::Error> {
     if !handles(effect_id) {
         return Ok(Switched::default());
     }
@@ -62,9 +62,8 @@ pub fn perform(
         return Ok(result);
     }
 
-    conn.transaction(|conn| {
-        use crate::schema::light_sources as l;
-
+    let mut tx = conn.begin().await?;
+    {
         for reference in named {
             let Ok(light_id) = Uuid::parse_str(reference) else {
                 result.missing.push(reference.to_string());
@@ -78,13 +77,15 @@ pub fn perform(
             // other one: two players hitting one switch at the same moment
             // must resolve to one answer rather than interleaving into a state
             // neither asked for.
-            let existing: Option<(f64, Option<serde_json::Value>)> = l::table
-                .filter(l::light_id.eq(light_id))
-                .filter(l::scene_id.eq(scene_id))
-                .select((l::intensity, l::metadata))
-                .for_update()
-                .first(conn)
-                .optional()?;
+            let existing = sqlx::query!(
+                "SELECT intensity, metadata FROM light_sources
+                 WHERE light_id = $1 AND scene_id = $2 LIMIT 1 FOR UPDATE",
+                light_id,
+                scene_id,
+            )
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|row| (row.intensity, row.metadata));
 
             let Some((intensity, metadata)) = existing else {
                 result.missing.push(reference.to_string());
@@ -104,9 +105,14 @@ pub fn perform(
             let now = chrono::Utc::now().naive_utc();
             if want_on {
                 let restored = intensity_to_restore(metadata.as_ref());
-                diesel::update(l::table.filter(l::light_id.eq(light_id)))
-                    .set((l::intensity.eq(f64::from(restored)), l::updated_at.eq(now)))
-                    .execute(conn)?;
+                sqlx::query!(
+                    "UPDATE light_sources SET intensity = $2, updated_at = $3 WHERE light_id = $1",
+                    light_id,
+                    f64::from(restored),
+                    now,
+                )
+                .execute(&mut *tx)
+                .await?;
             } else {
                 let mut next = match metadata {
                     Some(serde_json::Value::Object(map)) => map,
@@ -116,18 +122,20 @@ pub fn perform(
                     PRIOR_INTENSITY_KEY.to_string(),
                     serde_json::json!(intensity),
                 );
-                diesel::update(l::table.filter(l::light_id.eq(light_id)))
-                    .set((
-                        l::intensity.eq(0.0f64),
-                        l::metadata.eq(serde_json::Value::Object(next)),
-                        l::updated_at.eq(now),
-                    ))
-                    .execute(conn)?;
+                sqlx::query!(
+                    "UPDATE light_sources SET intensity = 0.0, metadata = $2, updated_at = $3
+                     WHERE light_id = $1",
+                    light_id,
+                    serde_json::Value::Object(next),
+                    now,
+                )
+                .execute(&mut *tx)
+                .await?;
             }
             result.changed.push(light_id);
         }
-        Ok::<(), diesel::result::Error>(())
-    })?;
+    }
+    tx.commit().await?;
 
     Ok(result)
 }
