@@ -14,19 +14,20 @@ use crate::content::{Entry, NameState};
 use crate::graphql::{MutationRoot, QueryRoot};
 use crate::mcp::executor::{Call, ThunderForgeExecutor};
 use crate::mcp::grant::{McpGrant, Perspective, WorldGrant};
-use crate::mcp::oauth::store::{self as oauth, ApprovedWorld, AuthorizeRequest, Registration};
+use crate::mcp::oauth::store::{ApprovedWorld, AuthorizeRequest, Registration};
+use crate::mcp::oauth::store_pg as oauth;
 use crate::mcp::tools::server::ToolError;
 use crate::mcp::tools::{McpSurface, build_request};
-use crate::schema::assistant_connections;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{TestDb, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 const RESOURCE: &str = "https://vtt.example/mcp";
 const REDIRECT: &str = "http://127.0.0.1:33418/callback";
 
 /// A live connection of `user` to `world`, as its Game Master.
-fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
+async fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
     let now = Utc::now();
-    let client = oauth::register(
+    let client = oauth::register_pg(
         conn,
         &Registration {
             client_name: Some("Claude".into()),
@@ -34,8 +35,10 @@ fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
             ..Registration::default()
         },
     )
+    .await
     .unwrap();
-    let client = oauth::find_client(conn, &client.client_id)
+    let client = oauth::find_client_pg(conn, &client.client_id)
+        .await
         .unwrap()
         .unwrap();
     let ask = AuthorizeRequest {
@@ -48,9 +51,14 @@ fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
         resource: Some(RESOURCE.into()),
         ..AuthorizeRequest::default()
     };
-    let id = oauth::begin(conn, &client, &ask, RESOURCE, now).unwrap();
-    let request = oauth::open_request(conn, id, user, now).unwrap().unwrap();
-    oauth::approve(
+    let id = oauth::begin_pg(conn, &client, &ask, RESOURCE, now)
+        .await
+        .unwrap();
+    let request = oauth::open_request_pg(conn, id, user, now)
+        .await
+        .unwrap()
+        .unwrap();
+    oauth::approve_pg(
         conn,
         &request,
         user,
@@ -62,17 +70,20 @@ fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
         &request.scopes(),
         now,
     )
+    .await
     .unwrap();
-    assistant_connections::table
-        .filter(assistant_connections::user_id.eq(user))
-        .order(assistant_connections::created_at.desc())
-        .select(assistant_connections::id)
-        .first(conn)
-        .unwrap()
+    sqlx::query_scalar!(
+        "SELECT id FROM assistant_connections WHERE user_id = $1
+         ORDER BY created_at DESC LIMIT 1",
+        user,
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
 }
 
-fn book(conn: &mut PgConnection, owner: Uuid) -> Uuid {
-    store::import_book(
+async fn book(conn: &mut PgConnection, owner: Uuid) -> Uuid {
+    store::import_book_pg(
         conn,
         owner,
         NewBook {
@@ -94,6 +105,7 @@ fn book(conn: &mut PgConnection, owner: Uuid) -> Uuid {
             extras: None,
         }],
     )
+    .await
     .unwrap()
     .id
 }
@@ -104,10 +116,10 @@ struct Table {
     connection: Uuid,
 }
 
-fn table(conn: &mut PgConnection) -> Table {
-    let gm = insert_test_user(conn);
-    let world = insert_test_world(conn, gm);
-    let connection = connect(conn, gm, world);
+async fn table(conn: &mut PgConnection, db: &mut TestDb) -> Table {
+    let gm = insert_test_user(db);
+    let world = insert_test_world(db, gm);
+    let connection = connect(conn, gm, world).await;
     Table {
         gm,
         world,
@@ -115,34 +127,39 @@ fn table(conn: &mut PgConnection) -> Table {
     }
 }
 
-#[test]
-fn a_link_opens_once_for_its_person_within_half_an_hour() {
+#[tokio::test]
+async fn a_link_opens_once_for_its_person_within_half_an_hour() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = table(&mut conn);
-    let stranger = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let t = table(&mut conn, &mut db).await;
+    let stranger = insert_test_user(&mut db);
     let now = Utc::now();
 
-    let (token, expires_at) = issue(&mut conn, t.connection, t.gm, t.world, now).unwrap();
+    let (token, expires_at) = issue(&mut conn, t.connection, t.gm, t.world, now)
+        .await
+        .unwrap();
     assert_eq!(expires_at, now + LIFETIME);
 
     assert_eq!(
-        redeem(&mut conn, &token, stranger, now).unwrap(),
+        redeem(&mut conn, &token, stranger, now).await.unwrap(),
         Err(Refusal::Unknown),
         "another person's session learns nothing"
     );
-    let opened = redeem(&mut conn, &token, t.gm, now).unwrap().unwrap();
+    let opened = redeem(&mut conn, &token, t.gm, now).await.unwrap().unwrap();
     assert_eq!(opened.world_id, t.world);
     assert_eq!(
-        redeem(&mut conn, &token, t.gm, now).unwrap(),
+        redeem(&mut conn, &token, t.gm, now).await.unwrap(),
         Err(Refusal::Used)
     );
     assert_eq!(
-        redeem(&mut conn, "not-a-token", t.gm, now).unwrap(),
+        redeem(&mut conn, "not-a-token", t.gm, now).await.unwrap(),
         Err(Refusal::Unknown)
     );
 
-    let (late, _) = issue(&mut conn, t.connection, t.gm, t.world, now).unwrap();
+    let (late, _) = issue(&mut conn, t.connection, t.gm, t.world, now)
+        .await
+        .unwrap();
     assert_eq!(
         redeem(
             &mut conn,
@@ -150,46 +167,61 @@ fn a_link_opens_once_for_its_person_within_half_an_hour() {
             t.gm,
             now + LIFETIME + Duration::seconds(1)
         )
+        .await
         .unwrap(),
         Err(Refusal::Expired)
     );
 }
 
-#[test]
-fn the_book_it_led_to_is_recorded_once_and_counts_in_usage() {
+#[tokio::test]
+async fn the_book_it_led_to_is_recorded_once_and_counts_in_usage() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = table(&mut conn);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let t = table(&mut conn, &mut db).await;
     let now = Utc::now();
-    let before = crate::graphql::assistants::usage(&mut conn, t.connection, now).unwrap();
+    let before = crate::graphql::assistants::usage(&mut conn, t.connection, now)
+        .await
+        .unwrap();
 
-    let (token, _) = issue(&mut conn, t.connection, t.gm, t.world, now).unwrap();
-    let abbey = book(&mut conn, t.gm);
+    let (token, _) = issue(&mut conn, t.connection, t.gm, t.world, now)
+        .await
+        .unwrap();
+    let abbey = book(&mut conn, t.gm).await;
     assert!(
-        !attribute(&mut conn, &token, t.gm, abbey).unwrap(),
+        !attribute(&mut conn, &token, t.gm, abbey).await.unwrap(),
         "not before the link is opened"
     );
-    redeem(&mut conn, &token, t.gm, now).unwrap().unwrap();
+    redeem(&mut conn, &token, t.gm, now).await.unwrap().unwrap();
 
-    let other = insert_test_user(&mut conn);
-    let someone_elses = book(&mut conn, other);
-    assert!(!attribute(&mut conn, &token, t.gm, someone_elses).unwrap());
-    assert!(attribute(&mut conn, &token, t.gm, abbey).unwrap());
-    assert!(!attribute(&mut conn, &token, t.gm, abbey).unwrap(), "once");
+    let other = insert_test_user(&mut db);
+    let someone_elses = book(&mut conn, other).await;
+    assert!(
+        !attribute(&mut conn, &token, t.gm, someone_elses)
+            .await
+            .unwrap()
+    );
+    assert!(attribute(&mut conn, &token, t.gm, abbey).await.unwrap());
+    assert!(
+        !attribute(&mut conn, &token, t.gm, abbey).await.unwrap(),
+        "once"
+    );
 
-    let recorded: (Option<Uuid>, Option<i64>) = assistant_import_links::table
-        .filter(assistant_import_links::token_hash.eq(hash_secret(&token)))
-        .select((
-            assistant_import_links::compendium_id,
-            assistant_import_links::bytes,
-        ))
-        .first(&mut conn)
-        .unwrap();
+    let recorded = sqlx::query!(
+        "SELECT compendium_id, bytes FROM assistant_import_links WHERE token_hash = $1",
+        hash_secret(&token),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let recorded = (recorded.compendium_id, recorded.bytes);
     assert_eq!(recorded.0, Some(abbey));
     let bytes = recorded.1.unwrap();
     assert!(bytes > "It waits in the crypt beneath the chapel.".len() as i64);
 
-    let after = crate::graphql::assistants::usage(&mut conn, t.connection, now).unwrap();
+    let after = crate::graphql::assistants::usage(&mut conn, t.connection, now)
+        .await
+        .unwrap();
     assert_eq!(i64::from(after.bytes_written - before.bytes_written), bytes);
     assert_eq!(
         i64::from(after.this_month_bytes - before.this_month_bytes),
@@ -232,8 +264,9 @@ async fn ask(grant: &McpGrant, world: Uuid) -> Result<Value, ToolError> {
 #[tokio::test]
 async fn only_an_assistant_with_source_write_asks_for_one_in_its_own_worlds() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = table(&mut conn);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let t = table(&mut conn, &mut db).await;
     let mut grant = McpGrant {
         connection_id: t.connection,
         user_id: t.gm,
@@ -254,13 +287,14 @@ async fn only_an_assistant_with_source_write_asks_for_one_in_its_own_worlds() {
     let token = &url[prefix.len()..url.find('&').unwrap()];
     assert_eq!(
         redeem(&mut conn, token, t.gm, Utc::now())
+            .await
             .unwrap()
             .unwrap()
             .world_id,
         t.world
     );
 
-    let elsewhere = insert_test_world(&mut conn, t.gm);
+    let elsewhere = insert_test_world(&mut db, t.gm);
     assert!(matches!(
         ask(&grant, elsewhere).await,
         Err(ToolError::Refused(_))

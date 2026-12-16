@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use axum::Json;
 use axum::middleware::from_fn_with_state;
 use axum::routing::get;
-use diesel::prelude::*;
 use mbr_mcp_http::{HttpConfig, Layers, MountTable};
 use rmcp::RoleServer;
 use rmcp::service::RequestContext;
@@ -23,11 +22,10 @@ use thunderforge_mcp::{McpSurface, ToolDescriptor};
 use tower::util::BoxCloneSyncServiceLayer;
 
 use super::executor::ThunderForgeExecutor;
-use super::grant::{McpGrant, Perspective, WorldCapabilities, world_capabilities};
+use super::grant::{McpGrant, Perspective, WorldCapabilities, world_capabilities_pg};
 use super::oauth::bearer::{Bearer, require_grant};
 use super::scopes::SCOPES;
-use crate::auth::world_membership::actor_in_world;
-use crate::schema::{users, world_actors, worlds};
+use crate::auth::world_membership::actor_in_world_pg;
 use crate::state::AppState;
 
 pub const PATH: &str = "/mcp";
@@ -185,49 +183,47 @@ pub fn instructions_text(person: &str, client: &str, writes: bool, lines: &[Worl
 impl InstructionsProvider for Instructions {
     async fn instructions(&self, ctx: &RequestContext<RoleServer>) -> Option<String> {
         let grant = grant_of(ctx)?;
-        let mut conn = self.state.db_pool.get().ok()?;
-        tokio::task::spawn_blocking(move || -> QueryResult<String> {
-            let person: String = users::table
-                .find(grant.user_id)
-                .select(users::username)
-                .first(&mut conn)?;
-            let mut lines = Vec::new();
-            for world in &grant.worlds {
-                let name: String = worlds::table
-                    .find(world.world_id)
-                    .select(worlds::name)
-                    .first(&mut conn)?;
-                let character = match world.actor_id {
-                    Some(actor) => world_actors::table
-                        .find(actor)
-                        .select(world_actors::label)
-                        .first::<String>(&mut conn)
-                        .optional()?
-                        .map(|label| (label, actor)),
-                    None => None,
-                };
-                lines.push(WorldLine {
-                    name,
-                    id: world.world_id,
-                    perspective: world.perspective,
-                    character,
-                    runs_world: actor_in_world(&mut conn, grant.user_id, false, world.world_id)
-                        .role
-                        .is_some_and(|r| r.runs_the_world()),
-                    capabilities: world_capabilities(&mut conn, world.world_id)?,
-                });
-            }
-            let writes = grant.scopes.iter().any(|s| super::scopes::is_write(s));
-            Ok(instructions_text(
-                &person,
-                &grant.client_name,
-                writes,
-                &lines,
-            ))
-        })
-        .await
-        .ok()?
-        .ok()
+        let mut conn = crate::db::acquire(&self.state.pg).await.ok()?;
+        let conn = &mut *conn;
+        let person = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", grant.user_id)
+            .fetch_one(&mut *conn)
+            .await
+            .ok()?;
+        let mut lines = Vec::new();
+        for world in &grant.worlds {
+            let name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world.world_id)
+                .fetch_one(&mut *conn)
+                .await
+                .ok()?;
+            let character = match world.actor_id {
+                Some(actor) => {
+                    sqlx::query_scalar!("SELECT label FROM world_actors WHERE id = $1", actor)
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .ok()?
+                        .map(|label| (label, actor))
+                }
+                None => None,
+            };
+            lines.push(WorldLine {
+                name,
+                id: world.world_id,
+                perspective: world.perspective,
+                character,
+                runs_world: actor_in_world_pg(conn, grant.user_id, false, world.world_id)
+                    .await
+                    .role
+                    .is_some_and(|r| r.runs_the_world()),
+                capabilities: world_capabilities_pg(conn, world.world_id).await.ok()?,
+            });
+        }
+        let writes = grant.scopes.iter().any(|s| super::scopes::is_write(s));
+        Some(instructions_text(
+            &person,
+            &grant.client_name,
+            writes,
+            &lines,
+        ))
     }
 }
 

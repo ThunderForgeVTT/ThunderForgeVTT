@@ -14,13 +14,10 @@
 //! The token is shown once and stored only as its SHA-256 hash.
 
 use chrono::{DateTime, Utc};
-use diesel::dsl::sql;
-use diesel::prelude::*;
-use diesel::sql_types::{BigInt, Nullable};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::mcp::oauth::tokens::{hash_secret, new_secret};
-use crate::schema::{assistant_import_links, compendiums, worlds};
 
 /// How long a link works.
 pub const LIFETIME: chrono::Duration = chrono::Duration::minutes(30);
@@ -53,65 +50,68 @@ pub struct Redeemed {
 
 /// Issues a link for `user_id`'s connection, returning the token and when it
 /// stops working.
-pub fn issue(
+pub async fn issue(
     conn: &mut PgConnection,
     connection_id: Uuid,
     user_id: Uuid,
     world_id: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<(String, DateTime<Utc>)> {
+) -> Result<(String, DateTime<Utc>), sqlx::Error> {
     let token = new_secret();
     let expires_at = now + LIFETIME;
-    diesel::insert_into(assistant_import_links::table)
-        .values((
-            assistant_import_links::token_hash.eq(hash_secret(&token)),
-            assistant_import_links::connection_id.eq(connection_id),
-            assistant_import_links::user_id.eq(user_id),
-            assistant_import_links::world_id.eq(world_id),
-            assistant_import_links::expires_at.eq(expires_at),
-            assistant_import_links::created_at.eq(now),
-        ))
-        .execute(conn)?;
+    sqlx::query!(
+        "INSERT INTO assistant_import_links
+           (token_hash, connection_id, user_id, world_id, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        hash_secret(&token),
+        connection_id,
+        user_id,
+        world_id,
+        expires_at,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok((token, expires_at))
 }
 
 /// Opens a link for `user_id`, once. The claim is one conditional update, so
 /// two tabs opening it at once cannot both succeed.
-pub fn redeem(
+pub async fn redeem(
     conn: &mut PgConnection,
     token: &str,
     user_id: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<Result<Redeemed, Refusal>> {
+) -> Result<Result<Redeemed, Refusal>, sqlx::Error> {
     let hash = hash_secret(token);
-    let claimed = diesel::update(
-        assistant_import_links::table
-            .filter(assistant_import_links::token_hash.eq(&hash))
-            .filter(assistant_import_links::user_id.eq(user_id))
-            .filter(assistant_import_links::used_at.is_null())
-            .filter(assistant_import_links::expires_at.gt(now)),
+    let claimed = sqlx::query_scalar!(
+        "UPDATE assistant_import_links SET used_at = $3
+         WHERE token_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > $3
+         RETURNING world_id",
+        hash,
+        user_id,
+        now,
     )
-    .set(assistant_import_links::used_at.eq(now))
-    .returning(assistant_import_links::world_id)
-    .get_result::<Uuid>(conn)
-    .optional()?;
+    .fetch_optional(&mut *conn)
+    .await?;
     let Some(world_id) = claimed else {
-        let row = assistant_import_links::table
-            .filter(assistant_import_links::token_hash.eq(&hash))
-            .filter(assistant_import_links::user_id.eq(user_id))
-            .select(assistant_import_links::used_at)
-            .first::<Option<DateTime<Utc>>>(conn)
-            .optional()?;
+        let row = sqlx::query_scalar!(
+            "SELECT used_at FROM assistant_import_links
+             WHERE token_hash = $1 AND user_id = $2 LIMIT 1",
+            hash,
+            user_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
         return Ok(Err(match row {
             None => Refusal::Unknown,
             Some(Some(_)) => Refusal::Used,
             Some(None) => Refusal::Expired,
         }));
     };
-    let world_name = worlds::table
-        .find(world_id)
-        .select(worlds::name)
-        .first::<String>(conn)?;
+    let world_name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+        .fetch_one(&mut *conn)
+        .await?;
     Ok(Ok(Redeemed {
         world_id,
         world_name,
@@ -121,69 +121,68 @@ pub fn redeem(
 /// Records the book an opened link led to, and its size: the bytes of its
 /// entries as stored. Only the link's own person, only a book they own, only
 /// once. `false` when nothing was recorded.
-pub fn attribute(
+pub async fn attribute(
     conn: &mut PgConnection,
     token: &str,
     user_id: Uuid,
     compendium_id: Uuid,
-) -> QueryResult<bool> {
-    let owned = compendiums::table
-        .find(compendium_id)
-        .filter(compendiums::owner_user_id.eq(user_id))
-        .count()
-        .get_result::<i64>(conn)?
+) -> Result<bool, sqlx::Error> {
+    let owned = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM compendiums WHERE id = $1 AND owner_user_id = $2"#,
+        compendium_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?
         == 1;
     if !owned {
         return Ok(false);
     }
-    let bytes = book_bytes(conn, compendium_id)?;
-    let recorded = diesel::update(
-        assistant_import_links::table
-            .filter(assistant_import_links::token_hash.eq(hash_secret(token)))
-            .filter(assistant_import_links::user_id.eq(user_id))
-            .filter(assistant_import_links::used_at.is_not_null())
-            .filter(assistant_import_links::compendium_id.is_null()),
+    let bytes = book_bytes(conn, compendium_id).await?;
+    let recorded = sqlx::query!(
+        "UPDATE assistant_import_links SET compendium_id = $3, bytes = $4
+         WHERE token_hash = $1 AND user_id = $2
+           AND used_at IS NOT NULL AND compendium_id IS NULL",
+        hash_secret(token),
+        user_id,
+        compendium_id,
+        bytes,
     )
-    .set((
-        assistant_import_links::compendium_id.eq(compendium_id),
-        assistant_import_links::bytes.eq(bytes),
-    ))
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok(recorded == 1)
 }
 
 /// A book's size as stored: its entries' names, fields and prose.
-fn book_bytes(conn: &mut PgConnection, compendium_id: Uuid) -> QueryResult<i64> {
-    diesel::select(
-        sql::<Nullable<BigInt>>(
-            "(SELECT sum(octet_length(name) + octet_length(field_values::text) \
-             + coalesce(octet_length(prose_text), 0) + coalesce(octet_length(extras::text), 0)) \
-             FROM compendium_entries WHERE compendium_id = ",
-        )
-        .bind::<diesel::sql_types::Uuid, _>(compendium_id)
-        .sql(")"),
+async fn book_bytes(conn: &mut PgConnection, compendium_id: Uuid) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT sum(octet_length(name) + octet_length(field_values::text)
+             + coalesce(octet_length(prose_text), 0) + coalesce(octet_length(extras::text), 0))
+         FROM compendium_entries WHERE compendium_id = $1",
+        compendium_id,
     )
-    .get_result::<Option<i64>>(conn)
+    .fetch_one(&mut *conn)
+    .await
     .map(|b| b.unwrap_or(0))
 }
 
 /// Bytes a connection brought in through import links, since `since` when
 /// given.
-pub fn imported_bytes(
+pub async fn imported_bytes(
     conn: &mut PgConnection,
     connection_id: Uuid,
     since: Option<DateTime<Utc>>,
-) -> QueryResult<i64> {
-    let mut query = assistant_import_links::table
-        .filter(assistant_import_links::connection_id.eq(connection_id))
-        .into_boxed();
-    if let Some(since) = since {
-        query = query.filter(assistant_import_links::used_at.ge(since));
-    }
+) -> Result<i64, sqlx::Error> {
     // `sum` of a bigint is numeric; cast back rather than carry a decimal type.
-    query
-        .select(sql::<BigInt>("coalesce(sum(bytes), 0)::bigint"))
-        .first::<i64>(conn)
+    sqlx::query_scalar!(
+        r#"SELECT coalesce(sum(bytes), 0)::bigint AS "bytes!" FROM assistant_import_links
+           WHERE connection_id = $1 AND ($2::timestamptz IS NULL OR used_at >= $2)"#,
+        connection_id,
+        since,
+    )
+    .fetch_one(&mut *conn)
+    .await
 }
 
 #[cfg(test)]

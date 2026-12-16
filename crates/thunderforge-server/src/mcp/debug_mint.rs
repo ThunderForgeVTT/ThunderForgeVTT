@@ -43,17 +43,15 @@ mod enabled {
     use axum::http::StatusCode;
     use axum::routing::post;
     use axum::{Extension, Json, Router};
-    use diesel::prelude::*;
     use serde::{Deserialize, Serialize};
+    use sqlx::Connection as _;
     use uuid::Uuid;
 
-    use crate::auth::world_membership::actor_in_world;
+    use crate::auth::world_membership::actor_in_world_pg;
     use crate::auth_middleware::AuthenticatedUser;
     use crate::mcp::grant::Perspective;
-    use crate::mcp::models::{AssistantConnectionWorld, NewAssistantConnection};
-    use crate::mcp::oauth::tokens::issue_access_token;
+    use crate::mcp::oauth::tokens::issue_access_token_pg;
     use crate::mcp::scopes::parse_scopes;
-    use crate::schema::{assistant_clients, assistant_connection_worlds, assistant_connections};
     use crate::state::AppState;
 
     pub(super) fn router() -> Option<Router<AppState>> {
@@ -86,11 +84,11 @@ mod enabled {
 
     enum MintError {
         Http(StatusCode, String),
-        Db(diesel::result::Error),
+        Db(sqlx::Error),
     }
 
-    impl From<diesel::result::Error> for MintError {
-        fn from(e: diesel::result::Error) -> Self {
+    impl From<sqlx::Error> for MintError {
+        fn from(e: sqlx::Error) -> Self {
             MintError::Db(e)
         }
     }
@@ -109,85 +107,97 @@ mod enabled {
     ) -> Result<Json<Minted>, (StatusCode, String)> {
         let bad = |e: String| (StatusCode::BAD_REQUEST, e);
         let scopes = parse_scopes(&body.scopes).map_err(bad)?;
-        let mut conn = state.db_pool.get().map_err(|_| {
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
             (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "no DB connection".to_owned(),
             )
         })?;
-        tokio::task::spawn_blocking(move || {
-            conn.transaction(|conn| {
-                let mut worlds = Vec::new();
-                for world in body.worlds {
-                    let perspective = Perspective::parse(&world.perspective).ok_or_else(|| {
-                        MintError::Http(
-                            StatusCode::BAD_REQUEST,
-                            format!("unknown perspective {}", world.perspective),
-                        )
-                    })?;
-                    let role = actor_in_world(conn, user.user_id, false, world.world_id).role;
-                    let allowed = match perspective {
-                        Perspective::GameMaster => role.is_some_and(|r| r.runs_the_world()),
-                        Perspective::Character => role.is_some() && world.actor_id.is_some(),
-                    };
-                    if !allowed {
-                        return Err(MintError::Http(
-                            StatusCode::FORBIDDEN,
-                            format!("not yours to grant: {}", world.world_id),
-                        ));
-                    }
-                    worlds.push((world.world_id, perspective, world.actor_id));
-                }
-                let name = body
-                    .client_name
-                    .unwrap_or_else(|| "E2E assistant".to_owned());
-                let client: Uuid = diesel::insert_into(assistant_clients::table)
-                    .values((
-                        assistant_clients::client_id.eq(format!("e2e-{}", Uuid::new_v4())),
-                        assistant_clients::client_name.eq(&name),
-                        assistant_clients::redirect_uris
-                            .eq(vec![Some("http://localhost/e2e".to_owned())]),
-                        assistant_clients::registration.eq("dynamic"),
-                    ))
-                    .returning(assistant_clients::id)
-                    .get_result(conn)?;
-                let connection_id: Uuid = diesel::insert_into(assistant_connections::table)
-                    .values(NewAssistantConnection {
-                        user_id: user.user_id,
-                        client_id: client,
-                        client_name: &name,
-                        scopes: scopes.into_iter().map(Some).collect(),
-                        created_by: user.user_id,
-                        updated_by: user.user_id,
-                    })
-                    .returning(assistant_connections::id)
-                    .get_result(conn)?;
-                for (world_id, perspective, actor_id) in worlds {
-                    diesel::insert_into(assistant_connection_worlds::table)
-                        .values(AssistantConnectionWorld {
-                            connection_id,
-                            world_id,
-                            perspective: perspective.as_str().to_owned(),
-                            actor_id: match perspective {
-                                Perspective::GameMaster => None,
-                                Perspective::Character => actor_id,
-                            },
-                        })
-                        .execute(conn)?;
-                }
-                let access_token = issue_access_token(conn, connection_id, chrono::Utc::now())?;
-                Ok(Json(Minted {
-                    access_token,
-                    connection_id,
-                }))
+        let scopes: Vec<String> = scopes.into_iter().collect();
+        mint_in(&mut conn, user, body, scopes)
+            .await
+            .map_err(|e| match e {
+                MintError::Http(status, text) => (status, text),
+                MintError::Db(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
             })
-        })
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "task failed".to_owned()))?
-        .map_err(|e| match e {
-            MintError::Http(status, text) => (status, text),
-            MintError::Db(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
-        })
+    }
+
+    async fn mint_in(
+        conn: &mut sqlx::PgConnection,
+        user: AuthenticatedUser,
+        body: MintRequest,
+        scopes: Vec<String>,
+    ) -> Result<Json<Minted>, MintError> {
+        let mut tx = conn.begin().await?;
+        let mut worlds = Vec::new();
+        for world in body.worlds {
+            let perspective = Perspective::parse(&world.perspective).ok_or_else(|| {
+                MintError::Http(
+                    StatusCode::BAD_REQUEST,
+                    format!("unknown perspective {}", world.perspective),
+                )
+            })?;
+            let role = actor_in_world_pg(&mut tx, user.user_id, false, world.world_id)
+                .await
+                .role;
+            let allowed = match perspective {
+                Perspective::GameMaster => role.is_some_and(|r| r.runs_the_world()),
+                Perspective::Character => role.is_some() && world.actor_id.is_some(),
+            };
+            if !allowed {
+                return Err(MintError::Http(
+                    StatusCode::FORBIDDEN,
+                    format!("not yours to grant: {}", world.world_id),
+                ));
+            }
+            worlds.push((world.world_id, perspective, world.actor_id));
+        }
+        let name = body
+            .client_name
+            .unwrap_or_else(|| "E2E assistant".to_owned());
+        let client = sqlx::query_scalar!(
+            "INSERT INTO assistant_clients (client_id, client_name, redirect_uris, registration)
+             VALUES ($1, $2, $3, 'dynamic') RETURNING id",
+            format!("e2e-{}", Uuid::new_v4()),
+            name,
+            &["http://localhost/e2e".to_owned()] as &[String],
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        let connection_id = sqlx::query_scalar!(
+            "INSERT INTO assistant_connections
+               (user_id, client_id, client_name, scopes, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $1, $1) RETURNING id",
+            user.user_id,
+            client,
+            name,
+            &scopes,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        for (world_id, perspective, actor_id) in worlds {
+            sqlx::query!(
+                "INSERT INTO assistant_connection_worlds
+                   (connection_id, world_id, perspective, actor_id)
+                 VALUES ($1, $2, $3, $4)",
+                connection_id,
+                world_id,
+                perspective.as_str(),
+                match perspective {
+                    Perspective::GameMaster => None,
+                    Perspective::Character => actor_id,
+                },
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        let access_token =
+            issue_access_token_pg(&mut tx, connection_id, chrono::Utc::now()).await?;
+        tx.commit().await?;
+        Ok(Json(Minted {
+            access_token,
+            connection_id,
+        }))
     }
 }
 

@@ -3,27 +3,24 @@
 //! world's capabilities). None of it is a tool: all of it is in
 //! `ACCOUNT_AND_ADMIN`.
 //!
-//! The rules are synchronous functions over one connection, tested in
+//! The rules are async functions over one connection, tested in
 //! `assistants_tests.rs`; the resolvers only find the caller and hand over.
 
 use std::collections::{BTreeSet, HashMap};
 
 use async_graphql::{ComplexObject, Context, Enum, InputObject, Object, Result, SimpleObject};
 use chrono::{DateTime, Datelike, TimeZone, Utc};
-use diesel::prelude::*;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use super::helpers::{app_state, authenticated_user};
 use super::mutations_sheet_import::GraphQLUserSummary;
 use super::mutations_staged_content::GraphQLActorSummary;
-use crate::auth::world_membership::actor_in_world;
-use crate::mcp::grant::{Perspective, WorldCapabilities, world_capabilities};
-use crate::mcp::oauth::store::{self, ApprovedWorld, ConsentRequest};
+use crate::auth::world_membership::actor_in_world_pg;
+use crate::mcp::grant::{Perspective, WorldCapabilities, world_capabilities_pg};
+use crate::mcp::oauth::store::{ApprovedWorld, ConsentRequest};
+use crate::mcp::oauth::store_pg;
 use crate::mcp::scopes::{SCOPES, is_known};
-use crate::schema::{
-    assistant_calls, assistant_connection_worlds, assistant_connections, content_ai_writes,
-    world_actor_claims, world_actors, world_assistant_capabilities, world_members, worlds,
-};
 use crate::state::AppState;
 
 // ---------------------------------------------------------------------------
@@ -43,23 +40,29 @@ pub struct WorldChoice {
 
 /// The worlds the person belongs to, with what each one's capabilities
 /// let them connect as. A world that offers nothing is left out.
-pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec<WorldChoice>> {
-    let mut ids: BTreeSet<Uuid> = world_members::table
-        .filter(world_members::user_id.eq(user_id))
-        .select(world_members::world_id)
-        .load::<Uuid>(conn)?
-        .into_iter()
-        .collect();
+pub async fn offered_worlds(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+) -> Result<Vec<WorldChoice>, sqlx::Error> {
+    let mut ids: BTreeSet<Uuid> = sqlx::query_scalar!(
+        "SELECT world_id FROM world_members WHERE user_id = $1",
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
     ids.extend(
-        worlds::table
-            .filter(worlds::created_by.eq(user_id))
-            .select(worlds::id)
-            .load::<Uuid>(conn)?,
+        sqlx::query_scalar!("SELECT id FROM worlds WHERE created_by = $1", user_id)
+            .fetch_all(&mut *conn)
+            .await?,
     );
     let mut choices = Vec::new();
     for world_id in ids {
-        let runs = actor_in_world(conn, user_id, false, world_id).runs_the_world();
-        let caps = world_capabilities(conn, world_id)?;
+        let runs = actor_in_world_pg(conn, user_id, false, world_id)
+            .await
+            .runs_the_world();
+        let caps = world_capabilities_pg(conn, world_id).await?;
         let characters_offered = if runs {
             caps.game_masters_connect
         } else {
@@ -68,18 +71,17 @@ pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec
         let characters = if !characters_offered {
             Vec::new()
         } else if runs {
-            own_characters(conn, user_id, world_id)?
+            own_characters(conn, user_id, world_id).await?
         } else {
-            claimed_characters(conn, user_id, world_id)?
+            claimed_characters(conn, user_id, world_id).await?
         };
         let game_master_offered = runs && caps.game_masters_connect;
         if !game_master_offered && characters.is_empty() {
             continue;
         }
-        let name: String = worlds::table
-            .find(world_id)
-            .select(worlds::name)
-            .first(conn)?;
+        let name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+            .fetch_one(&mut *conn)
+            .await?;
         choices.push(WorldChoice {
             world_id,
             name,
@@ -95,36 +97,45 @@ pub fn offered_worlds(conn: &mut PgConnection, user_id: Uuid) -> QueryResult<Vec
 /// A Game Master's own characters: the player characters they made that no
 /// player has claimed. A Game Master never claims one (spec 027), so these
 /// are the characters they play themselves.
-fn own_characters(
-    conn: &mut PgConnection,
+async fn own_characters(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     world_id: Uuid,
-) -> QueryResult<Vec<(Uuid, String)>> {
-    let claimed = world_actor_claims::table.select(world_actor_claims::actor_id);
-    world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .filter(world_actors::owned_by.eq(user_id))
-        .filter(world_actors::is_npc.eq(false))
-        .filter(diesel::dsl::not(world_actors::id.eq_any(claimed)))
-        .select((world_actors::id, world_actors::label))
-        .order(world_actors::label.asc())
-        .load(conn)
+) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT id, label FROM world_actors
+         WHERE world_id = $1 AND owned_by = $2 AND is_npc = false
+           AND id NOT IN (SELECT actor_id FROM world_actor_claims)
+         ORDER BY label ASC",
+        world_id,
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.label))
+    .collect())
 }
 
-fn claimed_characters(
-    conn: &mut PgConnection,
+async fn claimed_characters(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     world_id: Uuid,
-) -> QueryResult<Vec<(Uuid, String)>> {
-    world_actor_claims::table
-        .inner_join(world_members::table)
-        .inner_join(world_actors::table)
-        .filter(world_members::user_id.eq(user_id))
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_actors::world_id.eq(world_id))
-        .select((world_actors::id, world_actors::label))
-        .order(world_actors::label.asc())
-        .load(conn)
+) -> Result<Vec<(Uuid, String)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT a.id, a.label FROM world_actor_claims c
+         JOIN world_members m ON m.id = c.world_member_id
+         JOIN world_actors a ON a.id = c.actor_id
+         WHERE m.user_id = $1 AND m.world_id = $2 AND a.world_id = $2
+         ORDER BY a.label ASC",
+        user_id,
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r.label))
+    .collect())
 }
 
 /// What the person asked for one world.
@@ -136,8 +147,8 @@ pub struct WorldAsk {
 }
 
 /// Checks the person's choices against what is offered them now.
-pub fn check_choices(
-    conn: &mut PgConnection,
+pub async fn check_choices(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     asks: &[WorldAsk],
 ) -> Result<Vec<ApprovedWorld>, String> {
@@ -145,6 +156,7 @@ pub fn check_choices(
         return Err("Choose at least one world.".to_owned());
     }
     let offered: HashMap<Uuid, WorldChoice> = offered_worlds(conn, user_id)
+        .await
         .map_err(|e| e.to_string())?
         .into_iter()
         .map(|c| (c.world_id, c))
@@ -206,100 +218,101 @@ pub fn check_scopes(request: &ConsentRequest, kept: &[String]) -> Result<Vec<Str
 
 /// Ends one of the person's own connections. `false` when it is not theirs
 /// or has already ended.
-pub fn revoke_own(
-    conn: &mut PgConnection,
+pub async fn revoke_own(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     connection_id: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<bool> {
-    let theirs = assistant_connections::table
-        .find(connection_id)
-        .filter(assistant_connections::user_id.eq(user_id))
-        .select(assistant_connections::id)
-        .first::<Uuid>(conn)
-        .optional()?
-        .is_some();
-    Ok(theirs && store::revoke_connection(conn, connection_id, "person", now)? == 1)
+) -> Result<bool, sqlx::Error> {
+    let theirs = sqlx::query_scalar!(
+        "SELECT id FROM assistant_connections WHERE id = $1 AND user_id = $2",
+        connection_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .is_some();
+    Ok(theirs && store_pg::revoke_connection_pg(conn, connection_id, "person", now).await? == 1)
 }
 
 /// Stores a world's capabilities, and takes away what a connect capability
 /// turned off no longer allows (FR-027). A write capability turned off keeps
 /// the connections: their writes are refused at the next call.
-pub fn set_capabilities(
-    conn: &mut PgConnection,
+pub async fn set_capabilities(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     by: Uuid,
     next: WorldCapabilities,
     now: DateTime<Utc>,
-) -> QueryResult<()> {
-    conn.transaction(|conn| {
-        diesel::insert_into(world_assistant_capabilities::table)
-            .values((
-                world_assistant_capabilities::world_id.eq(world_id),
-                world_assistant_capabilities::players_connect.eq(next.players_connect),
-                world_assistant_capabilities::players_write.eq(next.players_write),
-                world_assistant_capabilities::game_masters_connect.eq(next.game_masters_connect),
-                world_assistant_capabilities::gm_character_write.eq(next.gm_character_write),
-                world_assistant_capabilities::updated_by.eq(by),
-                world_assistant_capabilities::updated_at.eq(now),
-            ))
-            .on_conflict(world_assistant_capabilities::world_id)
-            .do_update()
-            .set((
-                world_assistant_capabilities::players_connect.eq(next.players_connect),
-                world_assistant_capabilities::players_write.eq(next.players_write),
-                world_assistant_capabilities::game_masters_connect.eq(next.game_masters_connect),
-                world_assistant_capabilities::gm_character_write.eq(next.gm_character_write),
-                world_assistant_capabilities::updated_by.eq(by),
-                world_assistant_capabilities::updated_at.eq(now),
-            ))
-            .execute(conn)?;
-        if next.players_connect && next.game_masters_connect {
-            return Ok(());
+) -> Result<(), sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    sqlx::query!(
+        "INSERT INTO world_assistant_capabilities
+           (world_id, players_connect, players_write, game_masters_connect,
+            gm_character_write, updated_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (world_id) DO UPDATE SET
+           players_connect = $2, players_write = $3, game_masters_connect = $4,
+           gm_character_write = $5, updated_by = $6, updated_at = $7",
+        world_id,
+        next.players_connect,
+        next.players_write,
+        next.game_masters_connect,
+        next.gm_character_write,
+        by,
+        now,
+    )
+    .execute(&mut *tx)
+    .await?;
+    if next.players_connect && next.game_masters_connect {
+        tx.commit().await?;
+        return Ok(());
+    }
+    let rows = sqlx::query!(
+        "SELECT w.connection_id, w.perspective, c.user_id
+         FROM assistant_connection_worlds w
+         JOIN assistant_connections c ON c.id = w.connection_id
+         WHERE w.world_id = $1",
+        world_id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for row in rows {
+        let runs = actor_in_world_pg(&mut tx, row.user_id, false, world_id)
+            .await
+            .runs_the_world();
+        let allowed = match Perspective::parse(&row.perspective) {
+            Some(Perspective::GameMaster) => next.game_masters_connect,
+            Some(Perspective::Character) if runs => next.game_masters_connect,
+            Some(Perspective::Character) => next.players_connect,
+            None => false,
+        };
+        if !allowed {
+            sqlx::query!(
+                "DELETE FROM assistant_connection_worlds
+                 WHERE connection_id = $1 AND world_id = $2",
+                row.connection_id,
+                world_id,
+            )
+            .execute(&mut *tx)
+            .await?;
         }
-        let rows: Vec<(Uuid, String, Uuid)> = assistant_connection_worlds::table
-            .inner_join(assistant_connections::table)
-            .filter(assistant_connection_worlds::world_id.eq(world_id))
-            .select((
-                assistant_connection_worlds::connection_id,
-                assistant_connection_worlds::perspective,
-                assistant_connections::user_id,
-            ))
-            .load(conn)?;
-        for (connection_id, perspective, user_id) in rows {
-            let runs = actor_in_world(conn, user_id, false, world_id).runs_the_world();
-            let allowed = match Perspective::parse(&perspective) {
-                Some(Perspective::GameMaster) => next.game_masters_connect,
-                Some(Perspective::Character) if runs => next.game_masters_connect,
-                Some(Perspective::Character) => next.players_connect,
-                None => false,
-            };
-            if !allowed {
-                diesel::delete(
-                    assistant_connection_worlds::table
-                        .filter(assistant_connection_worlds::connection_id.eq(connection_id))
-                        .filter(assistant_connection_worlds::world_id.eq(world_id)),
-                )
-                .execute(conn)?;
-            }
-        }
-        Ok(())
-    })
+    }
+    tx.commit().await
 }
 
-/// Who changed a world's capabilities last, and when.
-pub fn capabilities_changed(
-    conn: &mut PgConnection,
+/// `capabilities_changed` (in `assistants_diesel.rs`) through sqlx (spec 109).
+pub async fn capabilities_changed_pg(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
-) -> QueryResult<Option<(Uuid, DateTime<Utc>)>> {
-    world_assistant_capabilities::table
-        .find(world_id)
-        .select((
-            world_assistant_capabilities::updated_by,
-            world_assistant_capabilities::updated_at,
-        ))
-        .first(conn)
-        .optional()
+) -> Result<Option<(Uuid, DateTime<Utc>)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT updated_by, updated_at FROM world_assistant_capabilities WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| (r.updated_by, r.updated_at)))
 }
 
 /// The start of `now`'s month, in UTC.
@@ -426,38 +439,37 @@ pub struct AssistantConnection {
 }
 
 /// A connection's worlds, by name, with the character each reads as.
-pub fn connection_worlds(
-    conn: &mut PgConnection,
+pub async fn connection_worlds(
+    conn: &mut sqlx::PgConnection,
     connection_id: Uuid,
-) -> QueryResult<Vec<AssistantConnectionWorld>> {
-    let worlds: Vec<(Uuid, String, String, Option<Uuid>)> = assistant_connection_worlds::table
-        .inner_join(worlds::table)
-        .filter(assistant_connection_worlds::connection_id.eq(connection_id))
-        .select((
-            assistant_connection_worlds::world_id,
-            worlds::name,
-            assistant_connection_worlds::perspective,
-            assistant_connection_worlds::actor_id,
-        ))
-        .order(worlds::name.asc())
-        .load(conn)?;
+) -> Result<Vec<AssistantConnectionWorld>, sqlx::Error> {
+    let worlds = sqlx::query!(
+        "SELECT w.world_id, worlds.name, w.perspective, w.actor_id
+         FROM assistant_connection_worlds w
+         JOIN worlds ON worlds.id = w.world_id
+         WHERE w.connection_id = $1
+         ORDER BY worlds.name ASC",
+        connection_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     let mut shown = Vec::with_capacity(worlds.len());
-    for (world_id, name, perspective, actor_id) in worlds {
-        let Some(perspective) = Perspective::parse(&perspective) else {
+    for row in worlds {
+        let Some(perspective) = Perspective::parse(&row.perspective) else {
             continue;
         };
-        let character = match actor_id {
-            Some(actor) => world_actors::table
-                .find(actor)
-                .select(world_actors::label)
-                .first::<String>(conn)
-                .optional()?
-                .map(|label| GraphQLActorSummary { id: actor, label }),
+        let character = match row.actor_id {
+            Some(actor) => {
+                sqlx::query_scalar!("SELECT label FROM world_actors WHERE id = $1", actor)
+                    .fetch_optional(&mut *conn)
+                    .await?
+                    .map(|label| GraphQLActorSummary { id: actor, label })
+            }
             None => None,
         };
         shown.push(AssistantConnectionWorld {
-            world_id,
-            name,
+            world_id: row.world_id,
+            name: row.name,
             perspective: perspective.into(),
             character,
         });
@@ -468,65 +480,72 @@ pub fn connection_worlds(
 pub const MAX_CALL_PAGE: i32 = 100;
 
 /// One page of a connection's calls, newest first. The cursor is an offset.
-pub fn call_page(
-    conn: &mut PgConnection,
+pub async fn call_page(
+    conn: &mut sqlx::PgConnection,
     connection_id: Uuid,
     first: i32,
     after: Option<&str>,
-) -> QueryResult<AssistantCallPage> {
+) -> Result<AssistantCallPage, sqlx::Error> {
     let first = first.clamp(1, MAX_CALL_PAGE) as i64;
     let offset = after
         .and_then(|a| a.parse::<i64>().ok())
         .unwrap_or(0)
         .max(0);
-    let mut rows: Vec<(String, String, DateTime<Utc>)> = assistant_calls::table
-        .filter(assistant_calls::connection_id.eq(connection_id))
-        .order((assistant_calls::at.desc(), assistant_calls::id.desc()))
-        .select((
-            assistant_calls::tool,
-            assistant_calls::outcome,
-            assistant_calls::at,
-        ))
-        .offset(offset)
-        .limit(first + 1)
-        .load(conn)?;
+    let mut rows = sqlx::query!(
+        "SELECT tool, outcome, at FROM assistant_calls
+         WHERE connection_id = $1
+         ORDER BY at DESC, id DESC
+         OFFSET $2 LIMIT $3",
+        connection_id,
+        offset,
+        first + 1,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     let more = rows.len() as i64 > first;
     rows.truncate(first as usize);
     Ok(AssistantCallPage {
         calls: rows
             .into_iter()
-            .map(|(tool, outcome, at)| AssistantCall { tool, outcome, at })
+            .map(|r| AssistantCall {
+                tool: r.tool,
+                outcome: r.outcome,
+                at: r.at,
+            })
             .collect(),
         next_cursor: more.then(|| (offset + first).to_string()),
     })
 }
 
 /// What a connection has written, in all and this month.
-pub fn usage(
-    conn: &mut PgConnection,
+pub async fn usage(
+    conn: &mut sqlx::PgConnection,
     connection_id: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<AssistantUsage> {
-    let (writes, bytes): (i64, Option<i64>) = content_ai_writes::table
-        .filter(content_ai_writes::connection_id.eq(connection_id))
-        .select((
-            diesel::dsl::count_star(),
-            diesel::dsl::sum(content_ai_writes::bytes),
-        ))
-        .first(conn)?;
-    let month: Option<i64> = content_ai_writes::table
-        .filter(content_ai_writes::connection_id.eq(connection_id))
-        .filter(content_ai_writes::at.ge(month_start(now)))
-        .select(diesel::dsl::sum(content_ai_writes::bytes))
-        .first(conn)?;
+) -> Result<AssistantUsage, sqlx::Error> {
+    let all = sqlx::query!(
+        r#"SELECT count(*) AS "writes!", sum(bytes) AS bytes
+           FROM content_ai_writes WHERE connection_id = $1"#,
+        connection_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let month = sqlx::query_scalar!(
+        "SELECT sum(bytes) FROM content_ai_writes WHERE connection_id = $1 AND at >= $2",
+        connection_id,
+        month_start(now),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     // Books brought in through import links count too (R12).
-    let imported = crate::mcp::import_link::imported_bytes(conn, connection_id, None)?;
+    let imported = crate::mcp::import_link::imported_bytes(conn, connection_id, None).await?;
     let imported_month =
-        crate::mcp::import_link::imported_bytes(conn, connection_id, Some(month_start(now)))?;
+        crate::mcp::import_link::imported_bytes(conn, connection_id, Some(month_start(now)))
+            .await?;
     let clamp = |n: i64| n.min(i32::MAX as i64) as i32;
     Ok(AssistantUsage {
-        content_writes: clamp(writes),
-        bytes_written: clamp(bytes.unwrap_or(0) + imported),
+        content_writes: clamp(all.writes),
+        bytes_written: clamp(all.bytes.unwrap_or(0) + imported),
         this_month_bytes: clamp(month.unwrap_or(0) + imported_month),
     })
 }
@@ -539,52 +558,43 @@ impl AssistantConnection {
         #[graphql(default = 20)] first: i32,
         after: Option<String>,
     ) -> Result<AssistantCallPage> {
-        let id = self.id;
-        blocking(app_state(ctx)?, move |conn| {
-            call_page(conn, id, first, after.as_deref())
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        call_page(&mut conn, self.id, first, after.as_deref())
+            .await
+            .map_err(message)
     }
 
     async fn usage(&self, ctx: &Context<'_>) -> Result<AssistantUsage> {
-        let id = self.id;
-        blocking(app_state(ctx)?, move |conn| usage(conn, id, Utc::now())).await
+        let mut conn = connection(app_state(ctx)?).await?;
+        usage(&mut conn, self.id, Utc::now()).await.map_err(message)
     }
 }
 
 /// The person's live connections, newest first.
-pub fn my_connections(
-    conn: &mut PgConnection,
+pub async fn my_connections(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
-) -> QueryResult<Vec<AssistantConnection>> {
-    let rows: Vec<(
-        Uuid,
-        String,
-        Vec<Option<String>>,
-        DateTime<Utc>,
-        DateTime<Utc>,
-    )> = assistant_connections::table
-        .filter(assistant_connections::user_id.eq(user_id))
-        .filter(assistant_connections::revoked_at.is_null())
-        .order(assistant_connections::created_at.desc())
-        .select((
-            assistant_connections::id,
-            assistant_connections::client_name,
-            assistant_connections::scopes,
-            assistant_connections::created_at,
-            assistant_connections::last_used_at,
-        ))
-        .load(conn)?;
+) -> Result<Vec<AssistantConnection>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT id, client_name, scopes AS "scopes: Vec<Option<String>>",
+                  created_at, last_used_at
+           FROM assistant_connections
+           WHERE user_id = $1 AND revoked_at IS NULL
+           ORDER BY created_at DESC"#,
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     let mut out = Vec::with_capacity(rows.len());
-    for (id, client_name, scopes, created_at, last_used_at) in rows {
-        let shown = connection_worlds(conn, id)?;
+    for row in rows {
+        let shown = connection_worlds(conn, row.id).await?;
         out.push(AssistantConnection {
-            id,
-            client_name,
-            scopes: scope_words(scopes.into_iter().flatten()),
+            id: row.id,
+            client_name: row.client_name,
+            scopes: scope_words(row.scopes.into_iter().flatten()),
             worlds: shown,
-            created_at,
-            last_used_at,
+            created_at: row.created_at,
+            last_used_at: row.last_used_at,
         });
     }
     Ok(out)
@@ -610,16 +620,20 @@ pub struct WorldAssistantCapabilitiesInput {
     pub gm_character_write: bool,
 }
 
-/// A world's capabilities as `viewer` may see them.
-pub fn capabilities_for(
-    conn: &mut PgConnection,
+/// [`capabilities_for`] through sqlx (spec 109).
+pub async fn capabilities_for_pg(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     runs: bool,
-) -> QueryResult<WorldAssistantCapabilities> {
-    let caps = world_capabilities(conn, world_id)?;
-    let (updated_by, updated_at) = match (runs, capabilities_changed(conn, world_id)?) {
+) -> Result<WorldAssistantCapabilities, sqlx::Error> {
+    let caps = world_capabilities_pg(conn, world_id).await?;
+    let (updated_by, updated_at) = match (runs, capabilities_changed_pg(conn, world_id).await?) {
         (true, Some((by, at))) => (
-            Some(crate::sheet_import::records::person(conn, by)?.into()),
+            Some(
+                crate::sheet_import::records::person_pg(conn, by)
+                    .await?
+                    .into(),
+            ),
             Some(at),
         ),
         _ => (None, None),
@@ -638,18 +652,14 @@ pub fn capabilities_for(
 // Resolvers
 // ---------------------------------------------------------------------------
 
-pub(crate) async fn blocking<T: Send + 'static, E: std::fmt::Display + Send + 'static>(
-    state: &AppState,
-    work: impl FnOnce(&mut PgConnection) -> std::result::Result<T, E> + Send + 'static,
-) -> Result<T> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || work(&mut conn))
+async fn connection(state: &AppState) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| async_graphql::Error::new(e.to_string()))
+        .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))
+}
+
+fn message(e: impl std::fmt::Display) -> async_graphql::Error {
+    async_graphql::Error::new(e.to_string())
 }
 
 async fn gate(state: &AppState, user_id: Uuid) -> Result<()> {
@@ -672,38 +682,38 @@ fn host_of(uri: &str) -> String {
 }
 
 /// The request as the consent page shows it to `user_id`.
-pub fn consent_view(
-    conn: &mut PgConnection,
+pub async fn consent_view(
+    conn: &mut sqlx::PgConnection,
     request: &ConsentRequest,
     user_id: Uuid,
-) -> QueryResult<AssistantConsentRequest> {
-    let client_name: String = crate::schema::assistant_clients::table
-        .find(request.client_id)
-        .select(crate::schema::assistant_clients::client_name)
-        .first(conn)?;
-    let worlds = offered_worlds(conn, user_id)?
-        .into_iter()
-        .map(|choice| {
-            let caps = world_capabilities(conn, choice.world_id)?;
-            Ok(AssistantWorldChoice {
-                world_id: choice.world_id,
-                name: choice.name,
-                game_master_offered: choice.game_master_offered,
-                characters: choice
-                    .characters
-                    .into_iter()
-                    .map(|(id, label)| GraphQLActorSummary { id, label })
-                    .collect(),
-                // A Game Master's own perspective writes as they may; their
-                // character and a player's writes follow the capabilities.
-                writing_allowed: if choice.runs {
-                    true
-                } else {
-                    caps.players_write
-                },
-            })
-        })
-        .collect::<QueryResult<Vec<_>>>()?;
+) -> Result<AssistantConsentRequest, sqlx::Error> {
+    let client_name = sqlx::query_scalar!(
+        "SELECT client_name FROM assistant_clients WHERE id = $1",
+        request.client_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let mut worlds = Vec::new();
+    for choice in offered_worlds(conn, user_id).await? {
+        let caps = world_capabilities_pg(conn, choice.world_id).await?;
+        worlds.push(AssistantWorldChoice {
+            world_id: choice.world_id,
+            name: choice.name,
+            game_master_offered: choice.game_master_offered,
+            characters: choice
+                .characters
+                .into_iter()
+                .map(|(id, label)| GraphQLActorSummary { id, label })
+                .collect(),
+            // A Game Master's own perspective writes as they may; their
+            // character and a player's writes follow the capabilities.
+            writing_allowed: if choice.runs {
+                true
+            } else {
+                caps.players_write
+            },
+        });
+    }
     Ok(AssistantConsentRequest {
         id: request.id,
         client_name,
@@ -760,16 +770,16 @@ impl AssistantQuery {
             .data_opt::<PublicOrigin>()
             .map(|o| o.0.trim_end_matches('/').to_owned())
             .unwrap_or_default();
-        let (token, expires_at) = blocking(app_state(ctx)?, move |conn| {
-            crate::mcp::import_link::issue(
-                conn,
-                call.connection_id,
-                call.user_id,
-                world_id,
-                Utc::now(),
-            )
-        })
-        .await?;
+        let mut conn = connection(app_state(ctx)?).await?;
+        let (token, expires_at) = crate::mcp::import_link::issue(
+            &mut conn,
+            call.connection_id,
+            call.user_id,
+            world_id,
+            Utc::now(),
+        )
+        .await
+        .map_err(message)?;
         Ok(AssistantImportLink {
             url: format!("{origin}/library?import={token}&world={world_id}"),
             expires_at,
@@ -786,7 +796,8 @@ impl AssistantQuery {
             .data_opt::<crate::mcp::grant::McpCall>()
             .ok_or_else(|| async_graphql::Error::new("Only an assistant's connection has worlds."))?
             .connection_id;
-        blocking(app_state(ctx)?, move |conn| connection_worlds(conn, call)).await
+        let mut conn = connection(app_state(ctx)?).await?;
+        connection_worlds(&mut conn, call).await.map_err(message)
     }
 
     /// A consent request waiting for the signed-in person; null once it is
@@ -797,13 +808,17 @@ impl AssistantQuery {
         id: Uuid,
     ) -> Result<Option<AssistantConsentRequest>> {
         let user = authenticated_user(ctx)?.user_id;
-        blocking(app_state(ctx)?, move |conn| {
-            match store::open_request(conn, id, user, Utc::now())? {
-                Some(request) => consent_view(conn, &request, user).map(Some),
-                None => Ok::<_, diesel::result::Error>(None),
-            }
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        match store_pg::open_request_pg(&mut conn, id, user, Utc::now())
+            .await
+            .map_err(message)?
+        {
+            Some(request) => consent_view(&mut conn, &request, user)
+                .await
+                .map(Some)
+                .map_err(message),
+            None => Ok(None),
+        }
     }
 
     /// The person's connected assistants.
@@ -812,7 +827,8 @@ impl AssistantQuery {
         ctx: &Context<'_>,
     ) -> Result<Vec<AssistantConnection>> {
         let user = authenticated_user(ctx)?.user_id;
-        blocking(app_state(ctx)?, move |conn| my_connections(conn, user)).await
+        let mut conn = connection(app_state(ctx)?).await?;
+        my_connections(&mut conn, user).await.map_err(message)
     }
 }
 
@@ -828,11 +844,11 @@ impl AssistantMutation {
         token: String,
     ) -> Result<AssistantImportRedeemed> {
         let user = authenticated_user(ctx)?.user_id;
-        let redeemed = blocking(app_state(ctx)?, move |conn| {
-            crate::mcp::import_link::redeem(conn, &token, user, Utc::now())
-        })
-        .await?
-        .map_err(|refusal| async_graphql::Error::new(refusal.message()))?;
+        let mut conn = connection(app_state(ctx)?).await?;
+        let redeemed = crate::mcp::import_link::redeem(&mut conn, &token, user, Utc::now())
+            .await
+            .map_err(message)?
+            .map_err(|refusal| async_graphql::Error::new(refusal.message()))?;
         Ok(AssistantImportRedeemed {
             world_id: redeemed.world_id,
             world_name: redeemed.world_name,
@@ -848,10 +864,10 @@ impl AssistantMutation {
         compendium_id: Uuid,
     ) -> Result<bool> {
         let user = authenticated_user(ctx)?.user_id;
-        blocking(app_state(ctx)?, move |conn| {
-            crate::mcp::import_link::attribute(conn, &token, user, compendium_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        crate::mcp::import_link::attribute(&mut conn, &token, user, compendium_id)
+            .await
+            .map_err(message)
     }
 
     /// Approves a consent request; the URL to send the person back to.
@@ -873,38 +889,42 @@ impl AssistantMutation {
                 actor_id: w.actor_id,
             })
             .collect();
-        blocking(state, move |conn| {
-            let now = Utc::now();
-            let request = store::open_request(conn, id, user, now)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| "This request has expired or was already answered.".to_owned())?;
-            let scopes = check_scopes(&request, &scopes)?;
-            let approved = check_choices(conn, user, &asks)?;
-            store::approve(conn, &request, user, &approved, &scopes, now).map_err(|e| e.to_string())
-        })
-        .await
+        let mut conn = connection(state).await?;
+        let now = Utc::now();
+        let request = store_pg::open_request_pg(&mut conn, id, user, now)
+            .await
+            .map_err(message)?
+            .ok_or_else(|| message("This request has expired or was already answered."))?;
+        let scopes = check_scopes(&request, &scopes).map_err(message)?;
+        let approved = check_choices(&mut conn, user, &asks)
+            .await
+            .map_err(message)?;
+        store_pg::approve_pg(&mut conn, &request, user, &approved, &scopes, now)
+            .await
+            .map_err(message)
     }
 
     /// Declines a consent request; the URL to send the person back to.
     async fn decline_assistant_consent(&self, ctx: &Context<'_>, id: Uuid) -> Result<String> {
         let user = authenticated_user(ctx)?.user_id;
-        blocking(app_state(ctx)?, move |conn| {
-            let now = Utc::now();
-            let request = store::open_request(conn, id, user, now)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| "This request has expired or was already answered.".to_owned())?;
-            store::decline(conn, &request, now).map_err(|e| e.to_string())
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        let now = Utc::now();
+        let request = store_pg::open_request_pg(&mut conn, id, user, now)
+            .await
+            .map_err(message)?
+            .ok_or_else(|| message("This request has expired or was already answered."))?;
+        store_pg::decline_pg(&mut conn, &request, now)
+            .await
+            .map_err(message)
     }
 
     /// Ends one of the person's connections at once.
     async fn revoke_assistant_connection(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
         let user = authenticated_user(ctx)?.user_id;
-        blocking(app_state(ctx)?, move |conn| {
-            revoke_own(conn, user, id, Utc::now())
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        revoke_own(&mut conn, user, id, Utc::now())
+            .await
+            .map_err(message)
     }
 
     /// Sets a world's assistant capabilities. For those who run the world.
@@ -930,13 +950,19 @@ impl AssistantMutation {
             game_masters_connect: input.game_masters_connect,
             gm_character_write: input.gm_character_write,
         };
-        blocking(state, move |conn| {
-            set_capabilities(conn, world_id, user_id, next, Utc::now())?;
-            capabilities_for(conn, world_id, true)
-        })
-        .await
+        let mut conn = connection(state).await?;
+        set_capabilities(&mut conn, world_id, user_id, next, Utc::now())
+            .await
+            .map_err(message)?;
+        capabilities_for_pg(&mut conn, world_id, true)
+            .await
+            .map_err(message)
     }
 }
+
+#[path = "assistants_diesel.rs"]
+mod diesel_kept;
+pub(crate) use diesel_kept::{blocking, capabilities_for};
 
 #[cfg(test)]
 #[path = "assistants_tests.rs"]

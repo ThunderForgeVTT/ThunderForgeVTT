@@ -17,7 +17,7 @@ use async_graphql::{Request, ServerResult, Value, Variables};
 use thunderforge_mcp::directive::DIRECTIVE_NAME;
 
 use super::grant::McpCall;
-use super::provenance::{Kind, content_id, record_human_edit};
+use super::provenance::{Kind, content_id, record_human_edit_pg};
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 
@@ -98,12 +98,9 @@ impl Extension for HumanEditsExtension {
         });
         if let Some(content) = content_id(kind, &name, &data, &arguments) {
             let editor = user.user_id;
-            if let Ok(mut conn) = state.db_pool.get() {
-                let recorded = tokio::task::spawn_blocking(move || {
-                    record_human_edit(&mut conn, kind, content, editor)
-                })
-                .await;
-                if !matches!(recorded, Ok(Ok(_))) {
+            if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
+                let recorded = record_human_edit_pg(&mut conn, kind, content, editor).await;
+                if recorded.is_err() {
                     tracing::warn!(field = %name, "a person's edit to assisted content was not recorded");
                 }
             }

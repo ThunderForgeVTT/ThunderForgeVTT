@@ -58,25 +58,26 @@ pub async fn reaches_player(
         .await
         .is_ok_and(|actors| actors.iter().any(|a| a.id == id)),
         Kind::Objective | Kind::ObjectiveTask => {
-            let Ok(mut conn) = state.db_pool.get() else {
+            let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
                 return false;
             };
-            tokio::task::spawn_blocking(move || {
-                let sight = ObjectiveSight::for_viewer(
-                    &mut conn,
-                    Viewer::caller(user_id, is_admin),
-                    world_id,
-                )?;
-                if kind == Kind::Objective {
-                    Ok(sight.sees_objective(id))
-                } else {
-                    sight.sees_task_by_id(&mut conn, id)
-                }
-            })
+            let Ok(sight) = ObjectiveSight::for_viewer_pg(
+                &mut conn,
+                Viewer::caller(user_id, is_admin),
+                world_id,
+            )
             .await
-            .ok()
-            .and_then(|r: diesel::QueryResult<bool>| r.ok())
-            .unwrap_or(false)
+            else {
+                return false;
+            };
+            if kind == Kind::Objective {
+                sight.sees_objective(id)
+            } else {
+                sight
+                    .sees_task_by_id_pg(&mut conn, id)
+                    .await
+                    .unwrap_or(false)
+            }
         }
         // On a shelf, not in a world: never announced in one.
         Kind::CollectionEntry => false,

@@ -13,12 +13,8 @@ use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use super::models::{
-    AssistantConnection, AssistantConnectionWorld, WorldAssistantCapabilitiesRow, strings,
-};
-use crate::schema::{
-    assistant_connection_worlds, assistant_connections, world_assistant_capabilities,
-};
+use super::models::{WorldAssistantCapabilitiesRow, strings};
+use crate::schema::world_assistant_capabilities;
 
 /// A connection unused this long is ended (FR-024).
 pub const IDLE_LIMIT: chrono::Duration = chrono::Duration::days(90);
@@ -148,16 +144,19 @@ pub fn liveness(
 
 /// The grant behind a connection, or `None` when it is not live. A
 /// connection found idle is revoked here, so the list shows why it ended.
-pub fn load_live_grant(
-    conn: &mut PgConnection,
+pub async fn load_live_grant(
+    conn: &mut sqlx::PgConnection,
     connection_id: Uuid,
     now: DateTime<Utc>,
-) -> QueryResult<Option<McpGrant>> {
-    let Some(row) = assistant_connections::table
-        .find(connection_id)
-        .select(AssistantConnection::as_select())
-        .first(conn)
-        .optional()?
+) -> Result<Option<McpGrant>, sqlx::Error> {
+    let Some(row) = sqlx::query!(
+        r#"SELECT id, user_id, client_name, scopes AS "scopes: Vec<Option<String>>",
+                  last_used_at, revoked_at
+           FROM assistant_connections WHERE id = $1"#,
+        connection_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
     else {
         return Ok(None);
     };
@@ -165,29 +164,33 @@ pub fn load_live_grant(
         Ok(()) => {}
         Err(NotLive::Revoked) => return Ok(None),
         Err(NotLive::Idle) => {
-            diesel::update(assistant_connections::table.find(connection_id))
-                .filter(assistant_connections::revoked_at.is_null())
-                .set((
-                    assistant_connections::revoked_at.eq(now),
-                    assistant_connections::revoked_reason.eq("idle"),
-                ))
-                .execute(conn)?;
+            sqlx::query!(
+                "UPDATE assistant_connections SET revoked_at = $1, revoked_reason = 'idle'
+                 WHERE id = $2 AND revoked_at IS NULL",
+                now,
+                connection_id,
+            )
+            .execute(&mut *conn)
+            .await?;
             return Ok(None);
         }
     }
-    let worlds = assistant_connection_worlds::table
-        .filter(assistant_connection_worlds::connection_id.eq(connection_id))
-        .select(AssistantConnectionWorld::as_select())
-        .load(conn)?
-        .into_iter()
-        .filter_map(|w| {
-            Some(WorldGrant {
-                world_id: w.world_id,
-                perspective: Perspective::parse(&w.perspective)?,
-                actor_id: w.actor_id,
-            })
+    let worlds = sqlx::query!(
+        "SELECT world_id, perspective, actor_id FROM assistant_connection_worlds
+         WHERE connection_id = $1",
+        connection_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter_map(|w| {
+        Some(WorldGrant {
+            world_id: w.world_id,
+            perspective: Perspective::parse(&w.perspective)?,
+            actor_id: w.actor_id,
         })
-        .collect();
+    })
+    .collect();
     Ok(Some(McpGrant {
         connection_id: row.id,
         user_id: row.user_id,
@@ -197,6 +200,9 @@ pub fn load_live_grant(
     }))
 }
 
+/// A world's capabilities, on a Diesel connection: kept for
+/// `graphql::types`'s `assistantCapabilities` until it moves to
+/// [`world_capabilities_pg`] (spec 109).
 pub fn world_capabilities(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -215,6 +221,29 @@ pub fn world_capabilities(
             )
         })
         .unwrap_or_default())
+}
+
+/// [`world_capabilities`] through sqlx (spec 109).
+pub async fn world_capabilities_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<WorldCapabilities, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT players_connect, players_write, game_masters_connect, gm_character_write
+         FROM world_assistant_capabilities WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| {
+        WorldCapabilities::from_flags(
+            row.players_connect,
+            row.players_write,
+            row.game_masters_connect,
+            row.gm_character_write,
+        )
+    })
+    .unwrap_or_default())
 }
 
 /// A small time-bounded cache: an entry older than its limit is not served.

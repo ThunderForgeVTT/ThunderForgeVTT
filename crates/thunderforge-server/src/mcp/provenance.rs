@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::models::{ContentAiProvenance, NewContentAiProvenance, NewContentAiWrite};
 use crate::schema::{content_ai_provenance, content_ai_writes, world_lore_revisions};
-use crate::world_events::{EVENT_CODE_ASSISTANT_WROTE, record_world_event};
+use crate::world_events::{EVENT_CODE_ASSISTANT_WROTE, record_world_event, record_world_event_pg};
 
 /// What kind of content a tag sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -82,7 +82,8 @@ fn graphql_failure(e: async_graphql::Error) -> DieselError {
 }
 
 /// Records `write`: the tag, the write and (in a world) event 45. Returns the
-/// write's id.
+/// write's id. On Diesel for `graphql/ai_assisted_tests.rs` until it moves to
+/// [`record_assistant_write_pg`] (spec 109).
 pub fn record_assistant_write(
     conn: &mut PgConnection,
     write: &AssistantWrite<'_>,
@@ -157,8 +158,94 @@ pub fn record_assistant_write(
     })
 }
 
+/// [`record_assistant_write`] through sqlx (spec 109): the same three
+/// records in one transaction.
+pub async fn record_assistant_write_pg(
+    conn: &mut sqlx::PgConnection,
+    write: &AssistantWrite<'_>,
+) -> Result<i64, sqlx::Error> {
+    use sqlx::Connection as _;
+    let mut tx = conn.begin().await?;
+    let event_id = match write.world_id {
+        Some(world_id) => Some(
+            record_world_event_pg(
+                &mut tx,
+                world_id,
+                EVENT_CODE_ASSISTANT_WROTE,
+                Some(json!({
+                    "kind": write.kind.as_str(),
+                    "contentId": write.content_id,
+                    "client": write.client_name,
+                })),
+                write.user_id,
+            )
+            .await
+            .map_err(|e| sqlx::Error::Protocol(e.message))?,
+        ),
+        None => None,
+    };
+    let write_id = sqlx::query_scalar!(
+        "INSERT INTO content_ai_writes
+           (kind, content_id, world_id, connection_id, user_id, client_name, tool, bytes,
+            world_event_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id",
+        write.kind.as_str(),
+        write.content_id,
+        write.world_id,
+        write.connection_id,
+        write.user_id,
+        write.client_name,
+        write.tool,
+        i32::try_from(write.bytes).unwrap_or(i32::MAX),
+        event_id,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO content_ai_provenance
+           (kind, content_id, world_id, client_name, assisted_for, last_client_name)
+         VALUES ($1, $2, $3, $4, $5, $4)
+         ON CONFLICT (kind, content_id)
+         DO UPDATE SET last_client_name = $4, last_assisted_at = $6",
+        write.kind.as_str(),
+        write.content_id,
+        write.world_id,
+        write.client_name,
+        write.user_id,
+        Utc::now(),
+    )
+    .execute(&mut *tx)
+    .await?;
+    if write.kind == Kind::LoreEntry {
+        let newest = sqlx::query_scalar!(
+            "SELECT id FROM world_lore_revisions
+             WHERE lore_entry_id = $1 AND author_id = $2 AND created_at >= $3
+             ORDER BY created_at DESC LIMIT 1",
+            write.content_id,
+            write.user_id,
+            write.since,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(revision) = newest {
+            sqlx::query!(
+                "UPDATE world_lore_revisions SET via_assistant_write_id = $1 WHERE id = $2",
+                write_id,
+                revision,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    tx.commit().await?;
+    Ok(write_id)
+}
+
 /// A person edited content outside an assistant. Where the content carries
 /// the tag, they join its editors (once, in order). Returns whether it did.
+/// On Diesel for `graphql/ai_assisted_tests.rs` until it moves to
+/// [`record_human_edit_pg`] (spec 109).
 pub fn record_human_edit(
     conn: &mut PgConnection,
     kind: Kind,
@@ -179,50 +266,92 @@ pub fn record_human_edit(
     Ok(changed > 0)
 }
 
+/// [`record_human_edit`] through sqlx (spec 109).
+pub async fn record_human_edit_pg(
+    conn: &mut sqlx::PgConnection,
+    kind: Kind,
+    content_id: Uuid,
+    editor: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let changed = sqlx::query!(
+        "UPDATE content_ai_provenance
+         SET edited_by = CASE WHEN $3 = ANY(edited_by) THEN edited_by
+                              ELSE array_append(edited_by, $3) END,
+             last_human_edit_at = now()
+         WHERE kind = $1 AND content_id = $2",
+        kind.as_str(),
+        content_id,
+        editor,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(changed > 0)
+}
+
 /// The content is gone: so is its tag. Its writes stay, as the measure of
 /// what was written.
-pub fn forget(conn: &mut PgConnection, kind: Kind, content_id: Uuid) -> QueryResult<usize> {
-    diesel::delete(content_ai_provenance::table.find((kind.as_str(), content_id))).execute(conn)
+pub async fn forget(
+    conn: &mut sqlx::PgConnection,
+    kind: Kind,
+    content_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "DELETE FROM content_ai_provenance WHERE kind = $1 AND content_id = $2",
+        kind.as_str(),
+        content_id,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// Content was copied: the copy carries the original's tag.
-pub fn copy_provenance(
-    conn: &mut PgConnection,
+pub async fn copy_provenance(
+    conn: &mut sqlx::PgConnection,
     kind: Kind,
     from: Uuid,
     to: Uuid,
     to_world: Option<Uuid>,
-) -> QueryResult<usize> {
-    diesel::sql_query(
-        "INSERT INTO content_ai_provenance \
-           (kind, content_id, world_id, client_name, assisted_for, last_client_name, \
-            edited_by, first_at, last_assisted_at, last_human_edit_at) \
-         SELECT kind, $3, $4, client_name, assisted_for, last_client_name, \
-                edited_by, first_at, last_assisted_at, last_human_edit_at \
-         FROM content_ai_provenance WHERE kind = $1 AND content_id = $2 \
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "INSERT INTO content_ai_provenance
+           (kind, content_id, world_id, client_name, assisted_for, last_client_name,
+            edited_by, first_at, last_assisted_at, last_human_edit_at)
+         SELECT kind, $3, $4, client_name, assisted_for, last_client_name,
+                edited_by, first_at, last_assisted_at, last_human_edit_at
+         FROM content_ai_provenance WHERE kind = $1 AND content_id = $2
          ON CONFLICT (kind, content_id) DO NOTHING",
+        kind.as_str(),
+        from,
+        to,
+        to_world,
     )
-    .bind::<diesel::sql_types::Text, _>(kind.as_str())
-    .bind::<diesel::sql_types::Uuid, _>(from)
-    .bind::<diesel::sql_types::Uuid, _>(to)
-    .bind::<diesel::sql_types::Nullable<diesel::sql_types::Uuid>, _>(to_world)
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// The tags on `ids`, for a batch loader.
-pub fn load(
-    conn: &mut PgConnection,
+pub async fn load(
+    conn: &mut sqlx::PgConnection,
     kind: Kind,
     ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, ContentAiProvenance>> {
-    Ok(content_ai_provenance::table
-        .filter(content_ai_provenance::kind.eq(kind.as_str()))
-        .filter(content_ai_provenance::content_id.eq_any(ids))
-        .select(ContentAiProvenance::as_select())
-        .load(conn)?
-        .into_iter()
-        .map(|row| (row.content_id, row))
-        .collect())
+) -> Result<HashMap<Uuid, ContentAiProvenance>, sqlx::Error> {
+    Ok(sqlx::query_as!(
+        ContentAiProvenance,
+        r#"SELECT kind, content_id, world_id, client_name, assisted_for, last_client_name,
+                  edited_by AS "edited_by: Vec<Option<Uuid>>",
+                  first_at, last_assisted_at, last_human_edit_at
+           FROM content_ai_provenance WHERE kind = $1 AND content_id = ANY($2)"#,
+        kind.as_str(),
+        ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.content_id, row))
+    .collect())
 }
 
 /// The id of what a write of `kind` through `tool` wrote: the argument naming content of its kind,

@@ -3,61 +3,62 @@
 //! claim. Each runs inside the caller's own transaction where it has one.
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::schema::{assistant_calls, assistant_connection_worlds, assistant_connections};
-
 /// Ends every live connection of `user_id`, saying why. How many ended.
-pub fn revoke_all(
+pub async fn revoke_all(
     conn: &mut PgConnection,
     user_id: Uuid,
     reason: &str,
     now: DateTime<Utc>,
-) -> QueryResult<usize> {
-    diesel::update(
-        assistant_connections::table
-            .filter(assistant_connections::user_id.eq(user_id))
-            .filter(assistant_connections::revoked_at.is_null()),
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "UPDATE assistant_connections SET revoked_at = $2, revoked_reason = $3
+         WHERE user_id = $1 AND revoked_at IS NULL",
+        user_id,
+        now,
+        reason,
     )
-    .set((
-        assistant_connections::revoked_at.eq(now),
-        assistant_connections::revoked_reason.eq(reason),
-    ))
-    .execute(conn)
-}
-
-fn connections_of(
-    user_id: Uuid,
-) -> assistant_connections::BoxedQuery<'static, diesel::pg::Pg, diesel::sql_types::Uuid> {
-    assistant_connections::table
-        .filter(assistant_connections::user_id.eq(user_id))
-        .select(assistant_connections::id)
-        .into_boxed()
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// `user_id` left `world_id`: their connections no longer reach it.
-pub fn forget_world(conn: &mut PgConnection, user_id: Uuid, world_id: Uuid) -> QueryResult<usize> {
-    diesel::delete(
-        assistant_connection_worlds::table
-            .filter(assistant_connection_worlds::world_id.eq(world_id))
-            .filter(assistant_connection_worlds::connection_id.eq_any(connections_of(user_id))),
+pub async fn forget_world(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "DELETE FROM assistant_connection_worlds
+         WHERE world_id = $1
+           AND connection_id IN (SELECT id FROM assistant_connections WHERE user_id = $2)",
+        world_id,
+        user_id,
     )
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// `user_id` no longer holds `actor_id`: connections as that character go.
-pub fn forget_character(
+pub async fn forget_character(
     conn: &mut PgConnection,
     user_id: Uuid,
     actor_id: Uuid,
-) -> QueryResult<usize> {
-    diesel::delete(
-        assistant_connection_worlds::table
-            .filter(assistant_connection_worlds::actor_id.eq(actor_id))
-            .filter(assistant_connection_worlds::connection_id.eq_any(connections_of(user_id))),
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "DELETE FROM assistant_connection_worlds
+         WHERE actor_id = $1
+           AND connection_id IN (SELECT id FROM assistant_connections WHERE user_id = $2)",
+        actor_id,
+        user_id,
     )
-    .execute(conn)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 /// How long calls and idle connections are kept.
@@ -65,35 +66,38 @@ pub const KEEP_CALLS: chrono::Duration = chrono::Duration::days(90);
 
 /// The daily sweep: connections idle past the limit are revoked as idle,
 /// and calls older than [`KEEP_CALLS`] are pruned. `(revoked, pruned)`.
-pub fn sweep(conn: &mut PgConnection, now: DateTime<Utc>) -> QueryResult<(usize, usize)> {
-    let revoked = diesel::update(
-        assistant_connections::table
-            .filter(assistant_connections::revoked_at.is_null())
-            .filter(assistant_connections::last_used_at.lt(now - crate::mcp::grant::IDLE_LIMIT)),
+pub async fn sweep(conn: &mut PgConnection, now: DateTime<Utc>) -> Result<(u64, u64), sqlx::Error> {
+    let revoked = sqlx::query!(
+        "UPDATE assistant_connections SET revoked_at = $1, revoked_reason = 'idle'
+         WHERE revoked_at IS NULL AND last_used_at < $2",
+        now,
+        now - crate::mcp::grant::IDLE_LIMIT,
     )
-    .set((
-        assistant_connections::revoked_at.eq(now),
-        assistant_connections::revoked_reason.eq("idle"),
-    ))
-    .execute(conn)?;
-    let pruned =
-        diesel::delete(assistant_calls::table.filter(assistant_calls::at.lt(now - KEEP_CALLS)))
-            .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    let pruned = sqlx::query!(
+        "DELETE FROM assistant_calls WHERE at < $1",
+        now - KEEP_CALLS,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok((revoked, pruned))
 }
 
 /// Spawns the daily sweep.
-pub fn spawn_sweeper(pool: crate::state::DbPool) {
+pub fn spawn_sweeper(pool: sqlx::PgPool) {
     crate::background::spawn_periodic(
         "assistant_sweep",
         std::time::Duration::from_secs(24 * 60 * 60),
         move || {
             let pool = pool.clone();
             async move {
-                let Ok(mut conn) = pool.get() else { return };
-                let result =
-                    tokio::task::spawn_blocking(move || sweep(&mut conn, Utc::now())).await;
-                if let Ok(Err(e)) = result {
+                let Ok(mut conn) = crate::db::acquire(&pool).await else {
+                    return;
+                };
+                if let Err(e) = sweep(&mut conn, Utc::now()).await {
                     eprintln!("⚠️  Assistant sweep error: {e}");
                 }
             }

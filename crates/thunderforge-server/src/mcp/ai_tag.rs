@@ -8,12 +8,11 @@ use std::sync::Arc;
 use async_graphql::dataloader::{DataLoader, Loader};
 use async_graphql::{Context, SimpleObject};
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::provenance::{Kind, load};
 use crate::graphql::mutations_sheet_import::GraphQLUserSummary;
-use crate::schema::users;
 use crate::state::AppState;
 
 /// Written through an assistant connection.
@@ -44,30 +43,31 @@ impl Loader<(Kind, Uuid)> for AiTagLoader {
         &self,
         keys: &[(Kind, Uuid)],
     ) -> Result<HashMap<(Kind, Uuid), AiAssistedTag>, Self::Error> {
-        let mut conn = self
-            .state
-            .db_pool
-            .get()
-            .map_err(|_| Arc::new("Failed to get DB connection".to_owned()))?;
-        let keys = keys.to_vec();
-        tokio::task::spawn_blocking(move || tags(&mut conn, &keys))
+        let mut conn = crate::db::acquire(&self.state.pg)
             .await
-            .map_err(|_| Arc::new("Failed to spawn blocking task".to_owned()))?
+            .map_err(|_| Arc::new("Failed to get DB connection".to_owned()))?;
+        tags(&mut conn, keys)
+            .await
             .map_err(|e| Arc::new(e.to_string()))
     }
 }
 
-pub(crate) fn tags(
+pub(crate) async fn tags(
     conn: &mut PgConnection,
     keys: &[(Kind, Uuid)],
-) -> QueryResult<HashMap<(Kind, Uuid), AiAssistedTag>> {
+) -> Result<HashMap<(Kind, Uuid), AiAssistedTag>, sqlx::Error> {
     let mut by_kind: HashMap<Kind, Vec<Uuid>> = HashMap::new();
     for (kind, id) in keys {
         by_kind.entry(*kind).or_default().push(*id);
     }
     let mut rows = Vec::new();
     for (kind, ids) in by_kind {
-        rows.extend(load(conn, kind, &ids)?.into_values().map(|row| (kind, row)));
+        rows.extend(
+            load(conn, kind, &ids)
+                .await?
+                .into_values()
+                .map(|row| (kind, row)),
+        );
     }
     let people: HashSet<Uuid> = rows
         .iter()
@@ -77,7 +77,7 @@ pub(crate) fn tags(
                 .chain(row.edited_by.iter().flatten().copied())
         })
         .collect();
-    let people = summaries(conn, &people.into_iter().collect::<Vec<_>>())?;
+    let people = summaries(conn, &people.into_iter().collect::<Vec<_>>()).await?;
     Ok(rows
         .into_iter()
         .map(|(kind, row)| {
@@ -99,22 +99,20 @@ pub(crate) fn tags(
         .collect())
 }
 
-fn summaries(
+async fn summaries(
     conn: &mut PgConnection,
     ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, GraphQLUserSummary>> {
-    let rows: Vec<(Uuid, String, Option<String>, Option<String>)> = users::table
-        .filter(users::id.eq_any(ids))
-        .select((
-            users::id,
-            users::username,
-            users::first_name,
-            users::last_name,
-        ))
-        .load(conn)?;
+) -> Result<HashMap<Uuid, GraphQLUserSummary>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT id, username, first_name, last_name FROM users WHERE id = ANY($1)",
+        ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     Ok(rows
         .into_iter()
-        .map(|(id, username, first, last)| {
+        .map(|row| {
+            let (id, username, first, last) = (row.id, row.username, row.first_name, row.last_name);
             let full = [first, last]
                 .into_iter()
                 .flatten()

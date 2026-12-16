@@ -12,16 +12,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use diesel::prelude::*;
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::grant::{McpGrant, Perspective, WorldCapabilities};
-use crate::schema::{
-    scenes, world_abilities, world_ability_effects, world_actor_abilities, world_actor_inventory,
-    world_actors, world_item_effects, world_items, world_lore_entries, world_lore_revisions,
-    world_objective_rewards, world_objective_tasks, world_objectives,
-};
 
 /// The kinds of id an exposed argument may carry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -361,125 +355,115 @@ pub fn decide(
 }
 
 /// The world an id belongs to, or `None` if it leads nowhere.
-pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<Option<Uuid>> {
+pub async fn world_of(
+    conn: &mut sqlx::PgConnection,
+    kind: IdKind,
+    id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
     Ok(match kind {
         IdKind::World => Some(id),
         IdKind::AccountScoped => None,
-        IdKind::Scene => scenes::table
-            .find(id)
-            .select(scenes::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::Actor => world_actors::table
-            .find(id)
-            .select(world_actors::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::LoreEntry => world_lore_entries::table
-            .find(id)
-            .select(world_lore_entries::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::Item => world_items::table
-            .find(id)
-            .select(world_items::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::Ability => world_abilities::table
-            .find(id)
-            .select(world_abilities::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::Objective => world_objectives::table
-            .find(id)
-            .select(world_objectives::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::Task => world_objective_tasks::table
-            .inner_join(world_objectives::table)
-            .filter(world_objective_tasks::id.eq(id))
-            .select(world_objectives::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::LoreRevision => world_lore_revisions::table
-            .inner_join(
-                world_lore_entries::table
-                    .on(world_lore_entries::id.eq(world_lore_revisions::lore_entry_id)),
-            )
-            .filter(world_lore_revisions::id.eq(id))
-            .select(world_lore_entries::world_id)
-            .first(conn)
-            .optional()?,
-        // Explicit: entries point back at their cover and lead images, so
-        // diesel generates no joinable between the two tables.
-        IdKind::LoreImage => crate::schema::world_lore_image_assets::table
-            .inner_join(world_lore_entries::table.on(
-                world_lore_entries::id.eq(crate::schema::world_lore_image_assets::lore_entry_id),
-            ))
-            .filter(crate::schema::world_lore_image_assets::id.eq(id))
-            .select(world_lore_entries::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::SessionRecap => crate::schema::world_session_recaps::table
-            .filter(crate::schema::world_session_recaps::id.eq(id))
-            .select(crate::schema::world_session_recaps::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::LoreAlias => crate::schema::world_lore_aliases::table
-            .filter(crate::schema::world_lore_aliases::id.eq(id))
-            .select(crate::schema::world_lore_aliases::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::LoreKind => crate::schema::world_lore_kinds::table
-            .filter(crate::schema::world_lore_kinds::id.eq(id))
-            .select(crate::schema::world_lore_kinds::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::ItemEffect => world_item_effects::table
-            .inner_join(world_items::table)
-            .filter(world_item_effects::id.eq(id))
-            .select(world_items::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::PlannedReward => world_objective_rewards::table
-            .find(id)
-            .select(world_objective_rewards::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::ActorAbility => world_actor_abilities::table
-            .inner_join(world_actors::table)
-            .filter(world_actor_abilities::id.eq(id))
-            .select(world_actors::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::InventoryEntry => world_actor_inventory::table
-            .inner_join(world_actors::table)
-            .filter(world_actor_inventory::id.eq(id))
-            .select(world_actors::world_id)
-            .first(conn)
-            .optional()?,
-        IdKind::AbilityEffect => world_ability_effects::table
-            .inner_join(world_abilities::table)
-            .filter(world_ability_effects::id.eq(id))
-            .select(world_abilities::world_id)
-            .first(conn)
-            .optional()?,
+        IdKind::Scene => {
+            sqlx::query_scalar!("SELECT world_id FROM scenes WHERE scene_id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::Actor => {
+            sqlx::query_scalar!("SELECT world_id FROM world_actors WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreEntry => {
+            sqlx::query_scalar!("SELECT world_id FROM world_lore_entries WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::Item => {
+            sqlx::query_scalar!("SELECT world_id FROM world_items WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::Ability => {
+            sqlx::query_scalar!("SELECT world_id FROM world_abilities WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::Objective => {
+            sqlx::query_scalar!("SELECT world_id FROM world_objectives WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::Task => {
+            sqlx::query_scalar!("SELECT o.world_id FROM world_objective_tasks t JOIN world_objectives o ON o.id = t.objective_id WHERE t.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreRevision => {
+            sqlx::query_scalar!("SELECT e.world_id FROM world_lore_revisions r JOIN world_lore_entries e ON e.id = r.lore_entry_id WHERE r.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreImage => {
+            sqlx::query_scalar!("SELECT e.world_id FROM world_lore_image_assets i JOIN world_lore_entries e ON e.id = i.lore_entry_id WHERE i.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::SessionRecap => {
+            sqlx::query_scalar!("SELECT world_id FROM world_session_recaps WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreAlias => {
+            sqlx::query_scalar!("SELECT world_id FROM world_lore_aliases WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreKind => {
+            sqlx::query_scalar!("SELECT world_id FROM world_lore_kinds WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::ItemEffect => {
+            sqlx::query_scalar!("SELECT i.world_id FROM world_item_effects f JOIN world_items i ON i.id = f.item_id WHERE f.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::PlannedReward => {
+            sqlx::query_scalar!("SELECT world_id FROM world_objective_rewards WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::ActorAbility => {
+            sqlx::query_scalar!("SELECT a.world_id FROM world_actor_abilities x JOIN world_actors a ON a.id = x.actor_id WHERE x.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::InventoryEntry => {
+            sqlx::query_scalar!("SELECT a.world_id FROM world_actor_inventory x JOIN world_actors a ON a.id = x.actor_id WHERE x.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::AbilityEffect => {
+            sqlx::query_scalar!("SELECT b.world_id FROM world_ability_effects f JOIN world_abilities b ON b.id = f.ability_id WHERE f.id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
     })
 }
 
 /// Resolves every world-scoped id to its world: the worlds reached, keyed
 /// by world, each with the first id that led there; or the first id that
 /// leads nowhere (which reads, to the assistant, as outside the grant).
-pub fn resolve(
-    conn: &mut PgConnection,
+pub async fn resolve(
+    conn: &mut sqlx::PgConnection,
     ids: &Ids,
-) -> QueryResult<Result<BTreeMap<Uuid, String>, String>> {
+) -> Result<Result<BTreeMap<Uuid, String>, String>, sqlx::Error> {
     let mut worlds = BTreeMap::new();
     for (kind, id) in &ids.known {
         if *kind == IdKind::AccountScoped {
             continue;
         }
-        match world_of(conn, *kind, *id)? {
+        match world_of(conn, *kind, *id).await? {
             Some(world) => {
                 worlds.entry(world).or_insert_with(|| id.to_string());
             }

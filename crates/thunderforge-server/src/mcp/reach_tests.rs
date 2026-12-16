@@ -357,29 +357,35 @@ fn a_tools_own_id_names_count_for_that_tool_alone() {
 }
 
 /// A revision or an effect leads to the world of its entry or its parent.
-#[test]
-fn revisions_and_effects_lead_to_their_parents_world() {
-    use crate::schema::world_lore_revisions as r;
-    use crate::test_support::{
-        insert_test_lore_entry, insert_test_user, insert_test_world, try_test_connection,
+#[tokio::test]
+async fn revisions_and_effects_lead_to_their_parents_world() {
+    use crate::test_support::pg::{
+        insert_test_lore_entry, insert_test_user, insert_test_world, test_db,
     };
-    let mut conn = try_test_connection().expect("db");
-    let user = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, user);
-    let entry = insert_test_lore_entry(&mut conn, world, user);
+    let mut db = test_db();
+    let user = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, user);
+    let entry = insert_test_lore_entry(&mut db, world, user);
+    let mut conn = crate::db::acquire(&crate::test_support::test_app_state().pg)
+        .await
+        .expect("db");
     let revision = Uuid::now_v7();
-    diesel::insert_into(r::table)
-        .values((
-            r::id.eq(revision),
-            r::lore_entry_id.eq(entry),
-            r::content_markdown.eq("A draft."),
-            r::author_id.eq(user),
-            r::created_at.eq(chrono::Utc::now().naive_utc()),
-        ))
-        .execute(&mut conn)
-        .expect("a revision");
+    sqlx::query!(
+        "INSERT INTO world_lore_revisions
+           (id, lore_entry_id, content_markdown, author_id, created_at)
+         VALUES ($1, $2, 'A draft.', $3, $4)",
+        revision,
+        entry,
+        user,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a revision");
     assert_eq!(
-        world_of(&mut conn, IdKind::LoreRevision, revision).unwrap(),
+        world_of(&mut conn, IdKind::LoreRevision, revision)
+            .await
+            .unwrap(),
         Some(world)
     );
     for kind in [
@@ -387,6 +393,9 @@ fn revisions_and_effects_lead_to_their_parents_world() {
         IdKind::ItemEffect,
         IdKind::AbilityEffect,
     ] {
-        assert_eq!(world_of(&mut conn, kind, Uuid::new_v4()).unwrap(), None);
+        assert_eq!(
+            world_of(&mut conn, kind, Uuid::new_v4()).await.unwrap(),
+            None
+        );
     }
 }

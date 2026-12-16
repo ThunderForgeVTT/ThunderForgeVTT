@@ -5,7 +5,6 @@
 use std::collections::BTreeSet;
 
 use async_graphql::{Context, EmptySubscription, MergedObject, Object, Schema, SimpleObject};
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use thunderforge_mcp::server::ToolError;
 use thunderforge_mcp::{McpSurface, build_request};
@@ -17,11 +16,11 @@ use crate::graphql::queries::lore::LoreQuery;
 use crate::mcp::directive::mcp;
 use crate::mcp::grant::{McpGrant, Perspective, WorldGrant};
 use crate::mcp::rate::RateLimiter;
-use crate::schema::{assistant_calls, assistant_clients, assistant_connections, users};
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+    test_db,
 };
+use crate::test_support::test_app_state;
 
 /// Fields that show what a resolver was given.
 #[derive(Default)]
@@ -67,8 +66,7 @@ impl ProbeMutation {
         world_id: Uuid,
     ) -> async_graphql::Result<Written> {
         let user = ctx.data_unchecked::<AuthenticatedUser>().user_id;
-        let state = ctx.data_unchecked::<crate::state::AppState>();
-        let mut conn = state.db_pool.get()?;
+        let mut conn = test_db();
         Ok(Written {
             id: insert_test_lore_entry(&mut conn, world_id, user),
             ai_assisted: None,
@@ -107,13 +105,17 @@ struct Table {
 }
 
 /// A Game Master's world in the grant, a second world of theirs outside it.
-fn table(conn: &mut PgConnection, admin: bool) -> Table {
+fn table(conn: &mut TestDb, admin: bool) -> Table {
     let user = insert_test_user(conn);
     if admin {
-        diesel::update(users::table.find(user))
-            .set(users::is_admin.eq(true))
-            .execute(conn)
-            .unwrap();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", user)
+                    .execute(c)
+                    .await
+                    .unwrap();
+            })
+        });
     }
     let world = insert_test_world(conn, user);
     insert_test_world_member(conn, world, user, "Owner");
@@ -121,29 +123,31 @@ fn table(conn: &mut PgConnection, admin: bool) -> Table {
     let other_world = insert_test_world(conn, user);
     insert_test_world_member(conn, other_world, user, "Owner");
 
-    let client: Uuid = diesel::insert_into(assistant_clients::table)
-        .values((
-            assistant_clients::client_id.eq(format!("test-{}", Uuid::new_v4())),
-            assistant_clients::client_name.eq("Test assistant"),
-            assistant_clients::redirect_uris.eq(vec![Some("http://localhost/cb".to_owned())]),
-            assistant_clients::registration.eq("dynamic"),
-        ))
-        .returning(assistant_clients::id)
-        .get_result(conn)
-        .unwrap();
-    let connection: Uuid = diesel::insert_into(assistant_connections::table)
-        .values((
-            assistant_connections::user_id.eq(user),
-            assistant_connections::client_id.eq(client),
-            assistant_connections::client_name.eq("Test assistant"),
-            assistant_connections::scopes.eq(vec![Some("world:read".to_owned())]),
-            assistant_connections::last_used_at.eq(chrono::Utc::now() - chrono::Duration::days(3)),
-            assistant_connections::created_by.eq(user),
-            assistant_connections::updated_by.eq(user),
-        ))
-        .returning(assistant_connections::id)
-        .get_result(conn)
-        .unwrap();
+    let connection = conn.run(move |c| {
+        Box::pin(async move {
+            let client = sqlx::query_scalar!(
+                "INSERT INTO assistant_clients (client_id, client_name, redirect_uris, registration)
+                 VALUES ($1, 'Test assistant', $2, 'dynamic') RETURNING id",
+                format!("test-{}", Uuid::new_v4()),
+                &["http://localhost/cb".to_owned()] as &[String],
+            )
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+            sqlx::query_scalar!(
+                "INSERT INTO assistant_connections
+                   (user_id, client_id, client_name, scopes, last_used_at, created_by, updated_by)
+                 VALUES ($1, $2, 'Test assistant', $3, $4, $1, $1) RETURNING id",
+                user,
+                client,
+                &["world:read".to_owned()] as &[String],
+                chrono::Utc::now() - chrono::Duration::days(3),
+            )
+            .fetch_one(&mut *c)
+            .await
+            .unwrap()
+        })
+    });
 
     Table {
         user,
@@ -189,8 +193,8 @@ async fn call(
         .await
 }
 
-fn conn() -> PgConnection {
-    crate::test_support::try_test_connection().expect("the test database")
+fn conn() -> TestDb {
+    test_db()
 }
 
 #[tokio::test]
@@ -353,13 +357,17 @@ async fn every_call_is_audited_and_keeps_the_connection_alive() {
     )
     .await;
 
-    let mut conn = conn();
-    let outcomes: Vec<(String, String)> = assistant_calls::table
-        .filter(assistant_calls::connection_id.eq(t.grant.connection_id))
-        .order(assistant_calls::id.asc())
-        .select((assistant_calls::tool, assistant_calls::outcome))
-        .load(&mut conn)
-        .unwrap();
+    let pg = test_app_state().pg;
+    let outcomes: Vec<(String, String)> = sqlx::query!(
+        "SELECT tool, outcome FROM assistant_calls WHERE connection_id = $1 ORDER BY id ASC",
+        t.grant.connection_id,
+    )
+    .fetch_all(&pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|r| (r.tool, r.outcome))
+    .collect();
     assert_eq!(
         outcomes,
         vec![
@@ -367,17 +375,19 @@ async fn every_call_is_audited_and_keeps_the_connection_alive() {
             ("worldLoreEntries".to_owned(), "refused".to_owned()),
         ]
     );
-    let last_used: chrono::DateTime<chrono::Utc> = assistant_connections::table
-        .find(t.grant.connection_id)
-        .select(assistant_connections::last_used_at)
-        .first(&mut conn)
-        .unwrap();
+    let last_used: chrono::DateTime<chrono::Utc> = sqlx::query_scalar!(
+        "SELECT last_used_at FROM assistant_connections WHERE id = $1",
+        t.grant.connection_id,
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap();
     assert!(chrono::Utc::now() - last_used < chrono::Duration::minutes(1));
 }
 
 #[tokio::test]
 async fn a_write_is_tagged_recorded_and_announced() {
-    use crate::schema::{content_ai_provenance, content_ai_writes, world_events};
+    let pg = test_app_state().pg;
     let mut conn = conn();
     let table = table(&mut conn, false);
     let mut grant = table.grant.clone();
@@ -399,49 +409,54 @@ async fn a_write_is_tagged_recorded_and_announced() {
         "Test assistant"
     );
 
-    let (client, world): (String, Option<Uuid>) = content_ai_provenance::table
-        .find(("lore_entry", id))
-        .select((
-            content_ai_provenance::client_name,
-            content_ai_provenance::world_id,
-        ))
-        .first(&mut conn)
-        .expect("the content is tagged");
+    let (client, world): (String, Option<Uuid>) = sqlx::query!(
+        "SELECT client_name, world_id FROM content_ai_provenance
+         WHERE kind = 'lore_entry' AND content_id = $1",
+        id,
+    )
+    .fetch_one(&pg)
+    .await
+    .map(|r| (r.client_name, r.world_id))
+    .expect("the content is tagged");
     assert_eq!(
         (client.as_str(), world),
         ("Test assistant", Some(table.world))
     );
-    let (tool, connection, event): (String, Option<Uuid>, Option<i64>) = content_ai_writes::table
-        .filter(content_ai_writes::content_id.eq(id))
-        .select((
-            content_ai_writes::tool,
-            content_ai_writes::connection_id,
-            content_ai_writes::world_event_id,
-        ))
-        .first(&mut conn)
-        .expect("the write is recorded");
+    let (tool, connection, event): (String, Option<Uuid>, Option<i64>) = sqlx::query!(
+        "SELECT tool, connection_id, world_event_id FROM content_ai_writes
+         WHERE content_id = $1 LIMIT 1",
+        id,
+    )
+    .fetch_one(&pg)
+    .await
+    .map(|r| (r.tool, r.connection_id, r.world_event_id))
+    .expect("the write is recorded");
     assert_eq!(tool, "probeWriteLore");
     assert_eq!(connection, Some(grant.connection_id));
-    let code: i32 = world_events::table
-        .find(event.expect("an event"))
-        .select(world_events::event_code)
-        .first(&mut conn)
-        .unwrap();
+    let code: i32 = sqlx::query_scalar!(
+        "SELECT event_code FROM world_events WHERE id = $1",
+        event.expect("an event"),
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap();
     assert_eq!(code, crate::world_events::EVENT_CODE_ASSISTANT_WROTE);
 }
 
 #[tokio::test]
 async fn a_refused_write_records_nothing() {
-    use crate::schema::content_ai_writes;
+    let pg = test_app_state().pg;
     let mut conn = conn();
     let table = table(&mut conn, false);
     let mut grant = table.grant.clone();
     grant.scopes.insert("lore:write".to_owned());
-    let before: i64 = content_ai_writes::table
-        .filter(content_ai_writes::user_id.eq(table.user))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let before: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM content_ai_writes WHERE user_id = $1"#,
+        table.user,
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap();
     let refused = call(
         &executor(),
         &grant,
@@ -450,29 +465,32 @@ async fn a_refused_write_records_nothing() {
     )
     .await;
     assert!(matches!(refused, Err(ToolError::Refused(_))));
-    let after: i64 = content_ai_writes::table
-        .filter(content_ai_writes::user_id.eq(table.user))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let after: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM content_ai_writes WHERE user_id = $1"#,
+        table.user,
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap();
     assert_eq!(before, after);
 }
 
 #[tokio::test]
 async fn a_game_masters_character_write_answers_its_id_alone_and_is_tagged() {
-    use crate::schema::content_ai_provenance;
-    use crate::test_support::{insert_test_actor, insert_test_scene};
+    use crate::test_support::pg::{insert_test_actor, insert_test_scene};
+    let pg = test_app_state().pg;
     let mut conn = conn();
     let table = table(&mut conn, false);
     let scene = insert_test_scene(&mut conn, table.world, table.user);
     let actor = insert_test_actor(&mut conn, table.world, scene, table.user);
     crate::graphql::assistants::set_capabilities(
-        &mut conn,
+        &mut crate::db::acquire(&pg).await.unwrap(),
         table.world,
         table.user,
         crate::mcp::grant::WorldCapabilities::from_flags(false, false, true, true),
         chrono::Utc::now(),
     )
+    .await
     .unwrap();
     let mut grant = table.grant.clone();
     grant.scopes.insert("characters:write".to_owned());
@@ -491,12 +509,14 @@ async fn a_game_masters_character_write_answers_its_id_alone_and_is_tagged() {
     .await
     .expect("the write runs");
     assert_eq!(result, json!({ "id": actor, "written": true }));
-    let tagged: i64 = content_ai_provenance::table
-        .filter(content_ai_provenance::kind.eq("actor"))
-        .filter(content_ai_provenance::content_id.eq(actor))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let tagged: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM content_ai_provenance
+           WHERE kind = 'actor' AND content_id = $1"#,
+        actor,
+    )
+    .fetch_one(&pg)
+    .await
+    .unwrap();
     assert_eq!(tagged, 1, "tagged for the Game Master");
 
     // Another actor in the world is refused before anything runs.

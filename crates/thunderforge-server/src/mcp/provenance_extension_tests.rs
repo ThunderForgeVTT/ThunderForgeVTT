@@ -10,11 +10,11 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::LoreMutation;
 use crate::graphql::queries::lore::LoreQuery;
 use crate::mcp::grant::McpCall;
-use crate::mcp::provenance::{AssistantWrite, Kind, load, record_assistant_write};
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state, try_test_connection,
+use crate::mcp::provenance::{AssistantWrite, Kind, load, record_assistant_write_pg};
+use crate::test_support::pg::{
+    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 type TestSchema = Schema<LoreQuery, LoreMutation, EmptySubscription>;
 
@@ -49,17 +49,17 @@ struct World {
 }
 
 fn world() -> World {
-    let mut conn = try_test_connection().expect("the test database");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, gm);
     insert_test_world_member(&mut conn, world, gm, "Owner");
     World { gm, world }
 }
 
-fn assisted(w: &World) -> Uuid {
-    let mut conn = try_test_connection().unwrap();
-    let entry = insert_test_lore_entry(&mut conn, w.world, w.gm);
-    record_assistant_write(
+async fn assisted(w: &World) -> Uuid {
+    let entry = insert_test_lore_entry(&mut test_db(), w.world, w.gm);
+    let mut conn = crate::db::acquire(&test_app_state().pg).await.unwrap();
+    record_assistant_write_pg(
         &mut conn,
         &AssistantWrite {
             kind: Kind::LoreEntry,
@@ -73,13 +73,15 @@ fn assisted(w: &World) -> Uuid {
             since: Utc::now().naive_utc(),
         },
     )
+    .await
     .unwrap();
     entry
 }
 
-fn editors(entry: Uuid) -> Option<Vec<Option<Uuid>>> {
-    let mut conn = try_test_connection().unwrap();
+async fn editors(entry: Uuid) -> Option<Vec<Option<Uuid>>> {
+    let mut conn = crate::db::acquire(&test_app_state().pg).await.unwrap();
     load(&mut conn, Kind::LoreEntry, &[entry])
+        .await
         .unwrap()
         .remove(&entry)
         .map(|row| row.edited_by)
@@ -88,7 +90,7 @@ fn editors(entry: Uuid) -> Option<Vec<Option<Uuid>>> {
 #[tokio::test]
 async fn a_persons_edit_to_assisted_lore_records_them() {
     let w = world();
-    let entry = assisted(&w);
+    let entry = assisted(&w).await;
     let response = schema()
         .execute(
             Request::new(RENAME)
@@ -97,14 +99,13 @@ async fn a_persons_edit_to_assisted_lore_records_them() {
         )
         .await;
     assert!(response.errors.is_empty(), "{:?}", response.errors);
-    assert_eq!(editors(entry), Some(vec![Some(w.gm)]));
+    assert_eq!(editors(entry).await, Some(vec![Some(w.gm)]));
 }
 
 #[tokio::test]
 async fn an_edit_to_unassisted_lore_records_nothing() {
     let w = world();
-    let mut conn = try_test_connection().unwrap();
-    let entry = insert_test_lore_entry(&mut conn, w.world, w.gm);
+    let entry = insert_test_lore_entry(&mut test_db(), w.world, w.gm);
     let response = schema()
         .execute(
             Request::new(RENAME)
@@ -113,13 +114,13 @@ async fn an_edit_to_unassisted_lore_records_nothing() {
         )
         .await;
     assert!(response.errors.is_empty(), "{:?}", response.errors);
-    assert_eq!(editors(entry), None);
+    assert_eq!(editors(entry).await, None);
 }
 
 #[tokio::test]
 async fn an_assistants_own_call_is_not_a_human_edit() {
     let w = world();
-    let entry = assisted(&w);
+    let entry = assisted(&w).await;
     let response = schema()
         .execute(
             Request::new(RENAME)
@@ -135,14 +136,14 @@ async fn an_assistants_own_call_is_not_a_human_edit() {
         )
         .await;
     assert!(response.errors.is_empty(), "{:?}", response.errors);
-    assert_eq!(editors(entry), Some(vec![]));
+    assert_eq!(editors(entry).await, Some(vec![]));
 }
 
 #[tokio::test]
 async fn a_failed_edit_records_nothing() {
     let w = world();
-    let entry = assisted(&w);
-    let stranger = insert_test_user(&mut try_test_connection().unwrap());
+    let entry = assisted(&w).await;
+    let stranger = insert_test_user(&mut test_db());
     let response = schema()
         .execute(
             Request::new(RENAME)
@@ -151,5 +152,5 @@ async fn a_failed_edit_records_nothing() {
         )
         .await;
     assert!(!response.errors.is_empty(), "a stranger may not rename it");
-    assert_eq!(editors(entry), Some(vec![]));
+    assert_eq!(editors(entry).await, Some(vec![]));
 }

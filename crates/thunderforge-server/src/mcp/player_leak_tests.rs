@@ -27,11 +27,10 @@ use crate::mcp::executor::{Call, ThunderForgeExecutor};
 use crate::mcp::grant::{McpGrant, Perspective, WorldCapabilities, WorldGrant};
 use crate::mcp::tools::{McpSurface, ToolDescriptor, build_request};
 use crate::objectives::store::{self, ObjectiveDraft, TaskDraft};
-use crate::schema::{world_abilities, world_actors, world_lore_entries};
-use crate::test_support::{
-    insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
-    test_app_state,
+use crate::test_support::pg::{
+    insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry, test_db,
 };
+use crate::test_support::test_app_state;
 
 type ReadSchema = Schema<QueryRoot, MutationRoot, EmptySubscription>;
 
@@ -54,26 +53,38 @@ struct Secrets {
     gms_character: Uuid,
 }
 
-fn hide(conn: &mut PgConnection, t: &FightTable) -> Secrets {
+/// `conn` is a Diesel connection for area D's objective and reward stores,
+/// which have no sqlx twins on this branch yet (TODO(109): area D); `pg`
+/// does the rest.
+async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
     let tag = Uuid::new_v4().simple().to_string();
     let marker = |what: &str| format!("LEAK{what}{tag}");
+    let mut db = test_db();
 
-    let lore = insert_test_lore_entry(conn, t.world_id, t.gm);
+    let lore = insert_test_lore_entry(&mut db, t.world_id, t.gm);
     let slug = format!("leak-{tag}");
-    diesel::update(world_lore_entries::table.find(lore))
-        .set((
-            world_lore_entries::hidden.eq(true),
-            world_lore_entries::title.eq(marker("LORE")),
-            world_lore_entries::slug.eq(&slug),
-        ))
-        .execute(conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE world_lore_entries SET hidden = true, title = $2, slug = $3 WHERE id = $1",
+        lore,
+        marker("LORE"),
+        slug,
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
 
     // The goblin and the ogre stay hidden from players: never shown.
-    diesel::update(world_actors::table.find(t.goblin_actor))
-        .set(world_actors::label.eq(marker("NPC")))
-        .execute(conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE world_actors SET label = $2 WHERE id = $1",
+        t.goblin_actor,
+        marker("NPC"),
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
+
+    // TODO(109): area D: `store::create`, `store::add_task` and
+    // `rewards::add` move to their sqlx twins when area D lands.
 
     let hidden_objective = store::create(
         conn,
@@ -126,28 +137,30 @@ fn hide(conn: &mut PgConnection, t: &FightTable) -> Secrets {
         },
     )
     .unwrap();
-    crate::graphql::reveals::reveal_sync(
-        conn,
+    crate::graphql::reveals::reveal(
+        pg,
         t.world_id,
         t.gm,
         RevealTarget::Objective,
         shown_objective,
         &[],
     )
+    .await
     .unwrap()
     .unwrap();
 
-    let ability = insert_test_ability(conn, t.world_id, t.gm);
-    diesel::update(world_abilities::table.find(ability))
-        .set((
-            world_abilities::gm_only.eq(true),
-            world_abilities::name.eq(marker("ABILITY")),
-        ))
-        .execute(conn)
-        .unwrap();
+    let ability = insert_test_ability(&mut db, t.world_id, t.gm);
+    sqlx::query!(
+        "UPDATE world_abilities SET gm_only = true, name = $2 WHERE id = $1",
+        ability,
+        marker("ABILITY"),
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
 
-    let gms_character = insert_test_actor(conn, t.world_id, t.scene_id, t.gm);
-    let item = insert_test_item(conn, t.world_id, t.gm);
+    let gms_character = insert_test_actor(&mut db, t.world_id, t.scene_id, t.gm);
+    let item = insert_test_item(&mut db, t.world_id, t.gm);
 
     let ids = |v: &[Uuid]| v.iter().map(|id| json!(id.to_string())).collect::<Vec<_>>();
     Secrets {
@@ -304,22 +317,28 @@ fn grant(t: &FightTable, user: Uuid, actor: Uuid) -> McpGrant {
 
 async fn setup() -> (FightTable, Secrets, Vec<Uuid>) {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    // TODO(109): area D: the fight table and the objective stores are on
+    // Diesel until area D's twins land.
+    let mut conn = crate::test_support::try_test_connection().expect("the test database");
+    let mut pg = crate::db::acquire(&state.pg).await.unwrap();
     let t = table(&mut conn);
-    let s = hide(&mut conn, &t);
+    let s = hide(&mut conn, &mut pg, &t).await;
     crate::graphql::assistants::set_capabilities(
-        &mut conn,
+        &mut pg,
         t.world_id,
         t.gm,
         WorldCapabilities::from_flags(true, false, true, false),
         chrono::Utc::now(),
     )
+    .await
     .unwrap();
-    let objectives = crate::schema::world_objectives::table
-        .filter(crate::schema::world_objectives::world_id.eq(t.world_id))
-        .select(crate::schema::world_objectives::id)
-        .load(&mut conn)
-        .unwrap();
+    let objectives = sqlx::query_scalar!(
+        "SELECT id FROM world_objectives WHERE world_id = $1",
+        t.world_id,
+    )
+    .fetch_all(&mut *pg)
+    .await
+    .unwrap();
     (t, s, objectives)
 }
 

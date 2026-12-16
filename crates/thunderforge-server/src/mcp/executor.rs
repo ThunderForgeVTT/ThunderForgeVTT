@@ -20,13 +20,13 @@ use uuid::Uuid;
 
 use super::access::may_connect_given;
 use super::audit::{CallRecord, Outcome, record_call};
-use super::grant::{McpCall, McpGrant, world_capabilities};
-use super::provenance::{AssistantWrite, Kind, content_id, record_assistant_write};
+use super::grant::{McpCall, McpGrant, world_capabilities_pg};
+use super::provenance::{AssistantWrite, Kind, content_id, record_assistant_write_pg};
 use super::rate::RateLimiter;
 use super::reach::{self, Reached, Refused};
 use crate::admin::user_role;
 use crate::auth::viewer::ViewAsRequest;
-use crate::auth::world_membership::actor_in_world;
+use crate::auth::world_membership::actor_in_world_pg;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 
@@ -183,36 +183,28 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             Kind::CollectionEntry => None,
             _ => worlds.first().copied(),
         };
-        let Ok(mut conn) = self.state.db_pool.get() else {
+        let Ok(mut conn) = crate::db::acquire(&self.state.pg).await else {
             tracing::warn!("assistant write not tagged: no DB connection");
             return None;
         };
         let grant = call.grant;
-        let (connection_id, user_id, client, tool) = (
-            grant.connection_id,
-            grant.user_id,
-            grant.client_name.clone(),
-            call.tool.name.clone(),
-        );
         let bytes = serde_json::to_vec(call.arguments).map_or(0, |b| b.len());
-        let recorded = tokio::task::spawn_blocking(move || {
-            record_assistant_write(
-                &mut conn,
-                &AssistantWrite {
-                    kind,
-                    content_id,
-                    world_id,
-                    connection_id: Some(connection_id),
-                    user_id,
-                    client_name: &client,
-                    tool: &tool,
-                    bytes,
-                    since,
-                },
-            )
-        })
+        let recorded = record_assistant_write_pg(
+            &mut conn,
+            &AssistantWrite {
+                kind,
+                content_id,
+                world_id,
+                connection_id: Some(grant.connection_id),
+                user_id: grant.user_id,
+                client_name: &grant.client_name,
+                tool: &call.tool.name,
+                bytes,
+                since,
+            },
+        )
         .await;
-        if !matches!(recorded, Ok(Ok(_))) {
+        if recorded.is_err() {
             tracing::warn!(tool = %call.tool.name, "assistant write not tagged");
             return None;
         }
@@ -233,14 +225,13 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         if !result.contains_key("aiAssisted") || answers_for != Some(id) {
             return;
         }
-        let Ok(mut conn) = self.state.db_pool.get() else {
+        let Ok(mut conn) = crate::db::acquire(&self.state.pg).await else {
             return;
         };
-        let tag = tokio::task::spawn_blocking(move || {
-            super::ai_tag::tags(&mut conn, &[(kind, id)]).map(|mut t| t.remove(&(kind, id)))
-        })
-        .await;
-        if let Ok(Ok(Some(tag))) = tag {
+        let tag = super::ai_tag::tags(&mut conn, &[(kind, id)])
+            .await
+            .map(|mut t| t.remove(&(kind, id)));
+        if let Ok(Some(tag)) = tag {
             result.insert(
                 "aiAssisted".to_owned(),
                 serde_json::json!({
@@ -263,13 +254,11 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         // no content, as a source link does).
         let writes: Option<String> = super::scopes::is_write(&call.tool.scope)
             .then(|| call.tool.writes.clone().unwrap_or_default());
-        let mut conn = self
-            .state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&self.state.pg)
+            .await
             .map_err(|_| Stopped::Failed(vec!["Failed to get DB connection".into()]))?;
-        let decision = tokio::task::spawn_blocking(move || -> diesel::QueryResult<_> {
-            let worlds = match reach::resolve(&mut conn, &ids)? {
+        let decision = async {
+            let worlds = match reach::resolve(&mut conn, &ids).await? {
                 Ok(worlds) => worlds,
                 Err(sent) => {
                     return Ok(
@@ -280,13 +269,14 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             };
             let mut reached = Vec::with_capacity(worlds.len());
             for (world_id, sent) in worlds {
-                let runs_world = actor_in_world(&mut conn, grant.user_id, false, world_id)
+                let runs_world = actor_in_world_pg(&mut conn, grant.user_id, false, world_id)
+                    .await
                     .role
                     .is_some_and(|role| role.runs_the_world());
                 reached.push(Reached {
                     world_id,
                     sent,
-                    capabilities: world_capabilities(&mut conn, world_id)?,
+                    capabilities: world_capabilities_pg(&mut conn, world_id).await?,
                     runs_world,
                 });
             }
@@ -297,13 +287,12 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 .filter_map(|r| grant.world(r.world_id))
                 .find(|w| w.perspective == super::grant::Perspective::Character)
                 .and_then(|w| w.actor_id);
-            Ok(
+            Ok::<_, sqlx::Error>(
                 reach::decide(&grant, writes.as_deref(), &ids, None, &reached)
                     .map(|()| (worlds, gm_character)),
             )
-        })
+        }
         .await
-        .map_err(|_| Stopped::Failed(vec!["Failed to spawn blocking task".into()]))?
         .map_err(|_| Stopped::Failed(vec!["Failed to check what the call reaches".into()]))?;
         decision.map_err(|refused: Refused| Stopped::Refused(refused.message()))
     }
@@ -353,34 +342,11 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
     }
 
     async fn audit(&self, record: CallRecord<'_>) {
-        let Ok(mut conn) = self.state.db_pool.get() else {
+        let Ok(mut conn) = crate::db::acquire(&self.state.pg).await else {
             tracing::warn!("assistant call not audited: no DB connection");
             return;
         };
-        let tool = record.tool.to_owned();
-        let CallRecord {
-            connection_id,
-            outcome,
-            duration_ms,
-            bytes_in,
-            bytes_out,
-            ..
-        } = record;
-        let written = tokio::task::spawn_blocking(move || {
-            record_call(
-                &mut conn,
-                &CallRecord {
-                    connection_id,
-                    tool: &tool,
-                    outcome,
-                    duration_ms,
-                    bytes_in,
-                    bytes_out,
-                },
-            )
-        })
-        .await;
-        if !matches!(written, Ok(Ok(()))) {
+        if record_call(&mut conn, &record).await.is_err() {
             tracing::warn!("assistant call not audited");
         }
     }

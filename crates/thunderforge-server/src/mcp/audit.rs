@@ -3,11 +3,8 @@
 //! arguments and results themselves are never stored.
 
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
-
-use super::models::NewAssistantCall;
-use crate::schema::{assistant_calls, assistant_connections};
 
 /// How a call ended, as `assistant_calls.outcome` stores it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,24 +43,37 @@ fn clamp(value: impl TryInto<i32>) -> i32 {
     value.try_into().unwrap_or(i32::MAX)
 }
 
-pub fn record_call(conn: &mut PgConnection, record: &CallRecord<'_>) -> QueryResult<()> {
-    diesel::insert_into(assistant_calls::table)
-        .values(NewAssistantCall {
-            connection_id: record.connection_id,
-            tool: record.tool,
-            outcome: record.outcome.as_str(),
-            duration_ms: clamp(record.duration_ms),
-            bytes_in: clamp(record.bytes_in),
-            bytes_out: clamp(record.bytes_out),
-        })
-        .execute(conn)?;
-    touch_last_used(conn, record.connection_id)
+pub async fn record_call(
+    conn: &mut PgConnection,
+    record: &CallRecord<'_>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO assistant_calls
+           (connection_id, tool, outcome, duration_ms, bytes_in, bytes_out)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        record.connection_id,
+        record.tool,
+        record.outcome.as_str(),
+        clamp(record.duration_ms),
+        clamp(record.bytes_in),
+        clamp(record.bytes_out),
+    )
+    .execute(&mut *conn)
+    .await?;
+    touch_last_used(conn, record.connection_id).await
 }
 
 /// A call keeps its connection from the 90-day idle end (FR-024).
-pub fn touch_last_used(conn: &mut PgConnection, connection_id: Uuid) -> QueryResult<()> {
-    diesel::update(assistant_connections::table.find(connection_id))
-        .set(assistant_connections::last_used_at.eq(Utc::now()))
-        .execute(conn)
-        .map(|_| ())
+pub async fn touch_last_used(
+    conn: &mut PgConnection,
+    connection_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE assistant_connections SET last_used_at = $1 WHERE id = $2",
+        Utc::now(),
+        connection_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
 }

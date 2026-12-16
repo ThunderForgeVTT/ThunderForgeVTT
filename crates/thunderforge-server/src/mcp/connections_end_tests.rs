@@ -5,18 +5,19 @@ use uuid::Uuid;
 
 use super::*;
 use crate::mcp::grant::Perspective;
-use crate::mcp::oauth::store::{self, ApprovedWorld, AuthorizeRequest, Registration};
-use crate::schema::{users, world_actor_claims, world_members};
-use crate::test_support::{
+use crate::mcp::oauth::store::{ApprovedWorld, AuthorizeRequest, Registration};
+use crate::mcp::oauth::store_pg;
+use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const RESOURCE: &str = "https://vtt.example/mcp";
 const REDIRECT: &str = "http://127.0.0.1:33418/callback";
 
 /// A live connection of `user` to `world` as `perspective`.
-fn connect(
+async fn connect(
     conn: &mut PgConnection,
     user: Uuid,
     world: Uuid,
@@ -24,7 +25,7 @@ fn connect(
     actor_id: Option<Uuid>,
 ) -> Uuid {
     let now = Utc::now();
-    let client = store::register(
+    let client = store_pg::register_pg(
         conn,
         &Registration {
             client_name: Some("Claude".into()),
@@ -32,8 +33,10 @@ fn connect(
             ..Registration::default()
         },
     )
+    .await
     .unwrap();
-    let client = store::find_client(conn, &client.client_id)
+    let client = store_pg::find_client_pg(conn, &client.client_id)
+        .await
         .unwrap()
         .unwrap();
     let ask = AuthorizeRequest {
@@ -46,9 +49,14 @@ fn connect(
         resource: Some(RESOURCE.into()),
         ..AuthorizeRequest::default()
     };
-    let id = store::begin(conn, &client, &ask, RESOURCE, now).unwrap();
-    let request = store::open_request(conn, id, user, now).unwrap().unwrap();
-    store::approve(
+    let id = store_pg::begin_pg(conn, &client, &ask, RESOURCE, now)
+        .await
+        .unwrap();
+    let request = store_pg::open_request_pg(conn, id, user, now)
+        .await
+        .unwrap()
+        .unwrap();
+    store_pg::approve_pg(
         conn,
         &request,
         user,
@@ -60,100 +68,121 @@ fn connect(
         &request.scopes(),
         now,
     )
+    .await
     .unwrap();
-    assistant_connections::table
-        .filter(assistant_connections::user_id.eq(user))
-        .order(assistant_connections::created_at.desc())
-        .select(assistant_connections::id)
-        .first(conn)
-        .unwrap()
+    sqlx::query_scalar!(
+        "SELECT id FROM assistant_connections WHERE user_id = $1
+         ORDER BY created_at DESC LIMIT 1",
+        user,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap()
 }
 
-fn reason(conn: &mut PgConnection, connection: Uuid) -> Option<String> {
-    assistant_connections::table
-        .find(connection)
-        .select(assistant_connections::revoked_reason)
-        .first(conn)
-        .unwrap()
+async fn reason(conn: &mut PgConnection, connection: Uuid) -> Option<String> {
+    sqlx::query_scalar!(
+        "SELECT revoked_reason FROM assistant_connections WHERE id = $1",
+        connection,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap()
 }
 
-fn reaches(conn: &mut PgConnection, connection: Uuid) -> i64 {
-    assistant_connection_worlds::table
-        .filter(assistant_connection_worlds::connection_id.eq(connection))
-        .count()
-        .get_result(conn)
-        .unwrap()
+async fn reaches(conn: &mut PgConnection, connection: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM assistant_connection_worlds WHERE connection_id = $1"#,
+        connection,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
 async fn signing_out_everywhere_ends_every_connection() {
     let state = test_app_state();
     let (user, a, b) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let user = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, user);
-        insert_test_world_member(&mut conn, world, user, "Owner");
-        let a = connect(&mut conn, user, world, Perspective::GameMaster, None);
-        let b = connect(&mut conn, user, world, Perspective::GameMaster, None);
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let user = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, user);
+        insert_test_world_member(&mut db, world, user, "Owner");
+        let a = connect(&mut conn, user, world, Perspective::GameMaster, None).await;
+        let b = connect(&mut conn, user, world, Perspective::GameMaster, None).await;
         (user, a, b)
     };
     crate::auth::session_registry::end_all_sessions(&state, user)
         .await
         .unwrap();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
     assert_eq!(
-        reason(&mut conn, a).as_deref(),
+        reason(&mut conn, a).await.as_deref(),
         Some("signed_out_everywhere")
     );
     assert_eq!(
-        reason(&mut conn, b).as_deref(),
+        reason(&mut conn, b).await.as_deref(),
         Some("signed_out_everywhere")
     );
 }
 
-#[test]
-fn revoking_all_keeps_the_first_reason_and_spares_others() {
+#[tokio::test]
+async fn revoking_all_keeps_the_first_reason_and_spares_others() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let (user, other) = (insert_test_user(&mut conn), insert_test_user(&mut conn));
-    let world = insert_test_world(&mut conn, user);
-    insert_test_world_member(&mut conn, world, user, "Owner");
-    insert_test_world_member(&mut conn, world, other, "GM");
-    let mine = connect(&mut conn, user, world, Perspective::GameMaster, None);
-    let theirs = connect(&mut conn, other, world, Perspective::GameMaster, None);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let (user, other) = (insert_test_user(&mut db), insert_test_user(&mut db));
+    let world = insert_test_world(&mut db, user);
+    insert_test_world_member(&mut db, world, user, "Owner");
+    insert_test_world_member(&mut db, world, other, "GM");
+    let mine = connect(&mut conn, user, world, Perspective::GameMaster, None).await;
+    let theirs = connect(&mut conn, other, world, Perspective::GameMaster, None).await;
     assert_eq!(
-        revoke_all(&mut conn, user, "password_changed", Utc::now()).unwrap(),
+        revoke_all(&mut conn, user, "password_changed", Utc::now())
+            .await
+            .unwrap(),
         1
     );
     assert_eq!(
-        revoke_all(&mut conn, user, "suspended", Utc::now()).unwrap(),
+        revoke_all(&mut conn, user, "suspended", Utc::now())
+            .await
+            .unwrap(),
         0,
         "already ended"
     );
-    assert_eq!(reason(&mut conn, mine).as_deref(), Some("password_changed"));
-    assert_eq!(reason(&mut conn, theirs), None);
+    assert_eq!(
+        reason(&mut conn, mine).await.as_deref(),
+        Some("password_changed")
+    );
+    assert_eq!(reason(&mut conn, theirs).await, None);
 }
 
-#[test]
-fn deleting_the_account_deletes_its_connections() {
+#[tokio::test]
+async fn deleting_the_account_deletes_its_connections() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    let player = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, world, player, "GM");
-    let connection = connect(&mut conn, player, world, Perspective::GameMaster, None);
-    diesel::delete(world_members::table.filter(world_members::user_id.eq(player)))
-        .execute(&mut conn)
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, player, "GM");
+    let connection = connect(&mut conn, player, world, Perspective::GameMaster, None).await;
+    sqlx::query!("DELETE FROM world_members WHERE user_id = $1", player)
+        .execute(&mut *conn)
+        .await
         .unwrap();
-    diesel::delete(users::table.find(player))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM users WHERE id = $1", player)
+        .execute(&mut *conn)
+        .await
         .unwrap();
-    let left: i64 = assistant_connections::table
-        .find(connection)
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let left = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM assistant_connections WHERE id = $1"#,
+        connection,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(left, 0);
 }
 
@@ -161,22 +190,23 @@ fn deleting_the_account_deletes_its_connections() {
 async fn removing_a_member_takes_their_connections_out_of_that_world() {
     let state = test_app_state();
     let (owner, gm, world, connection) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let owner = insert_test_user(&mut conn);
-        let gm = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
-        insert_test_world_member(&mut conn, world, owner, "Owner");
-        insert_test_world_member(&mut conn, world, gm, "GM");
-        let connection = connect(&mut conn, gm, world, Perspective::GameMaster, None);
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let owner = insert_test_user(&mut db);
+        let gm = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
+        insert_test_world_member(&mut db, world, owner, "Owner");
+        insert_test_world_member(&mut db, world, gm, "GM");
+        let connection = connect(&mut conn, gm, world, Perspective::GameMaster, None).await;
         (owner, gm, world, connection)
     };
     crate::graphql::mutations_invites::remove_member_impl(&state, owner, world, gm)
         .await
         .unwrap();
-    let mut conn = state.db_pool.get().unwrap();
-    assert_eq!(reaches(&mut conn, connection), 0);
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    assert_eq!(reaches(&mut conn, connection).await, 0);
     assert_eq!(
-        reason(&mut conn, connection),
+        reason(&mut conn, connection).await,
         None,
         "the connection itself stays, reaching nothing here"
     );
@@ -186,28 +216,32 @@ async fn removing_a_member_takes_their_connections_out_of_that_world() {
 async fn unclaiming_a_character_takes_connections_as_it() {
     let state = test_app_state();
     let (gm, actor, connection) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let gm = insert_test_user(&mut conn);
-        let player = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, gm);
-        insert_test_world_member(&mut conn, world, gm, "Owner");
-        insert_test_world_member(&mut conn, world, player, "Player");
-        let scene = insert_test_scene(&mut conn, world, gm);
-        let actor = insert_test_actor(&mut conn, world, scene, gm);
-        let member: Uuid = world_members::table
-            .filter(world_members::world_id.eq(world))
-            .filter(world_members::user_id.eq(player))
-            .select(world_members::id)
-            .first(&mut conn)
-            .unwrap();
-        diesel::insert_into(world_actor_claims::table)
-            .values((
-                world_actor_claims::id.eq(Uuid::now_v7()),
-                world_actor_claims::actor_id.eq(actor),
-                world_actor_claims::world_member_id.eq(member),
-            ))
-            .execute(&mut conn)
-            .unwrap();
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let gm = insert_test_user(&mut db);
+        let player = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, gm);
+        insert_test_world_member(&mut db, world, gm, "Owner");
+        insert_test_world_member(&mut db, world, player, "Player");
+        let scene = insert_test_scene(&mut db, world, gm);
+        let actor = insert_test_actor(&mut db, world, scene, gm);
+        let member = sqlx::query_scalar!(
+            "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2",
+            world,
+            player,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        sqlx::query!(
+            "INSERT INTO world_actor_claims (id, actor_id, world_member_id) VALUES ($1, $2, $3)",
+            Uuid::now_v7(),
+            actor,
+            member,
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
         crate::graphql::assistants::set_capabilities(
             &mut conn,
             world,
@@ -220,6 +254,7 @@ async fn unclaiming_a_character_takes_connections_as_it() {
             },
             Utc::now(),
         )
+        .await
         .unwrap();
         let connection = connect(
             &mut conn,
@@ -227,57 +262,60 @@ async fn unclaiming_a_character_takes_connections_as_it() {
             world,
             Perspective::Character,
             Some(actor),
-        );
+        )
+        .await;
         (gm, actor, connection)
     };
     crate::graphql::mutations_actor_claims::unclaim_actor_impl(&state, gm, false, actor, None)
         .await
         .expect("the Game Master releases the claim");
-    let mut conn = state.db_pool.get().unwrap();
-    assert_eq!(reaches(&mut conn, connection), 0);
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    assert_eq!(reaches(&mut conn, connection).await, 0);
 }
 
-#[test]
-fn the_sweep_revokes_idle_connections_and_prunes_old_calls() {
+#[tokio::test]
+async fn the_sweep_revokes_idle_connections_and_prunes_old_calls() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let user = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, user);
-    insert_test_world_member(&mut conn, world, user, "Owner");
-    let connection = connect(&mut conn, user, world, Perspective::GameMaster, None);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let user = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, user);
+    insert_test_world_member(&mut db, world, user, "Owner");
+    let connection = connect(&mut conn, user, world, Perspective::GameMaster, None).await;
     let now = Utc::now();
     for at in [now - KEEP_CALLS - Duration::days(1), now] {
-        diesel::insert_into(assistant_calls::table)
-            .values((
-                assistant_calls::connection_id.eq(connection),
-                assistant_calls::tool.eq("t"),
-                assistant_calls::outcome.eq("ok"),
-                assistant_calls::duration_ms.eq(1),
-                assistant_calls::bytes_in.eq(0),
-                assistant_calls::bytes_out.eq(0),
-                assistant_calls::at.eq(at),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-    }
-    sweep(&mut conn, now).unwrap();
-    assert_eq!(reason(&mut conn, connection), None, "used recently");
-    let calls: i64 = assistant_calls::table
-        .filter(assistant_calls::connection_id.eq(connection))
-        .count()
-        .get_result(&mut conn)
+        sqlx::query!(
+            "INSERT INTO assistant_calls
+               (connection_id, tool, outcome, duration_ms, bytes_in, bytes_out, at)
+             VALUES ($1, 't', 'ok', 1, 0, 0, $2)",
+            connection,
+            at,
+        )
+        .execute(&mut *conn)
+        .await
         .unwrap();
+    }
+    sweep(&mut conn, now).await.unwrap();
+    assert_eq!(reason(&mut conn, connection).await, None, "used recently");
+    let calls = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM assistant_calls WHERE connection_id = $1"#,
+        connection,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(calls, 1, "the old call went");
 
     // Backdated rather than swept from the future: the sweep is global, and
     // a future sweep would end every other test's connections too.
-    diesel::update(assistant_connections::table.find(connection))
-        .set(
-            assistant_connections::last_used_at
-                .eq(now - crate::mcp::grant::IDLE_LIMIT - Duration::days(1)),
-        )
-        .execute(&mut conn)
-        .unwrap();
-    sweep(&mut conn, now).unwrap();
-    assert_eq!(reason(&mut conn, connection).as_deref(), Some("idle"));
+    sqlx::query!(
+        "UPDATE assistant_connections SET last_used_at = $1 WHERE id = $2",
+        now - crate::mcp::grant::IDLE_LIMIT - Duration::days(1),
+        connection,
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    sweep(&mut conn, now).await.unwrap();
+    assert_eq!(reason(&mut conn, connection).await.as_deref(), Some("idle"));
 }
