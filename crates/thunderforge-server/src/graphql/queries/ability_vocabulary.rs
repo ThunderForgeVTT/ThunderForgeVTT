@@ -11,14 +11,12 @@
 //! abilities within them differ.
 
 use async_graphql::{Context, Object, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::ability_vocabulary::{AbilityVocabulary, for_system};
-use crate::auth::world_membership::require_world_member;
+use crate::auth::world_membership::require_world_member_pg;
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::schema::{world_abilities, worlds};
 
 #[derive(Default)]
 pub struct AbilityVocabularyQuery;
@@ -42,36 +40,38 @@ impl AbilityVocabularyQuery {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
         // The world's system, and the classifications it actually holds. Both
-        // in one blocking hop: the second is what FR-011a turns on, and asking
+        // on one connection: the second is what FR-011a turns on, and asking
         // for it separately would be two round trips to answer one question.
-        let (system_id, in_use) = tokio::task::spawn_blocking(move || {
+        let (system_id, in_use) = async {
             // Membership first, on the same connection: the vocabulary is not
             // secret between a world's members (FR-010), but it is not for
             // people who are not in the world.
-            require_world_member(&mut conn, user_id, world_id)
-                .map_err(|_| diesel::result::Error::NotFound)?;
+            require_world_member_pg(&mut conn, user_id, world_id)
+                .await
+                .map_err(|_| sqlx::Error::RowNotFound)?;
 
-            let system_id: Option<String> = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::game_system_id)
-                .first::<Option<String>>(&mut conn)?;
+            let system_id: Option<String> = sqlx::query_scalar!(
+                "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+                world_id
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            let in_use: Vec<String> = world_abilities::table
-                .filter(world_abilities::world_id.eq(world_id))
-                .select(world_abilities::classification)
-                .distinct()
-                .load::<String>(&mut conn)?;
+            let in_use: Vec<String> = sqlx::query_scalar!(
+                "SELECT DISTINCT classification FROM world_abilities WHERE world_id = $1",
+                world_id
+            )
+            .fetch_all(&mut *conn)
+            .await?;
 
-            Ok::<_, diesel::result::Error>((system_id, in_use))
-        })
+            Ok::<_, sqlx::Error>((system_id, in_use))
+        }
         .await
-        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
         .map_err(|_| async_graphql::Error::new("Failed to read the world's abilities"))?;
 
         Ok(for_system(

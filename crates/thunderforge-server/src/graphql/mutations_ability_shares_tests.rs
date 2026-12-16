@@ -12,7 +12,8 @@ use crate::graphql::mutations_abilities::{
 use crate::graphql::mutations_collection_shares::publishing_gate::publishable_instance;
 use crate::graphql::types::AbilityEffectType;
 use crate::publishing::an_agreement;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 /// A distinct caller per test, so the shared rate limiter's window cannot
 /// leak between them: they run concurrently in one process, and a limiter
@@ -35,18 +36,15 @@ fn ability_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
 /// Spec 039 FR-012/FR-013 on the ability path, the fourth of four.
 #[tokio::test]
 async fn an_unknown_version_refuses_and_mints_no_ability_link() {
-    use crate::schema::world_ability_shares;
-
     // Publishable, so the refusal below can only be the agreement's — without
     // it, a missing notice contact refuses first and this passes for the
     // wrong reason.
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(
         &state,
@@ -77,12 +75,13 @@ async fn an_unknown_version_refuses_and_mints_no_ability_link() {
     assert!(!message.contains(&real.terms_version_id), "{message}");
     assert!(!message.contains('@'), "{message}");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let links: i64 = world_ability_shares::table
-        .filter(world_ability_shares::ability_id.eq(ability.id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let links: i64 = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_ability_shares WHERE ability_id = $1"#,
+        ability.id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count");
     assert_eq!(links, 0, "a refused publish must leave no share link");
 }
 
@@ -92,12 +91,11 @@ async fn create_ability_share_link_requires_owner_level() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let member_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_world_member(&mut conn, world_id, member_id, "Player");
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Shared"))
         .await
@@ -134,12 +132,11 @@ async fn copy_produces_independent_ability_with_cloned_effects() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let other_id = insert_test_user(&mut conn);
     let source_world = insert_test_world(&mut conn, owner_id);
     let dest_world = insert_test_world(&mut conn, other_id);
-    drop(conn);
 
     let ability = create_ability_impl(
         &state,
@@ -168,18 +165,16 @@ async fn copy_produces_independent_ability_with_cloned_effects() {
         .await
         .unwrap();
     // Spec 046: what it is as an attack travels too.
-    {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability.id)))
-            .set((
-                world_abilities::range_normal.eq(Some(150.0)),
-                world_abilities::range_long.eq(Some(600.0)),
-                world_abilities::needs_line_of_sight.eq(false),
-                world_abilities::action_cost.eq("bonus_action"),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-    }
+    sqlx::query!(
+        "UPDATE world_abilities
+         SET range_normal = 150.0, range_long = 600.0, needs_line_of_sight = false,
+             action_cost = 'bonus_action'
+         WHERE id = $1",
+        ability.id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let link = create_ability_share_link_impl(
         &state,
@@ -224,16 +219,18 @@ async fn copy_produces_independent_ability_with_cloned_effects() {
     assert_eq!(effects[0].formula, "3d6");
 
     // Independence: editing the source does not touch the copy.
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability.id)))
-        .set(world_abilities::name.eq("Renamed Source"))
-        .execute(&mut conn)
-        .unwrap();
-    let reloaded: String = world_abilities::table
-        .filter(world_abilities::id.eq(copy.id))
-        .select(world_abilities::name)
-        .first(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE world_abilities SET name = 'Renamed Source' WHERE id = $1",
+        ability.id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
+    let reloaded: String =
+        sqlx::query_scalar!("SELECT name FROM world_abilities WHERE id = $1", copy.id)
+            .fetch_one(&state.pg)
+            .await
+            .unwrap();
     assert_eq!(
         reloaded, "Fireball",
         "the copy is unaffected by source edits"
@@ -246,10 +243,9 @@ async fn revoked_share_link_is_unavailable() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Temp"))
         .await
@@ -287,10 +283,9 @@ async fn shared_ability_is_unavailable_once_moderation_disabled() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(
         &state,
@@ -344,10 +339,9 @@ async fn shared_ability_preview_omits_source_world_identity() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Quiet"))
         .await
@@ -393,10 +387,9 @@ async fn a_revoked_share_is_indistinguishable_from_a_code_that_never_existed() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Shared"))
         .await
@@ -439,10 +432,9 @@ async fn the_read_needs_no_account() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Shared"))
         .await
@@ -471,10 +463,9 @@ async fn the_anonymous_read_is_rate_limited() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Shared"))
         .await
@@ -519,10 +510,9 @@ async fn the_owner_can_recover_the_share_code_after_closing_the_page() {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Shared"))
         .await

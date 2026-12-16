@@ -7,15 +7,13 @@
 //! table, including the paths owned by other modules.
 
 use async_graphql::Context;
-use diesel::dsl::sql;
-use diesel::sql_types::{Bool, Double, Text};
 
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::types::{GraphQLAbility, GraphQLAbilityEffect};
 use crate::graphql::*;
 use crate::mcp::directive::mcp;
 use crate::models::WorldAbility;
-use crate::schema::world_abilities;
 use crate::state::AppState;
 
 /// Delegates to the single loader in `mutations_abilities`, rather than
@@ -65,38 +63,37 @@ pub async fn world_abilities_impl(
 
     let caller_is_dm = is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        let mut query = world_abilities::table
-            .filter(world_abilities::world_id.eq(world_id))
-            .into_boxed();
+    let pattern = search
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|term| format!("%{}%", term.replace('%', "\\%").replace('_', "\\_")));
 
-        // FR-024b: hidden abilities never reach a non-DM's list or search.
-        if !caller_is_dm {
-            query = query.filter(world_abilities::gm_only.eq(false));
-        }
-
-        if let Some(term) = search.as_ref().filter(|s| !s.trim().is_empty()) {
-            let pattern = format!("%{}%", term.replace('%', "\\%").replace('_', "\\_"));
-            query = query.filter(
-                world_abilities::name
-                    .ilike(pattern.clone())
-                    .or(world_abilities::description.ilike(pattern)),
-            );
-        }
-
-        query
-            .order(world_abilities::name.asc())
-            .select(WorldAbility::as_select())
-            .load::<WorldAbility>(&mut conn)
-    })
+    // FR-024b: hidden abilities never reach a non-DM's list or search
+    // (`$2`, the caller being a DM, lets them through).
+    let rows = sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  origin AS "origin: ContentOrigin"
+           FROM world_abilities
+           WHERE world_id = $1
+             AND ($2 OR gm_only = false)
+             AND ($3::text IS NULL OR name ILIKE $3 OR description ILIKE $3)
+           ORDER BY name ASC"#,
+        world_id,
+        caller_is_dm,
+        pattern,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load world abilities"))?;
+    drop(conn);
 
     // Spec 015: excluded from list queries entirely when disabled.
     crate::moderation::filter_visible(state, "world_ability", rows, |a| a.id).await
@@ -113,21 +110,26 @@ pub async fn ability_impl(
     is_admin: bool,
     ability_id: uuid::Uuid,
 ) -> GraphQLResult<WorldAbility> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let row = tokio::task::spawn_blocking(move || {
-        world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select(WorldAbility::as_select())
-            .first::<WorldAbility>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load ability"))?;
+    let row = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        sqlx::query_as!(
+            WorldAbility,
+            r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  origin AS "origin: ContentOrigin"
+               FROM world_abilities
+               WHERE id = $1
+               LIMIT 1"#,
+            ability_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to load ability"))?
+    };
 
     let Some(row) = row else {
         return Err(Error::new("Ability not found"));
@@ -160,38 +162,29 @@ pub async fn suggest_ability_name_impl(
 
     let caller_is_dm = is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let mut query = world_abilities::table
-            .filter(world_abilities::world_id.eq(world_id))
-            .into_boxed();
-
-        if !caller_is_dm {
-            query = query.filter(world_abilities::gm_only.eq(false));
-        }
-
-        query
-            .filter(
-                sql::<Bool>("similarity(name, ")
-                    .bind::<Text, _>(name.clone())
-                    .sql(") > 0.4"),
-            )
-            .order(
-                sql::<Double>("similarity(name, ")
-                    .bind::<Text, _>(name)
-                    .sql(")")
-                    .desc(),
-            )
-            .limit(5)
-            .select(WorldAbility::as_select())
-            .load::<WorldAbility>(&mut conn)
-    })
+    sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  origin AS "origin: ContentOrigin"
+           FROM world_abilities
+           WHERE world_id = $1
+             AND ($2 OR gm_only = false)
+             AND similarity(name, $3) > 0.4
+           ORDER BY similarity(name, $3) DESC
+           LIMIT 5"#,
+        world_id,
+        caller_is_dm,
+        name,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search ability names"))
 }
 
@@ -285,28 +278,35 @@ impl AbilityQuery {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     fn make_ability(
-        conn: &mut diesel::PgConnection,
+        db: &mut TestDb,
         world_id: uuid::Uuid,
         creator: uuid::Uuid,
         name: &str,
         gm_only: bool,
     ) -> uuid::Uuid {
-        diesel::insert_into(world_abilities::table)
-            .values((
-                world_abilities::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_abilities::world_id.eq(world_id),
-                world_abilities::name.eq(name),
-                world_abilities::classification.eq("spell"),
-                world_abilities::gm_only.eq(gm_only),
-                world_abilities::created_by.eq(creator),
-                world_abilities::updated_by.eq(creator),
-            ))
-            .returning(world_abilities::id)
-            .get_result::<uuid::Uuid>(conn)
-            .expect("insert ability")
+        let name = name.to_owned();
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    r#"INSERT INTO world_abilities
+                           (origin, world_id, name, classification, gm_only, created_by, updated_by)
+                       VALUES ($1, $2, $3, 'spell', $4, $5, $5)
+                       RETURNING id"#,
+                    ContentOrigin::Authored as ContentOrigin,
+                    world_id,
+                    name,
+                    gm_only,
+                    creator,
+                )
+                .fetch_one(c)
+                .await
+                .expect("insert ability")
+            })
+        })
     }
 
     /// FR-005: a plain world member can browse the world's abilities.
@@ -314,14 +314,13 @@ mod tests {
     async fn world_abilities_returns_all_abilities_for_a_member() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         make_ability(&mut conn, world_id, owner_id, "Fireball", false);
         make_ability(&mut conn, world_id, owner_id, "Cleave", false);
-        drop(conn);
 
         let rows = world_abilities_impl(&state, member_id, false, world_id, None)
             .await
@@ -337,11 +336,10 @@ mod tests {
     async fn suggest_ability_name_finds_close_matches() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         make_ability(&mut conn, world_id, owner_id, "Fireball", false);
-        drop(conn);
 
         let hits =
             suggest_ability_name_impl(&state, owner_id, false, world_id, "Firebal".to_string())
@@ -369,14 +367,13 @@ mod tests {
     async fn gm_only_ability_is_absent_from_every_non_dm_surface() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let secret_id = make_ability(&mut conn, world_id, owner_id, "Soul Harvest", true);
         make_ability(&mut conn, world_id, owner_id, "Cleave", false);
-        drop(conn);
 
         // 1. List excludes it.
         let listed = world_abilities_impl(&state, member_id, false, world_id, None)
@@ -449,7 +446,7 @@ mod tests {
     async fn ability_detail_is_denied_without_viewer_access() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
@@ -457,7 +454,6 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let open_id = make_ability(&mut conn, world_id, owner_id, "Open Book", false);
         let secret_id = make_ability(&mut conn, world_id, owner_id, "Sealed", true);
-        drop(conn);
 
         // A member reaches an ordinary ability — the ownership block cannot
         // deny this, by construction.

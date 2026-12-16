@@ -29,7 +29,8 @@ mod tests {
     use crate::auth::ability_permissions::effective_ability_permission;
     use crate::graphql::mutations_abilities::{CreateAbilityInput, create_ability_impl};
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
     use uuid::Uuid;
 
     fn ability_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
@@ -48,12 +49,11 @@ mod tests {
     async fn only_dm_can_set_or_view_ability_permissions() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
-        drop(conn);
 
         let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Ward"))
             .await
@@ -124,12 +124,11 @@ mod tests {
     async fn removing_a_permission_reverts_to_implicit_viewer() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
-        drop(conn);
 
         let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Bolt"))
             .await

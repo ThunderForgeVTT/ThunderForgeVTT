@@ -13,16 +13,15 @@
 //! not in a disabled button.
 
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::ability_vocabulary::{Binds, for_system};
-use crate::auth::world_membership::{is_dm_of_world, require_world_member};
+use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{NewItemAbility, WorldAbility};
+use crate::models::WorldAbility;
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_abilities, world_item_abilities, world_items, worlds};
 
 /// One ability an item carries, as a sheet needs it.
 #[derive(SimpleObject, Debug, Clone)]
@@ -48,22 +47,42 @@ pub struct AttachAbilityToItemInput {
 /// Both, because an ability may only be attached to an item in the same world
 /// — attaching across worlds would make one world's content reachable from
 /// another, which FR-039 forbids outright.
-fn worlds_of(
-    conn: &mut PgConnection,
+async fn worlds_of(
+    conn: &mut sqlx::PgConnection,
     item_id: Uuid,
     ability_id: Uuid,
-) -> Result<(Uuid, WorldAbility), diesel::result::Error> {
-    let item_world: Uuid = world_items::table
-        .filter(world_items::id.eq(item_id))
-        .select(world_items::world_id)
-        .first(conn)?;
+) -> Result<(Uuid, WorldAbility), sqlx::Error> {
+    let item_world: Uuid = sqlx::query_scalar!(
+        "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-    let ability: WorldAbility = world_abilities::table
-        .filter(world_abilities::id.eq(ability_id))
-        .select(WorldAbility::as_select())
-        .first(conn)?;
+    let ability = sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  origin AS "origin: ContentOrigin"
+           FROM world_abilities
+           WHERE id = $1
+           LIMIT 1"#,
+        ability_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
     Ok((item_world, ability))
+}
+
+/// A pooled connection, with the message every resolver here gave when the
+/// pool had none to hand.
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
 /// Testable core of `attachAbilityToItem`.
@@ -73,19 +92,15 @@ pub async fn attach_ability_to_item_impl(
     is_admin: bool,
     input: AttachAbilityToItemInput,
 ) -> GraphQLResult<GraphQLItemAbilityEntry> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     let item_id = input.item_id;
     let ability_id = input.ability_id;
 
-    let (world_id, ability) =
-        tokio::task::spawn_blocking(move || worlds_of(&mut conn, item_id, ability_id))
+    let (world_id, ability) = {
+        let mut conn = connection(state).await?;
+        worlds_of(&mut conn, item_id, ability_id)
             .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(|_| Error::new("Item or ability not found"))?;
+            .map_err(|_| Error::new("Item or ability not found"))?
+    };
 
     if ability.world_id != world_id {
         return Err(Error::new(
@@ -105,28 +120,23 @@ pub async fn attach_ability_to_item_impl(
     // entirely, which is what SC-011 measures.
     let systems_dir = state.directories.systems_dir.clone();
     let classification = ability.classification.clone();
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
     let binds = {
         let wanted = classification.clone();
-        tokio::task::spawn_blocking(move || {
-            let system_id: Option<String> = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::game_system_id)
-                .first::<Option<String>>(&mut conn)?;
-            let vocabulary = for_system(
-                &systems_dir,
-                system_id.as_deref(),
-                std::slice::from_ref(&wanted),
-            );
-            Ok::<_, diesel::result::Error>(vocabulary.get(&wanted).map(|kind| kind.binds))
-        })
+        let system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to read this world's system"))?
+        .map_err(|_| Error::new("Failed to read this world's system"))?;
+        let vocabulary = for_system(
+            &systems_dir,
+            system_id.as_deref(),
+            std::slice::from_ref(&wanted),
+        );
+        vocabulary.get(&wanted).map(|kind| kind.binds)
     };
 
     match binds {
@@ -141,32 +151,24 @@ pub async fn attach_ability_to_item_impl(
         }
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let snapshot = ability.name.clone();
     let grade = ability.grade;
 
-    let inserted = tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_item_abilities::table)
-            .values(&NewItemAbility {
-                item_id,
-                ability_id: Some(ability_id),
-                ability_name_snapshot: snapshot,
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .on_conflict((
-                world_item_abilities::item_id,
-                world_item_abilities::ability_id,
-            ))
-            .do_nothing()
-            .returning(world_item_abilities::id)
-            .get_result::<Uuid>(&mut conn)
-    })
+    // A conflict inserts nothing and so returns no row, which is the
+    // refusal below.
+    let inserted = sqlx::query_scalar!(
+        "INSERT INTO world_item_abilities
+             (item_id, ability_id, ability_name_snapshot, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $4)
+         ON CONFLICT (item_id, ability_id) DO NOTHING
+         RETURNING id",
+        item_id,
+        ability_id,
+        snapshot,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("This item already carries that ability"))?;
 
     Ok(GraphQLItemAbilityEntry {
@@ -185,64 +187,46 @@ pub async fn item_abilities_impl(
     is_admin: bool,
     item_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLItemAbilityEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_items::table
-            .filter(world_items::id.eq(item_id))
-            .select(world_items::world_id)
-            .first::<Uuid>(&mut conn)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Item not found"))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| diesel::result::Error::NotFound)?;
+    async {
+        require_world_member_pg(&mut conn, user_id, world_id)
+            .await
+            .map_err(|_| sqlx::Error::RowNotFound)?;
         let _ = is_admin;
 
-        let rows: Vec<(Uuid, Option<Uuid>, String, Option<String>, Option<i32>)> =
-            world_item_abilities::table
-                .left_join(
-                    world_abilities::table.on(world_abilities::id
-                        .nullable()
-                        .eq(world_item_abilities::ability_id)),
-                )
-                .filter(world_item_abilities::item_id.eq(item_id))
-                .select((
-                    world_item_abilities::id,
-                    world_item_abilities::ability_id,
-                    world_item_abilities::ability_name_snapshot,
-                    world_abilities::classification.nullable(),
-                    world_abilities::grade.nullable(),
-                ))
-                .load(&mut conn)?;
+        let rows = sqlx::query!(
+            r#"SELECT ia.id AS "id!", ia.ability_id, ia.ability_name_snapshot AS "ability_name_snapshot!",
+                      a.classification AS "classification?", a.grade AS "grade?"
+               FROM world_item_abilities ia
+               LEFT JOIN world_abilities a ON a.id = ia.ability_id
+               WHERE ia.item_id = $1"#,
+            item_id
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
-        Ok::<_, diesel::result::Error>(
+        Ok::<_, sqlx::Error>(
             rows.into_iter()
-                .map(
-                    |(id, ability_id, snapshot, classification, grade)| GraphQLItemAbilityEntry {
-                        id,
-                        ability_id,
-                        ability_name: snapshot,
-                        classification,
-                        grade,
-                    },
-                )
+                .map(|row| GraphQLItemAbilityEntry {
+                    id: row.id,
+                    ability_id: row.ability_id,
+                    ability_name: row.ability_name_snapshot,
+                    classification: row.classification,
+                    grade: row.grade,
+                })
                 .collect(),
         )
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to read this item's abilities"))
 }
 

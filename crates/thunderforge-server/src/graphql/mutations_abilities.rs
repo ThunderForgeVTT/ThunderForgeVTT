@@ -5,11 +5,11 @@
 //! Effect CRUD lands here too, in US2 (T035-T038).
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::ability_permissions::require_ability_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::{
     AbilityEffectTrigger, AbilityEffectType, ActorPermissionLevel, GraphQLAbility,
@@ -17,9 +17,8 @@ use crate::graphql::types::{
 };
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{AbilityEffect, NewAbilityEffect, NewWorldAbility, WorldAbility};
+use crate::models::{AbilityEffect, WorldAbility};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_abilities, world_ability_effects};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -98,40 +97,39 @@ pub async fn load_ability_effects(
     state: &AppState,
     ability_id: Uuid,
 ) -> GraphQLResult<Vec<AbilityEffect>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_ability_effects::table
-            .filter(world_ability_effects::ability_id.eq(ability_id))
-            .order(world_ability_effects::sort_order.asc())
-            .select(AbilityEffect::as_select())
-            .load::<AbilityEffect>(&mut conn)
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        AbilityEffect,
+        "SELECT id, ability_id, effect_type, formula, target, trigger_kind, sort_order,
+                created_at, updated_at
+         FROM world_ability_effects
+         WHERE ability_id = $1
+         ORDER BY sort_order ASC",
+        ability_id
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load ability effects"))
+}
+
+/// A pooled connection, with the message every resolver here gave when the
+/// pool had none to hand.
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
 /// Resolves the ability an effect belongs to, so permission can be checked
 /// against the parent rather than the effect row.
 async fn parent_ability_id(state: &AppState, effect_id: Uuid) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_ability_effects::table
-            .filter(world_ability_effects::id.eq(effect_id))
-            .select(world_ability_effects::ability_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_scalar!(
+        "SELECT ability_id FROM world_ability_effects WHERE id = $1 LIMIT 1",
+        effect_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load ability effect"))?
     .ok_or_else(|| Error::new("Ability effect not found"))
 }
@@ -157,30 +155,24 @@ pub async fn add_ability_effect_impl(
     validate_formula(&effect.formula)?;
     validate_target(&effect.target)?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let new_effect = NewAbilityEffect {
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        AbilityEffect,
+        "INSERT INTO world_ability_effects
+             (ability_id, effect_type, formula, target, trigger_kind, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, ability_id, effect_type, formula, target, trigger_kind, sort_order,
+                   created_at, updated_at",
         ability_id,
-        effect_type: effect.effect_type.as_db_str().to_string(),
-        formula: effect.formula,
-        target: effect.target,
-        trigger_kind: effect.trigger_kind.map(|t| t.as_db_str().to_string()),
-        sort_order: effect.sort_order.unwrap_or(0),
-    };
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_ability_effects::table)
-            .values(&new_effect)
-            .returning(AbilityEffect::as_returning())
-            .get_result::<AbilityEffect>(&mut conn)
-            .map_err(|e| format!("Failed to add ability effect: {e}"))
-    })
+        effect.effect_type.as_db_str(),
+        effect.formula,
+        effect.target,
+        effect.trigger_kind.map(|t| t.as_db_str()),
+        effect.sort_order.unwrap_or(0),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to add ability effect: {e}")))
 }
 
 /// FR-017: edit one effect without disturbing its siblings.
@@ -205,29 +197,26 @@ pub async fn update_ability_effect_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Ability(ability_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::update(world_ability_effects::table.filter(world_ability_effects::id.eq(effect_id)))
-            .set((
-                world_ability_effects::effect_type.eq(effect.effect_type.as_db_str()),
-                world_ability_effects::formula.eq(effect.formula),
-                world_ability_effects::target.eq(effect.target),
-                world_ability_effects::trigger_kind
-                    .eq(effect.trigger_kind.map(|t| t.as_db_str().to_string())),
-                world_ability_effects::sort_order.eq(effect.sort_order.unwrap_or(0)),
-                world_ability_effects::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(AbilityEffect::as_returning())
-            .get_result::<AbilityEffect>(&mut conn)
-            .map_err(|e| format!("Failed to update ability effect: {e}"))
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        AbilityEffect,
+        "UPDATE world_ability_effects
+         SET effect_type = $2, formula = $3, target = $4, trigger_kind = $5,
+             sort_order = $6, updated_at = $7
+         WHERE id = $1
+         RETURNING id, ability_id, effect_type, formula, target, trigger_kind, sort_order,
+                   created_at, updated_at",
+        effect_id,
+        effect.effect_type.as_db_str(),
+        effect.formula,
+        effect.target,
+        effect.trigger_kind.map(|t| t.as_db_str()),
+        effect.sort_order.unwrap_or(0),
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to update ability effect: {e}")))
 }
 
 /// FR-017: remove one effect.
@@ -248,20 +237,12 @@ pub async fn remove_ability_effect_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Ability(ability_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_ability_effects::table.filter(world_ability_effects::id.eq(effect_id)))
-            .execute(&mut conn)
-            .map(|rows| rows > 0)
-            .map_err(|e| format!("Failed to remove ability effect: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    let mut conn = connection(state).await?;
+    sqlx::query!("DELETE FROM world_ability_effects WHERE id = $1", effect_id)
+        .execute(&mut *conn)
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(|e| Error::new(format!("Failed to remove ability effect: {e}")))
 }
 
 /// Testable core of `AbilityMutation::create_ability` (FR-002).
@@ -303,17 +284,16 @@ async fn require_authorable_type_and_grade(
     }
 
     let systems_dir = state.directories.systems_dir.clone();
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
     let wanted = classification.clone();
-    let recognised = tokio::task::spawn_blocking(move || {
-        let system_id: Option<String> = crate::schema::worlds::table
-            .filter(crate::schema::worlds::id.eq(world_id))
-            .select(crate::schema::worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)?;
+    let recognised = async {
+        let system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
 
         // Assembled with the wanted type counted as in use, so a built-in the
         // system never mentioned is still authorable — FR-011a governs what is
@@ -327,10 +307,9 @@ async fn require_authorable_type_and_grade(
             .get(&wanted)
             .and_then(|kind| kind.grade.as_ref())
             .map(|grade| (grade.label.clone(), grade.min, grade.max));
-        Ok::<_, diesel::result::Error>((vocabulary.recognises(&wanted), facet))
-    })
+        Ok::<_, sqlx::Error>((vocabulary.recognises(&wanted), facet))
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to read this world's system"))?;
 
     let (recognised, grade_facet) = recognised;
@@ -372,34 +351,31 @@ pub async fn create_ability_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let new_ability = NewWorldAbility {
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        WorldAbility,
+        r#"INSERT INTO world_abilities
+               (origin, world_id, name, description, classification, grade, gm_only,
+                created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+           RETURNING id, world_id, name, description, classification, grade, gm_only,
+                       created_by, updated_by, created_at, updated_at, reach, range_normal,
+                       range_long, needs_line_of_sight, action_cost, legendary_cost,
+                       multiattack AS "multiattack: Vec<Option<Uuid>>",
+                       origin AS "origin: ContentOrigin""#,
         // Made here, by a person: authored (spec 048 FR-033a).
-        origin: crate::compendium::origin::ContentOrigin::Authored,
-        world_id: input.world_id,
-        name: input.name,
-        description: input.description,
-        classification: classification.clone(),
+        ContentOrigin::Authored as ContentOrigin,
+        input.world_id,
+        input.name,
+        input.description,
+        classification,
         grade,
-        gm_only: input.gm_only.unwrap_or(false),
-        created_by: user_id,
-        updated_by: user_id,
-    };
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_abilities::table)
-            .values(&new_ability)
-            .returning(WorldAbility::as_returning())
-            .get_result::<WorldAbility>(&mut conn)
-            .map_err(|e| format!("Failed to create ability: {e}"))
-    })
+        input.gm_only.unwrap_or(false),
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to create ability: {e}")))
 }
 
 /// Testable core of `AbilityMutation::update_ability`. Requires `Editor`.
@@ -419,10 +395,7 @@ pub async fn update_ability_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Ability(input.ability_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
     let ability_id = input.ability_id;
     let clear_description = input.clear_description.unwrap_or(false);
@@ -433,52 +406,62 @@ pub async fn update_ability_impl(
     let next_classification = match input.classification.as_deref() {
         None => None,
         Some(wanted) => {
-            let world_id: Uuid = {
-                let mut lookup = state
-                    .db_pool
-                    .get()
-                    .map_err(|_| Error::new("Failed to get DB connection"))?;
-                world_abilities::table
-                    .filter(world_abilities::id.eq(ability_id))
-                    .select(world_abilities::world_id)
-                    .first::<Uuid>(&mut lookup)
-                    .map_err(|_| Error::new("Ability not found"))?
-            };
+            let world_id: Uuid = sqlx::query_scalar!(
+                "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+                ability_id
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|_| Error::new("Ability not found"))?;
             Some(require_authorable_type(state, world_id, wanted).await?)
         }
     };
 
-    tokio::task::spawn_blocking(move || {
-        let existing = world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select(WorldAbility::as_select())
-            .first::<WorldAbility>(&mut conn)
-            .map_err(|_| "Ability not found".to_string())?;
-
-        // Explicit clear wins; otherwise a provided value sets, and an omitted
-        // one leaves the existing description untouched.
-        let next_description = if clear_description {
-            None
-        } else {
-            input.description.or(existing.description)
-        };
-
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set((
-                world_abilities::name.eq(input.name.unwrap_or(existing.name)),
-                world_abilities::description.eq(next_description),
-                world_abilities::classification
-                    .eq(next_classification.unwrap_or(existing.classification)),
-                world_abilities::updated_by.eq(user_id),
-                world_abilities::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldAbility::as_returning())
-            .get_result::<WorldAbility>(&mut conn)
-            .map_err(|e| format!("Failed to update ability: {e}"))
-    })
+    let existing = sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  origin AS "origin: ContentOrigin"
+           FROM world_abilities
+           WHERE id = $1
+           LIMIT 1"#,
+        ability_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Ability not found"))?;
+
+    // Explicit clear wins; otherwise a provided value sets, and an omitted
+    // one leaves the existing description untouched.
+    let next_description = if clear_description {
+        None
+    } else {
+        input.description.or(existing.description)
+    };
+
+    sqlx::query_as!(
+        WorldAbility,
+        r#"UPDATE world_abilities
+           SET name = $2, description = $3, classification = $4, updated_by = $5,
+               updated_at = $6
+           WHERE id = $1
+           RETURNING id, world_id, name, description, classification, grade, gm_only,
+                       created_by, updated_by, created_at, updated_at, reach, range_normal,
+                       range_long, needs_line_of_sight, action_cost, legendary_cost,
+                       multiattack AS "multiattack: Vec<Option<Uuid>>",
+                       origin AS "origin: ContentOrigin""#,
+        ability_id,
+        input.name.unwrap_or(existing.name),
+        next_description,
+        next_classification.unwrap_or(existing.classification),
+        user_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to update ability: {e}")))
 }
 
 /// Testable core of `AbilityMutation::delete_ability`. Requires `Owner`.
@@ -502,20 +485,12 @@ pub async fn delete_ability_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Ability(ability_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .execute(&mut conn)
-            .map(|rows| rows > 0)
-            .map_err(|e| format!("Failed to delete ability: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    let mut conn = connection(state).await?;
+    sqlx::query!("DELETE FROM world_abilities WHERE id = $1", ability_id)
+        .execute(&mut *conn)
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(|e| Error::new(format!("Failed to delete ability: {e}")))
 }
 
 /// Testable core of `AbilityMutation::set_ability_gm_only` (FR-024c).
@@ -530,22 +505,17 @@ pub async fn set_ability_gm_only_impl(
     ability_id: Uuid,
     gm_only: bool,
 ) -> GraphQLResult<WorldAbility> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select(world_abilities::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load ability"))?
-    .ok_or_else(|| Error::new("Ability not found"))?;
+    let world_id = {
+        let mut conn = connection(state).await?;
+        sqlx::query_scalar!(
+            "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+            ability_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to load ability"))?
+        .ok_or_else(|| Error::new("Ability not found"))?
+    };
 
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -554,25 +524,25 @@ pub async fn set_ability_gm_only_impl(
     }
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set((
-                world_abilities::gm_only.eq(gm_only),
-                world_abilities::updated_by.eq(user_id),
-                world_abilities::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldAbility::as_returning())
-            .get_result::<WorldAbility>(&mut conn)
-            .map_err(|e| format!("Failed to set ability visibility: {e}"))
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        WorldAbility,
+        r#"UPDATE world_abilities
+           SET gm_only = $2, updated_by = $3, updated_at = $4
+           WHERE id = $1
+           RETURNING id, world_id, name, description, classification, grade, gm_only,
+                       created_by, updated_by, created_at, updated_at, reach, range_normal,
+                       range_long, needs_line_of_sight, action_cost, legendary_cost,
+                       multiattack AS "multiattack: Vec<Option<Uuid>>",
+                       origin AS "origin: ContentOrigin""#,
+        ability_id,
+        gm_only,
+        user_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to set ability visibility: {e}")))
 }
 
 async fn to_graphql_ability(

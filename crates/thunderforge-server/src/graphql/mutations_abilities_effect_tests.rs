@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 fn ability_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
     CreateAbilityInput {
@@ -27,10 +28,9 @@ fn effect_input(formula: &str, target: &str) -> AbilityEffectInput {
 async fn add_ability_effect_rejects_empty_formula() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Bolt"))
         .await
@@ -86,10 +86,9 @@ async fn add_ability_effect_rejects_empty_formula() {
 async fn ability_can_carry_multiple_effects() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Fireball"))
         .await
@@ -147,10 +146,9 @@ async fn ability_can_carry_multiple_effects() {
 async fn ability_effect_formula_is_not_evaluated() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Odd"))
         .await
@@ -192,12 +190,11 @@ async fn ability_effect_formula_is_not_evaluated() {
 async fn effect_edits_require_editor_on_the_parent_ability() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let member_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_world_member(&mut conn, world_id, member_id, "Player");
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Ward"))
         .await
@@ -218,43 +215,40 @@ async fn effect_edits_require_editor_on_the_parent_ability() {
 /// the link row survives with a null FK and renders unresolved.
 #[tokio::test]
 async fn deleting_an_ability_nulls_referencing_lore_links_instead_of_blocking() {
-    use crate::schema::{world_lore_entries, world_lore_links};
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, ability_input(world_id, "Linked"))
         .await
         .unwrap();
 
-    let mut conn = state.db_pool.get().unwrap();
     let entry_id = Uuid::now_v7();
-    diesel::insert_into(world_lore_entries::table)
-        .values((
-            world_lore_entries::id.eq(entry_id),
-            world_lore_entries::world_id.eq(world_id),
-            world_lore_entries::title.eq("Source Entry"),
-            world_lore_entries::slug.eq(format!("source-{}", entry_id.simple())),
-            world_lore_entries::content.eq("Refers to [[Linked]]."),
-            world_lore_entries::created_by.eq(owner_id),
-        ))
-        .execute(&mut conn)
-        .expect("insert lore entry");
+    sqlx::query!(
+        "INSERT INTO world_lore_entries (id, world_id, title, slug, content, created_by)
+         VALUES ($1, $2, 'Source Entry', $3, 'Refers to [[Linked]].', $4)",
+        entry_id,
+        world_id,
+        format!("source-{}", entry_id.simple()),
+        owner_id,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("insert lore entry");
     let link_id = Uuid::now_v7();
-    diesel::insert_into(world_lore_links::table)
-        .values((
-            world_lore_links::id.eq(link_id),
-            world_lore_links::source_lore_entry_id.eq(entry_id),
-            world_lore_links::raw_title.eq("Linked"),
-            world_lore_links::target_kind.eq("ability"),
-            world_lore_links::target_ability_id.eq(ability.id),
-        ))
-        .execute(&mut conn)
-        .expect("insert lore link");
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO world_lore_links
+             (id, source_lore_entry_id, raw_title, target_kind, target_ability_id)
+         VALUES ($1, $2, 'Linked', 'ability', $3)",
+        link_id,
+        entry_id,
+        ability.id,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("insert lore link");
 
     assert!(
         delete_ability_impl(&state, owner_id, false, ability.id)
@@ -263,20 +257,24 @@ async fn deleting_an_ability_nulls_referencing_lore_links_instead_of_blocking() 
         "deletion must not be blocked by an inbound lore link"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
-    let (surviving, target): (Uuid, Option<Uuid>) = world_lore_links::table
-        .filter(world_lore_links::id.eq(link_id))
-        .select((world_lore_links::id, world_lore_links::target_ability_id))
-        .first(&mut conn)
-        .expect("the link row must survive");
+    let link = sqlx::query!(
+        "SELECT id, target_ability_id FROM world_lore_links WHERE id = $1",
+        link_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("the link row must survive");
+    let (surviving, target) = (link.id, link.target_ability_id);
     assert_eq!(surviving, link_id);
     assert_eq!(target, None, "its FK is nulled, so it renders unresolved");
 
     // The source entry itself is untouched.
-    let title: String = world_lore_entries::table
-        .filter(world_lore_entries::id.eq(entry_id))
-        .select(world_lore_entries::title)
-        .first(&mut conn)
-        .expect("source entry must be untouched");
+    let title: String = sqlx::query_scalar!(
+        "SELECT title FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("source entry must be untouched");
     assert_eq!(title, "Source Entry");
 }

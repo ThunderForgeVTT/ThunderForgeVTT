@@ -5,7 +5,8 @@
 //! Enchantment binds to items" requires naming both.
 
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 /// `test_app_state` points its data path at the system temp directory, so its
 /// `systems_dir` holds no packs and every vocabulary falls back to the
@@ -29,19 +30,21 @@ fn state_with_real_packs() -> AppState {
 #[tokio::test]
 async fn a_character_bound_type_is_refused_on_an_item() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
     // 5e, whose Spells bind to characters and whose Enchantments bind to items.
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e".to_string())))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let ability_id = insert_test_ability(&mut conn, world_id, owner_id); // spell
     let item_id = insert_test_item(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let refused = attach_ability_to_item_impl(
         &state,
@@ -72,24 +75,29 @@ async fn a_character_bound_type_is_refused_on_an_item() {
 #[tokio::test]
 async fn an_item_bound_type_attaches_and_is_listed() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e".to_string())))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
     // Re-typed to 5e's own item-bound type — the one no shared file names.
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-        .set(world_abilities::classification.eq("enchantment"))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE world_abilities SET classification = 'enchantment' WHERE id = $1",
+        ability_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let item_id = insert_test_item(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let attached = attach_ability_to_item_impl(
         &state,
@@ -117,14 +125,13 @@ async fn an_item_bound_type_attaches_and_is_listed() {
 #[tokio::test]
 async fn an_ability_cannot_reach_an_item_in_another_world() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_a = insert_test_world(&mut conn, owner_id);
     let world_b = insert_test_world(&mut conn, owner_id);
 
     let ability_id = insert_test_ability(&mut conn, world_a, owner_id);
     let item_id = insert_test_item(&mut conn, world_b, owner_id);
-    drop(conn);
 
     let refused = attach_ability_to_item_impl(
         &state,
@@ -153,14 +160,16 @@ use crate::graphql::mutations_abilities::{CreateAbilityInput, create_ability_imp
 #[tokio::test]
 async fn a_grade_outside_the_declared_range_is_refused() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e".to_string())))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     // 5e declares Spells graded by Level, 0 to 9.
     let refused = create_ability_impl(
@@ -191,14 +200,16 @@ async fn a_grade_outside_the_declared_range_is_refused() {
 #[tokio::test]
 async fn a_grade_on_an_ungraded_type_is_refused() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e".to_string())))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     // 5e's Feats declare no grade.
     let refused = create_ability_impl(
@@ -223,14 +234,16 @@ async fn a_grade_on_an_ungraded_type_is_refused() {
 #[tokio::test]
 async fn a_grade_inside_the_declared_range_is_kept() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e".to_string())))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let created = create_ability_impl(
         &state,
@@ -261,22 +274,27 @@ async fn a_grade_inside_the_declared_range_is_kept() {
 #[tokio::test]
 async fn a_stored_grade_outside_a_narrowed_range_is_retained() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
 
     // Authored under a wider range than the one in force now.
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-        .set(world_abilities::grade.eq(Some(12)))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE world_abilities SET grade = 12 WHERE id = $1",
+        ability_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
-    let stored: Option<i32> = world_abilities::table
-        .filter(world_abilities::id.eq(ability_id))
-        .select(world_abilities::grade)
-        .first(&mut conn)
-        .unwrap();
+    let stored: Option<i32> = sqlx::query_scalar!(
+        "SELECT grade FROM world_abilities WHERE id = $1",
+        ability_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap();
 
     assert_eq!(
         stored,

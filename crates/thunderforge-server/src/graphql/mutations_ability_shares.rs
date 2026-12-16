@@ -17,11 +17,11 @@
 //! someone deliberately created one.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::ability_permissions::effective_ability_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::anonymous::caller_id;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::share_codes::generate_link_code;
@@ -31,11 +31,8 @@ use crate::graphql::types::{
     SharedAbilityPreview,
 };
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{
-    AbilityEffect, AbilityShare, NewAbilityEffect, NewAbilityShare, NewWorldAbility, WorldAbility,
-};
+use crate::models::{AbilityEffect, AbilityShare, WorldAbility};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_abilities, world_ability_effects, world_ability_shares};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -44,12 +41,12 @@ pub struct CopySharedAbilityInput {
     pub destination_world_id: Uuid,
 }
 
-/// Newtype so the copy transaction's closure can return one error type —
-/// an orphan-rule workaround, matching `mutations_item_shares.rs`.
+/// Newtype so the copy transaction can return one error type — an
+/// orphan-rule workaround, matching `mutations_item_shares.rs`.
 struct CopyError(String);
 
-impl From<diesel::result::Error> for CopyError {
-    fn from(e: diesel::result::Error) -> Self {
+impl From<sqlx::Error> for CopyError {
+    fn from(e: sqlx::Error) -> Self {
         CopyError(e.to_string())
     }
 }
@@ -69,21 +66,69 @@ impl From<String> for CopyError {
 /// which is exactly how this kind of leak is usually introduced.
 pub const UNAVAILABLE: &str = "This share link is no longer available";
 
-fn load_active_share(
-    conn: &mut diesel::PgConnection,
+async fn load_active_share(
+    conn: &mut sqlx::PgConnection,
     share_code: &str,
 ) -> Result<AbilityShare, String> {
-    let share = world_ability_shares::table
-        .filter(world_ability_shares::share_code.eq(share_code))
-        .filter(world_ability_shares::revoked.eq(false))
-        .select(AbilityShare::as_select())
-        .first::<AbilityShare>(conn)
-        .map_err(|_| UNAVAILABLE.to_string())?;
+    let share = sqlx::query_as!(
+        AbilityShare,
+        "SELECT id, ability_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_ability_shares WHERE share_code = $1 AND revoked = false LIMIT 1",
+        share_code,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| UNAVAILABLE.to_string())?;
     // Spec 039 FR-038: a disabled owner's links resolve as dead. Fails closed.
-    if crate::moderation::standing::is_disabled_sync(conn, share.created_by).unwrap_or(true) {
+    if crate::moderation::standing::is_disabled(conn, share.created_by)
+        .await
+        .unwrap_or(true)
+    {
         return Err(UNAVAILABLE.to_string());
     }
     Ok(share)
+}
+
+/// A pooled connection, with the message every resolver here gave when the
+/// pool had none to hand.
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
+}
+
+/// The ability row with this id.
+async fn ability_row(conn: &mut sqlx::PgConnection, id: Uuid) -> Result<WorldAbility, sqlx::Error> {
+    sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  origin AS "origin: ContentOrigin"
+           FROM world_abilities
+           WHERE id = $1
+           LIMIT 1"#,
+        id
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// An ability's effects in display order.
+async fn effects_of(
+    conn: &mut sqlx::PgConnection,
+    ability_id: Uuid,
+) -> Result<Vec<AbilityEffect>, sqlx::Error> {
+    sqlx::query_as!(
+        AbilityEffect,
+        "SELECT id, ability_id, effect_type, formula, target, trigger_kind, sort_order,
+                created_at, updated_at
+         FROM world_ability_effects WHERE ability_id = $1 ORDER BY sort_order ASC",
+        ability_id
+    )
+    .fetch_all(conn)
+    .await
 }
 
 /// Testable core of `sharedAbility` (FR-033).
@@ -109,36 +154,30 @@ pub async fn shared_ability_impl(
         return Err(Error::new(rate_limit::rate_limited_message()));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let (ability, effects, world_system_id) = tokio::task::spawn_blocking(move || {
-        let share = load_active_share(&mut conn, &share_code)?;
-        let ability = world_abilities::table
-            .filter(world_abilities::id.eq(share.ability_id))
-            .select(WorldAbility::as_select())
-            .first::<WorldAbility>(&mut conn)
+    let (ability, effects, world_system_id) = async {
+        let share = load_active_share(&mut conn, &share_code).await?;
+        let ability = ability_row(&mut conn, share.ability_id)
+            .await
             .map_err(|_| UNAVAILABLE.to_string())?;
         // The owning world's system, so the label below is the word that
         // world would show rather than the application's default.
-        let world_system_id: Option<String> = crate::schema::worlds::table
-            .filter(crate::schema::worlds::id.eq(ability.world_id))
-            .select(crate::schema::worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)
-            .map_err(|e| e.to_string())?;
-        let effects = world_ability_effects::table
-            .filter(world_ability_effects::ability_id.eq(ability.id))
-            .order(world_ability_effects::sort_order.asc())
-            .select(AbilityEffect::as_select())
-            .load::<AbilityEffect>(&mut conn)
+        let world_system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            ability.world_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+        let effects = effects_of(&mut conn, ability.id)
+            .await
             .map_err(|e| e.to_string())?;
         Ok::<_, String>((ability, effects, world_system_id))
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
+    drop(conn);
 
     if crate::moderation::effective_status(state, "world_ability", ability.id)
         .await?
@@ -223,22 +262,18 @@ pub async fn ability_share_link_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_ability_shares::table
-            .filter(world_ability_shares::ability_id.eq(ability_id))
-            .filter(world_ability_shares::revoked.eq(false))
-            .order(world_ability_shares::created_at.desc())
-            .select(AbilityShare::as_select())
-            .first::<AbilityShare>(&mut conn)
-            .optional()
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        AbilityShare,
+        "SELECT id, ability_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_ability_shares
+         WHERE ability_id = $1 AND revoked = false
+         ORDER BY created_at DESC
+         LIMIT 1",
+        ability_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to load the share link: {e}")))
 }
 
@@ -297,47 +332,46 @@ pub async fn create_ability_share_link_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let new_share = NewAbilityShare {
-        id: Uuid::now_v7(),
-        ability_id,
-        share_code: generate_link_code(),
-        created_by: user_id,
-    };
+    // One transaction: no interleaving leaves a share link without its
+    // attestation, or an attestation for a share that failed (FR-011).
+    async {
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        let share = sqlx::query_as!(
+            AbilityShare,
+            "INSERT INTO world_ability_shares (id, ability_id, share_code, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, ability_id, share_code, created_by, revoked, created_at, updated_at",
+            Uuid::now_v7(),
+            ability_id,
+            generate_link_code(),
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-    tokio::task::spawn_blocking(move || {
-        // One transaction: no interleaving leaves a share link without its
-        // attestation, or an attestation for a share that failed (FR-011).
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let share = diesel::insert_into(world_ability_shares::table)
-                .values(&new_share)
-                .returning(AbilityShare::as_returning())
-                .get_result::<AbilityShare>(conn)?;
+        let world_id: Uuid = sqlx::query_scalar!(
+            "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+            ability_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            let world_id: Uuid = world_abilities::table
-                .filter(world_abilities::id.eq(ability_id))
-                .select(world_abilities::world_id)
-                .first(conn)?;
-
-            crate::attestation::record_sync(
-                conn,
-                &crate::attestation::PendingAttestation {
-                    world_id: Some(world_id),
-                    ..pending
-                },
-                share.id,
-            )?;
-            Ok(share)
-        })
-        .map_err(|e| format!("Failed to create share link: {e}"))
-    })
+        crate::attestation::record(
+            &mut tx,
+            &crate::attestation::PendingAttestation {
+                world_id: Some(world_id),
+                ..pending
+            },
+            share.id,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(share)
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to create share link: {e}")))
 }
 
 /// Testable core of `revokeAbilityShareLink` (FR-036).
@@ -351,41 +385,27 @@ pub async fn revoke_ability_share_link_impl(
     is_admin: bool,
     share_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let (created_by, world_id) = {
+        let mut conn = connection(state).await?;
+        let share = sqlx::query!(
+            "SELECT created_by, ability_id FROM world_ability_shares WHERE id = $1 LIMIT 1",
+            share_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to load share link"))?
+        .ok_or_else(|| Error::new("Share link not found"))?;
 
-    let (created_by, ability_id) = tokio::task::spawn_blocking(move || {
-        world_ability_shares::table
-            .filter(world_ability_shares::id.eq(share_id))
-            .select((
-                world_ability_shares::created_by,
-                world_ability_shares::ability_id,
-            ))
-            .first::<(Uuid, Uuid)>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load share link"))?
-    .ok_or_else(|| Error::new("Share link not found"))?;
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select(world_abilities::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load ability"))?
-    .ok_or_else(|| Error::new("Ability not found"))?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+            share.ability_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to load ability"))?
+        .ok_or_else(|| Error::new("Ability not found"))?;
+        (share.created_by, world_id)
+    };
 
     // The link's creator, or a DM of its world, may revoke.
     if created_by != user_id && !is_dm_of_world(state, user_id, is_admin, world_id).await? {
@@ -393,24 +413,16 @@ pub async fn revoke_ability_share_link_impl(
     }
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::update(world_ability_shares::table.filter(world_ability_shares::id.eq(share_id)))
-            .set((
-                world_ability_shares::revoked.eq(true),
-                world_ability_shares::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .execute(&mut conn)
-            .map(|rows| rows > 0)
-            .map_err(|e| format!("Failed to revoke share link: {e}"))
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query!(
+        "UPDATE world_ability_shares SET revoked = true, updated_at = $2 WHERE id = $1",
+        share_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map(|done| done.rows_affected() > 0)
+    .map_err(|e| Error::new(format!("Failed to revoke share link: {e}")))
 }
 
 /// Testable core of `copySharedAbilityToWorld` (FR-035).
@@ -437,104 +449,112 @@ pub async fn copy_shared_ability_to_world_impl(
     }
     refuse_world_if_paused(state, input.destination_world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
     let destination_world_id = input.destination_world_id;
     let share_code = input.share_code;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, CopyError, _>(|conn| {
-            // Re-validate inside the transaction: the link may have been
-            // revoked between the preview and the confirm.
-            let share = load_active_share(conn, &share_code)?;
+    let mut tx = sqlx::Connection::begin(&mut *conn)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
+    let copied = copy_in(&mut tx, &share_code, destination_world_id, user_id).await;
+    let copied = match copied {
+        Ok(copied) => copied,
+        Err(CopyError(message)) => return Err(Error::new(message)),
+    };
+    tx.commit().await.map_err(|e| Error::new(e.to_string()))?;
+    Ok(copied)
+}
 
-            let source = world_abilities::table
-                .filter(world_abilities::id.eq(share.ability_id))
-                .select(WorldAbility::as_select())
-                .first::<WorldAbility>(conn)?;
+/// The body of [`copy_shared_ability_to_world_impl`]'s transaction.
+async fn copy_in(
+    conn: &mut sqlx::PgConnection,
+    share_code: &str,
+    destination_world_id: Uuid,
+    user_id: Uuid,
+) -> Result<(WorldAbility, Vec<AbilityEffect>), CopyError> {
+    // Re-validate inside the transaction: the link may have been
+    // revoked between the preview and the confirm.
+    let share = load_active_share(conn, share_code).await?;
 
-            let source_effects = world_ability_effects::table
-                .filter(world_ability_effects::ability_id.eq(source.id))
-                .order(world_ability_effects::sort_order.asc())
-                .select(AbilityEffect::as_select())
-                .load::<AbilityEffect>(conn)?;
+    let source = ability_row(conn, share.ability_id).await?;
+    let source_effects = effects_of(conn, source.id).await?;
 
-            let copy = diesel::insert_into(world_abilities::table)
-                .values(&NewWorldAbility {
-                    // Spec 048 FR-033a: a copy carries where its source came from.
-                    origin: source.origin,
-                    world_id: destination_world_id,
-                    name: source.name.clone(),
-                    description: source.description.clone(),
-                    classification: source.classification.clone(),
-                    // Carried across with the type it belongs to. A copy that
-                    // kept the type and dropped the grade would be a 3rd-level
-                    // spell arriving as an unlevelled one.
-                    grade: source.grade,
-                    // Preserved, not reset — see this function's doc comment.
-                    gm_only: source.gm_only,
-                    created_by: user_id,
-                    updated_by: user_id,
-                })
-                .returning(WorldAbility::as_returning())
-                .get_result::<WorldAbility>(conn)?;
-            // Spec 046: what it is as an attack. A shared ability arrives
-            // alone, so a multiattack's parts have nothing to point at here.
-            crate::combat::attack_fields::AttackFields::from(&source)
-                .in_destination(&std::collections::HashMap::new())
-                .write_to_ability(conn, copy.id)?;
-            let copy = world_abilities::table
-                .filter(world_abilities::id.eq(copy.id))
-                .select(WorldAbility::as_select())
-                .first::<WorldAbility>(conn)?;
+    let copy_id: Uuid = sqlx::query_scalar!(
+        "INSERT INTO world_abilities
+             (origin, world_id, name, description, classification, grade, gm_only,
+              created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+         RETURNING id",
+        // Spec 048 FR-033a: a copy carries where its source came from.
+        source.origin as ContentOrigin,
+        destination_world_id,
+        source.name,
+        source.description,
+        source.classification,
+        // Carried across with the type it belongs to. A copy that
+        // kept the type and dropped the grade would be a 3rd-level
+        // spell arriving as an unlevelled one.
+        source.grade,
+        // Preserved, not reset — see this function's doc comment.
+        source.gm_only,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    // Spec 046: what it is as an attack. A shared ability arrives
+    // alone, so a multiattack's parts have nothing to point at here.
+    crate::combat::attack_fields::AttackFields::from(&source)
+        .in_destination(&std::collections::HashMap::new())
+        .write_to_ability_pg(conn, copy_id)
+        .await?;
+    let copy = ability_row(conn, copy_id).await?;
 
-            let mut cloned = Vec::with_capacity(source_effects.len());
-            for effect in source_effects {
-                // Re-validate rather than trusting the source.
-                if effect.formula.trim().is_empty()
-                    || !effect.formula.chars().any(|c| c.is_ascii_alphanumeric())
-                {
-                    return Err(CopyError(format!(
-                        "Source ability has an invalid effect formula: {:?}",
-                        effect.formula
-                    )));
-                }
-                let row = diesel::insert_into(world_ability_effects::table)
-                    .values(&NewAbilityEffect {
-                        ability_id: copy.id,
-                        effect_type: effect.effect_type,
-                        formula: effect.formula,
-                        target: effect.target,
-                        trigger_kind: effect.trigger_kind,
-                        sort_order: effect.sort_order,
-                    })
-                    .returning(AbilityEffect::as_returning())
-                    .get_result::<AbilityEffect>(conn)?;
-                cloned.push(row);
-            }
+    let mut cloned = Vec::with_capacity(source_effects.len());
+    for effect in source_effects {
+        // Re-validate rather than trusting the source.
+        if effect.formula.trim().is_empty()
+            || !effect.formula.chars().any(|c| c.is_ascii_alphanumeric())
+        {
+            return Err(CopyError(format!(
+                "Source ability has an invalid effect formula: {:?}",
+                effect.formula
+            )));
+        }
+        let row = sqlx::query_as!(
+            AbilityEffect,
+            "INSERT INTO world_ability_effects
+                 (ability_id, effect_type, formula, target, trigger_kind, sort_order)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, ability_id, effect_type, formula, target, trigger_kind, sort_order,
+                       created_at, updated_at",
+            copy.id,
+            effect.effect_type,
+            effect.formula,
+            effect.target,
+            effect.trigger_kind,
+            effect.sort_order,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        cloned.push(row);
+    }
 
-            // ADR-079: so a takedown of the source reaches this copy.
-            crate::moderation::reach::record_adoption_sync(
-                conn,
-                "world_ability",
-                source.id,
-                copy.id,
-                destination_world_id,
-                user_id,
-            )
-            .map_err(|e| CopyError(format!("Failed to record the copy: {e}")))?;
-
-            // The copy's ownership block starts empty — the destination DM has
-            // implicit full control.
-            Ok((copy, cloned))
-        })
-    })
+    // ADR-079: so a takedown of the source reaches this copy.
+    crate::moderation::reach::record_adoption(
+        conn,
+        "world_ability",
+        source.id,
+        copy.id,
+        destination_world_id,
+        user_id,
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| Error::new(e.0))
+    .map_err(|e| CopyError(format!("Failed to record the copy: {e}")))?;
+
+    // The copy's ownership block starts empty — the destination DM has
+    // implicit full control.
+    Ok((copy, cloned))
 }
 
 #[derive(Default)]

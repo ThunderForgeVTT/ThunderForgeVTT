@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 fn create_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
     CreateAbilityInput {
@@ -17,12 +18,11 @@ fn create_input(world_id: Uuid, name: &str) -> CreateAbilityInput {
 async fn only_dm_can_create_ability() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let player_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let err = create_ability_impl(&state, player_id, false, create_input(world_id, "Nope"))
         .await
@@ -41,10 +41,9 @@ async fn only_dm_can_create_ability() {
 async fn ability_names_may_collide() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let a = create_ability_impl(&state, owner_id, false, create_input(world_id, "Fireball"))
         .await
@@ -63,10 +62,9 @@ async fn ability_names_may_collide() {
 async fn update_ability_can_clear_description() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let mut input = create_input(world_id, "Fireball");
     input.description = Some("A ball of fire.".to_string());
@@ -125,29 +123,27 @@ async fn update_ability_can_clear_description() {
 async fn only_dm_can_set_gm_only() {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let member_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_world_member(&mut conn, world_id, member_id, "Player");
-    drop(conn);
 
     let ability = create_ability_impl(&state, owner_id, false, create_input(world_id, "Secret"))
         .await
         .unwrap();
 
     // Grant the member Owner-level permission on the ability itself.
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::insert_into(crate::schema::world_ability_permissions::table)
-        .values((
-            crate::schema::world_ability_permissions::id.eq(Uuid::now_v7()),
-            crate::schema::world_ability_permissions::ability_id.eq(ability.id),
-            crate::schema::world_ability_permissions::user_id.eq(member_id),
-            crate::schema::world_ability_permissions::level.eq("Owner"),
-        ))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO world_ability_permissions (id, ability_id, user_id, level)
+         VALUES ($1, $2, $3, 'Owner')",
+        Uuid::now_v7(),
+        ability.id,
+        member_id,
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let err = set_ability_gm_only_impl(&state, member_id, false, ability.id, true)
         .await
