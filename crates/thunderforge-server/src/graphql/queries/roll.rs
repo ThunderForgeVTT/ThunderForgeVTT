@@ -10,11 +10,11 @@ use uuid::Uuid;
 use std::collections::HashMap;
 
 use crate::auth::world_membership::{actor_in_world, is_dm_of_world, require_world_member};
-use crate::graphql::speaker::{readable_speakers, speaker_label};
+use crate::graphql::speaker::{readable_speakers, readable_speakers_pg, speaker_label};
 use crate::graphql::types::{GraphQLRollRecord, MaskedRoll, RollLinks, WorldRoll, WorldRollEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::RollRecord;
-use crate::rolls::reroll::offers_from_db;
+use crate::rolls::reroll::{offers_from_db, offers_from_db_pg};
 use crate::rolls::visibility::{RollFacts, RollView, Viewer, Visibility, view_of};
 use crate::schema::{users, world_roll_records};
 use crate::state::AppState;
@@ -48,16 +48,30 @@ pub async fn roll_event_cleared(
     world_id: Uuid,
     recorded_at: chrono::NaiveDateTime,
 ) -> bool {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return false;
     };
-    tokio::task::spawn_blocking(move || rolls_cleared_at(&mut conn, world_id))
+    rolls_cleared_at_pg(&mut conn, world_id)
         .await
         .ok()
-        .and_then(Result::ok)
         .is_some_and(|cleared_at| {
             crate::rolls::visibility::cleared(recorded_at.and_utc(), cleared_at)
         })
+}
+
+/// [`rolls_cleared_at`] through sqlx (spec 109). The Diesel version stays for
+/// callers in areas not yet converted.
+pub async fn rolls_cleared_at_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT rolls_cleared_at FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
 }
 
 /// Testable core of `RollQuery::world_roll_records`. DM-only (this
@@ -80,25 +94,30 @@ pub async fn world_roll_records_impl(
         .unwrap_or(DEFAULT_ROLL_RECORD_LIMIT)
         .clamp(1, 500);
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let records: Vec<RollRecord> = tokio::task::spawn_blocking(move || {
-        let mut query = world_roll_records::table
-            .filter(world_roll_records::world_id.eq(world_id))
-            .order(world_roll_records::created_at.desc())
-            .limit(take)
-            .select(RollRecord::as_select())
-            .into_boxed();
-        if let Some(cleared_at) = rolls_cleared_at(&mut conn, world_id)? {
-            query = query.filter(world_roll_records::created_at.gt(cleared_at));
-        }
-        query.load::<RollRecord>(&mut conn)
-    })
+    let records: Vec<RollRecord> = async {
+        let cleared_at = rolls_cleared_at_pg(&mut conn, world_id).await?;
+        sqlx::query_as!(
+            RollRecord,
+            r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+               FROM world_roll_records
+               WHERE world_id = $1 AND ($2::timestamptz IS NULL OR created_at > $2)
+               ORDER BY created_at DESC LIMIT $3"#,
+            world_id,
+            cleared_at,
+            take,
+        )
+        .fetch_all(&mut *conn)
+        .await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load roll history"))?;
+    .map_err(|_: sqlx::Error| Error::new("Failed to load roll history"))?;
 
     Ok(records.into_iter().map(GraphQLRollRecord::from).collect())
 }
@@ -135,6 +154,44 @@ pub fn usernames(conn: &mut PgConnection, ids: &[Uuid]) -> QueryResult<HashMap<U
         .load::<(Uuid, String)>(conn)?
         .into_iter()
         .collect())
+}
+
+/// [`viewer_in_world`] through sqlx.
+pub async fn viewer_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> GraphQLResult<Viewer> {
+    if !is_admin
+        && crate::world::twins::require_world_member(conn, user_id, world_id)
+            .await
+            .is_err()
+    {
+        return Err(Error::new("You must be a member of this world"));
+    }
+    Ok(Viewer {
+        user_id,
+        is_gm: crate::world::twins::actor_in_world(conn, user_id, false, world_id)
+            .await
+            .runs_the_world(),
+        is_admin,
+    })
+}
+
+/// [`usernames`] through sqlx.
+pub async fn usernames_pg(
+    conn: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, sqlx::Error> {
+    Ok(
+        sqlx::query!("SELECT id, username FROM users WHERE id = ANY($1)", ids)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .map(|row| (row.id, row.username))
+            .collect(),
+    )
 }
 
 /// Spec 084: what the rows of one world need beyond themselves to be shown
@@ -209,6 +266,74 @@ impl RollContext {
         Ok(())
     }
 
+    /// [`RollContext::load`] through sqlx.
+    pub async fn load_pg(
+        conn: &mut sqlx::PgConnection,
+        world_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<Self, sqlx::Error> {
+        let system_id = crate::world_system_settings::system_of_world_pg(conn, world_id)
+            .await?
+            .unwrap_or_default();
+        let rerolled_by = sqlx::query!(
+            "SELECT reroll_of, id FROM world_roll_records WHERE reroll_of = ANY($1)",
+            ids
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .filter_map(|row| row.reroll_of.map(|of| (of, row.id)))
+        .collect();
+        Ok(RollContext {
+            system_id,
+            rerolled_by,
+            offers: HashMap::new(),
+            speakers: HashMap::new(),
+        })
+    }
+
+    /// [`RollContext::offer`] through sqlx.
+    pub async fn offer_pg(
+        &mut self,
+        conn: &mut sqlx::PgConnection,
+        systems_dir: &str,
+        viewer: Viewer,
+        rows: &[RollRecord],
+    ) -> Result<(), sqlx::Error> {
+        let readable = readable_speakers_pg(
+            conn,
+            viewer.is_gm,
+            rows.iter().map(|row| row.speaker_token_id),
+        )
+        .await?;
+        for row in rows {
+            let stored = row.speaker_label.clone();
+            if let Some(label) =
+                speaker_label(viewer.is_gm, &readable, row.speaker_token_id, stored)
+            {
+                self.speakers.insert(row.id, label);
+            }
+        }
+        let now = chrono::Utc::now();
+        for row in rows {
+            let rerolled_by = self.rerolled_by.get(&row.id).copied();
+            let offers = offers_from_db_pg(
+                conn,
+                systems_dir,
+                &self.system_id,
+                viewer,
+                row,
+                rerolled_by,
+                now,
+            )
+            .await?;
+            if !offers.is_empty() {
+                self.offers.insert(row.id, offers);
+            }
+        }
+        Ok(())
+    }
+
     pub fn links(&self, roll_id: Uuid) -> RollLinks<'_> {
         RollLinks {
             system_id: &self.system_id,
@@ -252,21 +377,21 @@ pub fn entry_for(
 }
 
 /// Rows and the names they mention, turned into what this viewer may see.
-fn entries(
-    conn: &mut PgConnection,
+async fn entries(
+    conn: &mut sqlx::PgConnection,
     systems_dir: &str,
     world_id: Uuid,
     rows: Vec<RollRecord>,
     viewer: Viewer,
-) -> QueryResult<Vec<WorldRollEntry>> {
+) -> Result<Vec<WorldRollEntry>, sqlx::Error> {
     let roll_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let mut context = RollContext::load(conn, world_id, &roll_ids)?;
-    context.offer(conn, systems_dir, viewer, &rows)?;
+    let mut context = RollContext::load_pg(conn, world_id, &roll_ids).await?;
+    context.offer_pg(conn, systems_dir, viewer, &rows).await?;
     let ids: Vec<Uuid> = rows
         .iter()
         .flat_map(|row| std::iter::once(row.triggered_by).chain(row.revealed_by))
         .collect();
-    let names = usernames(conn, &ids)?;
+    let names = usernames_pg(conn, &ids).await?;
     Ok(rows
         .into_iter()
         .filter_map(|row| entry_for(row, viewer, &names, &context))
@@ -282,37 +407,39 @@ pub async fn world_roll_impl(
     world_id: Uuid,
     roll_id: Uuid,
 ) -> GraphQLResult<Option<WorldRollEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        let viewer = viewer_in_world(&mut conn, user_id, is_admin, world_id)?;
-        let row = world_roll_records::table
-            .filter(world_roll_records::id.eq(roll_id))
-            .filter(world_roll_records::world_id.eq(world_id))
-            .select(RollRecord::as_select())
-            .first::<RollRecord>(&mut conn)
-            .optional()
-            .map_err(|_| Error::new("Failed to load the roll"))?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let cleared_at = rolls_cleared_at(&mut conn, world_id)
-            .map_err(|_| Error::new("Failed to load the roll"))?;
-        if crate::rolls::visibility::cleared(row.created_at, cleared_at) {
-            // Answered as a roll that does not exist, like a hidden one.
-            return Ok(None);
-        }
-        Ok(
-            entries(&mut conn, &systems_dir, world_id, vec![row], viewer)
-                .map_err(|_| Error::new("Failed to load the roll"))?
-                .pop(),
-        )
-    })
+    let systems_dir = &state.directories.systems_dir;
+    let viewer = viewer_in_world_pg(&mut conn, user_id, is_admin, world_id).await?;
+    let row = sqlx::query_as!(
+        RollRecord,
+        r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+           FROM world_roll_records WHERE id = $1 AND world_id = $2 LIMIT 1"#,
+        roll_id,
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("Failed to load the roll"))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let cleared_at = rolls_cleared_at_pg(&mut conn, world_id)
+        .await
+        .map_err(|_| Error::new("Failed to load the roll"))?;
+    if crate::rolls::visibility::cleared(row.created_at, cleared_at) {
+        // Answered as a roll that does not exist, like a hidden one.
+        return Ok(None);
+    }
+    Ok(entries(&mut conn, systems_dir, world_id, vec![row], viewer)
+        .await
+        .map_err(|_| Error::new("Failed to load the roll"))?
+        .pop())
 }
 
 /// `worldRolls`: the table's rolls, newest first, before `before`. A roll
@@ -338,43 +465,45 @@ pub async fn world_rolls_impl(
         .map(i64::from)
         .unwrap_or(DEFAULT_FEED_LIMIT)
         .clamp(1, 100);
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        let viewer = viewer_in_world(&mut conn, user_id, is_admin, world_id)?;
-        let mut query = world_roll_records::table
-            .filter(world_roll_records::world_id.eq(world_id))
-            .select(RollRecord::as_select())
-            .order(world_roll_records::created_at.desc())
-            .limit(take)
-            .into_boxed();
-        if let Some(before) = before {
-            query = query.filter(world_roll_records::created_at.lt(before));
-        }
-        let cleared_at = rolls_cleared_at(&mut conn, world_id)
-            .map_err(|_| Error::new("Failed to load rolls"))?;
-        if let Some(cleared_at) = cleared_at {
-            query = query.filter(world_roll_records::created_at.gt(cleared_at));
-        }
-        if !(viewer.is_gm || viewer.is_admin) {
-            query = query.filter(
-                world_roll_records::visibility
-                    .ne(Visibility::GmOnly.as_str())
-                    .or(world_roll_records::revealed_at.is_not_null())
-                    .or(world_roll_records::triggered_by.eq(user_id)),
-            );
-        }
-        let rows = query
-            .load::<RollRecord>(&mut conn)
-            .map_err(|_| Error::new("Failed to load rolls"))?;
-        entries(&mut conn, &systems_dir, world_id, rows, viewer)
-            .map_err(|_| Error::new("Failed to load rolls"))
-    })
+    let systems_dir = &state.directories.systems_dir;
+    let viewer = viewer_in_world_pg(&mut conn, user_id, is_admin, world_id).await?;
+    let cleared_at = rolls_cleared_at_pg(&mut conn, world_id)
+        .await
+        .map_err(|_| Error::new("Failed to load rolls"))?;
+    // The optional filters are parameters that switch themselves off when
+    // null (or, for the hidden-roll filter, when the viewer runs the world),
+    // so the query stays one checked statement.
+    let sees_everything = viewer.is_gm || viewer.is_admin;
+    let rows = sqlx::query_as!(
+        RollRecord,
+        r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+           FROM world_roll_records
+           WHERE world_id = $1
+             AND ($2::timestamptz IS NULL OR created_at < $2)
+             AND ($3::timestamptz IS NULL OR created_at > $3)
+             AND ($4 OR visibility <> $5 OR revealed_at IS NOT NULL OR triggered_by = $6)
+           ORDER BY created_at DESC LIMIT $7"#,
+        world_id,
+        before,
+        cleared_at,
+        sees_everything,
+        Visibility::GmOnly.as_str(),
+        user_id,
+        take,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("Failed to load rolls"))?;
+    entries(&mut conn, systems_dir, world_id, rows, viewer)
+        .await
+        .map_err(|_| Error::new("Failed to load rolls"))
 }
 
 /// Pure parse-only check — no evaluation, no RNG, no persistence
@@ -462,9 +591,10 @@ impl RollQuery {
 mod tests {
     use super::*;
     use crate::graphql::mutations_roll::{RollDiceInput, roll_dice_impl};
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     struct StepRng(u64);
     impl rand::TryRng for StepRng {
@@ -493,7 +623,7 @@ mod tests {
     #[tokio::test]
     async fn non_dm_cannot_view_roll_history() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
@@ -507,7 +637,7 @@ mod tests {
     #[tokio::test]
     async fn dm_sees_every_prior_roll_with_full_detail() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);

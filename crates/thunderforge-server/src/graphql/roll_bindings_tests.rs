@@ -2,7 +2,6 @@
 //! for its placeholders, and why each extra die in a chain was rolled. A
 //! masked roll gains neither.
 
-use diesel::prelude::*;
 use rand::SeedableRng;
 use uuid::Uuid;
 
@@ -14,8 +13,9 @@ use crate::graphql::mutations_roll_check::tests::{
 };
 use crate::graphql::queries::roll::world_roll_impl;
 use crate::graphql::types::{DieStep, GraphQLDieOutcome};
-use crate::schema::world_roll_records;
-use crate::test_support::{insert_test_user, insert_test_world, insert_test_world_member};
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
 use thunderforge_dice::{ChainStep, DieOutcome, DieSides};
 
 fn row(bindings: Option<serde_json::Value>) -> RollRecord {
@@ -110,12 +110,13 @@ async fn a_check_rolled_from_the_sheet_reads_back_with_its_bindings() {
     .expect("the owner may roll their check");
 
     let roll_id: Uuid = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_roll_records::table
-            .filter(world_roll_records::world_id.eq(world_id))
-            .select(world_roll_records::id)
-            .first(&mut conn)
-            .unwrap()
+        sqlx::query_scalar!(
+            "SELECT id FROM world_roll_records WHERE world_id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap()
     };
     let entry = world_roll_impl(&state, owner_id, false, world_id, roll_id)
         .await
@@ -138,7 +139,7 @@ async fn a_check_rolled_from_the_sheet_reads_back_with_its_bindings() {
 async fn a_masked_roll_has_no_bindings_to_ask_for() {
     let state = crate::test_support::test_app_state();
     let (gm, roller, other, world) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let roller = insert_test_user(&mut conn);
         let other = insert_test_user(&mut conn);
@@ -168,12 +169,13 @@ async fn a_masked_roll_has_no_bindings_to_ask_for() {
     .await
     .expect("the roll is allowed");
     let roll_id: Uuid = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_roll_records::table
-            .filter(world_roll_records::world_id.eq(world))
-            .select(world_roll_records::id)
-            .first(&mut conn)
-            .unwrap()
+        sqlx::query_scalar!(
+            "SELECT id FROM world_roll_records WHERE world_id = $1 LIMIT 1",
+            world
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap()
     };
     let entry = world_roll_impl(&state, other, false, world, roll_id)
         .await

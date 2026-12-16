@@ -1,18 +1,17 @@
 //! Spec 081 T006: `worldRoll` and `worldRolls` answer each viewer by the
 //! visibility rule — whole, masked, or as though the roll did not exist.
 
-use diesel::prelude::*;
 use rand::SeedableRng;
 use uuid::Uuid;
 
 use super::roll::{world_roll_impl, world_rolls_impl};
 use crate::graphql::mutations_roll::{RollDiceInput, roll_dice_impl};
 use crate::graphql::types::{RollVisibility, WorldRollEntry};
-use crate::schema::world_roll_records;
 use crate::state::AppState;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 /// A GM, two players and an operator who is not at the table.
 struct Table {
@@ -26,7 +25,7 @@ struct Table {
 
 fn a_table() -> Table {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let roller = insert_test_user(&mut conn);
     let other = insert_test_user(&mut conn);
@@ -63,14 +62,15 @@ async fn roll(t: &Table, who: Uuid, visibility: RollVisibility) -> Uuid {
     )
     .await
     .expect("the roll is allowed");
-    let mut conn = t.state.db_pool.get().unwrap();
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(t.world))
-        .filter(world_roll_records::triggered_by.eq(who))
-        .order(world_roll_records::created_at.desc())
-        .select(world_roll_records::id)
-        .first(&mut conn)
-        .unwrap()
+    sqlx::query_scalar!(
+        "SELECT id FROM world_roll_records WHERE world_id = $1 AND triggered_by = $2
+         ORDER BY created_at DESC LIMIT 1",
+        t.world,
+        who,
+    )
+    .fetch_one(&t.state.pg)
+    .await
+    .unwrap()
 }
 
 #[derive(Debug, PartialEq)]
@@ -142,7 +142,7 @@ async fn a_non_member_gets_nothing() {
     let t = a_table();
     let open = roll(&t, t.roller, RollVisibility::Everyone).await;
     let stranger = {
-        let mut conn = t.state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     assert!(
@@ -205,16 +205,14 @@ async fn a_feed_of_two_chained_rolls_shows_both_links() {
     let t = a_table();
     let first = roll(&t, t.roller, RollVisibility::Everyone).await;
     let second = roll(&t, t.roller, RollVisibility::Everyone).await;
-    {
-        let mut conn = t.state.db_pool.get().unwrap();
-        diesel::update(world_roll_records::table.find(second))
-            .set((
-                world_roll_records::reroll_of.eq(first),
-                world_roll_records::reroll_spent.eq("inspiration"),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-    }
+    sqlx::query!(
+        "UPDATE world_roll_records SET reroll_of = $2, reroll_spent = 'inspiration' WHERE id = $1",
+        second,
+        first,
+    )
+    .execute(&t.state.pg)
+    .await
+    .unwrap();
     let feed = world_rolls_impl(&t.state, t.other, false, t.world, None, None)
         .await
         .unwrap();
@@ -240,12 +238,19 @@ async fn a_feed_of_two_chained_rolls_shows_both_links() {
 /// paths alone (spec 088 FR-040). The mutation is proven in
 /// `mutations_roll_tests.rs`.
 fn clear_now(t: &Table) {
-    use crate::schema::worlds;
-    let mut conn = t.state.db_pool.get().unwrap();
-    diesel::update(worlds::table.find(t.world))
-        .set(worlds::rolls_cleared_at.eq(Some(chrono::Utc::now())))
-        .execute(&mut conn)
-        .unwrap();
+    let world = t.world;
+    crate::test_support::db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET rolls_cleared_at = $2 WHERE id = $1",
+                world,
+                chrono::Utc::now(),
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
 }
 
 /// Spec 088 T062: after a clear, no read path returns a cleared roll, to a
@@ -284,11 +289,12 @@ async fn a_cleared_roll_is_gone_from_every_read_for_everyone() {
     );
 
     // Nothing was deleted: the clear withholds, it does not erase.
-    let mut conn = t.state.db_pool.get().unwrap();
-    let kept: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(t.world))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let kept: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM world_roll_records WHERE world_id = $1"#,
+        t.world
+    )
+    .fetch_one(&t.state.pg)
+    .await
+    .unwrap();
     assert_eq!(kept, 3);
 }

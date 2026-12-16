@@ -15,19 +15,19 @@ use rand::SeedableRng;
 use uuid::Uuid;
 
 use crate::auth::world_membership::{actor_in_world, is_dm_of_world, require_world_member};
-use crate::graphql::queries::roll::{RollContext, usernames, viewer_in_world};
-use crate::graphql::speaker::resolve_speaker;
+use crate::graphql::queries::roll::{RollContext, usernames_pg, viewer_in_world_pg};
+use crate::graphql::speaker::{resolve_speaker, resolve_speaker_pg};
 use crate::graphql::types::{GraphQLRollResolution, RollVisibility, WorldRoll};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{NewRollRecord, RollRecord};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::{refuse_if_paused, refuse_if_paused_pg};
 use crate::rolls::facets::RollMeta;
 use crate::rolls::visibility::{Visibility, may_roll};
 use crate::schema::world_roll_records;
 use crate::state::AppState;
 use crate::world_events::{
     EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED, EVENT_CODE_ROLLS_CLEARED, record_world_event,
-    roll_event_payload,
+    record_world_event_pg, roll_event_payload,
 };
 use thunderforge_canvas_core::system_contribution::RollOutcome;
 use thunderforge_dice::{DiceFormula, FormulaError, ResolutionKind, RollResolution};
@@ -85,8 +85,8 @@ pub async fn roll_dice_impl<R: rand::Rng>(
     input: RollDiceInput,
     rng: &mut R,
 ) -> GraphQLResult<GraphQLRollResolution> {
-    roll_and_settle(state, user_id, input, RollMeta::default(), rng, |_, _| {
-        Ok((None, ()))
+    roll_and_settle_pg(state, user_id, input, RollMeta::default(), rng, |_, _| {
+        Box::pin(async { Ok((None, ())) })
     })
     .await
     .map(|(resolution, ())| resolution)
@@ -101,6 +101,12 @@ enum Unsettled {
 
 impl From<diesel::result::Error> for Unsettled {
     fn from(_: diesel::result::Error) -> Self {
+        Unsettled::Database
+    }
+}
+
+impl From<sqlx::Error> for Unsettled {
+    fn from(_: sqlx::Error) -> Self {
         Unsettled::Database
     }
 }
@@ -238,6 +244,169 @@ where
     ))
 }
 
+/// What [`roll_and_settle_pg`]'s settle step returns: a future borrowing the
+/// connection the record is written on.
+pub type SettleFuture<'c, T> = std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(Option<RollOutcome>, T), String>> + Send + 'c>,
+>;
+
+/// [`roll_and_settle`] through sqlx (spec 109): the same checks, the same
+/// roll and the same transaction, with `settle` run on the transaction's
+/// connection. The Diesel version stays for the Roll for Shoes pack, which
+/// settles on a Diesel connection, until it converts.
+pub async fn roll_and_settle_pg<R, T, F>(
+    state: &AppState,
+    user_id: Uuid,
+    input: RollDiceInput,
+    meta: RollMeta,
+    rng: &mut R,
+    settle: F,
+) -> GraphQLResult<(GraphQLRollResolution, T)>
+where
+    R: rand::Rng,
+    T: Send + 'static,
+    F: for<'c> FnOnce(&'c mut sqlx::PgConnection, &'c RollResolution) -> SettleFuture<'c, T>
+        + Send
+        + 'static,
+{
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+
+    let world_id = input.world_id;
+    let visibility: Visibility = input.visibility.unwrap_or(RollVisibility::Everyone).into();
+    let label = roll_label(input.label)?;
+    let speaker_token_id = input.speaker_token_id;
+    crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world to roll dice"))?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    // FR-007: an admin who does not run the world rolls as a player.
+    let is_gm = crate::world::twins::actor_in_world(&mut conn, user_id, false, world_id)
+        .await
+        .runs_the_world();
+    may_roll(visibility, is_gm).map_err(Error::new)?;
+    let speaker = match speaker_token_id {
+        Some(token) => {
+            Some(resolve_speaker_pg(&mut conn, world_id, None, user_id, false, token).await?)
+        }
+        None => None,
+    };
+
+    let formula =
+        DiceFormula::parse(&input.formula).map_err(|e| Error::new(formula_error_message(&e)))?;
+
+    let mut bindings = HashMap::new();
+    for binding in input.bindings.into_iter().flatten() {
+        bindings.insert(binding.name, binding.value);
+    }
+
+    let resolution = thunderforge_dice::resolve(&formula, &bindings, rng)
+        .map_err(|e| Error::new(formula_error_message(&e)))?;
+
+    let (result_kind, result_value) = match resolution.kind {
+        ResolutionKind::Total(v) => ("total", v),
+        ResolutionKind::SuccessCount(n) => ("success_count", n as f64),
+    };
+
+    let detail = serde_json::to_value(&resolution)
+        .map_err(|_| Error::new("Failed to serialize roll detail"))?;
+    let bindings_json = if bindings.is_empty() {
+        None
+    } else {
+        serde_json::to_value(&bindings).ok()
+    };
+
+    let mut new_record = NewRollRecord {
+        bindings: bindings_json,
+        visibility: visibility.as_str().to_string(),
+        label,
+        ..NewRollRecord::plain(
+            input.world_id,
+            user_id,
+            resolution.formula.clone(),
+            detail,
+            result_kind,
+            result_value,
+        )
+    };
+    meta.write_to(&mut new_record);
+    (new_record.speaker_token_id, new_record.speaker_label) = speaker.unzip();
+
+    let settled: Result<_, Unsettled> = async {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        let (outcome, settled) = settle(&mut *tx, &resolution)
+            .await
+            .map_err(Unsettled::Refused)?;
+        new_record.outcome = outcome
+            .as_ref()
+            .and_then(|outcome| serde_json::to_value(outcome).ok());
+        let roll_id = insert_roll_record(&mut tx, &new_record).await?;
+        // Spec 081 FR-001: the table hears of it in the same transaction,
+        // by id and visibility only (FR-002).
+        record_world_event_pg(
+            &mut tx,
+            world_id,
+            EVENT_CODE_ROLL_MADE,
+            Some(roll_event_payload(roll_id, visibility)),
+            user_id,
+        )
+        .await
+        .map_err(|_| Unsettled::Database)?;
+        tx.commit().await?;
+        Ok((outcome, settled))
+    }
+    .await;
+    let (outcome, settled) = settled.map_err(|unsettled| match unsettled {
+        Unsettled::Refused(why) => Error::new(why),
+        Unsettled::Database => Error::new("Failed to record roll"),
+    })?;
+
+    Ok((
+        GraphQLRollResolution {
+            outcome: outcome.as_ref().map(Into::into),
+            ..GraphQLRollResolution::from(&resolution)
+        },
+        settled,
+    ))
+}
+
+/// Write one roll record, answering its id.
+async fn insert_roll_record(
+    conn: &mut sqlx::PgConnection,
+    record: &NewRollRecord,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO world_roll_records
+             (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,
+              outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,
+              reroll_spent, speaker_token_id, speaker_label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+         RETURNING id",
+        record.world_id,
+        record.triggered_by,
+        record.formula,
+        record.bindings,
+        record.detail,
+        record.result_kind,
+        record.result_value,
+        record.outcome,
+        record.visibility,
+        record.label,
+        record.actor_id,
+        record.roll_kind,
+        record.check_id,
+        &record.facets as &[Option<String>],
+        record.reroll_of,
+        record.reroll_spent,
+        record.speaker_token_id,
+        record.speaker_label,
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
 /// A resolved roll as an adjudicator is shown it: the dice that counted, in
 /// the order rolled, and what the formula came to.
 pub fn kept_dice(resolution: &RollResolution) -> Vec<i64> {
@@ -271,77 +440,97 @@ pub async fn reveal_roll_impl(
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the GM can reveal a roll"));
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || -> GraphQLResult<WorldRoll> {
-        refuse_if_paused(&mut conn, world_id)?;
-        let row = conn.transaction::<_, Error, _>(|conn| {
-            let row = world_roll_records::table
-                .filter(world_roll_records::id.eq(roll_id))
-                .filter(world_roll_records::world_id.eq(world_id))
-                .select(RollRecord::as_select())
-                .for_update()
-                .first::<RollRecord>(conn)
-                .optional()
-                .map_err(|_| Error::new("Failed to load the roll"))?
-                .ok_or_else(|| Error::new("Roll not found"))?;
-            let cleared_at = crate::graphql::queries::roll::rolls_cleared_at(conn, world_id)
-                .map_err(|_| Error::new("Failed to load the roll"))?;
-            if crate::rolls::visibility::cleared(row.created_at, cleared_at) {
-                return Err(Error::new(ROLL_WAS_CLEARED));
-            }
-            // Spec 084: a roll and its rerolls are revealed together, each
-            // with its own event, so no one sees half of what happened.
-            let chain = crate::rolls::reroll::whole_chain(conn, &row)
-                .map_err(|_| Error::new("Failed to load the roll"))?;
-            let mut asked = row;
-            for roll in chain {
-                let visibility = Visibility::parse(&roll.visibility);
-                if visibility == Visibility::Everyone || roll.revealed_at.is_some() {
-                    continue;
-                }
-                let revealed = diesel::update(world_roll_records::table.find(roll.id))
-                    .set((
-                        world_roll_records::revealed_at.eq(chrono::Utc::now()),
-                        world_roll_records::revealed_by.eq(user_id),
-                    ))
-                    .returning(RollRecord::as_returning())
-                    .get_result::<RollRecord>(conn)
-                    .map_err(|_| Error::new("Failed to reveal the roll"))?;
-                record_world_event(
-                    conn,
-                    world_id,
-                    EVENT_CODE_ROLL_REVEALED,
-                    Some(roll_event_payload(roll.id, visibility)),
-                    user_id,
-                )?;
-                if revealed.id == roll_id {
-                    asked = revealed;
-                }
-            }
-            Ok(asked)
-        })?;
-        // The revealer may see it whole; asked anyway, so a reveal answers
-        // through the same rule as every other read.
-        let viewer = viewer_in_world(&mut conn, user_id, is_admin, world_id)?;
-        let mut ids = vec![row.triggered_by];
-        ids.extend(row.revealed_by);
-        let names = usernames(&mut conn, &ids).map_err(|_| Error::new("Failed to load names"))?;
-        let roller = names.get(&row.triggered_by).cloned().unwrap_or_default();
-        let revealer = row.revealed_by.and_then(|id| names.get(&id).cloned());
-        let mut context = RollContext::load(&mut conn, world_id, &[row.id])
+    let systems_dir = &state.directories.systems_dir;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let row = {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        let row = sqlx::query_as!(
+            RollRecord,
+            r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+               FROM world_roll_records WHERE id = $1 AND world_id = $2
+               LIMIT 1 FOR UPDATE"#,
+            roll_id,
+            world_id,
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| Error::new("Failed to load the roll"))?
+        .ok_or_else(|| Error::new("Roll not found"))?;
+        let cleared_at = crate::graphql::queries::roll::rolls_cleared_at_pg(&mut tx, world_id)
+            .await
             .map_err(|_| Error::new("Failed to load the roll"))?;
-        context
-            .offer(&mut conn, &systems_dir, viewer, std::slice::from_ref(&row))
+        if crate::rolls::visibility::cleared(row.created_at, cleared_at) {
+            return Err(Error::new(ROLL_WAS_CLEARED));
+        }
+        // Spec 084: a roll and its rerolls are revealed together, each
+        // with its own event, so no one sees half of what happened.
+        let chain = crate::rolls::reroll::whole_chain(&mut tx, &row)
+            .await
             .map_err(|_| Error::new("Failed to load the roll"))?;
-        let links = context.links(row.id);
-        Ok(WorldRoll::from_row(row, roller, revealer, links))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        let mut asked = row;
+        for roll in chain {
+            let visibility = Visibility::parse(&roll.visibility);
+            if visibility == Visibility::Everyone || roll.revealed_at.is_some() {
+                continue;
+            }
+            let revealed = sqlx::query_as!(
+                RollRecord,
+                r#"UPDATE world_roll_records SET revealed_at = $2, revealed_by = $3
+                   WHERE id = $1
+                   RETURNING id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label"#,
+                roll.id,
+                chrono::Utc::now(),
+                user_id,
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| Error::new("Failed to reveal the roll"))?;
+            record_world_event_pg(
+                &mut tx,
+                world_id,
+                EVENT_CODE_ROLL_REVEALED,
+                Some(roll_event_payload(roll.id, visibility)),
+                user_id,
+            )
+            .await?;
+            if revealed.id == roll_id {
+                asked = revealed;
+            }
+        }
+        tx.commit().await?;
+        asked
+    };
+    // The revealer may see it whole; asked anyway, so a reveal answers
+    // through the same rule as every other read.
+    let viewer = viewer_in_world_pg(&mut conn, user_id, is_admin, world_id).await?;
+    let mut ids = vec![row.triggered_by];
+    ids.extend(row.revealed_by);
+    let names = usernames_pg(&mut conn, &ids)
+        .await
+        .map_err(|_| Error::new("Failed to load names"))?;
+    let roller = names.get(&row.triggered_by).cloned().unwrap_or_default();
+    let revealer = row.revealed_by.and_then(|id| names.get(&id).cloned());
+    let mut context = RollContext::load_pg(&mut conn, world_id, &[row.id])
+        .await
+        .map_err(|_| Error::new("Failed to load the roll"))?;
+    context
+        .offer_pg(&mut conn, systems_dir, viewer, std::slice::from_ref(&row))
+        .await
+        .map_err(|_| Error::new("Failed to load the roll"))?;
+    let links = context.links(row.id);
+    Ok(WorldRoll::from_row(row, roller, revealer, links))
 }
 
 /// Spec 088: what `clearWorldRolls` answers, the time every client drops its
@@ -368,38 +557,36 @@ pub async fn clear_world_rolls_impl(
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the GM can clear the rolls."));
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<ClearRollsResult> {
-        refuse_if_paused(&mut conn, world_id)?;
-        conn.transaction::<_, Error, _>(|conn| {
-            use crate::schema::worlds;
-            // The transaction's own time, so the clear and its event agree.
-            let cleared_at = diesel::update(worlds::table.find(world_id))
-                .set(worlds::rolls_cleared_at.eq(diesel::dsl::sql::<
-                    diesel::sql_types::Nullable<diesel::sql_types::Timestamptz>,
-                >("now()")))
-                .returning(worlds::rolls_cleared_at)
-                .get_result::<Option<chrono::DateTime<chrono::Utc>>>(conn)
-                .optional()
-                .map_err(|_| Error::new("Failed to clear the rolls"))?
-                .flatten()
-                .ok_or_else(|| Error::new("World not found"))?;
-            record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_ROLLS_CLEARED,
-                Some(serde_json::json!({ "clearedAt": cleared_at.to_rfc3339() })),
-                user_id,
-            )?;
-            Ok(ClearRollsResult { cleared_at })
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .inspect(|_| crate::telemetry::first_session::record_rolls_cleared())
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let result: GraphQLResult<ClearRollsResult> = async {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        // The transaction's own time, so the clear and its event agree.
+        let cleared_at = sqlx::query_scalar!(
+            "UPDATE worlds SET rolls_cleared_at = now() WHERE id = $1 RETURNING rolls_cleared_at",
+            world_id
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| Error::new("Failed to clear the rolls"))?
+        .flatten()
+        .ok_or_else(|| Error::new("World not found"))?;
+        record_world_event_pg(
+            &mut tx,
+            world_id,
+            EVENT_CODE_ROLLS_CLEARED,
+            Some(serde_json::json!({ "clearedAt": cleared_at.to_rfc3339() })),
+            user_id,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(ClearRollsResult { cleared_at })
+    }
+    .await;
+    result.inspect(|_| crate::telemetry::first_session::record_rolls_cleared())
 }
 
 #[derive(Default)]

@@ -40,16 +40,14 @@ use rand::SeedableRng;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
-use crate::auth::world_membership::require_world_member;
 use crate::declared_values::{ActorSlots, declared_values_for_actor};
 use crate::graphql::mutations_roll::{
-    PlaceholderBindingInput, RollDiceInput, kept_dice, roll_and_settle, roll_value,
+    PlaceholderBindingInput, RollDiceInput, kept_dice, roll_and_settle_pg, roll_value,
 };
 use crate::graphql::types::{ActorPermissionLevel, GraphQLAdvantage, GraphQLRollResolution};
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::rolls::facets::{NO_ADVANTAGE, RollMeta, facets_for, shape_roll};
-use crate::schema::{world_actor_system_data, world_actors, worlds};
 use crate::state::AppState;
 use crate::world_system_settings;
 use thunderforge_canvas_core::roll_facets::{Advantage, RollKind, ShapeInput};
@@ -155,49 +153,43 @@ fn numeric(value: &thunderforge_canvas_core::system_rules::DeclaredValueKind) ->
 }
 
 /// One actor's stored slots, and the world it is in.
-fn actor_world(conn: &mut PgConnection, actor_id: Uuid) -> Result<Uuid, Error> {
-    world_actors::table
-        .filter(world_actors::id.eq(actor_id))
-        .select(world_actors::world_id)
-        .first::<Uuid>(conn)
-        .map_err(|_| Error::new("Actor not found"))
+async fn actor_world(conn: &mut sqlx::PgConnection, actor_id: Uuid) -> Result<Uuid, Error> {
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Actor not found"))
 }
 
-fn actor_slots(conn: &mut PgConnection, actor_id: Uuid) -> ActorSlots {
-    type SlotRow = (
-        Option<serde_json::Value>,
-        Option<serde_json::Value>,
-        Option<serde_json::Value>,
-        Option<serde_json::Value>,
-    );
-    world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select((
-            world_actor_system_data::ability_data,
-            world_actor_system_data::resource_data,
-            world_actor_system_data::proficiency_data,
-            world_actor_system_data::trait_data,
-        ))
-        .first::<SlotRow>(conn)
-        .map(
-            |(ability_data, resource_data, proficiency_data, trait_data)| ActorSlots {
-                ability_data,
-                resource_data,
-                proficiency_data,
-                trait_data,
-            },
-        )
-        .unwrap_or_default()
+async fn actor_slots(conn: &mut sqlx::PgConnection, actor_id: Uuid) -> ActorSlots {
+    sqlx::query!(
+        "SELECT ability_data, resource_data, proficiency_data, trait_data
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map(|row| ActorSlots {
+        ability_data: row.ability_data,
+        resource_data: row.resource_data,
+        proficiency_data: row.proficiency_data,
+        trait_data: row.trait_data,
+    })
+    .unwrap_or_default()
 }
 
 /// The system a world is being played with, if it has one.
-fn world_system(conn: &mut PgConnection, world_id: Uuid) -> Result<String, Error> {
-    worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::game_system_id)
-        .first::<Option<String>>(conn)
-        .map_err(|_| Error::new("World not found"))?
-        .ok_or_else(|| Error::new("This world has no game system, so it declares no checks"))
+async fn world_system(conn: &mut sqlx::PgConnection, world_id: Uuid) -> Result<String, Error> {
+    sqlx::query_scalar!(
+        "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("World not found"))?
+    .ok_or_else(|| Error::new("This world has no game system, so it declares no checks"))
 }
 
 /// A manifest check, shown to its system's adjudicator.
@@ -217,6 +209,36 @@ pub fn judge_check(
 ) -> Result<Option<RollOutcome>, String> {
     let settings = world_system_settings::read_effective(conn, world_id, system_id, declarations)
         .map_err(|_| "Failed to read this world's system settings".to_string())?;
+    let context = serde_json::Value::Object(
+        settings
+            .into_iter()
+            .map(|setting| (setting.declaration.id, setting.value))
+            .collect(),
+    );
+    let dice = kept_dice(resolution);
+    let facts = RollFacts {
+        check: check_id,
+        dice: &dice,
+        total: roll_value(resolution),
+    };
+    Ok(adjudicate(&facts, &context))
+}
+
+/// [`judge_check`] through sqlx (spec 109). The Diesel version stays for
+/// `graphql::mutations_reroll` (Area D), not yet converted.
+pub async fn judge_check_pg(
+    conn: &mut sqlx::PgConnection,
+    adjudicate: AdjudicatorFn,
+    world_id: Uuid,
+    system_id: &str,
+    declarations: Vec<SystemSetting>,
+    check_id: &str,
+    resolution: &RollResolution,
+) -> Result<Option<RollOutcome>, String> {
+    let settings =
+        world_system_settings::read_effective_pg(conn, world_id, system_id, declarations)
+            .await
+            .map_err(|_| "Failed to read this world's system settings".to_string())?;
     let context = serde_json::Value::Object(
         settings
             .into_iter()
@@ -253,19 +275,15 @@ pub async fn roll_check_impl<R: rand::Rng>(
     // The actor must be in the world the caller named. Without this an actor
     // id from another table could be rolled "into" a world the caller happens
     // to belong to, and the record would name the wrong table.
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let (actor_world_id, system_id, slots) =
-        tokio::task::spawn_blocking(move || -> Result<(Uuid, String, ActorSlots), Error> {
-            let actor_world_id = actor_world(&mut conn, actor_id)?;
-            let system_id = world_system(&mut conn, world_id)?;
-            let slots = actor_slots(&mut conn, actor_id);
-            Ok((actor_world_id, system_id, slots))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    let (actor_world_id, system_id, slots) = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let actor_world_id = actor_world(&mut conn, actor_id).await?;
+        let system_id = world_system(&mut conn, world_id).await?;
+        let slots = actor_slots(&mut conn, actor_id).await;
+        (actor_world_id, system_id, slots)
+    };
 
     if actor_world_id != world_id {
         return Err(Error::new("That character is not in this world"));
@@ -335,7 +353,7 @@ pub async fn roll_check_impl<R: rand::Rng>(
     let declarations =
         world_system_settings::declarations_for_system(&state.directories.systems_dir, &system_id);
     let check_id = check.id.clone();
-    roll_and_settle(
+    roll_and_settle_pg(
         state,
         user_id,
         RollDiceInput {
@@ -350,19 +368,22 @@ pub async fn roll_check_impl<R: rand::Rng>(
         meta,
         rng,
         move |conn, resolution| {
-            let Some(adjudicate) = adjudicate else {
-                return Ok((None, ()));
-            };
-            let judged = judge_check(
-                conn,
-                adjudicate,
-                world_id,
-                &system_id,
-                declarations,
-                &check_id,
-                resolution,
-            )?;
-            Ok((judged, ()))
+            Box::pin(async move {
+                let Some(adjudicate) = adjudicate else {
+                    return Ok((None, ()));
+                };
+                let judged = judge_check_pg(
+                    conn,
+                    adjudicate,
+                    world_id,
+                    &system_id,
+                    declarations,
+                    &check_id,
+                    resolution,
+                )
+                .await?;
+                Ok((judged, ()))
+            })
         },
     )
     .await
@@ -440,22 +461,20 @@ async fn member_world_system(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult
     let state = app_state(ctx)?;
     let auth_user = authenticated_user(ctx)?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let user_id = auth_user.user_id;
-    tokio::task::spawn_blocking(move || -> Result<Option<String>, Error> {
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| Error::new("You must be a member of this world"))?;
-        worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)
-            .map_err(|_| Error::new("World not found"))
-    })
+    crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+    sqlx::query_scalar!(
+        "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("World not found"))
 }
 
 #[derive(Default)]

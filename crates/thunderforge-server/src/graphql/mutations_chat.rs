@@ -24,17 +24,15 @@
 //!   and the refetch re-applies the `gm_only` filter.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{is_dm_of_world, require_world_member};
-use crate::graphql::speaker::{readable_speakers, resolve_speaker, speaker_label};
+use crate::auth::world_membership::is_dm_of_world;
+use crate::graphql::speaker::{readable_speakers_pg, resolve_speaker_pg, speaker_label};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{ChatMessage, NewChatMessage};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{users, world_chat_messages};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_CHAT_MESSAGE, record_world_event};
+use crate::world_events::{EVENT_CODE_CHAT_MESSAGE, record_world_event_pg};
 
 /// Upper bound on one message. Long enough for a paragraph of narration,
 /// short enough that the backscroll query stays cheap and a single client
@@ -139,60 +137,74 @@ pub async fn send_chat_message_impl(
         return Err(Error::new("Only the GM may send a GM-only message"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let message = tokio::task::spawn_blocking(move || -> GraphQLResult<ChatMessage> {
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| Error::new("You are not a member of this world"))?;
-        refuse_if_paused(&mut conn, world_id)?;
-        let speaker = speaker_token_id
-            .map(|token| resolve_speaker(&mut conn, world_id, scene_id, user_id, is_admin, token))
-            .transpose()?;
-        let (speaker_token_id, speaker_label) = speaker.unzip();
+    crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You are not a member of this world"))?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let speaker = match speaker_token_id {
+        Some(token) => {
+            Some(resolve_speaker_pg(&mut conn, world_id, scene_id, user_id, is_admin, token).await?)
+        }
+        None => None,
+    };
+    let (speaker_token_id, speaker_label) = speaker.unzip();
 
-        // Captured once, at send time — `author_label` is denormalized so
-        // history keeps reading correctly after a rename.
-        let author_label = users::table
-            .filter(users::id.eq(user_id))
-            .select(users::username)
-            .first::<String>(&mut conn)
+    // Captured once, at send time — `author_label` is denormalized so
+    // history keeps reading correctly after a rename.
+    let author_label =
+        sqlx::query_scalar!("SELECT username FROM users WHERE id = $1 LIMIT 1", user_id)
+            .fetch_one(&mut *conn)
+            .await
             .map_err(|e| Error::new(format!("Failed to load author: {e}")))?;
 
-        let new_message = NewChatMessage {
-            id: Uuid::now_v7(),
-            world_id,
-            scene_id,
-            author_user_id: user_id,
-            author_label,
-            body,
-            gm_only: wants_gm_only,
-            speaker_token_id,
-            speaker_label,
-        };
+    let new_message = NewChatMessage {
+        id: Uuid::now_v7(),
+        world_id,
+        scene_id,
+        author_user_id: user_id,
+        author_label,
+        body,
+        gm_only: wants_gm_only,
+        speaker_token_id,
+        speaker_label,
+    };
 
-        let message = diesel::insert_into(world_chat_messages::table)
-            .values(&new_message)
-            .returning(ChatMessage::as_returning())
-            .get_result::<ChatMessage>(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to send message: {e}")))?;
-
-        // Id only — see this module's doc comment on why the body never
-        // rides the bus.
-        let _ = record_world_event(
-            &mut conn,
-            world_id,
-            EVENT_CODE_CHAT_MESSAGE,
-            Some(serde_json::json!({ "messageId": message.id })),
-            user_id,
-        );
-
-        Ok(message)
-    })
+    let message = sqlx::query_as!(
+        ChatMessage,
+        "INSERT INTO world_chat_messages
+             (id, world_id, scene_id, author_user_id, author_label, body, gm_only,
+              speaker_token_id, speaker_label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING id, world_id, scene_id, author_user_id, author_label, body, gm_only,
+                   created_at, updated_at, speaker_token_id, speaker_label",
+        new_message.id,
+        new_message.world_id,
+        new_message.scene_id,
+        new_message.author_user_id,
+        new_message.author_label,
+        new_message.body,
+        new_message.gm_only,
+        new_message.speaker_token_id,
+        new_message.speaker_label,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    .map_err(|e| Error::new(format!("Failed to send message: {e}")))?;
+
+    // Id only — see this module's doc comment on why the body never
+    // rides the bus.
+    let _ = record_world_event_pg(
+        &mut conn,
+        world_id,
+        EVENT_CODE_CHAT_MESSAGE,
+        Some(serde_json::json!({ "messageId": message.id })),
+        user_id,
+    )
+    .await;
 
     Ok(message.into())
 }
@@ -207,55 +219,55 @@ pub async fn world_chat_messages_impl(
     let is_gm = is_dm_of_world(state, user_id, is_admin, world_id).await?;
     let limit = resolve_history_limit(limit);
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let messages =
-        tokio::task::spawn_blocking(move || -> Result<Vec<GraphQLChatMessage>, String> {
-            require_world_member(&mut conn, user_id, world_id)
-                .map_err(|_| "You are not a member of this world".to_string())?;
+    let messages: Result<Vec<GraphQLChatMessage>, String> = async {
+        crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+            .await
+            .map_err(|_| "You are not a member of this world".to_string())?;
 
-            // Newest-first with a LIMIT is what the index is for; the caller
-            // reverses into reading order below. Selecting oldest-first would
-            // mean scanning the whole world's history to find the tail.
-            let mut query = world_chat_messages::table
-                .filter(world_chat_messages::world_id.eq(world_id))
-                .into_boxed();
-
-            if !is_gm {
-                query = query.filter(world_chat_messages::gm_only.eq(false));
-            }
-
-            let rows = query
-                .order(world_chat_messages::created_at.desc())
-                .limit(limit)
-                .select(ChatMessage::as_select())
-                .load::<ChatMessage>(&mut conn)
-                .map_err(|e| format!("Failed to load messages: {e}"))?;
-
-            // Spec 103 R5: a speaker's name only where this viewer may read it.
-            let readable =
-                readable_speakers(&mut conn, is_gm, rows.iter().map(|m| m.speaker_token_id))
-                    .map_err(|e| format!("Failed to load speakers: {e}"))?;
-            Ok(rows
-                .into_iter()
-                .map(|row| {
-                    let mut message = GraphQLChatMessage::from(row);
-                    message.speaker_label = speaker_label(
-                        is_gm,
-                        &readable,
-                        message.speaker_token_id,
-                        message.speaker_label.take(),
-                    );
-                    message
-                })
-                .collect())
-        })
+        // Newest-first with a LIMIT is what the index is for; the caller
+        // reverses into reading order below. Selecting oldest-first would
+        // mean scanning the whole world's history to find the tail. A
+        // non-GM's query leaves GM-only lines out (`$2` is "caller is GM").
+        let rows = sqlx::query_as!(
+            ChatMessage,
+            "SELECT id, world_id, scene_id, author_user_id, author_label, body, gm_only,
+                    created_at, updated_at, speaker_token_id, speaker_label
+             FROM world_chat_messages
+             WHERE world_id = $1 AND ($2 OR gm_only = false)
+             ORDER BY created_at DESC LIMIT $3",
+            world_id,
+            is_gm,
+            limit,
+        )
+        .fetch_all(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        .map_err(|e| format!("Failed to load messages: {e}"))?;
+
+        // Spec 103 R5: a speaker's name only where this viewer may read it.
+        let readable =
+            readable_speakers_pg(&mut conn, is_gm, rows.iter().map(|m| m.speaker_token_id))
+                .await
+                .map_err(|e| format!("Failed to load speakers: {e}"))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let mut message = GraphQLChatMessage::from(row);
+                message.speaker_label = speaker_label(
+                    is_gm,
+                    &readable,
+                    message.speaker_token_id,
+                    message.speaker_label.take(),
+                );
+                message
+            })
+            .collect())
+    }
+    .await;
+    let messages = messages.map_err(Error::new)?;
 
     // Oldest-first for rendering.
     Ok(messages.into_iter().rev().collect())

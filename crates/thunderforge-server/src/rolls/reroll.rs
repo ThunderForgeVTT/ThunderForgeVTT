@@ -189,19 +189,17 @@ pub fn chain_of(conn: &mut PgConnection, row: &RollRecord) -> QueryResult<Vec<Ro
 
 /// Every roll in `row`'s chain, older and newer, oldest first: a roll and
 /// what replaced it are one roll to the table.
-pub fn whole_chain(conn: &mut PgConnection, row: &RollRecord) -> QueryResult<Vec<RollRecord>> {
-    let mut chain = chain_of(conn, row)?;
+pub async fn whole_chain(
+    conn: &mut sqlx::PgConnection,
+    row: &RollRecord,
+) -> Result<Vec<RollRecord>, sqlx::Error> {
+    let mut chain = chain_of_pg(conn, row).await?;
     chain.reverse();
-    while let Some(newer) = rerolled_by(conn, chain[chain.len() - 1].id)? {
+    while let Some(newer) = rerolled_by_pg(conn, chain[chain.len() - 1].id).await? {
         if chain.len() >= 32 || chain.iter().any(|roll| roll.id == newer) {
             break;
         }
-        let Some(newer) = world_roll_records::table
-            .find(newer)
-            .select(RollRecord::as_select())
-            .first::<RollRecord>(conn)
-            .optional()?
-        else {
+        let Some(newer) = roll_record_pg(conn, newer).await? else {
             break;
         };
         chain.push(newer);
@@ -352,6 +350,198 @@ pub fn offers_from_db(
         hit,
     };
     let sheet = load_sheet(conn, systems_dir, row.world_id, system_id, actor_id)?;
+    Ok(offers_for(viewer.user_id, &standing, system, &sheet, now))
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the database half through sqlx. The Diesel versions above stay
+// for `graphql::mutations_reroll` and its tests (Area D), not yet converted.
+// ---------------------------------------------------------------------------
+
+/// One roll record by id.
+pub async fn roll_record_pg(
+    conn: &mut sqlx::PgConnection,
+    roll_id: Uuid,
+) -> Result<Option<RollRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        RollRecord,
+        r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+           FROM world_roll_records WHERE id = $1 LIMIT 1"#,
+        roll_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`chain_of`] through sqlx.
+pub async fn chain_of_pg(
+    conn: &mut sqlx::PgConnection,
+    row: &RollRecord,
+) -> Result<Vec<RollRecord>, sqlx::Error> {
+    let mut chain = vec![row.clone()];
+    while let Some(parent) = chain.last().and_then(|roll| roll.reroll_of) {
+        if chain.len() >= 16 || chain.iter().any(|roll| roll.id == parent) {
+            break;
+        }
+        let Some(older) = roll_record_pg(conn, parent).await? else {
+            break;
+        };
+        chain.push(older);
+    }
+    Ok(chain)
+}
+
+/// [`rerolled_by`] through sqlx.
+pub async fn rerolled_by_pg(
+    conn: &mut sqlx::PgConnection,
+    roll_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_roll_records WHERE reroll_of = $1 LIMIT 1",
+        roll_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`attack_hit`] through sqlx.
+pub async fn attack_hit_pg(
+    conn: &mut sqlx::PgConnection,
+    roll_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT outcome FROM world_attacks WHERE to_hit_roll_id = $1 LIMIT 1",
+        roll_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .is_some_and(|outcome| outcome == "hit"))
+}
+
+/// [`may_act`] through sqlx.
+pub async fn may_act_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+    actor_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    if crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+    {
+        return Ok(true);
+    }
+    let level = sqlx::query_scalar!(
+        "SELECT level FROM world_actor_permissions
+         WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+        actor_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(level
+        .and_then(|level| ActorPermissionLevel::from_db_str(&level))
+        .is_some_and(|level| level.rank() >= ActorPermissionLevel::Editor.rank()))
+}
+
+/// [`load_sheet`] through sqlx.
+pub async fn load_sheet_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    system_id: &str,
+    actor_id: Uuid,
+) -> Result<Sheet, sqlx::Error> {
+    let actor_name = sqlx::query_scalar!(
+        "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
+    let slots = sqlx::query!(
+        "SELECT ability_data, resource_data, proficiency_data, trait_data, spell_data
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| {
+        (
+            row.ability_data,
+            row.resource_data,
+            row.proficiency_data,
+            row.trait_data,
+            row.spell_data,
+        )
+    })
+    .unwrap_or_default();
+    let (ability, resource, proficiency, traits, spell) = slots;
+    let mut by_name = Map::new();
+    for (name, value) in [
+        ("ability_data", ability),
+        ("resource_data", resource),
+        ("proficiency_data", proficiency),
+        ("trait_data", traits),
+        ("spell_data", spell),
+    ] {
+        by_name.insert(name.to_string(), value.unwrap_or(Value::Null));
+    }
+    let declarations = world_system_settings::declarations_for_system(systems_dir, system_id);
+    let settings =
+        world_system_settings::read_effective_pg(conn, world_id, system_id, declarations)
+            .await?
+            .into_iter()
+            .map(|setting| (setting.declaration.id, setting.value))
+            .collect::<Map<_, _>>();
+    Ok(Sheet {
+        actor_name,
+        slots: Value::Object(by_name),
+        settings: Value::Object(settings),
+    })
+}
+
+/// [`offers_from_db`] through sqlx.
+pub async fn offers_from_db_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    system_id: &str,
+    viewer: Viewer,
+    row: &RollRecord,
+    rerolled_by: Option<Uuid>,
+    now: DateTime<Utc>,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    let system = crate::rolls::facets::facets_for(system_id);
+    let open = reroll_until(row, rerolled_by).is_some_and(|until| now <= until);
+    let (Some(actor_id), true, Some(_)) = (row.actor_id, open, system) else {
+        return Ok(Vec::new());
+    };
+    if row.triggered_by != viewer.user_id {
+        return Ok(Vec::new());
+    }
+    let chain = chain_of_pg(conn, row).await?;
+    let spent = spent_in(&chain);
+    let hit = row.roll_kind.as_deref() == Some("to_hit") && attack_hit_pg(conn, row.id).await?;
+    let standing = Standing {
+        row,
+        rerolled_by,
+        may_act: may_act_pg(
+            conn,
+            viewer.user_id,
+            viewer.is_admin,
+            row.world_id,
+            actor_id,
+        )
+        .await?,
+        spent: &spent,
+        hit,
+    };
+    let sheet = load_sheet_pg(conn, systems_dir, row.world_id, system_id, actor_id).await?;
     Ok(offers_for(viewer.user_id, &standing, system, &sheet, now))
 }
 

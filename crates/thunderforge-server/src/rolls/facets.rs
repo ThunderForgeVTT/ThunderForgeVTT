@@ -107,6 +107,22 @@ pub fn facet_labels(system_id: &str, ids: &[String]) -> Vec<(String, String)> {
         .collect()
 }
 
+/// [`sheet_of`] through sqlx (spec 109). The Diesel version stays for
+/// `combat::attack` and `combat::attack_reroll`, not yet converted.
+pub async fn sheet_of_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<serde_json::Value, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT trait_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten()
+    .unwrap_or(serde_json::Value::Null))
+}
+
 #[cfg(test)]
 #[path = "facets_tests.rs"]
 mod tests;

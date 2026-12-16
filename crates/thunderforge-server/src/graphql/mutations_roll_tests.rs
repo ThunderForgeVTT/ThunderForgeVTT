@@ -1,7 +1,8 @@
 //! `rollDice` and `revealRoll` against a real Postgres.
 
 use super::*;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::{db_sync, test_app_state};
 
 /// Deterministic RNG for tests — `rand_core` 0.10 dropped its old
 /// `mock::StepRng`, so this is a minimal always-increasing generator
@@ -36,7 +37,7 @@ impl rand::TryRng for StepRng {
 #[tokio::test]
 async fn non_member_is_rejected_before_any_roll_happens() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let outsider_id = insert_test_user(&mut conn);
@@ -60,12 +61,7 @@ async fn non_member_is_rejected_before_any_roll_happens() {
 
     assert!(result.is_err());
 
-    let mut conn = state.db_pool.get().unwrap();
-    let count: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let count = roll_count(&state, world_id);
     assert_eq!(
         count, 0,
         "no roll should have been recorded for a rejected caller"
@@ -75,7 +71,7 @@ async fn non_member_is_rejected_before_any_roll_happens() {
 #[tokio::test]
 async fn member_can_roll_and_a_record_is_persisted() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -99,12 +95,7 @@ async fn member_can_roll_and_a_record_is_persisted() {
 
     assert_eq!(resolution.dice.len(), 1);
 
-    let mut conn = state.db_pool.get().unwrap();
-    let count: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let count = roll_count(&state, world_id);
     assert_eq!(count, 1);
 }
 
@@ -126,25 +117,28 @@ async fn a_settled_roll_stores_its_outcome_with_the_record() {
     use thunderforge_canvas_core::system_contribution::Verdict;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
 
-    let (resolution, seen) = roll_and_settle(
+    let (resolution, seen) = roll_and_settle_pg(
         &state,
         owner_id,
         one_d20(world_id),
         RollMeta::default(),
         &mut StepRng::new(0, 1),
         |_, resolution| {
-            Ok((
-                Some(RollOutcome {
-                    verdict: Verdict::CriticalSuccess,
-                    label: "Nailed it".to_string(),
-                }),
-                roll_value(resolution),
-            ))
+            let value = roll_value(resolution);
+            Box::pin(async move {
+                Ok((
+                    Some(RollOutcome {
+                        verdict: Verdict::CriticalSuccess,
+                        label: "Nailed it".to_string(),
+                    }),
+                    value,
+                ))
+            })
         },
     )
     .await
@@ -158,12 +152,17 @@ async fn a_settled_roll_stores_its_outcome_with_the_record() {
     assert_eq!(outcome.label, "Nailed it");
     assert_eq!(seen, resolution.result_value, "settle saw the real roll");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let stored: Option<serde_json::Value> = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .select(world_roll_records::outcome)
-        .first(&mut conn)
-        .unwrap();
+    let stored: Option<serde_json::Value> = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT outcome FROM world_roll_records WHERE world_id = $1 LIMIT 1",
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    });
     assert_eq!(
         stored,
         Some(serde_json::json!({ "verdict": "critical_success", "label": "Nailed it" }))
@@ -175,7 +174,7 @@ async fn a_settled_roll_stores_its_outcome_with_the_record() {
 #[tokio::test]
 async fn a_plain_roll_stores_no_outcome() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -185,12 +184,17 @@ async fn a_plain_roll_stores_no_outcome() {
         .expect("a member rolls");
     assert!(resolution.outcome.is_none());
 
-    let mut conn = state.db_pool.get().unwrap();
-    let stored: Option<serde_json::Value> = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .select(world_roll_records::outcome)
-        .first(&mut conn)
-        .unwrap();
+    let stored: Option<serde_json::Value> = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT outcome FROM world_roll_records WHERE world_id = $1 LIMIT 1",
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    });
     assert_eq!(stored, None);
 }
 
@@ -199,48 +203,51 @@ async fn a_plain_roll_stores_no_outcome() {
 #[tokio::test]
 async fn a_refused_settle_leaves_no_record_and_undoes_its_own_writes() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
 
-    let refused = roll_and_settle(
+    let refused = roll_and_settle_pg(
         &state,
         owner_id,
         one_d20(world_id),
         RollMeta::default(),
         &mut StepRng::new(0, 1),
-        move |conn, _| -> Result<(Option<RollOutcome>, ()), String> {
-            diesel::update(crate::schema::worlds::table.find(world_id))
-                .set(crate::schema::worlds::name.eq("Written and then refused"))
+        move |conn, _| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE worlds SET name = 'Written and then refused' WHERE id = $1",
+                    world_id
+                )
                 .execute(conn)
+                .await
                 .map_err(|e| e.to_string())?;
-            Err("Not today".to_string())
+                Err::<(Option<RollOutcome>, ()), _>("Not today".to_string())
+            })
         },
     )
     .await
     .expect_err("the settle step refused");
     assert_eq!(refused.message, "Not today");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let count: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let count = roll_count(&state, world_id);
     assert_eq!(count, 0);
-    let name: String = crate::schema::worlds::table
-        .find(world_id)
-        .select(crate::schema::worlds::name)
-        .first(&mut conn)
-        .unwrap();
+    let name: String = db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+                .fetch_one(c)
+                .await
+                .unwrap()
+        })
+    });
     assert_ne!(name, "Written and then refused");
 }
 
 #[tokio::test]
 async fn malformed_formula_produces_zero_rows() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -262,23 +269,18 @@ async fn malformed_formula_produces_zero_rows() {
     .await;
     assert!(result.is_err());
 
-    let mut conn = state.db_pool.get().unwrap();
-    let count: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let count = roll_count(&state, world_id);
     assert_eq!(count, 0);
 }
 
 #[tokio::test]
 async fn two_rolls_from_different_users_are_independent_records() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let other_id = insert_test_user(&mut conn);
-    crate::test_support::insert_test_world_member(&mut conn, world_id, other_id, "Player");
+    crate::test_support::pg::insert_test_world_member(&mut conn, world_id, other_id, "Player");
     drop(conn);
 
     let mut rng_a = StepRng::new(0, 1);
@@ -315,11 +317,7 @@ async fn two_rolls_from_different_users_are_independent_records() {
     .await
     .unwrap();
 
-    let mut conn = state.db_pool.get().unwrap();
-    let records: Vec<crate::models::RollRecord> = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .load(&mut conn)
-        .unwrap();
+    let records = rolls_of(world_id);
     assert_eq!(records.len(), 2);
     assert_ne!(records[0].triggered_by, records[1].triggered_by);
 }
@@ -331,7 +329,7 @@ async fn two_rolls_from_different_users_are_independent_records() {
 #[tokio::test]
 async fn placeholder_bindings_flow_through_and_missing_ones_are_specific_errors() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -407,7 +405,7 @@ async fn placeholder_bindings_flow_through_and_missing_ones_are_specific_errors(
 #[tokio::test]
 async fn spec_013_item_effect_formula_resolves_unchanged() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -464,46 +462,87 @@ async fn spec_013_item_effect_formula_resolves_unchanged() {
 // Spec 081 T009 and T033: a roll is announced, and the GM can show it.
 // ------------------------------------------------------------------
 
-use crate::schema::world_events;
-use crate::test_support::insert_test_world_member;
+use crate::test_support::pg::insert_test_world_member;
+
+/// Every roll this world recorded, in no particular order.
+fn rolls_of(world_id: Uuid) -> Vec<RollRecord> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                RollRecord,
+                r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                      result_value, created_at, outcome, visibility, label, revealed_at,
+                      revealed_by, actor_id, roll_kind, check_id,
+                      facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                      speaker_token_id, speaker_label
+                   FROM world_roll_records WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
+}
 
 /// The roll events this world recorded, as `(code, payload)`.
-fn roll_events(state: &AppState, world_id: Uuid) -> Vec<(i32, serde_json::Value)> {
-    let mut conn = state.db_pool.get().unwrap();
-    world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq_any([EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED]))
-        .order(world_events::id.asc())
-        .select((world_events::event_code, world_events::token_event))
-        .load::<(i32, Option<serde_json::Value>)>(&mut conn)
-        .unwrap()
-        .into_iter()
-        .map(|(code, payload)| (code, payload.unwrap_or_default()))
-        .collect()
+fn roll_events(_state: &AppState, world_id: Uuid) -> Vec<(i32, serde_json::Value)> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT event_code, token_event FROM world_events
+                 WHERE world_id = $1 AND event_code = ANY($2) ORDER BY id ASC",
+                world_id,
+                &[EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED][..],
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
+    .into_iter()
+    .map(|row| (row.event_code, row.token_event.unwrap_or_default()))
+    .collect()
 }
 
-fn newest_roll(state: &AppState, world_id: Uuid) -> RollRecord {
-    let mut conn = state.db_pool.get().unwrap();
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .order(world_roll_records::created_at.desc())
-        .select(RollRecord::as_select())
-        .first(&mut conn)
-        .unwrap()
+fn newest_roll(_state: &AppState, world_id: Uuid) -> RollRecord {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                RollRecord,
+                r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                      result_value, created_at, outcome, visibility, label, revealed_at,
+                      revealed_by, actor_id, roll_kind, check_id,
+                      facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                      speaker_token_id, speaker_label
+                   FROM world_roll_records WHERE world_id = $1
+                   ORDER BY created_at DESC LIMIT 1"#,
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
-fn roll_count(state: &AppState, world_id: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().unwrap();
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+fn roll_count(_state: &AppState, world_id: Uuid) -> i64 {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM world_roll_records WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 /// A GM and a player at one table.
-fn gm_and_player(state: &AppState) -> (Uuid, Uuid, Uuid) {
-    let mut conn = state.db_pool.get().unwrap();
+fn gm_and_player(_state: &AppState) -> (Uuid, Uuid, Uuid) {
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, gm);
@@ -663,7 +702,7 @@ async fn an_admin_reveals_and_an_open_roll_has_nothing_to_reveal() {
     let state = test_app_state();
     let (world, gm, player) = gm_and_player(&state);
     let admin = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
 
@@ -697,14 +736,20 @@ async fn revealing_a_roll_reveals_its_reroll_and_the_reverse() {
     let state = test_app_state();
     let (world, gm, player) = gm_and_player(&state);
 
-    let chain = |conn: &mut PgConnection, original: Uuid, reroll: Uuid| {
-        diesel::update(world_roll_records::table.find(reroll))
-            .set((
-                world_roll_records::reroll_of.eq(original),
-                world_roll_records::reroll_spent.eq("inspiration"),
-            ))
-            .execute(conn)
-            .unwrap();
+    let chain = |original: Uuid, reroll: Uuid| {
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE world_roll_records SET reroll_of = $2, reroll_spent = 'inspiration'
+                     WHERE id = $1",
+                    reroll,
+                    original,
+                )
+                .execute(c)
+                .await
+                .unwrap();
+            })
+        })
     };
     let mut pair = Vec::new();
     for _ in 0..2 {
@@ -715,8 +760,7 @@ async fn revealing_a_roll_reveals_its_reroll_and_the_reverse() {
                 .unwrap();
             ids.push(newest_roll(&state, world).id);
         }
-        let mut conn = state.db_pool.get().unwrap();
-        chain(&mut conn, ids[0], ids[1]);
+        chain(ids[0], ids[1]);
         pair.push(ids);
     }
 
@@ -730,13 +774,19 @@ async fn revealing_a_roll_reveals_its_reroll_and_the_reverse() {
     assert_eq!(shown.id, pair[1][0]);
     assert!(shown.revealed_at.is_some());
 
-    let mut conn = state.db_pool.get().unwrap();
     for id in pair.iter().flatten() {
-        let revealed_by = world_roll_records::table
-            .find(*id)
-            .select(world_roll_records::revealed_by)
-            .first::<Option<Uuid>>(&mut conn)
-            .unwrap();
+        let id = *id;
+        let revealed_by: Option<Uuid> = db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT revealed_by FROM world_roll_records WHERE id = $1",
+                    id
+                )
+                .fetch_one(c)
+                .await
+                .unwrap()
+            })
+        });
         assert_eq!(revealed_by, Some(gm), "roll {id} was revealed");
     }
     let revealed: Vec<_> = roll_events(&state, world)
@@ -754,37 +804,50 @@ async fn revealing_a_roll_reveals_its_reroll_and_the_reverse() {
 // Spec 088 US5: the GM clears the feed (T064, T066).
 // ============================================================================
 
-fn world_cleared_at(state: &AppState, world_id: Uuid) -> Option<chrono::DateTime<chrono::Utc>> {
-    use crate::schema::worlds;
-    let mut conn = state.db_pool.get().unwrap();
-    worlds::table
-        .find(world_id)
-        .select(worlds::rolls_cleared_at)
-        .first(&mut conn)
-        .unwrap()
+fn world_cleared_at(_state: &AppState, world_id: Uuid) -> Option<chrono::DateTime<chrono::Utc>> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT rolls_cleared_at FROM worlds WHERE id = $1",
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
-fn clear_events(state: &AppState, world_id: Uuid) -> Vec<serde_json::Value> {
-    let mut conn = state.db_pool.get().unwrap();
-    world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_ROLLS_CLEARED))
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(&mut conn)
-        .unwrap()
-        .into_iter()
-        .map(Option::unwrap_or_default)
-        .collect()
+fn clear_events(_state: &AppState, world_id: Uuid) -> Vec<serde_json::Value> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+                world_id,
+                crate::world_events::EVENT_CODE_ROLLS_CLEARED,
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
+    .into_iter()
+    .map(Option::unwrap_or_default)
+    .collect()
 }
 
-fn attack_count(state: &AppState, world_id: Uuid) -> i64 {
-    use crate::schema::world_attacks;
-    let mut conn = state.db_pool.get().unwrap();
-    world_attacks::table
-        .filter(world_attacks::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+fn attack_count(_state: &AppState, world_id: Uuid) -> i64 {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM world_attacks WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 #[tokio::test]
@@ -823,7 +886,7 @@ async fn the_gm_clears_the_rolls_without_deleting_one() {
 async fn a_site_admin_may_clear_a_world_they_do_not_sit_at() {
     let state = test_app_state();
     let (world, _gm, _player) = gm_and_player(&state);
-    let admin = insert_test_user(&mut state.db_pool.get().unwrap());
+    let admin = insert_test_user(&mut test_db());
     clear_world_rolls_impl(&state, admin, true, world)
         .await
         .expect("an admin may clear");
@@ -832,24 +895,23 @@ async fn a_site_admin_may_clear_a_world_they_do_not_sit_at() {
 
 #[tokio::test]
 async fn a_player_and_a_demoted_gm_may_not_clear() {
-    use crate::schema::world_members;
     let state = test_app_state();
     let (world, _gm, player) = gm_and_player(&state);
-    let co_gm = insert_test_user(&mut state.db_pool.get().unwrap());
-    insert_test_world_member(&mut state.db_pool.get().unwrap(), world, co_gm, "GM");
+    let co_gm = insert_test_user(&mut test_db());
+    insert_test_world_member(&mut test_db(), world, co_gm, "GM");
     clear_world_rolls_impl(&state, co_gm, false, world)
         .await
         .expect("a GM may clear");
     let first = world_cleared_at(&state, world);
 
     // Demoted: asked per request, so the old role counts for nothing.
-    diesel::update(
-        world_members::table
-            .filter(world_members::world_id.eq(world))
-            .filter(world_members::user_id.eq(co_gm)),
+    sqlx::query!(
+        "UPDATE world_members SET role = 'Player' WHERE world_id = $1 AND user_id = $2",
+        world,
+        co_gm,
     )
-    .set(world_members::role.eq("Player"))
-    .execute(&mut state.db_pool.get().unwrap())
+    .execute(&state.pg)
+    .await
     .unwrap();
 
     for who in [player, co_gm] {
@@ -866,14 +928,15 @@ async fn a_player_and_a_demoted_gm_may_not_clear() {
 async fn a_paused_world_is_not_cleared() {
     let state = test_app_state();
     let (world, gm, _player) = gm_and_player(&state);
-    let operator = insert_test_user(&mut state.db_pool.get().unwrap());
-    crate::play_pause::pause_world(
-        &mut state.db_pool.get().unwrap(),
+    let operator = insert_test_user(&mut test_db());
+    crate::play_pause::pause_world_pg(
+        &mut *crate::db::acquire(&state.pg).await.unwrap(),
         operator,
         world,
         "Stopping play.",
         crate::play_pause::TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
 
     let refused = clear_world_rolls_impl(&state, gm, false, world)

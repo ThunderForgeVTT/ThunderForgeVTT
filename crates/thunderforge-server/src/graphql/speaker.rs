@@ -123,6 +123,141 @@ pub fn speaker_label_for(
     Ok(speaker_label(is_gm, &readable, token_id, stored))
 }
 
+// ---------------------------------------------------------------------------
+// Spec 109: the same rules through sqlx. The Diesel versions above stay for
+// `speaker_tests.rs` and for `RollContext::offer`'s Diesel original, which
+// `graphql::mutations_reroll` still calls (Phase 5 removes them).
+// ---------------------------------------------------------------------------
+
+fn db_pg(e: sqlx::Error) -> Error {
+    Error::new(format!("Failed to load the speaker: {e}"))
+}
+
+/// [`resolve_speaker`] through sqlx.
+pub async fn resolve_speaker_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    scene_id: Option<Uuid>,
+    user_id: Uuid,
+    is_admin: bool,
+    token_id: Uuid,
+) -> GraphQLResult<(Uuid, String)> {
+    let Some(row) = sqlx::query!(
+        "SELECT t.scene_id, s.world_id, t.owner_user_id, t.actor_id
+         FROM tokens t JOIN scenes s ON s.scene_id = t.scene_id
+         WHERE t.token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_pg)?
+    else {
+        return Err(refused());
+    };
+    if row.world_id != world_id || scene_id.is_some_and(|scene| scene != row.scene_id) {
+        return Err(refused());
+    }
+    let control = TokenControl {
+        token_id,
+        world_id,
+        owner_user_id: row.owner_user_id,
+        actor_id: row.actor_id,
+    };
+    let allowed = crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+        || crate::world::twins::may_move(conn, user_id, is_admin, &control)
+            .await
+            .map_err(db_pg)?;
+    if !allowed {
+        return Err(refused());
+    }
+    Ok((
+        token_id,
+        token_label_pg(conn, token_id).await.map_err(db_pg)?,
+    ))
+}
+
+/// [`readable_speakers`] through sqlx.
+pub async fn readable_speakers_pg(
+    conn: &mut sqlx::PgConnection,
+    is_gm: bool,
+    token_ids: impl IntoIterator<Item = Option<Uuid>>,
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    if is_gm {
+        return Ok(HashSet::new());
+    }
+    let ids: Vec<Uuid> = token_ids.into_iter().flatten().collect();
+    readable_token_names_pg(conn, &ids).await
+}
+
+/// Twin of `auth::npc_visibility::readable_token_names_sync` (Area A): of
+/// `token_ids`, the ones whose names players may read, in one query.
+async fn readable_token_names_pg(
+    conn: &mut sqlx::PgConnection,
+    token_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    use crate::auth::npc_visibility::{SeenActor, player_may_read_token_name};
+
+    if token_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let rows = sqlx::query!(
+        r#"SELECT t.token_id AS "token_id!", t.name_visible_to_players AS "name_visible_to_players!",
+                  a.is_npc AS "is_npc?", a.visible_to_players AS "visible_to_players?"
+           FROM tokens t LEFT JOIN world_actors a ON a.id = t.actor_id
+           WHERE t.token_id = ANY($1)"#,
+        token_ids
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            let actor = match (row.is_npc, row.visible_to_players) {
+                (Some(is_npc), Some(visible_to_players)) => Some(SeenActor {
+                    is_npc,
+                    visible_to_players,
+                }),
+                _ => None,
+            };
+            player_may_read_token_name(row.name_visible_to_players, actor)
+        })
+        .map(|row| row.token_id)
+        .collect())
+}
+
+/// Twin of `combat::attack::token_label` (Area D): the name a token is shown
+/// by — its own written label, else its actor's, else "Unnamed creature".
+async fn token_label_pg(
+    conn: &mut sqlx::PgConnection,
+    token_id: Uuid,
+) -> Result<String, sqlx::Error> {
+    let row = sqlx::query!(
+        "SELECT metadata, actor_id FROM tokens WHERE token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if let Some(label) = crate::graphql::types_scene::written_label(row.metadata.as_ref()) {
+        return Ok(label);
+    }
+    let actor_label = match row.actor_id {
+        Some(actor_id) => {
+            sqlx::query_scalar!(
+                "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+                actor_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        None => None,
+    };
+    Ok(actor_label
+        .filter(|label| !label.trim().is_empty())
+        .unwrap_or_else(|| "Unnamed creature".to_string()))
+}
+
 #[cfg(test)]
 #[path = "speaker_tests.rs"]
 mod tests;

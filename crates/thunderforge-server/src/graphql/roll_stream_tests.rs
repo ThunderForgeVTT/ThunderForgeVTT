@@ -20,9 +20,10 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::models::WorldEvent;
 use crate::rolls::visibility::Visibility;
 use crate::state::AppState;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 use crate::world_events::{
     EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED, EVENT_CODE_ROLLS_CLEARED, roll_event_payload,
 };
@@ -75,7 +76,7 @@ fn event(world_id: Uuid, by: Uuid, code: i32, payload: Option<Value>) -> WorldEv
 /// sequence below has been published, ending at the marker.
 async fn received_by(as_gm: bool) -> Vec<(i64, Option<String>)> {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
@@ -185,11 +186,8 @@ async fn the_gm_receives_every_roll() {
 /// recorded before the clear is not delivered, even replayed afterwards, to a
 /// player or to the GM. One recorded after it is, and so is the clear itself.
 async fn received_after_a_clear(as_gm: bool) -> Vec<(i64, Option<String>)> {
-    use crate::schema::worlds;
-    use diesel::prelude::*;
-
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
@@ -197,10 +195,14 @@ async fn received_after_a_clear(as_gm: bool) -> Vec<(i64, Option<String>)> {
     // At the database's precision, so "the very instant" below is the same
     // instant once stored.
     let cleared_at = chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6);
-    diesel::update(worlds::table.find(world))
-        .set(worlds::rolls_cleared_at.eq(Some(cleared_at)))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE worlds SET rolls_cleared_at = $2 WHERE id = $1",
+        world,
+        cleared_at,
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
     drop(conn);
 
     let watcher = signed_in(&state, if as_gm { owner } else { player }).await;

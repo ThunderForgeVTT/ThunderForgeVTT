@@ -214,34 +214,45 @@ fn nothing_is_offered_on_a_replaced_roll_or_after_the_window() {
     assert!(offers_for(maker, &standing(&row, &none), dnd5e, &sheet(true), late).is_empty());
 }
 
-#[test]
-fn a_chain_is_walked_back_to_the_first_roll() {
-    use crate::models::NewRollRecord;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+#[tokio::test]
+async fn a_chain_is_walked_back_to_the_first_roll() {
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let user = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, user);
-    let mut insert = |reroll_of: Option<Uuid>, spent: Option<&str>| {
-        diesel::insert_into(world_roll_records::table)
-            .values(&NewRollRecord {
-                reroll_of,
-                reroll_spent: spent.map(str::to_string),
-                ..NewRollRecord::plain(world, user, "1d20".to_string(), json!({}), "total", 4.0)
-            })
-            .returning(RollRecord::as_returning())
-            .get_result::<RollRecord>(&mut conn)
-            .unwrap()
+    let mut db = test_db();
+    let user = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, user);
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let mut insert = async |reroll_of: Option<Uuid>, spent: Option<&str>| {
+        let id = sqlx::query_scalar!(
+            "INSERT INTO world_roll_records
+                 (world_id, triggered_by, formula, detail, result_kind, result_value,
+                  visibility, facets, reroll_of, reroll_spent)
+             VALUES ($1, $2, '1d20', $3, 'total', 4.0, 'everyone', '{}', $4, $5)
+             RETURNING id",
+            world,
+            user,
+            json!({}),
+            reroll_of,
+            spent,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        roll_record_pg(&mut conn, id).await.unwrap().unwrap()
     };
-    let first = insert(None, None);
-    let second = insert(Some(first.id), Some("inspiration"));
-    let third = insert(Some(second.id), Some("luck_point"));
+    let first = insert(None, None).await;
+    let second = insert(Some(first.id), Some("inspiration")).await;
+    let third = insert(Some(second.id), Some("luck_point")).await;
 
-    let chain = chain_of(&mut conn, &third).unwrap();
+    let chain = chain_of_pg(&mut conn, &third).await.unwrap();
     let ids: Vec<Uuid> = chain.iter().map(|roll| roll.id).collect();
     assert_eq!(ids, vec![third.id, second.id, first.id]);
     assert_eq!(spent_in(&chain), vec!["luck_point", "inspiration"]);
-    assert_eq!(rerolled_by(&mut conn, first.id).unwrap(), Some(second.id));
-    assert_eq!(rerolled_by(&mut conn, third.id).unwrap(), None);
+    assert_eq!(
+        rerolled_by_pg(&mut conn, first.id).await.unwrap(),
+        Some(second.id)
+    );
+    assert_eq!(rerolled_by_pg(&mut conn, third.id).await.unwrap(), None);
 }

@@ -12,11 +12,11 @@ use thunderforge_canvas_core::system_rules::{
     DeclaredValue, DeclaredValueKind, DeclaredValues, Origin,
 };
 
-use crate::schema::{world_actor_system_data, world_roll_records};
-use crate::test_support::{
+use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::{db_sync, test_app_state};
 
 /// The repository root, so a test reads the packs that actually ship rather
 /// than a fixture written to agree with them.
@@ -301,49 +301,91 @@ async fn the_5e_checks_bind_only_to_values_that_system_actually_publishes() {
 
 /// Sets up a world playing `system_id`, with one actor whose sheet is filled
 /// in. Returns the owner, the world and the actor.
-pub(crate) fn world_with_actor(state: &AppState, system_id: &str) -> (Uuid, Uuid, Uuid) {
-    let mut conn = state.db_pool.get().unwrap();
+pub(crate) fn world_with_actor(_state: &AppState, system_id: &str) -> (Uuid, Uuid, Uuid) {
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    diesel::update(crate::schema::worlds::table.filter(crate::schema::worlds::id.eq(world_id)))
-        .set(crate::schema::worlds::game_system_id.eq(system_id))
-        .execute(&mut conn)
-        .unwrap();
+    let system = system_id.to_string();
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+                world_id,
+                system,
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
 
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_actor_system_data::table)
-        .values((
-            world_actor_system_data::id.eq(Uuid::now_v7()),
-            world_actor_system_data::actor_id.eq(actor_id),
-            world_actor_system_data::game_system_id.eq(system_id),
-            world_actor_system_data::ability_data.eq(Some(serde_json::json!({
-                "strength": 10, "dexterity": 16, "constitution": 14,
-                "intelligence": 8, "wisdom": 12, "charisma": 7
-            }))),
-            world_actor_system_data::proficiency_data.eq(Some(serde_json::json!({
-                "skill_proficiencies": ["stealth"]
-            }))),
-            world_actor_system_data::trait_data.eq(Some(serde_json::json!({ "level": 5 }))),
-            world_actor_system_data::created_by.eq(owner_id),
-            world_actor_system_data::updated_by.eq(owner_id),
-            world_actor_system_data::created_at.eq(now),
-            world_actor_system_data::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .unwrap();
+    let system = system_id.to_string();
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_actor_system_data
+                     (id, actor_id, game_system_id, ability_data, proficiency_data, trait_data,
+                      created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $8)",
+                Uuid::now_v7(),
+                actor_id,
+                system,
+                serde_json::json!({
+                    "strength": 10, "dexterity": 16, "constitution": 14,
+                    "intelligence": 8, "wisdom": 12, "charisma": 7
+                }),
+                serde_json::json!({
+                    "skill_proficiencies": ["stealth"]
+                }),
+                serde_json::json!({ "level": 5 }),
+                owner_id,
+                now,
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
 
     (owner_id, world_id, actor_id)
 }
 
-fn roll_count(state: &AppState, world_id: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().unwrap();
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+fn roll_count(_state: &AppState, world_id: Uuid) -> i64 {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM world_roll_records WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
+}
+
+/// Every roll this world recorded.
+fn rolls_of(world_id: Uuid) -> Vec<crate::models::RollRecord> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                crate::models::RollRecord,
+                r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                      result_value, created_at, outcome, visibility, label, revealed_at,
+                      revealed_by, actor_id, roll_kind, check_id,
+                      facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                      speaker_token_id, speaker_label
+                   FROM world_roll_records WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 /// FR-036: the record a sheet-rolled check leaves is an ordinary roll record —
@@ -370,11 +412,7 @@ async fn a_check_rolled_from_a_sheet_is_recorded_exactly_as_a_roll_is() {
 
     assert_eq!(resolution.dice.len(), 1, "5e checks roll one d20");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let records: Vec<crate::models::RollRecord> = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .load(&mut conn)
-        .unwrap();
+    let records = rolls_of(world_id);
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].triggered_by, owner_id);
     assert!(
@@ -431,7 +469,7 @@ async fn a_member_without_permission_on_the_actor_is_refused() {
     let state = state_with_real_packs();
     let (_owner_id, world_id, actor_id) = world_with_actor(&state, "dnd5e");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let bystander = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, bystander, "Player");
     drop(conn);
@@ -583,9 +621,10 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
     use thunderforge_dice::{DieOutcome, DieSides, ResolutionKind};
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
 
     let declarations = || world_system_settings::declarations_for_system(&packs(), "dnd5e");
     assert!(
@@ -607,7 +646,7 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
         kind: ResolutionKind::Total(17.0),
     };
 
-    let by_default = judge_check(
+    let by_default = judge_check_pg(
         &mut conn,
         echo,
         world_id,
@@ -616,11 +655,12 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
         "strength",
         &resolution,
     )
+    .await
     .expect("judged")
     .expect("the adjudicator answered");
     assert_eq!(by_default.label, "strength [17] 17 true");
 
-    world_system_settings::write(
+    world_system_settings::write_pg(
         &mut conn,
         world_id,
         "dnd5e",
@@ -628,8 +668,9 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
         &serde_json::json!(false),
         owner_id,
     )
+    .await
     .expect("the setting stores");
-    let once_set = judge_check(
+    let once_set = judge_check_pg(
         &mut conn,
         echo,
         world_id,
@@ -638,6 +679,7 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
         "strength",
         &resolution,
     )
+    .await
     .expect("judged")
     .expect("the adjudicator answered");
     assert_eq!(once_set.label, "strength [17] 17 false");
@@ -647,12 +689,8 @@ async fn a_checks_adjudicator_is_shown_the_roll_and_the_worlds_settings() {
 // Spec 084 US1: advantage reaches the server as an argument.
 // ---------------------------------------------------------------------------
 
-fn only_roll(state: &AppState, world_id: Uuid) -> crate::models::RollRecord {
-    let mut conn = state.db_pool.get().unwrap();
-    let mut rows: Vec<crate::models::RollRecord> = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .load(&mut conn)
-        .unwrap();
+fn only_roll(_state: &AppState, world_id: Uuid) -> crate::models::RollRecord {
+    let mut rows = rolls_of(world_id);
     assert_eq!(rows.len(), 1, "one roll was made");
     rows.pop().unwrap()
 }
@@ -826,14 +864,19 @@ fn seed_rolling_a_one() -> u64 {
         .expect("some seed rolls a 1")
 }
 
-fn set_traits(state: &AppState, actor_id: Uuid, traits: serde_json::Value) {
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(actor_id)),
-    )
-    .set(world_actor_system_data::trait_data.eq(Some(traits)))
-    .execute(&mut conn)
-    .unwrap();
+fn set_traits(_state: &AppState, actor_id: Uuid, traits: serde_json::Value) {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actor_system_data SET trait_data = $2 WHERE actor_id = $1",
+                actor_id,
+                traits,
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
 }
 
 async fn roll_seeded(
