@@ -1,17 +1,14 @@
 #!/bin/sh
-# Bring the schema up to date, then become the server.
+# Become the server.
 #
-# Migrations run here rather than in a sidecar for one reason: there is exactly
-# one app container, so there is no second writer to race, and a separate
-# service would need its own copy of the same two files to do the same work.
-# If the schema cannot be applied the instance must not start — a server
-# answering requests against a half-migrated database is worse than a server
-# that is plainly down — so `set -e` is the whole error policy.
+# The server brings the schema up to date itself before it binds (spec 109:
+# the migrations are embedded in the binary, and a database Diesel migrated is
+# baselined first), so there is nothing to run here. Migrations stay in the
+# one app container rather than a sidecar: there is no second writer to race.
+# If the schema cannot be applied the server exits non-zero and the instance
+# does not start — a server answering requests against a half-migrated
+# database is worse than a server that is plainly down.
 set -eu
-
-cd /srv/thunderforge/migrate
-echo "thunderforge: applying migrations"
-diesel migration run
 
 echo "thunderforge: starting server on 0.0.0.0:30000"
 exec /usr/local/bin/thunderforge \

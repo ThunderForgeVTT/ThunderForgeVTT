@@ -67,7 +67,7 @@ fi
 # by `.gitignore`, which is what a fresh checkout holds.
 exec paws run \
   --image "rust:${RUST_VERSION}-bookworm" \
-  --apt ca-certificates,clang,curl,git,libpq-dev,pkg-config,xz-utils,make \
+  --apt ca-certificates,clang,curl,git,pkg-config,xz-utils,make \
   --setup 'arch=$(dpkg --print-architecture | sed s/amd64/x64/) && curl -fsSL "https://nodejs.org/dist/v'"${NODE_VERSION}"'/node-v'"${NODE_VERSION}"'-linux-${arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1' \
   --setup "npm install --global pnpm@${PNPM_VERSION}" \
   --setup "rustup target add wasm32-unknown-unknown && rustup component add clippy rustfmt" \

@@ -13,7 +13,7 @@ services:
       - POSTGRES_PASSWORD=password
       - POSTGRES_DB=thunderforge
     # The runner caps each shard's pool at 8 (`DATABASE_POOL_MAX_SIZE`), and
-    # diesel, the seeds and `psql` take a few more. 100 was enough when four
+    # migrations, the seeds and `psql` take a few more. 100 was enough when four
     # shards shared it with a dev stack; this one is the checkout's alone, and
     # 200 keeps eight shards under half of it.
     command: ["postgres", "-c", "max_connections=200"]

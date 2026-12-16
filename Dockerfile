@@ -7,9 +7,9 @@
 # is the entire install. The `build` stage below compiles everything the
 # repository contains — the Bevy engine and the PDF reader to WebAssembly, the
 # React client to a static bundle, and the Axum server to a release binary —
-# and the runtime stage packages only what runs: the binary, diesel-cli for
-# migrations, the game-system and interface packs it reads at boot, and the
-# client bundle as a directory beside them.
+# and the runtime stage packages only what runs: the binary (which carries
+# its migrations and applies them at start), the game-system and interface
+# packs it reads at boot, and the client bundle as a directory beside them.
 #
 # # The client is a directory, not part of the binary
 #
@@ -40,7 +40,6 @@ ARG RUST_VERSION=1.100
 ARG NODE_VERSION=26
 ARG PNPM_VERSION=10.33.2
 ARG WASM_PACK_VERSION=0.15.0
-ARG DIESEL_CLI_VERSION=2.3.13
 ARG CARGO_CHEF_VERSION=0.1.78
 # `release` for anything a visitor downloads; `dev` for the dev cluster, where
 # the wait matters more than the size: an unoptimised engine (no wasm-opt) and
@@ -59,7 +58,6 @@ FROM node:${NODE_VERSION}-bookworm-slim AS node
 FROM rust:${RUST_VERSION}-bookworm AS toolchain
 ARG PNPM_VERSION
 ARG WASM_PACK_VERSION
-ARG DIESEL_CLI_VERSION
 ARG CARGO_CHEF_VERSION
 
 RUN apt-get update \
@@ -68,7 +66,6 @@ RUN apt-get update \
   clang \
   curl \
   git \
-  libpq-dev \
   pkg-config \
   && rm -rf /var/lib/apt/lists/*
 
@@ -83,14 +80,10 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
 RUN rustup target add wasm32-unknown-unknown
 
 # wasm-pack drives the engine build and fetches a matching wasm-bindgen and
-# binaryen on first use. diesel-cli applies the migrations at container start:
-# they are not embedded in the binary, and `make migrate` uses the same tool.
-# cargo-chef splits the Rust build so dependencies are a layer of their own;
+# binaryen on first use. cargo-chef splits the Rust build so dependencies are a layer of their own;
 # see the `cook` stage.
 RUN --mount=type=cache,target=/usr/local/cargo/registry,id=thunderforge-cargo-registry \
   cargo install wasm-pack --version "${WASM_PACK_VERSION}" --locked \
-  && cargo install diesel_cli --version "${DIESEL_CLI_VERSION}" --locked \
-  --no-default-features --features postgres \
   && cargo install cargo-chef --version "${CARGO_CHEF_VERSION}" --locked
 
 # --- the dependencies (cargo-chef) -------------------------------------------
@@ -123,9 +116,12 @@ ARG BUILD_PROFILE
 WORKDIR /build
 # The engine follows BUILD_PROFILE: `release` is what a release is; `dev` is
 # a fast, unoptimised bundle for the dev cluster.
+# SQLX_OFFLINE: sqlx's checked queries read the committed `.sqlx/`, never a
+# database (spec 109); `.cargo/config.toml` says the same, this makes sure.
 ENV ENGINE_PROFILE=${BUILD_PROFILE} \
   CARGO_TERM_COLOR=never \
-  CI=true
+  CI=true \
+  SQLX_OFFLINE=true
 # `[env]` in the cargo config is part of what a build sees.
 COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
@@ -150,6 +146,7 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
 # copy from another but not share a step with it.
 FROM cook AS rust-src
 COPY Cargo.toml Cargo.lock ./
+COPY .sqlx .sqlx
 COPY crates crates
 COPY packs packs
 COPY config config
@@ -201,7 +198,8 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
 # once race on each other's artifacts ("failed to remove file ... .rmeta").
 FROM toolchain AS base-maps-cook
 WORKDIR /build
-ENV CARGO_TERM_COLOR=never
+ENV CARGO_TERM_COLOR=never \
+  SQLX_OFFLINE=true
 COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
 RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
@@ -209,6 +207,7 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target-base-maps \
 
 FROM base-maps-cook AS base-maps
 COPY Cargo.toml Cargo.lock ./
+COPY .sqlx .sqlx
 COPY crates crates
 COPY packs packs
 COPY config config
@@ -252,9 +251,7 @@ RUN --mount=type=cache,target=/build/target,id=thunderforge-target \
   && cargo build $flag -p thunderforge \
   && mkdir -p /out \
   && install -m 755 target/$dir/thunderforge /out/thunderforge \
-  && strip /out/thunderforge \
-  && install -m 755 /usr/local/cargo/bin/diesel /out/diesel \
-  && strip /out/diesel
+  && strip /out/thunderforge
 
 # --- the homepage ------------------------------------------------------------
 #
@@ -294,7 +291,8 @@ EXPOSE 8080
 # gateway image does not wait on the wasm crates.
 FROM toolchain AS gateway-cook
 WORKDIR /build
-ENV CARGO_TERM_COLOR=never
+ENV CARGO_TERM_COLOR=never \
+  SQLX_OFFLINE=true
 COPY .cargo .cargo
 COPY --from=planner /build/recipe.json recipe.json
 RUN --mount=type=cache,target=/build/target,id=thunderforge-target-gateway \
@@ -319,7 +317,7 @@ ENTRYPOINT ["/usr/local/bin/thunderforge-telemetry-gateway"]
 
 # --- the server ---------------------------------------------------------------
 #
-# The same Debian release the binary was linked on, so glibc and libpq match.
+# The same Debian release the binary was linked on, so glibc matches.
 FROM debian:bookworm-slim AS server
 
 RUN apt-get update \
@@ -327,17 +325,11 @@ RUN apt-get update \
   ca-certificates \
   curl \
   git \
-  libpq5 \
   && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /out/thunderforge /usr/local/bin/thunderforge
-COPY --from=build /out/diesel /usr/local/bin/diesel
-
-# diesel-cli reads one directory per invocation, named relative to the config
-# it finds in the working directory. Keeping that pair together in its own
-# place means the entrypoint does not have to reproduce the repository layout.
-COPY crates/thunderforge-server/diesel.toml /srv/thunderforge/migrate/diesel.toml
-COPY crates/thunderforge-server/migrations /srv/thunderforge/migrate/migrations
+# No migrations directory: they are embedded in the binary, which applies them
+# (baselining a database Diesel migrated) before it serves (spec 109).
 
 # The game-system and interface packs the server lists at boot — `packs/` in
 # the repository is what `scripts/dev.mjs` symlinks into `data/packs/` on a
