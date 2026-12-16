@@ -7,16 +7,16 @@
 //   eval "$(node scripts/sqlx-dev-db.mjs)"   # (re)builds it, prints the env
 //   cargo test -p thunderforge-server …      # macros check online
 //
-// Rerun after adding a migration. Prints shell `export` lines on stdout.
+// Rebuilds only when the migrations changed, so sourcing it again is safe. Prints shell `export` lines on stdout.
 import { resolve } from "node:path";
-import { checkoutDatabaseName, freshMigratedDatabase, testDatabaseUrl } from "./sqlx-crates.mjs";
+import { checkoutDatabaseName, migratedDatabase, testDatabaseUrl } from "./sqlx-crates.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const testUrl = testDatabaseUrl(root);
-const { url, migrations } = freshMigratedDatabase(
+const { url, migrations, rebuilt } = migratedDatabase(
   root,
   testUrl,
   checkoutDatabaseName(root, "thunderforge_sqlx_dev"),
 );
-console.error(`sqlx-dev-db: migrated (${migrations} migrations)`);
+console.error(`sqlx-dev-db: ${rebuilt ? "migrated" : "current"} (${migrations} migrations)`);
 console.log(`export SQLX_OFFLINE=false DATABASE_URL='${url}' TEST_DATABASE_URL='${testUrl}'`);

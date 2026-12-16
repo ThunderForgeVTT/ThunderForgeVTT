@@ -66,6 +66,20 @@ export function dropDatabase(testUrl, name) {
   psql(admin.href, ["-c", `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`]);
 }
 
+/** The migrations in version order, and a hash of their contents. */
+function migrationSet(root) {
+  const dir = join(root, "crates/thunderforge-server/migrations");
+  const ups = readdirSync(dir)
+    .filter((f) => f.endsWith(".sql") && !f.endsWith(".down.sql"))
+    .sort((a, b) => {
+      const [va, vb] = [BigInt(a.split("_")[0]), BigInt(b.split("_")[0])];
+      return va < vb ? -1 : va > vb ? 1 : 0;
+    });
+  const hash = createHash("sha1");
+  for (const f of ups) hash.update(f).update(readFileSync(join(dir, f)));
+  return { dir, ups, hash: hash.digest("hex").slice(0, 16) };
+}
+
 /**
  * Create `name` beside the test database and apply every migration in
  * version order with psql, so it never depends on the code being compiled.
@@ -78,13 +92,31 @@ export function freshMigratedDatabase(root, testUrl, name) {
   psql(admin.href, ["-c", `CREATE DATABASE ${name}`]);
   const url = new URL(testUrl);
   url.pathname = `/${name}`;
-  const dir = join(root, "crates/thunderforge-server/migrations");
-  const ups = readdirSync(dir)
-    .filter((f) => f.endsWith(".sql") && !f.endsWith(".down.sql"))
-    .sort((a, b) => {
-      const [va, vb] = [BigInt(a.split("_")[0]), BigInt(b.split("_")[0])];
-      return va < vb ? -1 : va > vb ? 1 : 0;
-    });
+  const { dir, ups, hash } = migrationSet(root);
   for (const f of ups) psql(url.href, ["-1", "-f", join(dir, f)]);
-  return { url: url.href, migrations: ups.length };
+  psql(admin.href, ["-c", `COMMENT ON DATABASE ${name} IS 'migrations ${hash}'`]);
+  return { url: url.href, migrations: ups.length, rebuilt: true };
+}
+
+/**
+ * `freshMigratedDatabase`, but only when the migrations changed since it was
+ * last built (the hash lives in the database's comment). Rebuilding drops
+ * the database, which breaks every compile using it at that moment, so a
+ * second shell sourcing the environment must not do it for nothing.
+ */
+export function migratedDatabase(root, testUrl, name) {
+  const admin = new URL(testUrl);
+  admin.pathname = "/postgres";
+  const comment = psql(admin.href, [
+    "-At",
+    "-c",
+    `SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '${name}'`,
+  ]).trim();
+  const { ups, hash } = migrationSet(root);
+  if (comment === `migrations ${hash}`) {
+    const url = new URL(testUrl);
+    url.pathname = `/${name}`;
+    return { url: url.href, migrations: ups.length, rebuilt: false };
+  }
+  return freshMigratedDatabase(root, testUrl, name);
 }
