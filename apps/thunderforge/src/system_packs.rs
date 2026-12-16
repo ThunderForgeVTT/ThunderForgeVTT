@@ -115,7 +115,7 @@ mod tests {
     /// missing whatever the pack meant to do.
     #[test]
     fn a_pack_contributes_a_world_creation_hook() {
-        let hooks: Vec<&str> = thunderforge_server::world_hooks::hooks()
+        let hooks: Vec<&str> = thunderforge_server::world_hooks::hooks_pg()
             .map(|hook| hook.system_id)
             .collect();
 
@@ -141,7 +141,7 @@ mod tests {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
 
-        for hook in thunderforge_server::world_hooks::hooks() {
+        for hook in thunderforge_server::world_hooks::hooks_pg() {
             assert!(
                 installed.iter().any(|id| id == hook.system_id),
                 "a hook claims {:?}, which is not a pack in packs/systems",

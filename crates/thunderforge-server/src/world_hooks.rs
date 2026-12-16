@@ -87,8 +87,23 @@ pub fn run_world_created(
     let Some(system_id) = game_system_id else {
         return Ok(());
     };
+    let mut ran = false;
     for hook in hooks_for(system_id) {
         (hook.run)(conn, world)?;
+        ran = true;
+    }
+    // Spec 109: every pack's hook is a `WorldCreatedHookPg` now, so a world
+    // whose system has one cannot be set up on this Diesel path. Refused
+    // rather than skipped, for the reason `run_world_created_pg` gave the
+    // other way round: a half-made world is what this module prevents.
+    if !ran && hooks_pg_for(system_id).next().is_some() {
+        return Err(diesel::result::Error::QueryBuilderError(
+            format!(
+                "the `{system_id}` pack has a world-creation hook only through sqlx; \
+                 worlds of that system must be created through sqlx"
+            )
+            .into(),
+        ));
     }
     Ok(())
 }
@@ -103,8 +118,9 @@ pub type OnWorldCreatedPgFn = for<'c> fn(
     Box<dyn std::future::Future<Output = Result<(), sqlx::Error>> + Send + 'c>,
 >;
 
-/// One pack's world-creation hook, through sqlx (spec 109). A pack submits
-/// this beside its [`WorldCreatedHook`] until the Diesel one goes.
+/// One pack's world-creation hook, through sqlx (spec 109). Every pack's
+/// hook is one of these; [`WorldCreatedHook`] has no submissions left and
+/// goes with Diesel.
 pub struct WorldCreatedHookPg {
     /// Matches the pack's manifest `id`, as [`WorldCreatedHook::system_id`].
     pub system_id: &'static str,
@@ -114,20 +130,19 @@ pub struct WorldCreatedHookPg {
 
 inventory::collect!(WorldCreatedHookPg);
 
+/// Every sqlx hook linked into this binary.
+pub fn hooks_pg() -> impl Iterator<Item = &'static WorldCreatedHookPg> {
+    inventory::iter::<WorldCreatedHookPg>.into_iter()
+}
+
 /// The sqlx hooks a given system's pack contributed.
 pub fn hooks_pg_for(system_id: &str) -> impl Iterator<Item = &'static WorldCreatedHookPg> {
     let owned = system_id.to_owned();
-    inventory::iter::<WorldCreatedHookPg>
-        .into_iter()
-        .filter(move |hook| hook.system_id == owned)
+    hooks_pg().filter(move |hook| hook.system_id == owned)
 }
 
-/// [`run_world_created`] through sqlx (spec 109).
-///
-/// While packs move over, a system whose pack linked a Diesel hook and no
-/// sqlx one is refused rather than skipped: a world created without its
-/// system's setup is the half-made world this module exists to prevent, so
-/// the creating transaction rolls back instead.
+/// [`run_world_created`] through sqlx (spec 109). It runs only the sqlx
+/// hooks: no pack submits a Diesel one any more.
 pub async fn run_world_created_pg(
     conn: &mut sqlx::PgConnection,
     game_system_id: Option<&str>,
@@ -136,20 +151,8 @@ pub async fn run_world_created_pg(
     let Some(system_id) = game_system_id else {
         return Ok(());
     };
-    let mut ran = false;
     for hook in hooks_pg_for(system_id) {
         (hook.run)(&mut *conn, world).await?;
-        ran = true;
-    }
-    if !ran && hooks_for(system_id).next().is_some() {
-        return Err(sqlx::Error::Configuration(
-            format!(
-                "the `{system_id}` pack has a world-creation hook only through Diesel; \
-                 it must submit a `WorldCreatedHookPg` before worlds of that system \
-                 are created through sqlx"
-            )
-            .into(),
-        ));
     }
     Ok(())
 }
@@ -187,6 +190,17 @@ mod tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), before, "two hooks share a system id: {seen:?}");
+    }
+
+    /// The same, for the sqlx hooks.
+    #[test]
+    fn no_two_packs_claim_the_same_system_through_sqlx() {
+        let mut seen: Vec<&str> = hooks_pg().map(|hook| hook.system_id).collect();
+        let before = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), before, "two hooks share a system id: {seen:?}");
+        assert_eq!(hooks_pg_for("a-system-nobody-shipped").count(), 0);
     }
 
     /// Discovery is *not* tested here, and the reason is worth writing down.
