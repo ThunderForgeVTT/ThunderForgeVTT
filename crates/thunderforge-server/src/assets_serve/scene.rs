@@ -11,10 +11,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 use crate::storage::rustfs::RustFsConfig;
@@ -35,26 +33,28 @@ pub fn preview_key(asset_id: Uuid) -> String {
 /// an unknown id: a preview is a picture of the scene, and a takedown against
 /// the scene covers it without a claimant naming it separately.
 async fn load_preview_scene_world_id(state: &AppState, asset_id: Uuid) -> Option<Uuid> {
-    let mut conn = state.db_pool.get().ok()?;
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::{scene_preview_images, scenes};
-        let found = scene_preview_images::table
-            .inner_join(scenes::table.on(scenes::scene_id.eq(scene_preview_images::scene_id)))
-            .filter(scene_preview_images::id.eq(asset_id))
-            .select((scenes::scene_id, scenes::world_id))
-            .first::<(Uuid, Uuid)>(&mut conn)
-            .optional()?;
-        let Some((scene_id, world_id)) = found else {
-            return Ok(None);
-        };
-        if crate::auth::scene_visibility::scene_taken_down(&mut conn, scene_id)? {
-            return Ok(None);
-        }
-        Ok::<_, diesel::result::Error>(Some(world_id))
-    })
+    let found = sqlx::query!(
+        "SELECT s.scene_id, s.world_id
+         FROM scene_preview_images p
+         INNER JOIN scenes s ON s.scene_id = p.scene_id
+         WHERE p.id = $1
+         LIMIT 1",
+        asset_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .ok()?
-    .ok()?
+    .ok()??;
+    // `auth::scene_visibility::scene_taken_down`, asked through the async
+    // read of the same status (area F's; it has no connection-taking twin).
+    let entity = crate::graphql::types::ModerationEntityType::Scene.as_db_str();
+    let taken_down = crate::moderation::effective_status(state, entity, found.scene_id)
+        .await
+        .ok()?
+        .is_some();
+    if taken_down {
+        return None;
+    }
+    Some(found.world_id)
 }
 
 async fn serve_scene_preview(
@@ -70,15 +70,13 @@ async fn serve_scene_preview(
     let membership_ok = {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let Ok(mut conn) = state.db_pool.get() else {
+        let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
             return (StatusCode::INTERNAL_SERVER_ERROR, "database unavailable").into_response();
         };
         is_admin
-            || tokio::task::spawn_blocking(move || {
-                require_world_member(&mut conn, user_id, world_id).is_ok()
-            })
-            .await
-            .unwrap_or(false)
+            || crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+                .await
+                .is_ok()
     };
     if !membership_ok {
         return (StatusCode::FORBIDDEN, "not a member of this scene's world").into_response();
@@ -97,32 +95,30 @@ mod tests {
     use super::*;
     use crate::assets_serve::canvas::tests::fake_auth_user;
     use crate::assets_serve::ranged::{assert_refused_without_leak, first_ten_bytes};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     /// Spec 080 T028 (SC-006): a non-member's range is refused as before,
     /// and the refusal says nothing about the preview.
     #[tokio::test]
     async fn a_range_from_a_non_member_is_refused_without_a_hint() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let outsider_id = insert_test_user(&mut conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let outsider_id = insert_test_user(&mut db);
         let preview_id = Uuid::now_v7();
-        {
-            use crate::schema::scene_preview_images;
-            diesel::insert_into(scene_preview_images::table)
-                .values((
-                    scene_preview_images::id.eq(preview_id),
-                    scene_preview_images::scene_id.eq(scene_id),
-                    scene_preview_images::byte_size.eq(4096_i64),
-                    scene_preview_images::created_at.eq(chrono::Utc::now().naive_utc()),
-                ))
-                .execute(&mut conn)
-                .unwrap();
-        }
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO scene_preview_images (id, scene_id, byte_size, created_at)
+             VALUES ($1, $2, 4096, $3)",
+            preview_id,
+            scene_id,
+            chrono::Utc::now().naive_utc(),
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         let response = serve_scene_preview(
             State(state),

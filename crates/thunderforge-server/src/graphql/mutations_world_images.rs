@@ -17,7 +17,6 @@ use async_graphql::{
     Context, Enum, Error, ErrorExtensions, Result as GraphQLResult, SimpleObject, Upload,
 };
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::assets_serve::world::{full_key, thumb_key};
@@ -25,8 +24,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::GraphQLWorld;
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{World, WorldImage};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_images, worlds};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, delete_object, write_object};
 use crate::storage::transcode::{TranscodeError, transcode_to_renditions_within};
@@ -113,18 +111,15 @@ pub async fn world_images_of(
     state: &AppState,
     world_id: Uuid,
 ) -> GraphQLResult<GraphQLWorldImages> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let rows = tokio::task::spawn_blocking(move || {
-        world_images::table
-            .filter(world_images::world_id.eq(world_id))
-            .select(WorldImage::as_select())
-            .load::<WorldImage>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        WorldImage,
+        r#"SELECT id, world_id, role, uploaded_by, content_type, byte_size, width, height,
+                  created_at AT TIME ZONE 'UTC' AS "created_at!"
+           FROM world_images WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(e.to_string()))?;
     Ok(GraphQLWorldImages::from_rows(rows))
 }
@@ -144,13 +139,11 @@ async fn require_gm_unpaused(
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(forbidden());
     }
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || refuse_if_paused(&mut conn, world_id))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    refuse_if_paused_pg(&mut conn, world_id)
+        .await
         .map_err(Error::from)
 }
 
@@ -215,30 +208,40 @@ pub async fn upload_world_image_impl(
         height: renditions.full_height as i32,
         created_at: Utc::now().naive_utc(),
     };
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let (saved, replaced) = tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let replaced = diesel::delete(
-                world_images::table
-                    .filter(world_images::world_id.eq(world_id))
-                    .filter(world_images::role.eq(role.as_str())),
-            )
-            .returning(world_images::id)
-            .get_result::<Uuid>(conn)
-            .optional()?;
-            let saved = diesel::insert_into(world_images::table)
-                .values(&row)
-                .returning(WorldImage::as_returning())
-                .get_result::<WorldImage>(conn)?;
-            Ok((saved, replaced))
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| Error::new(e.to_string()))?;
+    let save = async {
+        let mut conn = crate::db::acquire(&state.pg).await?;
+        let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+        let replaced = sqlx::query_scalar!(
+            "DELETE FROM world_images WHERE world_id = $1 AND role = $2 RETURNING id",
+            world_id,
+            role.as_str()
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        let saved = sqlx::query_as!(
+            WorldImage,
+            "INSERT INTO world_images
+                 (id, world_id, role, uploaded_by, content_type, byte_size, width, height,
+                  created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING id, world_id, role, uploaded_by, content_type, byte_size, width,
+                       height, created_at AT TIME ZONE 'UTC' AS \"created_at!\"",
+            row.id,
+            row.world_id,
+            row.role,
+            row.uploaded_by,
+            row.content_type,
+            row.byte_size,
+            row.width,
+            row.height,
+            row.created_at.and_utc(),
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>((saved, replaced))
+    };
+    let (saved, replaced) = save.await.map_err(|e| Error::new(e.to_string()))?;
 
     if let Some(old) = replaced {
         delete_objects(state, old).await;
@@ -254,22 +257,13 @@ pub async fn remove_world_image_impl(
     role: WorldImageRole,
 ) -> GraphQLResult<bool> {
     require_gm_unpaused(state, user_id, is_admin, world_id).await?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let removed = tokio::task::spawn_blocking(move || {
-        diesel::delete(
-            world_images::table
-                .filter(world_images::world_id.eq(world_id))
-                .filter(world_images::role.eq(role.as_str())),
-        )
-        .returning(world_images::id)
-        .get_result::<Uuid>(&mut conn)
-        .optional()
-    })
+    let removed = sqlx::query_scalar!(
+        "DELETE FROM world_images WHERE world_id = $1 AND role = $2 RETURNING id",
+        world_id,
+        role.as_str()
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(e.to_string()))?;
 
     match removed {
@@ -290,18 +284,20 @@ pub async fn set_world_link_previews_impl(
 ) -> GraphQLResult<World> {
     // A world setting, refused while play is paused like the others.
     require_gm_unpaused(state, user_id, is_admin, world_id).await?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        diesel::update(worlds::table.find(world_id))
-            .set(worlds::link_previews.eq(enabled))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    sqlx::query_as!(
+        World,
+        "UPDATE worlds SET link_previews = $2 WHERE id = $1
+         RETURNING id, name, description, game_system_id, interface_pack_id, created_by,
+                   updated_by, created_at, updated_at, session_notes,
+                   allow_player_created_actors, genie_resource_carryover_enabled,
+                   default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                   allow_player_actor_art, rolls_cleared_at, players_recap,
+                   players_recap_updated_at, link_previews",
+        world_id,
+        enabled
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(e.to_string()))
 }
 

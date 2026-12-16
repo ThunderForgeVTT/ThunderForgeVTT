@@ -180,6 +180,95 @@ pub fn inventory_of(
     })
 }
 
+/// [`inventory_of`] through sqlx (spec 109). The Diesel original stays
+/// while `graphql_tests` calls it; `mutations_worlds_support` carries a copy
+/// of this that can now point here.
+pub async fn inventory_of_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    target_system_id: Option<&str>,
+) -> Result<GraphQLContentInventory, sqlx::Error> {
+    let actors = sqlx::query!(
+        r#"SELECT game_system_id, count(*) AS "count!" FROM world_actors
+           WHERE world_id = $1 GROUP BY game_system_id"#,
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let abilities: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_abilities WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    let items: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_items WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    let mut counts: Vec<GraphQLContentCount> = actors
+        .into_iter()
+        .map(|row| GraphQLContentCount {
+            kind: "actors".to_string(),
+            system_id: row.game_system_id,
+            count: row.count as i32,
+        })
+        .collect();
+
+    if abilities > 0 {
+        counts.push(GraphQLContentCount {
+            kind: "abilities".to_string(),
+            system_id: None,
+            count: abilities as i32,
+        });
+    }
+    if items > 0 {
+        counts.push(GraphQLContentCount {
+            kind: "items".to_string(),
+            system_id: None,
+            count: items as i32,
+        });
+    }
+
+    let becoming_unrecognised = match target_system_id {
+        None => 0,
+        Some(target) => {
+            let held: Vec<String> = sqlx::query_scalar!(
+                "SELECT classification FROM world_abilities WHERE world_id = $1",
+                world_id
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+
+            let vocabulary = for_system(systems_dir, Some(target), &held);
+            held.iter()
+                .filter(|classification| !vocabulary.recognises(classification))
+                .count() as i32
+        }
+    };
+
+    let actor_total: i64 = counts
+        .iter()
+        .filter(|entry| entry.kind == "actors")
+        .map(|entry| i64::from(entry.count))
+        .sum();
+
+    let is_empty = actor_total == 0 && abilities == 0 && items == 0;
+    let digest = digest_of(&counts, becoming_unrecognised);
+
+    Ok(GraphQLContentInventory {
+        counts,
+        becoming_unrecognised,
+        is_empty,
+        digest,
+    })
+}
+
 #[derive(Default)]
 pub struct WorldContentQuery;
 
@@ -205,22 +294,18 @@ impl WorldContentQuery {
             .extend_with(|_, ext| ext.set("code", "FORBIDDEN")));
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
         let systems_dir = state.directories.systems_dir.clone();
 
-        tokio::task::spawn_blocking(move || {
-            inventory_of(
-                &mut conn,
-                &systems_dir,
-                world_id,
-                target_system_id.as_deref(),
-            )
-        })
+        inventory_of_pg(
+            &mut conn,
+            &systems_dir,
+            world_id,
+            target_system_id.as_deref(),
+        )
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to count this world's content"))
     }
 }

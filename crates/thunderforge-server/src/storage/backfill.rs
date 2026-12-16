@@ -43,10 +43,10 @@
 //!   safe value) and the run moves on. A restart retries it, in case
 //!   storage was repaired in between.
 
-use diesel::prelude::*;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::state::{AppState, DbPool};
+use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, read_object};
 
 /// Candidates fetched per cycle. Small on purpose: the loop is a trickle
@@ -89,32 +89,23 @@ pub enum BackfillOutcome {
 /// the loop: a failed row stays NULL but the cursor still advances past
 /// it, so the next batch is genuinely new work rather than the same
 /// failure forever.
-pub fn select_candidates(
+pub async fn select_candidates(
     conn: &mut PgConnection,
     after: Option<Uuid>,
     limit: i64,
-) -> QueryResult<Vec<BackfillCandidate>> {
-    use crate::schema::canvas_image_assets::dsl as a;
-
-    let mut query = a::canvas_image_assets
-        .filter(a::content_hash.is_null())
-        .into_boxed();
-    if let Some(cursor) = after {
-        query = query.filter(a::asset_id.gt(cursor));
-    }
-    query
-        .order(a::asset_id.asc())
-        .limit(limit)
-        .select((a::asset_id, a::storage_path))
-        .load::<(Uuid, String)>(conn)
-        .map(|rows| {
-            rows.into_iter()
-                .map(|(asset_id, storage_path)| BackfillCandidate {
-                    asset_id,
-                    storage_path,
-                })
-                .collect()
-        })
+) -> Result<Vec<BackfillCandidate>, sqlx::Error> {
+    // `after` is optional: a NULL cursor means "from the start".
+    sqlx::query_as!(
+        BackfillCandidate,
+        "SELECT asset_id, storage_path FROM canvas_image_assets
+         WHERE content_hash IS NULL AND ($1::uuid IS NULL OR asset_id > $1)
+         ORDER BY asset_id ASC
+         LIMIT $2",
+        after,
+        limit
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// Read one asset's stored bytes, hash them, and record the digest.
@@ -123,7 +114,7 @@ pub fn select_candidates(
 /// that writes a backfilled hash, so "we never wrote a hash we did not
 /// compute from the bytes" is a claim about a single function.
 pub async fn backfill_asset(
-    pool: &DbPool,
+    pool: &PgPool,
     cfg: &RustFsConfig,
     candidate: &BackfillCandidate,
 ) -> BackfillOutcome {
@@ -147,31 +138,21 @@ pub async fn backfill_asset(
     let hash = thunderforge_cache_core::Fingerprint::of_bytes(&bytes).to_hex();
 
     let asset_id = candidate.asset_id;
-    let pool = pool.clone();
-    let updated = tokio::task::spawn_blocking(move || {
-        use crate::schema::canvas_image_assets::dsl as a;
-        let mut conn = pool.get()?;
-        diesel::update(
-            a::canvas_image_assets
-                .filter(a::asset_id.eq(asset_id))
-                // The idempotency guard: only ever fill a hole.
-                .filter(a::content_hash.is_null()),
-        )
-        .set(a::content_hash.eq(Some(hash)))
-        .execute(&mut conn)
-        .map_err(Box::<dyn std::error::Error + Send + Sync>::from)
-    })
+    // The idempotency guard: only ever fill a hole.
+    let updated = sqlx::query!(
+        "UPDATE canvas_image_assets SET content_hash = $2
+         WHERE asset_id = $1 AND content_hash IS NULL",
+        asset_id,
+        hash
+    )
+    .execute(pool)
     .await;
 
     match updated {
-        Ok(Ok(1)) => BackfillOutcome::Hashed,
-        Ok(Ok(_)) => BackfillOutcome::AlreadyHashed,
-        Ok(Err(err)) => {
-            eprintln!("[content-hash backfill] ⚠️  failed to record hash for {asset_id}: {err}");
-            BackfillOutcome::Unreadable
-        }
+        Ok(done) if done.rows_affected() == 1 => BackfillOutcome::Hashed,
+        Ok(_) => BackfillOutcome::AlreadyHashed,
         Err(err) => {
-            eprintln!("[content-hash backfill] ⚠️  hash write task for {asset_id} panicked: {err}");
+            eprintln!("[content-hash backfill] ⚠️  failed to record hash for {asset_id}: {err}");
             BackfillOutcome::Unreadable
         }
     }
@@ -191,7 +172,7 @@ pub async fn backfill_asset(
 /// rest of its life reading from the wrong place.
 pub fn spawn_content_hash_backfill_task(state: AppState) {
     tokio::spawn(async move {
-        let pool = state.db_pool.clone();
+        let pool = state.pg.clone();
         let cfg = RustFsConfig::resolve(&state).await;
         let mut cursor: Option<Uuid> = None;
         let mut hashed = 0usize;
@@ -199,20 +180,16 @@ pub fn spawn_content_hash_backfill_task(state: AppState) {
 
         loop {
             let batch = {
-                let pool = pool.clone();
-                match tokio::task::spawn_blocking(move || {
-                    let mut conn = pool.get().map_err(|e| e.to_string())?;
-                    select_candidates(&mut conn, cursor, BATCH_SIZE).map_err(|e| e.to_string())
-                })
-                .await
-                {
-                    Ok(Ok(batch)) => batch,
-                    Ok(Err(err)) => {
-                        eprintln!("[content-hash backfill] ⚠️  candidate query failed: {err}");
-                        return;
-                    }
+                let found = match crate::db::acquire(&pool).await {
+                    Ok(mut conn) => select_candidates(&mut conn, cursor, BATCH_SIZE)
+                        .await
+                        .map_err(|e| e.to_string()),
+                    Err(e) => Err(e.to_string()),
+                };
+                match found {
+                    Ok(batch) => batch,
                     Err(err) => {
-                        eprintln!("[content-hash backfill] ⚠️  candidate query panicked: {err}");
+                        eprintln!("[content-hash backfill] ⚠️  candidate query failed: {err}");
                         return;
                     }
                 }
@@ -247,9 +224,10 @@ mod tests {
     use super::*;
     use crate::graphql::mutations_assets::{GraphQLCanvasImageAssetKind, upload_canvas_image_impl};
     use crate::storage::rustfs::{object_key, write_object};
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// A minimal 1x1 PNG, same fixture the upload tests use.
     fn tiny_png_bytes() -> Vec<u8> {
@@ -266,7 +244,7 @@ mod tests {
 
     /// Inserts a row with an explicit `content_hash`, mirroring the shape a
     /// pre-backfill row has (`None`) or a done one (`Some`).
-    fn insert_asset_row(
+    async fn insert_asset_row(
         conn: &mut PgConnection,
         owner_id: Uuid,
         world_id: Uuid,
@@ -274,39 +252,38 @@ mod tests {
         storage_path: String,
         content_hash: Option<String>,
     ) -> Uuid {
-        use crate::schema::canvas_image_assets;
         let asset_id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(canvas_image_assets::table)
-            .values((
-                canvas_image_assets::asset_id.eq(asset_id),
-                canvas_image_assets::world_id.eq(world_id),
-                canvas_image_assets::scene_id.eq(Some(scene_id)),
-                canvas_image_assets::owner_user_id.eq(owner_id),
-                canvas_image_assets::storage_path.eq(storage_path),
-                canvas_image_assets::original_format.eq("png"),
-                canvas_image_assets::width_px.eq(1),
-                canvas_image_assets::height_px.eq(1),
-                canvas_image_assets::byte_size.eq(1i64),
-                canvas_image_assets::kind.eq(crate::db_types::CanvasImageAssetKindEnum::Background),
-                canvas_image_assets::created_by.eq(owner_id),
-                canvas_image_assets::updated_by.eq(owner_id),
-                canvas_image_assets::created_at.eq(now),
-                canvas_image_assets::updated_at.eq(now),
-                canvas_image_assets::content_hash.eq(content_hash),
-            ))
-            .execute(conn)
-            .expect("failed to insert test asset row");
+        sqlx::query!(
+            "INSERT INTO canvas_image_assets
+                 (asset_id, world_id, scene_id, owner_user_id, storage_path, original_format,
+                  width_px, height_px, byte_size, kind, created_by, updated_by, created_at,
+                  updated_at, content_hash)
+             VALUES ($1, $2, $3, $4, $5, 'png', 1, 1, 1, $6, $4, $4, $7, $7, $8)",
+            asset_id,
+            world_id,
+            scene_id,
+            owner_id,
+            storage_path,
+            crate::db_types::CanvasImageAssetKindEnum::Background
+                as crate::db_types::CanvasImageAssetKindEnum,
+            now,
+            content_hash,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test asset row");
         asset_id
     }
 
-    fn stored_hash(conn: &mut PgConnection, asset_id: Uuid) -> Option<String> {
-        use crate::schema::canvas_image_assets::dsl as a;
-        a::canvas_image_assets
-            .filter(a::asset_id.eq(asset_id))
-            .select(a::content_hash)
-            .first::<Option<String>>(conn)
-            .expect("row should exist")
+    async fn stored_hash(conn: &mut PgConnection, asset_id: Uuid) -> Option<String> {
+        sqlx::query_scalar!(
+            "SELECT content_hash FROM canvas_image_assets WHERE asset_id = $1",
+            asset_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("row should exist")
     }
 
     /// The job's whole purpose: a row left NULL by the map-import bug ends
@@ -315,10 +292,11 @@ mod tests {
     #[tokio::test]
     async fn a_row_with_no_hash_gets_the_digest_of_its_actual_bytes() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
         let asset_id = Uuid::now_v7();
         let key = object_key(owner_id, world_id, Some(scene_id), asset_id);
@@ -328,11 +306,12 @@ mod tests {
             .await
             .expect("test object write should succeed");
 
-        let row_id = insert_asset_row(&mut conn, owner_id, world_id, scene_id, key.clone(), None);
+        let row_id =
+            insert_asset_row(&mut conn, owner_id, world_id, scene_id, key.clone(), None).await;
         drop(conn);
 
         let outcome = backfill_asset(
-            &state.db_pool,
+            &state.pg,
             &cfg,
             &BackfillCandidate {
                 asset_id: row_id,
@@ -342,9 +321,9 @@ mod tests {
         .await;
         assert_eq!(outcome, BackfillOutcome::Hashed);
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         assert_eq!(
-            stored_hash(&mut conn, row_id).as_deref(),
+            stored_hash(&mut conn, row_id).await.as_deref(),
             Some(thunderforge_cache_core::Fingerprint::of_bytes(&bytes).to_hex()).as_deref(),
             "the backfilled value must be the digest of the bytes in storage"
         );
@@ -357,10 +336,11 @@ mod tests {
     #[tokio::test]
     async fn a_row_that_already_has_a_hash_is_left_alone() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
         let asset_id = Uuid::now_v7();
         let key = object_key(owner_id, world_id, Some(scene_id), asset_id);
@@ -384,11 +364,12 @@ mod tests {
             scene_id,
             key.clone(),
             Some(pre_existing.clone()),
-        );
+        )
+        .await;
         drop(conn);
 
         let outcome = backfill_asset(
-            &state.db_pool,
+            &state.pg,
             &cfg,
             &BackfillCandidate {
                 asset_id: row_id,
@@ -398,9 +379,9 @@ mod tests {
         .await;
         assert_eq!(outcome, BackfillOutcome::AlreadyHashed);
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         assert_eq!(
-            stored_hash(&mut conn, row_id).as_deref(),
+            stored_hash(&mut conn, row_id).await.as_deref(),
             Some(pre_existing.as_str()),
             "an existing hash must survive the job untouched"
         );
@@ -413,10 +394,11 @@ mod tests {
     #[tokio::test]
     async fn an_unreadable_object_leaves_the_row_null_and_the_run_continues() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
         let cfg = RustFsConfig::from_env();
 
         // Row 1: points at a key that was never written.
@@ -428,7 +410,8 @@ mod tests {
             scene_id,
             missing_key.clone(),
             None,
-        );
+        )
+        .await;
 
         // Row 2: a perfectly good asset that must still get hashed.
         let good_asset_id = Uuid::now_v7();
@@ -444,11 +427,12 @@ mod tests {
             scene_id,
             good_key.clone(),
             None,
-        );
+        )
+        .await;
         drop(conn);
 
         let missing_outcome = backfill_asset(
-            &state.db_pool,
+            &state.pg,
             &cfg,
             &BackfillCandidate {
                 asset_id: missing_row,
@@ -459,7 +443,7 @@ mod tests {
         assert_eq!(missing_outcome, BackfillOutcome::Unreadable);
 
         let good_outcome = backfill_asset(
-            &state.db_pool,
+            &state.pg,
             &cfg,
             &BackfillCandidate {
                 asset_id: good_row,
@@ -473,14 +457,14 @@ mod tests {
             "one unreadable object must not stop the rows after it"
         );
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         assert_eq!(
-            stored_hash(&mut conn, missing_row),
+            stored_hash(&mut conn, missing_row).await,
             None,
             "an unreadable object must leave NULL — which still means 'fetch' — not a guess"
         );
         assert_eq!(
-            stored_hash(&mut conn, good_row).as_deref(),
+            stored_hash(&mut conn, good_row).await.as_deref(),
             Some(thunderforge_cache_core::Fingerprint::of_bytes(&good_bytes).to_hex()).as_deref()
         );
     }
@@ -497,11 +481,10 @@ mod tests {
     #[tokio::test]
     async fn the_backfilled_digest_equals_what_the_upload_path_would_have_written() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -519,17 +502,16 @@ mod tests {
             .expect("the upload path always records a hash");
 
         // Recreate the pre-backfill state this job exists for.
-        {
-            use crate::schema::canvas_image_assets::dsl as a;
-            let mut conn = state.db_pool.get().unwrap();
-            diesel::update(a::canvas_image_assets.filter(a::asset_id.eq(asset.asset_id)))
-                .set(a::content_hash.eq(None::<String>))
-                .execute(&mut conn)
-                .expect("blanking the hash should succeed");
-        }
+        sqlx::query!(
+            "UPDATE canvas_image_assets SET content_hash = NULL WHERE asset_id = $1",
+            asset.asset_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("blanking the hash should succeed");
 
         let outcome = backfill_asset(
-            &state.db_pool,
+            &state.pg,
             &RustFsConfig::from_env(),
             &BackfillCandidate {
                 asset_id: asset.asset_id,
@@ -539,9 +521,9 @@ mod tests {
         .await;
         assert_eq!(outcome, BackfillOutcome::Hashed);
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         assert_eq!(
-            stored_hash(&mut conn, asset.asset_id).as_deref(),
+            stored_hash(&mut conn, asset.asset_id).await.as_deref(),
             Some(upload_path_hash.as_str()),
             "backfill and upload must agree, or backfilled assets are unfetchable forever"
         );
@@ -553,10 +535,11 @@ mod tests {
     #[tokio::test]
     async fn candidate_selection_sees_only_rows_missing_a_hash() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
         let cursor = Uuid::now_v7();
         let without = insert_asset_row(
@@ -566,7 +549,8 @@ mod tests {
             scene_id,
             object_key(owner_id, world_id, Some(scene_id), Uuid::now_v7()),
             None,
-        );
+        )
+        .await;
         let with = insert_asset_row(
             &mut conn,
             owner_id,
@@ -574,12 +558,14 @@ mod tests {
             scene_id,
             object_key(owner_id, world_id, Some(scene_id), Uuid::now_v7()),
             Some("b".repeat(64)),
-        );
+        )
+        .await;
 
         // Anchored after a cursor minted just before both rows, so this sees
         // exactly the rows this test created and nothing else in the database.
-        let candidates =
-            select_candidates(&mut conn, Some(cursor), 100).expect("candidate query should run");
+        let candidates = select_candidates(&mut conn, Some(cursor), 100)
+            .await
+            .expect("candidate query should run");
         let ids: Vec<Uuid> = candidates.iter().map(|c| c.asset_id).collect();
         assert!(ids.contains(&without), "a NULL-hash row is work to be done");
         assert!(
@@ -596,10 +582,11 @@ mod tests {
     #[tokio::test]
     async fn the_cursor_advances_past_a_row_that_stayed_null() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
         let start = Uuid::now_v7();
         let first = insert_asset_row(
@@ -609,7 +596,8 @@ mod tests {
             scene_id,
             object_key(owner_id, world_id, Some(scene_id), Uuid::now_v7()),
             None,
-        );
+        )
+        .await;
         let second = insert_asset_row(
             &mut conn,
             owner_id,
@@ -617,12 +605,15 @@ mod tests {
             scene_id,
             object_key(owner_id, world_id, Some(scene_id), Uuid::now_v7()),
             None,
-        );
+        )
+        .await;
 
         // Both rows are ahead of `start` and still NULL, so both are work.
         // (Other tests share this database, so assert on membership rather
         // than on exact pages — the ordering claim is what matters.)
-        let batch = select_candidates(&mut conn, Some(start), 1000).expect("candidate query");
+        let batch = select_candidates(&mut conn, Some(start), 1000)
+            .await
+            .expect("candidate query");
         let ids: Vec<Uuid> = batch.iter().map(|c| c.asset_id).collect();
         let first_at = ids
             .iter()
@@ -636,7 +627,9 @@ mod tests {
 
         // Even with `first` still NULL — as it would be after an unreadable
         // object — a cursor past it never offers it again.
-        let next = select_candidates(&mut conn, Some(first), 1000).expect("candidate query");
+        let next = select_candidates(&mut conn, Some(first), 1000)
+            .await
+            .expect("candidate query");
         let next_ids: Vec<Uuid> = next.iter().map(|c| c.asset_id).collect();
         assert!(
             !next_ids.contains(&first),

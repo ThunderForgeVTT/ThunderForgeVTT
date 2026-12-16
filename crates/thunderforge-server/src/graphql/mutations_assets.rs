@@ -13,17 +13,17 @@ use async_graphql::{
     Context, Enum, Error, ErrorExtensions, Result as GraphQLResult, SimpleObject, Upload,
 };
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::WorldMembershipError;
 use crate::db_types::CanvasImageAssetKindEnum;
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{CanvasImageAsset, NewCanvasImageAsset};
-use crate::play_pause::gate::{GateError, refuse_if_paused};
+use crate::models::CanvasImageAsset;
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, object_key, write_object};
 use crate::storage::transcode::transcode_to_webp;
+use crate::world::twins::require_world_member;
 
 #[derive(Enum, Debug, Copy, Clone, Eq, PartialEq)]
 pub enum GraphQLCanvasImageAssetKind {
@@ -122,15 +122,18 @@ pub async fn upload_canvas_image_impl(
 ) -> Result<CanvasImageAsset, UploadCanvasImageError> {
     // 1. Authorize BEFORE any transcode/storage/DB work (FR-016).
     {
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
-        require_world_member(&mut conn, user_id, world_id).map_err(|e| match e {
-            WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
-            WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
-        })?;
-        refuse_if_paused(&mut conn, world_id).map_err(UploadCanvasImageError::Paused)?;
+        require_world_member(&mut conn, user_id, world_id)
+            .await
+            .map_err(|e| match e {
+                WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
+                WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
+            })?;
+        refuse_if_paused_pg(&mut conn, world_id)
+            .await
+            .map_err(UploadCanvasImageError::Paused)?;
     }
 
     // 2. Decode + transcode to WebP, enforcing MAX_UPLOAD_BYTES (FR-012, FR-013).
@@ -161,16 +164,9 @@ pub async fn upload_canvas_image_impl(
     // Reuse the object if these exact bytes are already stored. The new asset
     // row is still this world's, with its own id and its own permissions —
     // only the bytes are shared. See `storage::dedupe`.
-    let existing_object = {
-        let hash = content_hash.clone();
-        let pool = state.db_pool.clone();
-        tokio::task::spawn_blocking(move || {
-            let mut conn = pool.get().ok()?;
-            crate::storage::dedupe::object_holding(&mut conn, &hash)
-        })
-        .await
-        .ok()
-        .flatten()
+    let existing_object = match crate::db::acquire(&state.pg).await {
+        Ok(mut conn) => crate::storage::dedupe::object_holding_pg(&mut conn, &content_hash).await,
+        Err(_) => None,
     };
 
     let key = match existing_object {
@@ -187,38 +183,33 @@ pub async fn upload_canvas_image_impl(
     // 4. Persist the row — only reached after a successful write, so no
     //    partial asset is ever recorded (FR-013, data-model.md).
     let now = Utc::now().naive_utc();
-    let new_asset = NewCanvasImageAsset {
+    let kind: CanvasImageAssetKindEnum = kind.into();
+    let inserted = sqlx::query_as!(
+        CanvasImageAsset,
+        r#"INSERT INTO canvas_image_assets
+               (asset_id, world_id, scene_id, owner_user_id, storage_path, original_format,
+                width_px, height_px, byte_size, kind, created_by, updated_by, created_at,
+                updated_at, content_hash, base_map_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $4, $4, $11, $11, $12, NULL)
+           RETURNING asset_id, world_id, scene_id, owner_user_id, storage_path,
+                     original_format, width_px, height_px, byte_size,
+                     kind AS "kind: CanvasImageAssetKindEnum", created_by, updated_by,
+                     created_at, updated_at, content_hash, base_map_id"#,
         asset_id,
         world_id,
-        scene_id: Some(scene_id),
-        owner_user_id: user_id,
-        storage_path: key,
-        original_format: transcoded.original_format,
-        width_px: transcoded.width as i32,
-        height_px: transcoded.height as i32,
+        Some(scene_id),
+        user_id,
+        key,
+        transcoded.original_format,
+        transcoded.width as i32,
+        transcoded.height as i32,
         byte_size,
-        kind: kind.into(),
-        created_by: user_id,
-        updated_by: user_id,
-        created_at: now,
-        updated_at: now,
-        content_hash: Some(content_hash),
-        base_map_id: None,
-    };
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
-    let inserted = tokio::task::spawn_blocking(move || {
-        use crate::schema::canvas_image_assets;
-        diesel::insert_into(canvas_image_assets::table)
-            .values(&new_asset)
-            .returning(CanvasImageAsset::as_returning())
-            .get_result::<CanvasImageAsset>(&mut conn)
-    })
+        kind as CanvasImageAssetKindEnum,
+        now,
+        Some(content_hash),
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?
     .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
 
     Ok(inserted)
@@ -232,41 +223,42 @@ pub async fn canvas_image_assets_for_scene_impl(
     user_id: Uuid,
     scene_id: Uuid,
 ) -> Result<Vec<CanvasImageAsset>, UploadCanvasImageError> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
-    let assets = tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        let world_id = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()?;
-
-        let Some(world_id) = world_id else {
-            return Ok::<_, diesel::result::Error>(Err(UploadCanvasImageError::Database(
-                "scene not found".to_string(),
-            )));
-        };
-
-        if let Err(e) = require_world_member(&mut conn, user_id, world_id) {
-            return Ok(Err(match e {
-                WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
-                WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
-            }));
-        }
-
-        use crate::schema::canvas_image_assets;
-        let rows = canvas_image_assets::table
-            .filter(canvas_image_assets::scene_id.eq(scene_id))
-            .select(CanvasImageAsset::as_select())
-            .load::<CanvasImageAsset>(&mut conn)?;
-        Ok(Ok(rows))
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?
-    .map_err(|e| UploadCanvasImageError::Database(e.to_string()))??;
+    .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
+
+    let Some(world_id) = world_id else {
+        return Err(UploadCanvasImageError::Database(
+            "scene not found".to_string(),
+        ));
+    };
+
+    require_world_member(&mut conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
+            WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
+        })?;
+
+    let assets = sqlx::query_as!(
+        CanvasImageAsset,
+        r#"SELECT asset_id, world_id, scene_id, owner_user_id, storage_path,
+                  original_format, width_px, height_px, byte_size,
+                  kind AS "kind: CanvasImageAssetKindEnum", created_by, updated_by,
+                  created_at, updated_at, content_hash, base_map_id
+           FROM canvas_image_assets WHERE scene_id = $1"#,
+        scene_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
 
     Ok(assets)
 }
@@ -327,7 +319,8 @@ mod tests {
     //! fixtures via `crate::test_support`.
 
     use super::*;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::{test_app_state, tiny_png_bytes};
 
     /// T021 (FR-011, FR-012, SC-005): happy path — a non-WebP (PNG)
     /// upload from the world's owner produces a CanvasImageAsset row and
@@ -335,11 +328,10 @@ mod tests {
     #[tokio::test]
     async fn upload_canvas_image_happy_path_produces_webp_asset() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -372,13 +364,14 @@ mod tests {
         // reload below checks.
         // Verify the row is really persisted (SC-005: format is verified
         // by inspecting the stored asset).
-        let mut conn = state.db_pool.get().unwrap();
-        use crate::schema::canvas_image_assets;
-        let reloaded = canvas_image_assets::table
-            .filter(canvas_image_assets::asset_id.eq(asset.asset_id))
-            .select(CanvasImageAsset::as_select())
-            .first::<CanvasImageAsset>(&mut conn)
-            .expect("row should exist");
+        let reloaded = sqlx::query!(
+            "SELECT original_format, storage_path, content_hash
+             FROM canvas_image_assets WHERE asset_id = $1",
+            asset.asset_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("row should exist");
         assert_eq!(reloaded.original_format, "png");
 
         // The object it names holds exactly these bytes.
@@ -415,11 +408,10 @@ mod tests {
     #[tokio::test]
     async fn upload_records_hash_of_stored_bytes_not_uploaded_bytes() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let uploaded = tiny_png_bytes();
         let asset = upload_canvas_image_impl(
@@ -477,11 +469,10 @@ mod tests {
     #[tokio::test]
     async fn identical_content_produces_identical_fingerprints() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let bytes = tiny_png_bytes();
         let first = upload_canvas_image_impl(
@@ -517,11 +508,10 @@ mod tests {
     #[tokio::test]
     async fn upload_canvas_image_rejects_oversized_upload_before_persisting() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let oversized = vec![0u8; crate::storage::transcode::MAX_UPLOAD_BYTES + 1];
         let result = upload_canvas_image_impl(
@@ -539,13 +529,13 @@ mod tests {
             Err(UploadCanvasImageError::TooLarge { .. })
         ));
 
-        let mut conn = state.db_pool.get().unwrap();
-        use crate::schema::canvas_image_assets;
-        let count: i64 = canvas_image_assets::table
-            .filter(canvas_image_assets::world_id.eq(world_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count: i64 = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM canvas_image_assets WHERE world_id = $1"#,
+            world_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(count, 0, "no partial asset row should be persisted");
     }
 
@@ -554,12 +544,11 @@ mod tests {
     #[tokio::test]
     async fn upload_canvas_image_rejects_non_member_before_any_write() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let outsider_id = insert_test_user(&mut conn); // owns nothing, invited to nothing
-        drop(conn);
 
         let result = upload_canvas_image_impl(
             &state,
@@ -573,13 +562,13 @@ mod tests {
 
         assert!(matches!(result, Err(UploadCanvasImageError::Forbidden)));
 
-        let mut conn = state.db_pool.get().unwrap();
-        use crate::schema::canvas_image_assets;
-        let count: i64 = canvas_image_assets::table
-            .filter(canvas_image_assets::world_id.eq(world_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count: i64 = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM canvas_image_assets WHERE world_id = $1"#,
+            world_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(count, 0, "no object should be created for a rejected write");
     }
 
@@ -591,14 +580,13 @@ mod tests {
     #[tokio::test]
     async fn upload_canvas_image_respects_membership_grant_and_revoke() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let invited_id = insert_test_user(&mut conn);
 
         // Not yet a member: rejected.
-        drop(conn);
         let result = upload_canvas_image_impl(
             &state,
             invited_id,
@@ -611,9 +599,8 @@ mod tests {
         assert!(matches!(result, Err(UploadCanvasImageError::Forbidden)));
 
         // Grant membership (simulated invite-accept): write succeeds.
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_world_member(&mut conn, world_id, invited_id, "Player");
-        drop(conn);
         let result = upload_canvas_image_impl(
             &state,
             invited_id,
@@ -629,9 +616,8 @@ mod tests {
         );
 
         // Revoke membership: next write is rejected again.
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         remove_test_world_member(&mut conn, world_id, invited_id);
-        drop(conn);
         let result = upload_canvas_image_impl(
             &state,
             invited_id,
@@ -650,12 +636,11 @@ mod tests {
     #[tokio::test]
     async fn canvas_image_assets_for_scene_rejects_non_member_read() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let outsider_id = insert_test_user(&mut conn);
-        drop(conn);
 
         // Owner can read (even with zero assets, this must not error).
         let owner_read = canvas_image_assets_for_scene_impl(&state, owner_id, scene_id).await;

@@ -14,12 +14,10 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
-use crate::auth::scene_visibility::asset_scene_visible;
-use crate::auth::world_membership::require_world_member;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::mutations_actor_images::ROLE_TOKEN;
 use crate::graphql::types::ActorPermissionLevel;
@@ -57,18 +55,14 @@ pub fn actor_image_thumb_key(asset_id: Uuid) -> String {
 /// The asset id alone carries no authority — the row is what says whose
 /// picture this is, and therefore who may look at it.
 async fn load_asset_owner(state: &AppState, asset_id: Uuid) -> Option<(Uuid, String)> {
-    let mut conn = state.db_pool.get().ok()?;
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::world_actor_images;
-        world_actor_images::table
-            .filter(world_actor_images::asset_id.eq(asset_id))
-            .select((world_actor_images::actor_id, world_actor_images::role))
-            .first::<(Uuid, String)>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT actor_id, role FROM world_actor_images WHERE asset_id = $1 LIMIT 1",
+        asset_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .ok()?
-    .ok()?
+    .ok()??;
+    Some((row.actor_id, row.role))
 }
 
 /// Whether this caller can see a scene on which `actor_id` has a token.
@@ -83,23 +77,25 @@ async fn load_asset_owner(state: &AppState, asset_id: Uuid) -> Option<(Uuid, Str
 ///
 /// A membership refusal or a database error on one world is a `false` for
 /// that world, not an error: the safe way to be wrong is to show a swatch.
-pub(crate) fn token_art_visible_sync(
+pub(crate) async fn token_art_visible_pg(
+    state: &AppState,
     conn: &mut PgConnection,
     user_id: Uuid,
     is_admin: bool,
     actor_id: Uuid,
-) -> Result<bool, diesel::result::Error> {
-    use crate::schema::{scenes, tokens};
+) -> Result<bool, sqlx::Error> {
+    let placed = sqlx::query!(
+        "SELECT DISTINCT t.scene_id, s.world_id
+         FROM tokens t INNER JOIN scenes s ON s.scene_id = t.scene_id
+         WHERE t.actor_id = $1",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    let placed: Vec<(Uuid, Uuid)> = tokens::table
-        .inner_join(scenes::table.on(scenes::scene_id.eq(tokens::scene_id)))
-        .filter(tokens::actor_id.eq(actor_id))
-        .select((tokens::scene_id, scenes::world_id))
-        .distinct()
-        .load(conn)?;
-
-    for (scene_id, world_id) in placed {
-        let Ok(role) = require_world_member(conn, user_id, world_id) else {
+    for row in placed {
+        let Ok(role) = crate::world::twins::require_world_member(conn, user_id, row.world_id).await
+        else {
             continue;
         };
         let is_dm = thunderforge_authz::Actor {
@@ -107,7 +103,7 @@ pub(crate) fn token_art_visible_sync(
             is_site_admin: is_admin,
         }
         .runs_the_world();
-        if asset_scene_visible(conn, is_dm, Some(scene_id))? {
+        if super::canvas::asset_scene_visible_pg(state, conn, is_dm, Some(row.scene_id)).await? {
             return Ok(true);
         }
     }
@@ -120,16 +116,12 @@ async fn token_art_visible(
     is_admin: bool,
     actor_id: Uuid,
 ) -> bool {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return false;
     };
-    tokio::task::spawn_blocking(move || {
-        token_art_visible_sync(&mut conn, user_id, is_admin, actor_id)
-    })
-    .await
-    .ok()
-    .and_then(Result::ok)
-    .unwrap_or(false)
+    token_art_visible_pg(state, &mut conn, user_id, is_admin, actor_id)
+        .await
+        .unwrap_or(false)
 }
 
 async fn authorize_and_read(
@@ -158,7 +150,7 @@ async fn authorize_and_read(
             .await
             .is_ok();
     // The token image, and only it, follows the map — see
-    // `token_art_visible_sync`.
+    // `token_art_visible_pg`.
     let may_view_token = !may_view_actor
         && role == ROLE_TOKEN
         && token_art_visible(state, user_id, is_admin, actor_id).await;
@@ -222,10 +214,11 @@ async fn serve_actor_asset_thumbnail(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-        insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
+        insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// A GM's world with one scene and one NPC, and a player who is a member.
     struct Table {
@@ -235,13 +228,13 @@ mod tests {
         npc: Uuid,
     }
 
-    fn table(conn: &mut PgConnection) -> Table {
-        let gm = insert_test_user(conn);
-        let player = insert_test_user(conn);
-        let world = insert_test_world(conn, gm);
-        insert_test_world_member(conn, world, player, "Player");
-        let scene = insert_test_scene(conn, world, gm);
-        let npc = insert_test_actor(conn, world, scene, gm);
+    fn table(db: &mut TestDb) -> Table {
+        let gm = insert_test_user(db);
+        let player = insert_test_user(db);
+        let world = insert_test_world(db, gm);
+        insert_test_world_member(db, world, player, "Player");
+        let scene = insert_test_scene(db, world, gm);
+        let npc = insert_test_actor(db, world, scene, gm);
         Table {
             gm,
             player,
@@ -250,84 +243,90 @@ mod tests {
         }
     }
 
-    fn place_token(conn: &mut PgConnection, scene: Uuid, actor: Uuid) {
-        use crate::schema::tokens;
+    async fn place_token(conn: &mut PgConnection, scene: Uuid, actor: Uuid) {
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(tokens::table)
-            .values((
-                tokens::token_id.eq(Uuid::now_v7()),
-                tokens::scene_id.eq(scene),
-                tokens::actor_id.eq(Some(actor)),
-                tokens::x.eq(0.0),
-                tokens::y.eq(0.0),
-                tokens::rotation.eq(0.0),
-                tokens::scale.eq(1.0),
-                tokens::token_type.eq("npc"),
-                tokens::created_at.eq(now),
-                tokens::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("token placed");
+        sqlx::query!(
+            "INSERT INTO tokens (token_id, scene_id, actor_id, x, y, rotation, scale,
+                                 token_type, created_at, updated_at)
+             VALUES ($1, $2, $3, 0.0, 0.0, 0.0, 1.0, 'npc', $4, $4)",
+            Uuid::now_v7(),
+            scene,
+            actor,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("token placed");
     }
 
-    fn set_hidden(conn: &mut PgConnection, scene: Uuid, hidden: bool) {
-        use crate::schema::scenes;
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(scene)))
-            .set(scenes::hidden.eq(hidden))
-            .execute(conn)
-            .expect("scene visibility set");
+    async fn set_hidden(conn: &mut PgConnection, scene: Uuid, hidden: bool) {
+        sqlx::query!(
+            "UPDATE scenes SET hidden = $2 WHERE scene_id = $1",
+            scene,
+            hidden
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("scene visibility set");
+    }
+
+    async fn visible(state: &AppState, conn: &mut PgConnection, user: Uuid, actor: Uuid) -> bool {
+        token_art_visible_pg(state, conn, user, false, actor)
+            .await
+            .expect("answered")
     }
 
     /// Playtest 2026-09-10 P1: a player looking at an NPC's token may load its
     /// art, though they may not view the NPC itself.
-    #[test]
-    fn a_player_may_see_the_art_of_a_token_on_a_scene_they_can_see() {
+    #[tokio::test]
+    async fn a_player_may_see_the_art_of_a_token_on_a_scene_they_can_see() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
-        let t = table(&mut conn);
-        place_token(&mut conn, t.scene, t.npc);
-        set_hidden(&mut conn, t.scene, false);
+        let mut conn = state.pg.acquire().await.expect("connection");
+        let t = table(&mut test_db());
+        place_token(&mut conn, t.scene, t.npc).await;
+        set_hidden(&mut conn, t.scene, false).await;
 
-        assert!(token_art_visible_sync(&mut conn, t.player, false, t.npc).expect("answered"));
+        assert!(visible(&state, &mut conn, t.player, t.npc).await);
     }
 
-    #[test]
-    fn a_hidden_scene_lends_its_tokens_no_art() {
+    #[tokio::test]
+    async fn a_hidden_scene_lends_its_tokens_no_art() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
-        let t = table(&mut conn);
-        place_token(&mut conn, t.scene, t.npc);
-        set_hidden(&mut conn, t.scene, true);
+        let mut conn = state.pg.acquire().await.expect("connection");
+        let t = table(&mut test_db());
+        place_token(&mut conn, t.scene, t.npc).await;
+        set_hidden(&mut conn, t.scene, true).await;
 
         assert!(
-            !token_art_visible_sync(&mut conn, t.player, false, t.npc).expect("answered"),
+            !visible(&state, &mut conn, t.player, t.npc).await,
             "a token on a scene the player cannot see reveals nothing",
         );
         // The Game Master sees their own hidden scene, and so its tokens.
-        assert!(token_art_visible_sync(&mut conn, t.gm, false, t.npc).expect("answered"));
+        assert!(visible(&state, &mut conn, t.gm, t.npc).await);
     }
 
-    #[test]
-    fn a_stranger_sees_no_token_art() {
+    #[tokio::test]
+    async fn a_stranger_sees_no_token_art() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
-        let t = table(&mut conn);
-        place_token(&mut conn, t.scene, t.npc);
-        set_hidden(&mut conn, t.scene, false);
-        let stranger = insert_test_user(&mut conn);
+        let mut conn = state.pg.acquire().await.expect("connection");
+        let mut db = test_db();
+        let t = table(&mut db);
+        place_token(&mut conn, t.scene, t.npc).await;
+        set_hidden(&mut conn, t.scene, false).await;
+        let stranger = insert_test_user(&mut db);
 
-        assert!(!token_art_visible_sync(&mut conn, stranger, false, t.npc).expect("answered"));
+        assert!(!visible(&state, &mut conn, stranger, t.npc).await);
     }
 
-    #[test]
-    fn an_actor_with_no_token_on_the_map_lends_nothing() {
+    #[tokio::test]
+    async fn an_actor_with_no_token_on_the_map_lends_nothing() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
-        let t = table(&mut conn);
-        set_hidden(&mut conn, t.scene, false);
+        let mut conn = state.pg.acquire().await.expect("connection");
+        let t = table(&mut test_db());
+        set_hidden(&mut conn, t.scene, false).await;
 
         assert!(
-            !token_art_visible_sync(&mut conn, t.player, false, t.npc).expect("answered"),
+            !visible(&state, &mut conn, t.player, t.npc).await,
             "only a token on the map lends its character's art",
         );
     }
@@ -340,10 +339,9 @@ mod tests {
         use crate::graphql::mutations_actor_images::{ROLE_PORTRAIT, upload_actor_image_impl};
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let t = table(&mut conn);
-        let stranger = insert_test_user(&mut conn);
-        drop(conn);
+        let mut db = test_db();
+        let t = table(&mut db);
+        let stranger = insert_test_user(&mut db);
         let image = upload_actor_image_impl(
             &state,
             t.gm,

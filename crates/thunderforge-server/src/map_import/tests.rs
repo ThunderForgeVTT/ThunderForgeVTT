@@ -160,61 +160,62 @@ fn skips_degenerate_line_of_sight_polygons_without_crashing() {
 /// map writes walls, doors, lights and a background onto a scene, so it
 /// is content authoring: a co-GM must be able to do it on a scene they
 /// did not create, and a Player still must not do it at all.
-#[test]
-fn import_authority_follows_the_world_role_not_the_scene_creator() {
-    use diesel::PgConnection;
+#[tokio::test]
+async fn import_authority_follows_the_world_role_not_the_scene_creator() {
+    use crate::test_support::pg::{
+        insert_test_scene_named, insert_test_user, insert_test_world, insert_test_world_member,
+        test_db,
+    };
+    use crate::world::twins::is_dm_of_scene;
 
-    fn try_connect() -> Option<PgConnection> {
-        crate::test_support::try_test_connection()
-    }
-
-    let Some(mut conn) = try_connect() else {
+    if crate::test_support::try_test_database_url().is_none() {
         eprintln!(
             "skipping import_authority_follows_the_world_role_not_the_scene_creator: no test database reachable"
         );
         return;
-    };
+    }
+    let state = crate::test_support::test_app_state();
+    let mut db = test_db();
 
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        use crate::auth::world_membership::is_dm_of_scene;
-        use crate::test_support::{
-            insert_test_scene_named, insert_test_user, insert_test_world,
-            insert_test_world_member,
-        };
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
-        let owner_id = insert_test_user(conn);
-        let world_id = insert_test_world(conn, owner_id);
+    let gm_id = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world_id, gm_id, "GM");
+    let player_id = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world_id, player_id, "Player");
+    let stranger_id = insert_test_user(&mut db);
 
-        let gm_id = insert_test_user(conn);
-        insert_test_world_member(conn, world_id, gm_id, "GM");
-        let player_id = insert_test_user(conn);
-        insert_test_world_member(conn, world_id, player_id, "Player");
-        let stranger_id = insert_test_user(conn);
+    // Two scenes in the same world, created by two different people.
+    // Under the old rule each of them was an island.
+    let owners_scene = insert_test_scene_named(&mut db, world_id, owner_id, "Owner's Scene");
+    let gms_scene = insert_test_scene_named(&mut db, world_id, gm_id, "GM's Scene");
 
-        // Two scenes in the same world, created by two different people.
-        // Under the old rule each of them was an island.
-        let owners_scene = insert_test_scene_named(conn, world_id, owner_id, "Owner's Scene");
-        let gms_scene = insert_test_scene_named(conn, world_id, gm_id, "GM's Scene");
-
-        assert!(
-            is_dm_of_scene(conn, gm_id, false, owners_scene)?,
-            "a member promoted to GM must be able to edit imported maps on a scene the Owner created"
-        );
-        assert!(
-            is_dm_of_scene(conn, owner_id, false, gms_scene)?,
-            "the world's Owner must be able to edit imported maps on a scene a GM created"
-        );
-        assert!(
-            !is_dm_of_scene(conn, player_id, false, owners_scene)?,
-            "a plain Player must not gain content authority from world membership"
-        );
-        assert!(
-            !is_dm_of_scene(conn, stranger_id, false, owners_scene)?,
-            "a non-member must not be able to edit imported maps in this world at all"
-        );
-
-        Ok(())
-    });
+    let mut conn = state.pg.acquire().await.expect("connection");
+    assert!(
+        is_dm_of_scene(&mut conn, gm_id, false, owners_scene)
+            .await
+            .unwrap(),
+        "a member promoted to GM must be able to edit imported maps on a scene the Owner created"
+    );
+    assert!(
+        is_dm_of_scene(&mut conn, owner_id, false, gms_scene)
+            .await
+            .unwrap(),
+        "the world's Owner must be able to edit imported maps on a scene a GM created"
+    );
+    assert!(
+        !is_dm_of_scene(&mut conn, player_id, false, owners_scene)
+            .await
+            .unwrap(),
+        "a plain Player must not gain content authority from world membership"
+    );
+    assert!(
+        !is_dm_of_scene(&mut conn, stranger_id, false, owners_scene)
+            .await
+            .unwrap(),
+        "a non-member must not be able to edit imported maps in this world at all"
+    );
 }
 
 /// T025 (FR-018): map-import's background image path now produces a
@@ -394,7 +395,8 @@ fn sorted<T: PartialOrd>(mut v: Vec<T>) -> Vec<T> {
 /// plus a background asset actually being set on the scene. Shared by
 /// T010-T012's three fixtures.
 async fn assert_round_trip_matches_fixture(fixture_name: &str) {
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     // Loading `.env` here (rather than relying on another test having
     // already done so first) avoids a real ordering hazard:
@@ -404,11 +406,10 @@ async fn assert_round_trip_matches_fixture(fixture_name: &str) {
     // actually needs it loaded.
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let scene_id = insert_test_scene(&mut db, world_id, owner_id);
 
     let raw = read_fixture(fixture_name);
     let parsed = parse_uvtt(&raw).expect("fixture should parse");
@@ -429,17 +430,17 @@ async fn assert_round_trip_matches_fixture(fixture_name: &str) {
     // Likewise the placement: the stored background's size, which is where
     // the engine draws it — centred on the origin (playtest 2026-09-10 P9).
     let placement = {
-        use crate::schema::scenes;
-        let mut conn = state.db_pool.get().unwrap();
-        let (grid_size, width, height) = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select((scenes::grid_size, scenes::width, scenes::height))
-            .first::<(i32, i32, i32)>(&mut conn)
-            .expect("scene should reload");
+        let row = sqlx::query!(
+            "SELECT grid_size, width, height FROM scenes WHERE scene_id = $1",
+            scene_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("scene should reload");
         ScenePlacement {
-            grid_size: f64::from(grid_size),
-            width: f64::from(width),
-            height: f64::from(height),
+            grid_size: f64::from(row.grid_size),
+            width: f64::from(row.width),
+            height: f64::from(row.height),
         }
     };
 
@@ -469,47 +470,59 @@ async fn assert_round_trip_matches_fixture(fixture_name: &str) {
     assert_eq!(result.lights_created, expected_lights.len());
 
     // Re-query from a fresh connection — the point of this test.
-    let mut conn = state.db_pool.get().unwrap();
-    use crate::schema::{light_sources, scenes, walls as walls_table};
-
-    let reloaded_walls: Vec<WallSignature> = walls_table::table
-        .filter(walls_table::scene_id.eq(scene_id))
-        .select(crate::models::Wall::as_select())
-        .load::<crate::models::Wall>(&mut conn)
-        .expect("walls should reload")
-        .into_iter()
-        .map(WallSignature::from)
-        .collect();
+    let reloaded_walls: Vec<WallSignature> = sqlx::query_as!(
+        crate::models::Wall,
+        "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                door_state, metadata, created_by, updated_by, created_at, updated_at,
+                locked, secret, level_id
+         FROM walls WHERE scene_id = $1",
+        scene_id
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("walls should reload")
+    .into_iter()
+    .map(WallSignature::from)
+    .collect();
     assert_eq!(
         sorted(reloaded_walls),
         expected_walls,
         "reloaded walls must exactly match {fixture_name}'s source geometry"
     );
 
-    let reloaded_lights: Vec<LightSignature> = light_sources::table
-        .filter(light_sources::scene_id.eq(scene_id))
-        .select(crate::models::LightSource::as_select())
-        .load::<crate::models::LightSource>(&mut conn)
-        .expect("lights should reload")
-        .into_iter()
-        .map(LightSignature::from)
-        .collect();
+    let reloaded_lights: Vec<LightSignature> = sqlx::query_as!(
+        crate::models::LightSource,
+        "SELECT light_id, scene_id, x, y, radius, intensity, color, attached_token_id,
+                casts_shadows, metadata, created_by, updated_by, created_at, updated_at,
+                bright_radius, level_id
+         FROM light_sources WHERE scene_id = $1",
+        scene_id
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("lights should reload")
+    .into_iter()
+    .map(LightSignature::from)
+    .collect();
     assert_eq!(
         sorted(reloaded_lights),
         expected_lights,
         "reloaded lights must exactly match {fixture_name}'s source lights"
     );
 
-    let (background_asset_id, reloaded_grid_size, scene_width, scene_height) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select((
-            scenes::background_asset_id,
-            scenes::grid_size,
-            scenes::width,
-            scenes::height,
-        ))
-        .first::<(Option<Uuid>, i32, i32, i32)>(&mut conn)
-        .expect("scene should reload");
+    let row = sqlx::query!(
+        "SELECT background_asset_id, grid_size, width, height FROM scenes WHERE scene_id = $1",
+        scene_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("scene should reload");
+    let (background_asset_id, reloaded_grid_size, scene_width, scene_height) = (
+        row.background_asset_id,
+        row.grid_size,
+        row.width,
+        row.height,
+    );
     assert!(
         background_asset_id.is_some(),
         "reloaded scene must reference the background image asset created by import"
@@ -580,109 +593,107 @@ async fn round_trip_demo_matches_fixture_exactly() {
 /// walls.rs's existing test style).
 #[tokio::test]
 async fn hand_built_edits_on_top_of_an_import_persist_exactly() {
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let scene_id = insert_test_scene(&mut db, world_id, owner_id);
 
     let raw = read_fixture("dwarven-forge.dd2vtt");
     import_uvtt_impl(&state, owner_id, false, scene_id, raw, false)
         .await
         .expect("import should succeed");
 
-    let mut conn = state.db_pool.get().unwrap();
-    use crate::schema::{light_sources, scenes, walls as walls_table};
+    let pg = &state.pg;
 
     // Pick an arbitrary imported wall to toggle passability on, same
     // ownership-scoped update shape as `update_wall`.
-    let target_wall_id = walls_table::table
-        .filter(walls_table::scene_id.eq(scene_id))
-        .select(walls_table::wall_id)
-        .first::<Uuid>(&mut conn)
-        .expect("import should have created at least one wall");
-
-    diesel::update(
-        walls_table::table
-            .filter(walls_table::wall_id.eq(target_wall_id))
-            .filter(
-                walls_table::scene_id.eq_any(
-                    scenes::table
-                        .filter(scenes::owner_id.eq(owner_id))
-                        .select(scenes::scene_id),
-                ),
-            ),
+    let target_wall_id: Uuid = sqlx::query_scalar!(
+        "SELECT wall_id FROM walls WHERE scene_id = $1 LIMIT 1",
+        scene_id
     )
-    .set(walls_table::blocks_movement.eq(true))
-    .execute(&mut conn)
+    .fetch_one(pg)
+    .await
+    .expect("import should have created at least one wall");
+
+    sqlx::query!(
+        "UPDATE walls SET blocks_movement = true
+         WHERE wall_id = $1
+           AND scene_id IN (SELECT scene_id FROM scenes WHERE owner_id = $2)",
+        target_wall_id,
+        owner_id
+    )
+    .execute(pg)
+    .await
     .expect("passability toggle should succeed");
 
     // A brand-new hand-drawn wall, same insert shape create_wall uses.
     let new_wall_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(walls_table::table)
-        .values((
-            walls_table::wall_id.eq(new_wall_id),
-            walls_table::scene_id.eq(scene_id),
-            walls_table::x1.eq(1.0),
-            walls_table::y1.eq(2.0),
-            walls_table::x2.eq(3.0),
-            walls_table::y2.eq(4.0),
-            walls_table::blocks_vision.eq(true),
-            walls_table::blocks_movement.eq(false),
-            walls_table::door_state.eq("none"),
-            walls_table::created_by.eq(owner_id),
-            walls_table::updated_by.eq(owner_id),
-            walls_table::created_at.eq(now),
-            walls_table::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .expect("hand-drawn wall insert should succeed");
+    sqlx::query!(
+        "INSERT INTO walls
+             (wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement, door_state,
+              created_by, updated_by, created_at, updated_at)
+         VALUES ($1, $2, 1.0, 2.0, 3.0, 4.0, true, false, 'none', $3, $3, $4, $4)",
+        new_wall_id,
+        scene_id,
+        owner_id,
+        now,
+    )
+    .execute(pg)
+    .await
+    .expect("hand-drawn wall insert should succeed");
 
     // A hand-placed light ("torch"), same insert shape
     // create_light_source uses.
     let new_light_id = Uuid::now_v7();
-    diesel::insert_into(light_sources::table)
-        .values((
-            light_sources::light_id.eq(new_light_id),
-            light_sources::scene_id.eq(scene_id),
-            light_sources::x.eq(10.0),
-            light_sources::y.eq(20.0),
-            light_sources::radius.eq(100.0),
-            light_sources::bright_radius.eq(50.0),
-            light_sources::intensity.eq(1.0),
-            light_sources::casts_shadows.eq(true),
-            light_sources::created_by.eq(owner_id),
-            light_sources::updated_by.eq(owner_id),
-            light_sources::created_at.eq(now),
-            light_sources::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .expect("hand-placed light insert should succeed");
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO light_sources
+             (light_id, scene_id, x, y, radius, bright_radius, intensity, casts_shadows,
+              created_by, updated_by, created_at, updated_at)
+         VALUES ($1, $2, 10.0, 20.0, 100.0, 50.0, 1.0, true, $3, $3, $4, $4)",
+        new_light_id,
+        scene_id,
+        owner_id,
+        now,
+    )
+    .execute(pg)
+    .await
+    .expect("hand-placed light insert should succeed");
 
-    // Reload from a fresh connection and confirm all three edits
-    // (not just the originally-imported state) are exactly present.
-    let mut conn = state.db_pool.get().unwrap();
-    let reloaded_wall = walls_table::table
-        .filter(walls_table::wall_id.eq(target_wall_id))
-        .select(crate::models::Wall::as_select())
-        .first::<crate::models::Wall>(&mut conn)
-        .expect("toggled wall should reload");
+    // Reload and confirm all three edits (not just the originally-imported
+    // state) are exactly present.
+    let reloaded_wall = sqlx::query_as!(
+        crate::models::Wall,
+        "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                door_state, metadata, created_by, updated_by, created_at, updated_at,
+                locked, secret, level_id
+         FROM walls WHERE wall_id = $1",
+        target_wall_id
+    )
+    .fetch_one(pg)
+    .await
+    .expect("toggled wall should reload");
     assert!(
         reloaded_wall.blocks_movement,
         "passability toggle must survive reload"
     );
 
-    let reloaded_new_wall = walls_table::table
-        .filter(walls_table::wall_id.eq(new_wall_id))
-        .select(crate::models::Wall::as_select())
-        .first::<crate::models::Wall>(&mut conn)
-        .expect("hand-drawn wall should reload");
+    let reloaded_new_wall = sqlx::query_as!(
+        crate::models::Wall,
+        "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                door_state, metadata, created_by, updated_by, created_at, updated_at,
+                locked, secret, level_id
+         FROM walls WHERE wall_id = $1",
+        new_wall_id
+    )
+    .fetch_one(pg)
+    .await
+    .expect("hand-drawn wall should reload");
     assert_eq!(
         (
             reloaded_new_wall.x1,
@@ -693,11 +704,17 @@ async fn hand_built_edits_on_top_of_an_import_persist_exactly() {
         (1.0, 2.0, 3.0, 4.0)
     );
 
-    let reloaded_new_light = light_sources::table
-        .filter(light_sources::light_id.eq(new_light_id))
-        .select(crate::models::LightSource::as_select())
-        .first::<crate::models::LightSource>(&mut conn)
-        .expect("hand-placed light should reload");
+    let reloaded_new_light = sqlx::query_as!(
+        crate::models::LightSource,
+        "SELECT light_id, scene_id, x, y, radius, intensity, color, attached_token_id,
+                casts_shadows, metadata, created_by, updated_by, created_at, updated_at,
+                bright_radius, level_id
+         FROM light_sources WHERE light_id = $1",
+        new_light_id
+    )
+    .fetch_one(pg)
+    .await
+    .expect("hand-placed light should reload");
     assert_eq!(
         (
             reloaded_new_light.x,
@@ -749,15 +766,15 @@ async fn hand_built_edits_on_top_of_an_import_persist_exactly() {
 // -------------------------------------------------------------
 
 async fn import_and_get_warnings(fixture_name: &str) -> Vec<String> {
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let scene_id = insert_test_scene(&mut db, world_id, owner_id);
 
     let raw = read_fixture(fixture_name);
     let result = import_uvtt_impl(&state, owner_id, false, scene_id, raw, false)
@@ -772,20 +789,22 @@ async fn import_and_get_warnings(fixture_name: &str) -> Vec<String> {
 /// dark — and there is no longer anything to warn about.
 #[tokio::test]
 async fn an_import_sets_the_scenes_light_from_its_file() {
-    use crate::schema::scenes;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-        .set(scenes::ambient_light.eq("dark"))
-        .execute(&mut conn)
-        .expect("darken the scene");
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+    sqlx::query!(
+        "UPDATE scenes SET ambient_light = 'dark' WHERE scene_id = $1",
+        scene_id
+    )
+    .execute(&state.pg)
+    .await
+    .expect("darken the scene");
 
     let result = import_uvtt_impl(
         &state,
@@ -806,12 +825,13 @@ async fn an_import_sets_the_scenes_light_from_its_file() {
         result.warnings
     );
 
-    let mut conn = state.db_pool.get().unwrap();
-    let level: String = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::ambient_light)
-        .first(&mut conn)
-        .expect("scene should reload");
+    let level: String = sqlx::query_scalar!(
+        "SELECT ambient_light FROM scenes WHERE scene_id = $1",
+        scene_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("scene should reload");
     assert_eq!(level, "bright", "the file is lit warm white, fff7e4");
 }
 
@@ -905,25 +925,27 @@ async fn importing_onto_a_paused_world_is_locked() {
     use axum::http::Request;
     use tower::ServiceExt as _;
 
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    insert_test_world_member(&mut conn, world, operator, "Player");
-    let scene = insert_test_scene(&mut conn, world, owner);
-    crate::play_pause::pause_world(
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    insert_test_world_member(&mut db, world, operator, "Player");
+    let scene = insert_test_scene(&mut db, world, owner);
+    let mut conn = state.pg.acquire().await.expect("connection");
+    crate::play_pause::pause_world_pg(
         &mut conn,
         operator,
         world,
         "Stopping play.",
         crate::play_pause::TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
 
     let boundary = "thunderforge-test-boundary";
@@ -962,11 +984,12 @@ async fn importing_onto_a_paused_world_is_locked() {
         assert_eq!(json, serde_json::json!({ "code": "WORLD_PLAY_PAUSED" }));
     }
 
-    use crate::schema::walls;
-    let walls: i64 = walls::table
-        .filter(walls::scene_id.eq(scene))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let walls: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM walls WHERE scene_id = $1"#,
+        scene
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(walls, 0, "nothing was imported");
 }

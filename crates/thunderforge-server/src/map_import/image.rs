@@ -81,7 +81,7 @@ pub struct SavedScenePreview {
 /// encode machinery `save_background_image` already depends on.
 ///
 /// Takes the storage configuration rather than reading it, because this
-/// module is deliberately DB-light — it takes an `Option<DbPool>` and its
+/// module is deliberately DB-light — it takes an `Option<PgPool>` and its
 /// tests call it with `None`. Resolving a setting here would make a database
 /// the price of transcoding a picture.
 pub async fn save_scene_preview_image(
@@ -124,7 +124,7 @@ pub async fn save_background_image(
     scene_id: Uuid,
     image_base64: &str,
     pixels_per_grid: f64,
-    db_pool: Option<crate::state::DbPool>,
+    pg: Option<sqlx::PgPool>,
 ) -> Result<SavedBackgroundImage, MapImportError> {
     let bytes = BASE64_STANDARD
         .decode(image_base64)
@@ -140,7 +140,7 @@ pub async fn save_background_image(
         .map_err(|e| MapImportError::Storage(e.to_string()))?;
     let grid_size = i32::try_from(background.grid_size).unwrap_or(i32::MAX);
     let transcoded = background.image;
-    store_background_webp(
+    store_background_webp_pg(
         cfg,
         StoredPlace {
             owner_user_id,
@@ -154,7 +154,7 @@ pub async fn save_background_image(
             height: transcoded.height,
             grid_size,
         },
-        db_pool,
+        pg,
     )
     .await
 }
@@ -221,6 +221,58 @@ pub async fn store_background_webp(
             .ok()
             .flatten()
         }
+    };
+
+    let key = match existing_object {
+        Some(path) => path,
+        None => {
+            crate::storage::rustfs::write_object(cfg, &key, background.webp_bytes, "image/webp")
+                .await
+                .map_err(|e| MapImportError::Storage(e.to_string()))?;
+            key
+        }
+    };
+
+    Ok(SavedBackgroundImage {
+        asset_id,
+        grid_size: background.grid_size,
+        storage_path: key,
+        original_format: background.original_format,
+        width_px: background.width as i32,
+        height_px: background.height as i32,
+        byte_size,
+        content_hash,
+    })
+}
+
+/// [`store_background_webp`] through sqlx (spec 109): the dedupe lookup runs
+/// on `pg`. The Diesel original stays while `base_maps::apply` calls it.
+pub async fn store_background_webp_pg(
+    cfg: &crate::storage::rustfs::RustFsConfig,
+    place: StoredPlace,
+    background: PreparedBackground,
+    pg: Option<sqlx::PgPool>,
+) -> Result<SavedBackgroundImage, MapImportError> {
+    let asset_id = Uuid::now_v7();
+    let key = crate::storage::rustfs::object_key(
+        place.owner_user_id,
+        place.world_id,
+        Some(place.scene_id),
+        asset_id,
+    );
+    let byte_size = background.webp_bytes.len() as i64;
+    // The bytes about to be stored, as in `store_background_webp`.
+    let content_hash =
+        thunderforge_cache_core::Fingerprint::of_bytes(&background.webp_bytes).to_hex();
+
+    let existing_object = match pg {
+        None => None,
+        Some(pool) => match crate::db::acquire(&pool).await {
+            Ok(mut conn) => {
+                crate::storage::dedupe::object_holding_pg(&mut conn, &content_hash).await
+            }
+            Err(_) => None,
+        },
     };
 
     let key = match existing_object {

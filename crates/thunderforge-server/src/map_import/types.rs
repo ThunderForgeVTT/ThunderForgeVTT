@@ -133,6 +133,10 @@ pub enum MapImportError {
     InvalidImageMagicBytes,
     #[error("database error: {0}")]
     Database(#[from] diesel::result::Error),
+    /// Spec 109: [`Self::Database`], from a sqlx query. The Diesel variant
+    /// stays while `base_maps::apply` writes through Diesel.
+    #[error("database error: {0}")]
+    DatabasePg(#[from] sqlx::Error),
     #[error("io error: {0}")]
     Io(String),
     #[error("scene not found or not owned by caller")]

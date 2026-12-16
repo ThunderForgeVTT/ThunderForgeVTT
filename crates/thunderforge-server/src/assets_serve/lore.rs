@@ -14,7 +14,6 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
@@ -33,17 +32,12 @@ pub fn router() -> Router<AppState> {
 }
 
 async fn load_asset_lore_entry_id(state: &AppState, asset_id: Uuid) -> Option<Uuid> {
-    let mut conn = state.db_pool.get().ok()?;
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::world_lore_image_assets;
-        world_lore_image_assets::table
-            .filter(world_lore_image_assets::id.eq(asset_id))
-            .select(world_lore_image_assets::lore_entry_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    sqlx::query_scalar!(
+        "SELECT lore_entry_id FROM world_lore_image_assets WHERE id = $1 LIMIT 1",
+        asset_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .ok()?
     .ok()?
 }
 
@@ -147,7 +141,8 @@ async fn serve_lore_asset_thumbnail(
 mod tests {
     use super::*;
     use crate::assets_serve::ranged::{assert_refused_without_leak, first_ten_bytes};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     /// Spec 080 T028 (SC-006): a range for an image that is not there is
     /// refused as before, and the refusal says nothing about any file.
@@ -159,9 +154,7 @@ mod tests {
     #[tokio::test]
     async fn a_range_for_an_unknown_image_is_refused_without_a_hint() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
         let unknown = Uuid::now_v7();
 
         let response = authorize_and_read(

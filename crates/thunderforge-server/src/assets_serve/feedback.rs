@@ -42,11 +42,9 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
-use crate::schema::{feedback_attachments, feedback_submissions};
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, read_object};
 
@@ -64,34 +62,23 @@ struct AttachmentRow {
 }
 
 async fn load(state: &AppState, attachment_id: Uuid) -> Option<AttachmentRow> {
-    let mut conn = state.db_pool.get().ok()?;
-    tokio::task::spawn_blocking(move || {
-        feedback_attachments::table
-            .inner_join(
-                feedback_submissions::table
-                    .on(feedback_submissions::id.eq(feedback_attachments::submission_id)),
-            )
-            .filter(feedback_attachments::id.eq(attachment_id))
-            .select((
-                feedback_attachments::storage_path,
-                feedback_attachments::content_type,
-                feedback_submissions::user_id,
-                feedback_submissions::attachments_purged_at.nullable(),
-            ))
-            .first::<(String, String, Uuid, Option<chrono::NaiveDateTime>)>(&mut conn)
-            .optional()
-    })
-    .await
-    .ok()?
-    .ok()?
-    .map(
-        |(storage_path, content_type, owner, purged_at)| AttachmentRow {
-            storage_path,
-            content_type,
-            owner,
-            purged: purged_at.is_some(),
-        },
+    let row = sqlx::query!(
+        "SELECT a.storage_path, a.content_type, s.user_id, s.attachments_purged_at
+         FROM feedback_attachments a
+         INNER JOIN feedback_submissions s ON s.id = a.submission_id
+         WHERE a.id = $1
+         LIMIT 1",
+        attachment_id
     )
+    .fetch_optional(&state.pg)
+    .await
+    .ok()??;
+    Some(AttachmentRow {
+        storage_path: row.storage_path,
+        content_type: row.content_type,
+        owner: row.user_id,
+        purged: row.attachments_purged_at.is_some(),
+    })
 }
 
 async fn serve_attachment(

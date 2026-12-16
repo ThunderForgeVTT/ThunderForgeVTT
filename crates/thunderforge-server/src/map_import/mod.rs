@@ -38,7 +38,6 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 #[cfg(test)]
 use chrono::Utc;
-use diesel::prelude::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -57,9 +56,14 @@ mod types;
 mod warnings;
 
 pub use geometry::{LightInsert, ScenePlacement, WallInsert};
-pub use image::{PreparedBackground, StoredPlace, store_background_webp, store_scene_preview_webp};
+pub use image::{
+    PreparedBackground, StoredPlace, store_background_webp, store_background_webp_pg,
+    store_scene_preview_webp,
+};
 pub use offline::{OfflineImport, import_offline};
-pub use scene_write::{MapWrite, SourceMap, stale_perimeter, write_map};
+pub use scene_write::{
+    MapWrite, SourceMap, stale_perimeter, stale_perimeter_pg, write_map, write_map_pg,
+};
 pub use types::MapImportError;
 
 use ambient::ambient_level;
@@ -105,9 +109,10 @@ fn error_response(err: &MapImportError) -> (StatusCode, Json<serde_json::Value>)
         MapImportError::SceneNotOwned => StatusCode::FORBIDDEN,
         MapImportError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         MapImportError::MissingFileField => StatusCode::BAD_REQUEST,
-        MapImportError::Database(_) | MapImportError::Io(_) | MapImportError::Storage(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        MapImportError::Database(_)
+        | MapImportError::DatabasePg(_)
+        | MapImportError::Io(_)
+        | MapImportError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, Json(json!({ "error": err.to_string() })))
 }
@@ -137,9 +142,7 @@ pub async fn import_uvtt_impl(
     .flatten()
     .collect();
 
-    let db_pool = state.db_pool.clone();
-
-    // Authority check (T026a) — importing a map writes walls, doors, lights
+    // Authority check (T026a): importing a map writes walls, doors, lights
     // and a background onto a scene, so it is content authoring and follows
     // the world role: the Owner and any GM may import onto any scene in
     // their world, a Player or non-member onto none. It used to require
@@ -147,28 +150,26 @@ pub async fn import_uvtt_impl(
     // they had not personally created. We only need world_id back from this
     // (the scene's *existing* grid_size no longer matters: the import now
     // adopts the source file's own grid, below).
-    let ownership_pool = db_pool.clone();
-    let world_id = tokio::task::spawn_blocking(move || -> Result<Uuid, MapImportError> {
-        use crate::schema::scenes;
-        let mut conn = ownership_pool
-            .get()
+    let world_id = {
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|e| MapImportError::Io(format!("Failed to get DB connection: {e}")))?;
-        if !crate::auth::world_membership::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)? {
+        if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
             return Err(MapImportError::SceneNotOwned);
         }
-        let world_id = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()?
-            .ok_or(MapImportError::SceneNotOwned)?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or(MapImportError::SceneNotOwned)?;
         // Spec 051: before the background is stored or a wall is written.
-        crate::play_pause::gate::refuse_if_paused(&mut conn, world_id)
+        crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id)
+            .await
             .map_err(MapImportError::Paused)?;
-        Ok(world_id)
-    })
-    .await
-    .map_err(|_| MapImportError::Io("Failed to spawn blocking task".to_string()))??;
+        world_id
+    };
 
     // Adopt the source file's own grid instead of the scene's existing
     // one: a UVTT file's line_of_sight/portal/light coordinates are in
@@ -209,7 +210,7 @@ pub async fn import_uvtt_impl(
         scene_id,
         &parsed.file.image,
         parsed.file.resolution.pixels_per_grid,
-        Some(state.db_pool.clone()),
+        Some(state.pg.clone()),
     )
     .await?;
 
@@ -286,16 +287,12 @@ pub async fn import_uvtt_impl(
         base_map_id: None,
         replace_perimeter: wall_edges,
     };
-    let result = tokio::task::spawn_blocking(move || -> Result<(), diesel::result::Error> {
-        let mut conn = db_pool
-            .get()
-            .expect("Failed to get DB connection for map import transaction");
-        conn.transaction(|conn| write_map(conn, &write))
-    })
-    .await
-    .map_err(|_| MapImportError::Io("Failed to spawn blocking task".to_string()))?;
-
-    result.map_err(MapImportError::Database)?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| MapImportError::Io(format!("Failed to get DB connection: {e}")))?;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    write_map_pg(&mut tx, &write).await?;
+    tx.commit().await?;
     if wall_edges {
         crate::telemetry::first_session::record_perimeter_walls(perimeter_walls_created);
     }

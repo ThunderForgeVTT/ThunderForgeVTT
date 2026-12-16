@@ -2,7 +2,8 @@
 //! and the link-preview switch.
 
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 fn png(width: u32, height: u32) -> Vec<u8> {
     let img = image::RgbImage::from_pixel(width, height, image::Rgb([40, 90, 160]));
@@ -16,22 +17,25 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-fn rows(state: &AppState, world_id: Uuid) -> Vec<WorldImage> {
-    let mut conn = state.db_pool.get().expect("connection");
-    world_images::table
-        .filter(world_images::world_id.eq(world_id))
-        .select(WorldImage::as_select())
-        .load(&mut conn)
-        .expect("load")
+async fn rows(state: &AppState, world_id: Uuid) -> Vec<WorldImage> {
+    sqlx::query_as!(
+        WorldImage,
+        r#"SELECT id, world_id, role, uploaded_by, content_type, byte_size, width, height,
+                  created_at AT TIME ZONE 'UTC' AS "created_at!"
+           FROM world_images WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("load")
 }
 
 #[tokio::test]
 async fn the_game_master_sets_replaces_and_clears_an_image() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
-    drop(conn);
 
     // An icon is kept within 512 px on its longest edge.
     let first = upload_world_image_impl(
@@ -58,7 +62,7 @@ async fn the_game_master_sets_replaces_and_clears_an_image() {
     )
     .await
     .expect("replace");
-    let stored = rows(&state, world_id);
+    let stored = rows(&state, world_id).await;
     assert_eq!(stored.len(), 1, "one icon, not two");
     assert_eq!(stored[0].id, second.id);
     assert_ne!(first.id, second.id);
@@ -72,7 +76,7 @@ async fn the_game_master_sets_replaces_and_clears_an_image() {
             .await
             .expect("remove")
     );
-    assert!(rows(&state, world_id).is_empty());
+    assert!(rows(&state, world_id).await.is_empty());
     assert!(
         !remove_world_image_impl(&state, gm, false, world_id, WorldImageRole::Icon)
             .await
@@ -83,12 +87,11 @@ async fn the_game_master_sets_replaces_and_clears_an_image() {
 #[tokio::test]
 async fn a_player_changes_nothing_about_the_look() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
     insert_test_world_member(&mut conn, world_id, player, "Player");
-    drop(conn);
 
     let refused = upload_world_image_impl(
         &state,
@@ -101,7 +104,7 @@ async fn a_player_changes_nothing_about_the_look() {
     )
     .await;
     assert!(refused.is_err());
-    assert!(rows(&state, world_id).is_empty());
+    assert!(rows(&state, world_id).await.is_empty());
     assert!(
         remove_world_image_impl(&state, player, false, world_id, WorldImageRole::Map)
             .await
@@ -122,10 +125,9 @@ async fn a_player_changes_nothing_about_the_look() {
 #[tokio::test]
 async fn a_file_that_is_not_an_image_is_refused_in_plain_words() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
-    drop(conn);
 
     let refused = upload_world_image_impl(
         &state,
@@ -139,5 +141,5 @@ async fn a_file_that_is_not_an_image_is_refused_in_plain_words() {
     .await
     .expect_err("refused");
     assert!(refused.message.contains("could not be read as an image"));
-    assert!(rows(&state, world_id).is_empty());
+    assert!(rows(&state, world_id).await.is_empty());
 }

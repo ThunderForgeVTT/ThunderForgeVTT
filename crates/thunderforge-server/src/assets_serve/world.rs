@@ -16,11 +16,10 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use tower_cookies::Cookies;
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
 use crate::state::AppState;
 use crate::storage::rustfs::RustFsConfig;
 
@@ -47,33 +46,34 @@ pub fn thumb_key(image_id: Uuid) -> String {
 
 /// Whether `caller` (user id and admin flag, or `None` for a stranger) may
 /// read image `image_id`. `false` for an image that does not exist.
-pub fn may_read_world_image(
+pub async fn may_read_world_image(
     conn: &mut PgConnection,
     caller: Option<(Uuid, bool)>,
     image_id: Uuid,
-) -> QueryResult<bool> {
-    use crate::schema::{world_images, worlds};
-
-    let Some((world_id, role, link_previews)) = world_images::table
-        .inner_join(worlds::table)
-        .filter(world_images::id.eq(image_id))
-        .select((
-            world_images::world_id,
-            world_images::role,
-            worlds::link_previews,
-        ))
-        .first::<(Uuid, String, bool)>(conn)
-        .optional()?
+) -> Result<bool, sqlx::Error> {
+    let Some(row) = sqlx::query!(
+        "SELECT wi.world_id, wi.role, w.link_previews
+         FROM world_images wi
+         INNER JOIN worlds w ON w.id = wi.world_id
+         WHERE wi.id = $1
+         LIMIT 1",
+        image_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
     else {
         return Ok(false);
     };
 
     if let Some((user_id, is_admin)) = caller
-        && (is_admin || require_world_member(conn, user_id, world_id).is_ok())
+        && (is_admin
+            || crate::world::twins::require_world_member(conn, user_id, row.world_id)
+                .await
+                .is_ok())
     {
         return Ok(true);
     }
-    Ok(link_previews && PREVIEW_ROLES.contains(&role.as_str()))
+    Ok(row.link_previews && PREVIEW_ROLES.contains(&row.role.as_str()))
 }
 
 async fn authorize_and_read(
@@ -89,14 +89,13 @@ async fn authorize_and_read(
         .filter(|user| !user.disabled)
         .map(|user| (user.user_id, user.is_admin));
 
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let allowed = tokio::task::spawn_blocking(move || {
-        may_read_world_image(&mut conn, caller, image_id).unwrap_or(false)
-    })
-    .await
-    .unwrap_or(false);
+    let allowed = may_read_world_image(&mut conn, caller, image_id)
+        .await
+        .unwrap_or(false);
+    drop(conn);
     if !allowed {
         return (StatusCode::NOT_FOUND, "image not found").into_response();
     }

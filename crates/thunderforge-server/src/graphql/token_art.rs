@@ -11,7 +11,7 @@
 //! The URL carries `.webp` because Bevy chooses an image loader by extension:
 //! `/api/actor-assets/{id}` alone loads nothing. `assets_serve::actor` accepts
 //! the suffix for that reason, and lets anyone who can see a scene carrying
-//! the token read this one image (see `token_art_visible_sync` there).
+//! the token read this one image (see `token_art_visible_pg` there).
 //!
 //! # And its name (playtest 2026-09-10 P7)
 //!
@@ -121,7 +121,110 @@ pub(crate) fn tokens_with_art(
         crate::auth::npc_visibility::readable_token_names_sync(conn, &token_ids)?
     };
 
-    Ok(tokens
+    Ok(assemble(
+        tokens,
+        &art,
+        &names,
+        &conditions,
+        &readable,
+        viewer_runs_the_world,
+    ))
+}
+
+/// [`tokens_with_art`] through sqlx (spec 109). The Diesel original stays
+/// while `graphql::queries::scene` and `auth::npc_visibility_tests` call it.
+pub(crate) async fn tokens_with_art_pg(
+    conn: &mut sqlx::PgConnection,
+    tokens: Vec<crate::models::Token>,
+    viewer_runs_the_world: bool,
+    systems_dir: &str,
+) -> Result<Vec<GraphQLToken>, sqlx::Error> {
+    let wanting_art: Vec<Uuid> = tokens
+        .iter()
+        .filter(|token| has_no_photo(token.photo_url.as_deref()))
+        .filter_map(|token| token.actor_id)
+        .collect();
+    let art = token_art_by_actor_pg(conn, &wanting_art).await?;
+
+    let wanting_name: Vec<Uuid> = tokens
+        .iter()
+        .filter(|token| written_label(token.metadata.as_ref()).is_none())
+        .filter_map(|token| token.actor_id)
+        .collect();
+    let names = character_names_pg(conn, &wanting_name).await?;
+
+    let with_actor: Vec<Uuid> = tokens.iter().filter_map(|token| token.actor_id).collect();
+    let conditions =
+        crate::actor_conditions::held_by_actors_pg(conn, systems_dir, &with_actor).await?;
+
+    let readable = if viewer_runs_the_world {
+        std::collections::HashSet::new()
+    } else {
+        let token_ids: Vec<Uuid> = tokens.iter().map(|token| token.token_id).collect();
+        crate::graphql::mutations_tokens::combat_pg::readable_token_names(conn, &token_ids).await?
+    };
+
+    Ok(assemble(
+        tokens,
+        &art,
+        &names,
+        &conditions,
+        &readable,
+        viewer_runs_the_world,
+    ))
+}
+
+/// [`token_art_by_actor`] through sqlx.
+async fn token_art_by_actor_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, sqlx::Error> {
+    if actor_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    // Oldest first, so collecting keeps each actor's latest.
+    let rows = sqlx::query!(
+        "SELECT actor_id, asset_id FROM world_actor_images
+         WHERE actor_id = ANY($1) AND role = $2
+         ORDER BY updated_at ASC",
+        actor_ids,
+        ROLE_TOKEN,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.actor_id, row.asset_id))
+        .collect())
+}
+
+/// [`character_names`] through sqlx.
+async fn character_names_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_ids: &[Uuid],
+) -> Result<HashMap<Uuid, String>, sqlx::Error> {
+    if actor_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query!(
+        "SELECT id, label FROM world_actors WHERE id = ANY($1)",
+        actor_ids
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.label)).collect())
+}
+
+/// The tokens as GraphQL, from what the reads above found.
+fn assemble(
+    tokens: Vec<crate::models::Token>,
+    art: &HashMap<Uuid, Uuid>,
+    names: &HashMap<Uuid, String>,
+    conditions: &HashMap<Uuid, Vec<thunderforge_pack_system_spec::conditions::SystemCondition>>,
+    readable: &std::collections::HashSet<Uuid>,
+    viewer_runs_the_world: bool,
+) -> Vec<GraphQLToken> {
+    tokens
         .into_iter()
         .map(|token| {
             let actor = token.actor_id;
@@ -142,7 +245,7 @@ pub(crate) fn tokens_with_art(
                 .with_name_fallback(fallback_name)
                 .for_viewer(viewer_runs_the_world, may_read_name)
         })
-        .collect())
+        .collect()
 }
 
 /// One token, as GraphQL, as `user_id` may see it — for the mutations that
@@ -155,25 +258,19 @@ pub(crate) async fn token_with_art(
     user_id: Uuid,
     is_admin: bool,
 ) -> async_graphql::Result<GraphQLToken> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
     let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || {
-        let runs_the_world = crate::auth::world_membership::is_dm_of_scene(
-            &mut conn,
-            user_id,
-            is_admin,
-            token.scene_id,
-        )?;
-        tokens_with_art(&mut conn, vec![token], runs_the_world, &systems_dir)
-    })
-    .await
-    .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| async_graphql::Error::new("Failed to load the token's art"))?
-    .pop()
-    .ok_or_else(|| async_graphql::Error::new("Failed to load the token's art"))
+    let runs_the_world =
+        crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, token.scene_id)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to load the token's art"))?;
+    tokens_with_art_pg(&mut conn, vec![token], runs_the_world, &systems_dir)
+        .await
+        .map_err(|_| async_graphql::Error::new("Failed to load the token's art"))?
+        .pop()
+        .ok_or_else(|| async_graphql::Error::new("Failed to load the token's art"))
 }
 
 #[cfg(test)]

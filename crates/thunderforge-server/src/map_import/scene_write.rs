@@ -272,3 +272,242 @@ pub fn stale_perimeter(
         .map(|(id, ..)| id)
         .collect())
 }
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same through sqlx. `write_map` stays while `base_maps::apply`
+// (area B1) runs it in a Diesel transaction; Phase 5 removes the originals.
+// ---------------------------------------------------------------------------
+
+/// [`write_map`] through sqlx: the same statements in the same order. Run it
+/// inside the caller's transaction.
+pub async fn write_map_pg(
+    conn: &mut sqlx::PgConnection,
+    write: &MapWrite,
+) -> Result<(), sqlx::Error> {
+    let MapWrite {
+        world_id,
+        scene_id,
+        user_id,
+        background,
+        ..
+    } = write;
+    let (world_id, scene_id, user_id) = (*world_id, *scene_id, *user_id);
+    let now = Utc::now().naive_utc();
+
+    if write.replace_perimeter {
+        remove_old_perimeter_pg(conn, scene_id).await?;
+    }
+
+    for wall in write.walls.iter().chain(write.doors.iter()) {
+        sqlx::query!(
+            "INSERT INTO walls
+                 (wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                  door_state, metadata, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $12)",
+            Uuid::now_v7(),
+            scene_id,
+            wall.x1,
+            wall.y1,
+            wall.x2,
+            wall.y2,
+            wall.blocks_vision,
+            wall.blocks_movement,
+            wall.door_state,
+            wall.perimeter.then(perimeter_metadata),
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    for light in &write.lights {
+        // A dd2vtt light has one range; it looks as a light with one radius
+        // always has (spec 045 FR-062).
+        sqlx::query!(
+            "INSERT INTO light_sources
+                 (light_id, scene_id, x, y, radius, bright_radius, intensity, color,
+                  attached_token_id, casts_shadows, metadata, created_by, updated_by,
+                  created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, NULL, $10, $10, $11, $11)",
+            Uuid::now_v7(),
+            scene_id,
+            light.x,
+            light.y,
+            light.radius,
+            light.radius * 0.5,
+            light.intensity,
+            &light.color,
+            light.casts_shadows,
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    // Without `content_hash` the row is NULL here and the background is
+    // permanently uncacheable; see `SavedBackgroundImage`.
+    sqlx::query!(
+        "INSERT INTO canvas_image_assets
+             (asset_id, world_id, scene_id, owner_user_id, storage_path, original_format,
+              width_px, height_px, byte_size, content_hash, kind, base_map_id, created_by,
+              updated_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $4, $4, $13, $13)",
+        background.asset_id,
+        world_id,
+        Some(scene_id),
+        user_id,
+        &background.storage_path,
+        &background.original_format,
+        background.width_px,
+        background.height_px,
+        background.byte_size,
+        Some(background.content_hash.clone()),
+        crate::db_types::CanvasImageAssetKindEnum::Background
+            as crate::db_types::CanvasImageAssetKindEnum,
+        write.base_map_id.as_deref(),
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    // The stored art's real size and cell size; see `write_map`.
+    let existing_metadata: Option<serde_json::Value> = sqlx::query_scalar!(
+        "SELECT metadata FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let metadata = match write.source_map {
+        Some(source) => Some(super::alignment::record_source_map(
+            existing_metadata,
+            source.cells_x,
+            source.cells_y,
+            source.pixels_per_grid,
+        )),
+        None => existing_metadata,
+    };
+
+    sqlx::query!(
+        "UPDATE scenes
+         SET background_asset_id = $2, grid_size = $3, grid_type = 'square', width = $4,
+             height = $5, ambient_light = $6, updated_at = $7, metadata = $8
+         WHERE scene_id = $1",
+        scene_id,
+        background.asset_id,
+        background.grid_size,
+        background.width_px,
+        background.height_px,
+        &write.ambient_light,
+        now,
+        metadata,
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    if let Some(preview) = &write.preview {
+        sqlx::query!(
+            "INSERT INTO scene_preview_images (id, scene_id, byte_size, created_at)
+             VALUES ($1, $2, $3, $4)",
+            preview.asset_id,
+            scene_id,
+            preview.byte_size,
+            now,
+        )
+        .execute(&mut *conn)
+        .await?;
+        sqlx::query!(
+            "UPDATE scenes SET preview_asset_id = $2 WHERE scene_id = $1",
+            scene_id,
+            preview.asset_id
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    // T027: best-effort NOTIFY for the whole batch; do not fail the import
+    // if this fails.
+    let _ = crate::world_events::record_world_event_pg(
+        conn,
+        world_id,
+        EVENT_CODE_MAP_IMPORTED,
+        Some(json!({
+            "scene_id": scene_id,
+            "walls_created": write.walls.len(),
+            "perimeter_walls_created": write.walls.iter().filter(|wall| wall.perimeter).count(),
+            "doors_created": write.doors.len(),
+            "lights_created": write.lights.len(),
+            "background_image_set": true,
+        })),
+        user_id,
+    )
+    .await;
+
+    Ok(())
+}
+
+/// [`remove_old_perimeter`] through sqlx.
+async fn remove_old_perimeter_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let size = sqlx::query!(
+        "SELECT width, height FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let level_id = crate::world::twins::entry_level(conn, scene_id).await?;
+    let stale = stale_perimeter_pg(
+        conn,
+        scene_id,
+        level_id,
+        &[(f64::from(size.width), f64::from(size.height))],
+    )
+    .await?;
+    if !stale.is_empty() {
+        sqlx::query!("DELETE FROM walls WHERE wall_id = ANY($1)", &stale)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// [`stale_perimeter`] through sqlx. `scene_levels_perimeter` carries a
+/// private copy of this that can now point here.
+pub async fn stale_perimeter_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+    level_id: Uuid,
+    bounds: &[(f64, f64)],
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let marked = sqlx::query!(
+        "SELECT wall_id, x1, y1, x2, y2, metadata FROM walls
+         WHERE scene_id = $1 AND level_id = $2 AND metadata IS NOT NULL",
+        scene_id,
+        level_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(marked
+        .into_iter()
+        .filter(|row| {
+            let wall = WallInsert {
+                x1: row.x1,
+                y1: row.y1,
+                x2: row.x2,
+                y2: row.y2,
+                blocks_vision: true,
+                blocks_movement: true,
+                door_state: "none",
+                perimeter: true,
+            };
+            is_marked(row.metadata.as_ref())
+                && bounds
+                    .iter()
+                    .any(|&(width, height)| lies_on_bounds(&wall, width, height))
+        })
+        .map(|row| row.wall_id)
+        .collect())
+}

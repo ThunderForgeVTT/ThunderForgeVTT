@@ -87,6 +87,26 @@ pub fn object_holding(conn: &mut PgConnection, content_hash: &str) -> Option<Str
         .flatten()
 }
 
+/// [`object_holding`] through sqlx (spec 109). The Diesel original stays
+/// while `map_import::store_background_webp` (base maps, area B1) uses it.
+pub async fn object_holding_pg(
+    conn: &mut sqlx::PgConnection,
+    content_hash: &str,
+) -> Option<String> {
+    // Oldest first, as above.
+    sqlx::query_scalar!(
+        "SELECT storage_path FROM canvas_image_assets
+         WHERE content_hash = $1
+         ORDER BY created_at ASC
+         LIMIT 1",
+        content_hash
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .ok()
+    .flatten()
+}
+
 /// Two racing uploads of the same *new* image both miss this lookup and both
 /// write, to different keys, and both insert valid rows.
 ///

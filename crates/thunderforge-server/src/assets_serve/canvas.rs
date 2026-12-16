@@ -34,11 +34,10 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Extension, Router};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
-use crate::auth::scene_visibility::asset_scene_visible;
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::WorldMembershipError;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
 use crate::storage::rustfs::RustFsConfig;
@@ -86,74 +85,62 @@ async fn serve_canvas_asset(
         return (StatusCode::NOT_FOUND, "asset not found").into_response();
     };
 
-    let mut conn = match state.db_pool.get() {
+    let mut conn = match crate::db::acquire(&state.pg).await {
         Ok(conn) => conn,
         Err(_) => {
             return (StatusCode::INTERNAL_SERVER_ERROR, "database unavailable").into_response();
         }
     };
 
-    let lookup = tokio::task::spawn_blocking(
-        move || -> Result<Option<(Uuid, Option<Uuid>, String)>, diesel::result::Error> {
-            use crate::schema::canvas_image_assets;
-            canvas_image_assets::table
-                .filter(canvas_image_assets::asset_id.eq(asset_id))
-                .select((
-                    canvas_image_assets::world_id,
-                    canvas_image_assets::scene_id,
-                    canvas_image_assets::storage_path,
-                ))
-                .first::<(Uuid, Option<Uuid>, String)>(&mut conn)
-                .optional()
-        },
+    let lookup = sqlx::query!(
+        "SELECT world_id, scene_id, storage_path FROM canvas_image_assets
+         WHERE asset_id = $1 LIMIT 1",
+        asset_id
     )
+    .fetch_optional(&mut *conn)
     .await;
 
-    let Ok(Ok(Some((world_id, scene_id, storage_path)))) = lookup else {
+    let Ok(Some(row)) = lookup else {
         return (StatusCode::NOT_FOUND, "asset not found").into_response();
     };
+    let (world_id, scene_id, storage_path) = (row.world_id, row.scene_id, row.storage_path);
 
     // FR-014, FR-019: same authorization rule as canvasImageAssetsForScene.
-    let mut conn = match state.db_pool.get() {
-        Ok(conn) => conn,
-        Err(_) => {
-            return (StatusCode::INTERNAL_SERVER_ERROR, "database unavailable").into_response();
-        }
-    };
-    let authz = tokio::task::spawn_blocking(move || {
-        // Membership first (FR-014, FR-019), then scene visibility (T045c).
-        // Both run on the one connection this task holds: the second question
-        // is only ever asked of someone the first already admitted.
-        let role = require_world_member(&mut conn, user_id, world_id)?;
+    // Membership first (FR-014, FR-019), then scene visibility (T045c). Both
+    // run on the one connection: the second question is only ever asked of
+    // someone the first already admitted.
+    let authz = async {
+        let role = crate::world::twins::require_world_member(&mut conn, user_id, world_id).await?;
         let is_dm = thunderforge_authz::Actor {
             role: thunderforge_authz::Role::from_stored(&role),
             is_site_admin: is_admin,
         }
         .runs_the_world();
-        let visible = asset_scene_visible(&mut conn, is_dm, scene_id)
+        let visible = asset_scene_visible_pg(&state, &mut conn, is_dm, scene_id)
+            .await
             .map_err(|e| WorldMembershipError::Database(e.to_string()))?;
         // Scene levels: a floor's background is readable exactly when the
         // floor is. Refused the same way as a hidden scene's, below.
         let visible = visible
-            && crate::auth::level_visibility::asset_level_readable(
-                &mut conn, user_id, is_dm, asset_id,
-            )
-            .map_err(|e| WorldMembershipError::Database(e.to_string()))?;
+            && asset_level_readable_pg(&mut conn, user_id, is_dm, asset_id)
+                .await
+                .map_err(|e| WorldMembershipError::Database(e.to_string()))?;
         Ok::<bool, WorldMembershipError>(visible)
-    })
+    }
     .await;
+    drop(conn);
     match authz {
-        Ok(Ok(true)) => {}
+        Ok(true) => {}
         // T045c: the asset hangs off a scene this caller cannot see. Answered
         // as 404 rather than 403, and worded exactly like an unknown id,
         // because the two must be indistinguishable — the same reason
         // `ability_impl` refuses to tell a non-DM that a hidden ability
         // exists. A 403 here would confirm the asset is real, which is most
         // of what an id-guessing probe wants to learn.
-        Ok(Ok(false)) => {
+        Ok(false) => {
             return (StatusCode::NOT_FOUND, "asset not found").into_response();
         }
-        Ok(Err(WorldMembershipError::NotAMember)) => {
+        Err(WorldMembershipError::NotAMember) => {
             return (StatusCode::FORBIDDEN, "not a member of this world").into_response();
         }
         _ => {
@@ -183,6 +170,88 @@ async fn serve_canvas_asset(
     }
 }
 
+/// `auth::scene_visibility::asset_scene_visible` through sqlx (area E's
+/// twin of another area's read, for this route and `actor.rs`).
+///
+/// The takedown question goes through `moderation::effective_status`, the
+/// async form of the same rule (it may restore a forwarded case lazily, and
+/// a copy of that here would be a second implementation of it).
+pub(crate) async fn asset_scene_visible_pg(
+    state: &AppState,
+    conn: &mut PgConnection,
+    is_dm: bool,
+    scene_id: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let Some(scene_id) = scene_id else {
+        return Ok(true);
+    };
+    // Before the DM short-circuit, deliberately: a takedown binds the owner
+    // too.
+    let entity = crate::graphql::types::ModerationEntityType::Scene.as_db_str();
+    if crate::moderation::effective_status(state, entity, scene_id)
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.message))?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    if is_dm {
+        return Ok(true);
+    }
+    let row = sqlx::query!(
+        "SELECT s.hidden, w.active_scene_id
+         FROM scenes s INNER JOIN worlds w ON w.id = s.world_id
+         WHERE s.scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    // A scene id matching no row answers `false`, the safe way to be wrong
+    // about a dangling reference.
+    Ok(match row {
+        Some(row) => thunderforge_authz::scene_visible(
+            is_dm,
+            thunderforge_authz::Scene {
+                hidden: row.hidden,
+                is_world_active_scene: row.active_scene_id == Some(scene_id),
+            },
+        ),
+        None => false,
+    })
+}
+
+/// `auth::level_visibility::asset_level_readable` through sqlx (a twin of
+/// another area's read, built on `world::twins::readable_levels`).
+pub(crate) async fn asset_level_readable_pg(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    is_gm: bool,
+    asset_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    if is_gm {
+        return Ok(true);
+    }
+    let floors = sqlx::query!(
+        "SELECT level_id, scene_id FROM scene_levels WHERE background_asset_id = $1",
+        asset_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if floors.is_empty() {
+        return Ok(true);
+    }
+    for floor in floors {
+        if crate::world::twins::readable_levels(conn, user_id, false, floor.scene_id)
+            .await?
+            .contains(&floor.level_id)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     //! Integration tests against a real Postgres (DATABASE_URL) and a real
@@ -191,7 +260,8 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::graphql::mutations_assets::{GraphQLCanvasImageAssetKind, upload_canvas_image_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::{test_app_state, tiny_png_bytes};
     use axum::body::to_bytes;
     use axum::extract::{Extension, Path, State};
 
@@ -211,11 +281,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn serve_canvas_asset_returns_bytes_for_authorized_world_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -249,12 +318,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn serve_canvas_asset_rejects_non_world_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let outsider_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -305,13 +373,12 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn serve_canvas_asset_hides_a_hidden_scenes_asset_from_a_player() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -375,16 +442,13 @@ pub(crate) mod tests {
     /// what proves the 404 above was `scenes.hidden` and nothing else.
     #[tokio::test]
     async fn serve_canvas_asset_serves_a_revealed_scenes_asset_to_a_player() {
-        use crate::schema::scenes;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let asset = upload_canvas_image_impl(
             &state,
@@ -397,13 +461,15 @@ pub(crate) mod tests {
         .await
         .expect("upload should succeed");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let revealed = diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-            .set(scenes::hidden.eq(false))
-            .execute(&mut conn)
-            .expect("revealing the scene should succeed");
+        let revealed = sqlx::query!(
+            "UPDATE scenes SET hidden = false WHERE scene_id = $1",
+            scene_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("revealing the scene should succeed")
+        .rows_affected();
         assert_eq!(revealed, 1, "the reveal must actually have updated a row");
-        drop(conn);
 
         let response = serve_canvas_asset(
             State(state),
@@ -425,16 +491,13 @@ pub(crate) mod tests {
     /// silently breaking every asset that is not attached to a scene.
     #[tokio::test]
     async fn serve_canvas_asset_serves_a_world_scoped_asset_to_a_player() {
-        use crate::schema::canvas_image_assets;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         // Uploaded against a scene (the only path that writes real bytes to
         // RustFS), then detached — the upload API has no world-scoped mode.
@@ -449,15 +512,15 @@ pub(crate) mod tests {
         .await
         .expect("upload should succeed");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let detached = diesel::update(
-            canvas_image_assets::table.filter(canvas_image_assets::asset_id.eq(asset.asset_id)),
+        let detached = sqlx::query!(
+            "UPDATE canvas_image_assets SET scene_id = NULL WHERE asset_id = $1",
+            asset.asset_id
         )
-        .set(canvas_image_assets::scene_id.eq(None::<Uuid>))
-        .execute(&mut conn)
-        .expect("detaching the asset should succeed");
+        .execute(&state.pg)
+        .await
+        .expect("detaching the asset should succeed")
+        .rows_affected();
         assert_eq!(detached, 1, "the detach must actually have updated a row");
-        drop(conn);
 
         let response = serve_canvas_asset(
             State(state),
@@ -479,9 +542,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn serve_canvas_asset_returns_not_found_for_unknown_asset() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let response = serve_canvas_asset(
             State(state),
@@ -499,11 +561,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_member_asking_for_a_range_gets_a_part() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
         let asset = upload_canvas_image_impl(
             &state,
             owner_id,
@@ -543,12 +604,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_range_from_a_non_member_is_refused_without_a_hint() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let outsider_id = insert_test_user(&mut conn);
-        drop(conn);
         let asset = upload_canvas_image_impl(
             &state,
             owner_id,

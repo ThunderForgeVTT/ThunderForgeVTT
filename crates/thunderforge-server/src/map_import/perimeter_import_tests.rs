@@ -14,14 +14,13 @@ struct Imported {
 }
 
 fn scene() -> Imported {
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
     crate::test_support::load_dotenv();
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
+    let state = crate::test_support::test_app_state();
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let scene_id = insert_test_scene(&mut db, world_id, owner_id);
     Imported {
         state,
         owner_id,
@@ -44,54 +43,51 @@ async fn import(scene: &Imported, fixture: &str, wall_edges: bool) -> ImportResu
 
 /// Every wall on the scene, as an insert row, its mark read back from
 /// `metadata`.
-fn walls(scene: &Imported) -> Vec<(Uuid, WallInsert)> {
-    use crate::schema::walls;
-    let mut conn = scene.state.db_pool.get().unwrap();
-    walls::table
-        .filter(walls::scene_id.eq(scene.scene_id))
-        .select((
-            walls::wall_id,
-            walls::x1,
-            walls::y1,
-            walls::x2,
-            walls::y2,
-            walls::door_state,
-            walls::metadata,
-        ))
-        .load::<(Uuid, f64, f64, f64, f64, String, Option<serde_json::Value>)>(&mut conn)
-        .expect("walls reload")
-        .into_iter()
-        .map(|(id, x1, y1, x2, y2, door, metadata)| {
-            (
-                id,
-                WallInsert {
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    blocks_vision: true,
-                    blocks_movement: true,
-                    door_state: if door == "none" { "none" } else { "door" },
-                    perimeter: is_marked(metadata.as_ref()),
+async fn walls(scene: &Imported) -> Vec<(Uuid, WallInsert)> {
+    sqlx::query!(
+        "SELECT wall_id, x1, y1, x2, y2, door_state, metadata FROM walls WHERE scene_id = $1",
+        scene.scene_id
+    )
+    .fetch_all(&scene.state.pg)
+    .await
+    .expect("walls reload")
+    .into_iter()
+    .map(|row| {
+        (
+            row.wall_id,
+            WallInsert {
+                x1: row.x1,
+                y1: row.y1,
+                x2: row.x2,
+                y2: row.y2,
+                blocks_vision: true,
+                blocks_movement: true,
+                door_state: if row.door_state == "none" {
+                    "none"
+                } else {
+                    "door"
                 },
-            )
-        })
-        .collect()
+                perimeter: is_marked(row.metadata.as_ref()),
+            },
+        )
+    })
+    .collect()
 }
 
-fn size(scene: &Imported) -> (f64, f64) {
-    use crate::schema::scenes;
-    let mut conn = scene.state.db_pool.get().unwrap();
-    let (w, h) = scenes::table
-        .filter(scenes::scene_id.eq(scene.scene_id))
-        .select((scenes::width, scenes::height))
-        .first::<(i32, i32)>(&mut conn)
-        .expect("scene reloads");
-    (f64::from(w), f64::from(h))
+async fn size(scene: &Imported) -> (f64, f64) {
+    let row = sqlx::query!(
+        "SELECT width, height FROM scenes WHERE scene_id = $1",
+        scene.scene_id
+    )
+    .fetch_one(&scene.state.pg)
+    .await
+    .expect("scene reloads");
+    (f64::from(row.width), f64::from(row.height))
 }
 
-fn marked(scene: &Imported) -> Vec<WallInsert> {
+async fn marked(scene: &Imported) -> Vec<WallInsert> {
     walls(scene)
+        .await
         .into_iter()
         .map(|(_, wall)| wall)
         .filter(|wall| wall.perimeter)
@@ -105,8 +101,8 @@ async fn the_ambush_map_arrives_walled_at_its_four_edges() {
     assert_eq!(result.walls_created, 4, "the map has no walls of its own");
     assert_eq!(result.perimeter_walls_created, 4);
 
-    let (w, h) = size(&scene);
-    let edges = marked(&scene);
+    let (w, h) = size(&scene).await;
+    let edges = marked(&scene).await;
     assert_eq!(edges.len(), 4);
     assert!(edges.iter().all(|wall| lies_on_bounds(wall, w, h)));
 }
@@ -117,8 +113,8 @@ async fn a_re_import_leaves_four_edge_walls_not_eight() {
     import(&scene, AMBUSH, true).await;
     let again = import(&scene, AMBUSH, true).await;
     assert_eq!(again.perimeter_walls_created, 4);
-    assert_eq!(marked(&scene).len(), 4);
-    assert_eq!(walls(&scene).len(), 4);
+    assert_eq!(marked(&scene).await.len(), 4);
+    assert_eq!(walls(&scene).await.len(), 4);
 }
 
 #[tokio::test]
@@ -129,30 +125,33 @@ async fn unticked_the_import_adds_no_edge_walls() {
         (result.walls_created, result.perimeter_walls_created),
         (0, 0)
     );
-    assert!(walls(&scene).is_empty());
+    assert!(walls(&scene).await.is_empty());
 }
 
 #[tokio::test]
 async fn an_edge_wall_the_gm_moved_survives_a_re_import() {
-    use crate::schema::walls;
     let scene = scene();
     import(&scene, AMBUSH, true).await;
-    let (id, wall) = walls(&scene).into_iter().next().expect("an edge wall");
-    let mut conn = scene.state.db_pool.get().unwrap();
+    let (id, wall) = walls(&scene)
+        .await
+        .into_iter()
+        .next()
+        .expect("an edge wall");
     // Pulled 40 px in from wherever it was.
-    diesel::update(walls::table.filter(walls::wall_id.eq(id)))
-        .set((
-            walls::x1.eq(wall.x1 * 0.9),
-            walls::y1.eq(wall.y1 * 0.9),
-            walls::x2.eq(wall.x2 * 0.9),
-            walls::y2.eq(wall.y2 * 0.9),
-        ))
-        .execute(&mut conn)
-        .expect("move the wall");
-    drop(conn);
+    sqlx::query!(
+        "UPDATE walls SET x1 = $2, y1 = $3, x2 = $4, y2 = $5 WHERE wall_id = $1",
+        id,
+        wall.x1 * 0.9,
+        wall.y1 * 0.9,
+        wall.x2 * 0.9,
+        wall.y2 * 0.9,
+    )
+    .execute(&scene.state.pg)
+    .await
+    .expect("move the wall");
 
     import(&scene, AMBUSH, true).await;
-    let ids: Vec<Uuid> = walls(&scene).into_iter().map(|(id, _)| id).collect();
+    let ids: Vec<Uuid> = walls(&scene).await.into_iter().map(|(id, _)| id).collect();
     assert!(ids.contains(&id), "the moved wall is still there");
     assert_eq!(ids.len(), 5, "the moved one, and four on the edges again");
 }
@@ -183,25 +182,25 @@ async fn edge_walls_move_none_of_the_files_own() {
         all.sort();
         all
     };
-    assert_eq!(ends(walls(&with)), ends(walls(&without)));
+    assert_eq!(ends(walls(&with).await), ends(walls(&without).await));
 }
 
 #[tokio::test]
 async fn the_import_event_counts_its_edge_walls() {
-    use crate::schema::world_events;
     let scene = scene();
     import(&scene, AMBUSH, true).await;
-    let mut conn = scene.state.db_pool.get().unwrap();
-    let payload: Option<serde_json::Value> = world_events::table
-        .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_MAP_IMPORTED))
-        .filter(world_events::token_event.is_not_null())
-        .order(world_events::id.desc())
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(&mut conn)
-        .expect("events load")
-        .into_iter()
-        .flatten()
-        .find(|payload| payload["scene_id"] == serde_json::json!(scene.scene_id));
+    let payload: Option<serde_json::Value> = sqlx::query_scalar!(
+        "SELECT token_event FROM world_events
+         WHERE event_code = $1 AND token_event IS NOT NULL
+         ORDER BY id DESC",
+        crate::world_events::EVENT_CODE_MAP_IMPORTED
+    )
+    .fetch_all(&scene.state.pg)
+    .await
+    .expect("events load")
+    .into_iter()
+    .flatten()
+    .find(|payload| payload["scene_id"] == serde_json::json!(scene.scene_id));
     let payload = payload.expect("the import's event");
     assert_eq!(payload["perimeter_walls_created"], 4);
     assert_eq!(payload["walls_created"], 4);

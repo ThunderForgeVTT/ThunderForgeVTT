@@ -14,6 +14,9 @@ use axum::http::{Request, StatusCode};
 use tower::ServiceExt;
 
 use crate::auth_middleware::AuthenticatedUser;
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
 use crate::test_support::*;
 
 /// Test state's directories point at a temp dir, so the pack directory has to
@@ -224,10 +227,9 @@ async fn run_mutation(
 #[tokio::test]
 async fn the_mutation_is_reachable_on_the_root_and_a_dm_can_execute_it() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner);
 
     let response = run_mutation(&state, owner, world_id, Some("forge")).await;
 
@@ -250,12 +252,11 @@ async fn the_mutation_is_reachable_on_the_root_and_a_dm_can_execute_it() {
 #[tokio::test]
 async fn a_player_executing_the_mutation_is_told_what_authority_is_required() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner);
-    let player = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, world_id, player, "Player");
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner);
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world_id, player, "Player");
 
     let response = run_mutation(&state, player, world_id, Some("forge")).await;
 
@@ -276,10 +277,9 @@ async fn a_player_executing_the_mutation_is_told_what_authority_is_required() {
 #[tokio::test]
 async fn an_explicit_null_clears_the_binding_through_the_schema() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner);
 
     run_mutation(&state, owner, world_id, Some("forge")).await;
 
@@ -313,11 +313,10 @@ async fn an_explicit_null_clears_the_binding_through_the_schema() {
 #[tokio::test]
 async fn a_declared_value_exposes_its_pool_as_two_numbers() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner);
-    let scene_id = insert_test_scene(&mut conn, world_id, owner);
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner);
+    let scene_id = insert_test_scene(&mut db, world_id, owner);
 
     let request = async_graphql::Request::new(
         r#"
