@@ -8,7 +8,6 @@ use thunderforge_cache_core::conflict::Role;
 use uuid::Uuid;
 
 use super::{GraphQLReconcileOutcome, GraphQLRejectionReason, QueuedChangeInput};
-use crate::state::AppState;
 use crate::world::twins::token_control;
 
 /// An attack queued while disconnected (spec 046 research R16).
@@ -79,14 +78,7 @@ pub(super) fn parse_attack_intent(
 /// server holds now. A turn refusal is `NOT_YOUR_TURN` with the sentence a
 /// live attack is refused with, and — because `make_attack` refuses before
 /// its transaction opens — nothing is rolled, recorded or spent.
-///
-/// Spec 109: `combat::attack::make_attack` is area D's and still Diesel (it
-/// opens its own transaction across the roll, the record and the spend), so
-/// the attack itself runs on a Diesel connection of its own, as it ran
-/// before. TODO(109): switch to area D's twin when it lands (T031).
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn apply_attack_intent(
-    state: &AppState,
     conn: &mut PgConnection,
     systems_dir: &str,
     world_id: Uuid,
@@ -118,19 +110,18 @@ pub(super) async fn apply_attack_intent(
             return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid);
         }
     }
-    let Ok(mut attack_conn) = state.db_pool.get() else {
-        return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid);
-    };
     let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_rng(&mut rand::rng());
     let is_admin = false;
-    match crate::combat::attack::make_attack(
-        &mut attack_conn,
+    match crate::combat::attack::make_attack_pg(
+        conn,
         systems_dir,
         subject_user,
         is_admin,
         &intent,
         &mut rng,
-    ) {
+    )
+    .await
+    {
         Ok(_) => GraphQLReconcileOutcome::accepted(local_id),
         Err(FightRefusal::NotYourTurn(sentence)) => {
             GraphQLReconcileOutcome::not_your_turn(local_id, sentence)

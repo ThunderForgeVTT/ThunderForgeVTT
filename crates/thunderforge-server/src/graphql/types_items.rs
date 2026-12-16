@@ -243,10 +243,10 @@ impl GraphQLItem {
         ctx: &async_graphql::Context<'_>,
     ) -> async_graphql::Result<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
         let (world_id, item_id) = (self.world_id, self.id);
-        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, reader| {
-            crate::graphql::backlinks::carried_by_sync(conn, world_id, item_id, reader)
-        })
-        .await
+        let (mut conn, reader) = crate::graphql::backlinks::reader_view_pg(ctx, world_id).await?;
+        crate::graphql::backlinks::carried_by_pg(&mut conn, world_id, item_id, &reader)
+            .await
+            .map_err(crate::graphql::backlinks::links_failed)
     }
 
     /// Spec 013 (US3, FR-016): every lore entry whose body currently

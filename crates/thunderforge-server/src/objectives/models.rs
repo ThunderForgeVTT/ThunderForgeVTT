@@ -1,17 +1,9 @@
-//! Rows of spec 106's tables, as Diesel reads them.
+//! Rows of spec 106's tables.
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::schema::{
-    world_inventory_movements, world_objective_log, world_objective_rewards, world_objective_tasks,
-    world_objectives, world_reward_grants, world_reward_receipts,
-};
-
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_objectives)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct Objective {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -37,9 +29,7 @@ impl Objective {
     }
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_objective_tasks)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct ObjectiveTask {
     pub id: Uuid,
     pub objective_id: Uuid,
@@ -57,9 +47,7 @@ pub struct ObjectiveTask {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_objective_log)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct LogRow {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -83,9 +71,7 @@ impl LogRow {
     }
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_objective_rewards)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct PlannedReward {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -106,9 +92,7 @@ pub struct PlannedReward {
     pub updated_at: DateTime<Utc>,
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_reward_grants)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct Grant {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -131,9 +115,7 @@ pub struct Grant {
     pub revoked_at: Option<DateTime<Utc>>,
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_reward_receipts)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct Receipt {
     pub id: Uuid,
     pub grant_id: Uuid,
@@ -145,9 +127,7 @@ pub struct Receipt {
     pub position: i32,
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_inventory_movements)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct Movement {
     pub id: Uuid,
     pub world_id: Uuid,

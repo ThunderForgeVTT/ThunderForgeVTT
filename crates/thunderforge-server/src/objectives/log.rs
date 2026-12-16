@@ -12,14 +12,12 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::objective_visibility::ObjectiveSight;
 use crate::auth::reveals::RevealTarget;
 use crate::objectives::models::LogRow;
-use crate::schema::{world_objective_log, world_objective_tasks, world_objectives};
-use crate::world_events::{EVENT_CODE_OBJECTIVES_CHANGED, record_world_event};
+use crate::world_events::EVENT_CODE_OBJECTIVES_CHANGED;
 
 /// One kind of step.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,43 +97,6 @@ pub struct Step {
 
 /// The nudge alone, for a change that is not a step (an edit of the text,
 /// a new order). Returns the event's id when it was recorded.
-pub fn nudge(conn: &mut PgConnection, world_id: Uuid, by: Uuid) -> Option<i64> {
-    record_world_event(
-        conn,
-        world_id,
-        EVENT_CODE_OBJECTIVES_CHANGED,
-        Some(serde_json::json!({ "action": "changed" })),
-        by,
-    )
-    .ok()
-}
-
-/// Records `step` and its world event.
-pub fn record(conn: &mut PgConnection, step: Step) -> QueryResult<Uuid> {
-    let event_id = nudge(conn, step.world_id, step.by);
-    let id = Uuid::now_v7();
-    let actors: Vec<Option<Uuid>> = step.actor_ids.into_iter().map(Some).collect();
-    diesel::insert_into(world_objective_log::table)
-        .values((
-            world_objective_log::id.eq(id),
-            world_objective_log::world_id.eq(step.world_id),
-            world_objective_log::world_event_id.eq(event_id),
-            world_objective_log::action.eq(step.action.as_db_str()),
-            world_objective_log::objective_id.eq(step.objective_id),
-            world_objective_log::task_id.eq(step.task_id),
-            world_objective_log::objective_title.eq(step.objective_title),
-            world_objective_log::task_title.eq(step.task_title),
-            world_objective_log::detail.eq(step.detail),
-            world_objective_log::actor_ids.eq(actors),
-            world_objective_log::to_party.eq(step.to_party),
-            world_objective_log::grant_id.eq(step.grant_id),
-            world_objective_log::created_by.eq(step.by),
-        ))
-        .execute(conn)?;
-    Ok(id)
-}
-
-/// [`nudge`] through sqlx (spec 109).
 pub async fn nudge_pg(conn: &mut sqlx::PgConnection, world_id: Uuid, by: Uuid) -> Option<i64> {
     crate::world_events::record_world_event_pg(
         conn,
@@ -148,7 +109,7 @@ pub async fn nudge_pg(conn: &mut sqlx::PgConnection, world_id: Uuid, by: Uuid) -
     .ok()
 }
 
-/// [`record`] through sqlx (spec 109): the step and its world event.
+/// Records `step` and its world event.
 pub async fn record_pg(conn: &mut sqlx::PgConnection, step: Step) -> Result<Uuid, sqlx::Error> {
     let event_id = nudge_pg(&mut *conn, step.world_id, step.by).await;
     let id = Uuid::now_v7();
@@ -176,7 +137,7 @@ pub async fn record_pg(conn: &mut sqlx::PgConnection, step: Step) -> Result<Uuid
     Ok(id)
 }
 
-/// [`titles`] through sqlx (spec 109).
+/// The titles a step about `objective_id` (and `task_id`) snapshots.
 pub async fn titles_pg(
     conn: &mut sqlx::PgConnection,
     objective_id: Uuid,
@@ -199,7 +160,8 @@ pub async fn titles_pg(
     Ok((objective, task))
 }
 
-/// [`record_reveal`] through sqlx (spec 109).
+/// Logs a reveal or a withdrawal of an objective or a sub-task. `to` holds
+/// one entry per recipient, `None` for the party.
 pub async fn record_reveal_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -241,71 +203,6 @@ pub async fn record_reveal_pg(
         },
     )
     .await?;
-    Ok(())
-}
-
-/// The titles a step about `objective_id` (and `task_id`) snapshots.
-pub fn titles(
-    conn: &mut PgConnection,
-    objective_id: Uuid,
-    task_id: Option<Uuid>,
-) -> QueryResult<(String, Option<String>)> {
-    let objective = world_objectives::table
-        .find(objective_id)
-        .select(world_objectives::title)
-        .first::<String>(conn)?;
-    let task = match task_id {
-        Some(id) => Some(
-            world_objective_tasks::table
-                .find(id)
-                .select(world_objective_tasks::title)
-                .first::<String>(conn)?,
-        ),
-        None => None,
-    };
-    Ok((objective, task))
-}
-
-/// Logs a reveal or a withdrawal of an objective or a sub-task. `to` holds
-/// one entry per recipient, `None` for the party.
-pub fn record_reveal(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    by: Uuid,
-    target: RevealTarget,
-    target_id: Uuid,
-    to: &[Option<Uuid>],
-    action: Action,
-) -> QueryResult<()> {
-    let (objective_id, task_id) = match target {
-        RevealTarget::Objective => (target_id, None),
-        RevealTarget::ObjectiveTask => (
-            world_objective_tasks::table
-                .find(target_id)
-                .select(world_objective_tasks::objective_id)
-                .first::<Uuid>(conn)?,
-            Some(target_id),
-        ),
-        _ => return Ok(()),
-    };
-    let (objective_title, task_title) = titles(conn, objective_id, task_id)?;
-    let to_party = to.iter().any(Option::is_none);
-    record(
-        conn,
-        Step {
-            world_id,
-            by,
-            action,
-            objective_id: Some(objective_id),
-            task_id,
-            objective_title,
-            task_title,
-            detail: None,
-            actor_ids: to.iter().flatten().copied().collect(),
-            to_party,
-            grant_id: None,
-        },
-    )?;
     Ok(())
 }
 
@@ -384,76 +281,6 @@ pub fn read_row(
 }
 
 /// The log for `world_id` in `sight`'s view, newest first.
-pub fn read_log(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    sight: &ObjectiveSight,
-    held: &HashSet<Uuid>,
-    filter: &LogFilter,
-) -> QueryResult<(Vec<ReadRow>, Option<DateTime<Utc>>)> {
-    let limit = filter.limit.clamp(1, 100);
-    let mut out = Vec::new();
-    let mut before = filter.before;
-    let mut next = None;
-    // Rows a reader may not read are skipped, so a page is filled by reading
-    // on. Bounded: at most ten batches.
-    for _ in 0..10 {
-        let mut query = world_objective_log::table
-            .filter(world_objective_log::world_id.eq(world_id))
-            .select(LogRow::as_select())
-            .order(world_objective_log::created_at.desc())
-            .limit(limit * 2)
-            .into_boxed();
-        if let Some(objective) = filter.objective_id {
-            query = query.filter(world_objective_log::objective_id.eq(objective));
-        }
-        if let Some(actor) = filter.actor_id {
-            query = query.filter(
-                world_objective_log::actor_ids
-                    .contains(vec![Some(actor)])
-                    .or(world_objective_log::objective_id.eq_any(
-                        crate::objectives::store::objectives_shown_to_actor(conn, world_id, actor)?,
-                    )),
-            );
-        }
-        if let Some(b) = before {
-            query = query.filter(world_objective_log::created_at.lt(b));
-        }
-        if let Some(a) = filter.after {
-            query = query.filter(world_objective_log::created_at.gt(a));
-        }
-        let rows: Vec<LogRow> = query.load(conn)?;
-        let batch_len = rows.len() as i64;
-        let task_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.task_id).collect();
-        let hidden: std::collections::HashMap<Uuid, bool> = world_objective_tasks::table
-            .filter(world_objective_tasks::id.eq_any(task_ids))
-            .select((world_objective_tasks::id, world_objective_tasks::hidden))
-            .load::<(Uuid, bool)>(conn)?
-            .into_iter()
-            .collect();
-        let lookup = |id: Uuid| hidden.get(&id).copied();
-        for row in rows {
-            let at = row.created_at;
-            before = Some(at);
-            if let Some(read) = read_row(row, sight, held, &lookup) {
-                out.push(read);
-                if out.len() as i64 == limit {
-                    next = Some(at);
-                    return Ok((out, next));
-                }
-            }
-        }
-        if batch_len < limit * 2 {
-            return Ok((out, next));
-        }
-    }
-    next = before;
-    Ok((out, next))
-}
-
-/// [`read_log`] through sqlx (spec 109). The optional filters are
-/// `IS NULL OR` parameters of one query rather than a query built per
-/// filter.
 pub async fn read_log_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

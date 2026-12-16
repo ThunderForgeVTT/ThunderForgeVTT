@@ -2,9 +2,9 @@
 //! see, and only the Game Master hides an entry.
 
 use super::*;
-use crate::combat::fixtures::table;
+use crate::combat::fixtures::pg::table;
 use crate::test_support::pg::{TestDb, insert_test_lore_entry, test_db};
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::test_support::test_app_state;
 
 fn write(db: &mut TestDb, entry: Uuid, title: &str, content: &str, hidden: bool) {
     let (title, content) = (title.to_owned(), content.to_owned());
@@ -54,8 +54,7 @@ fn a_query_cannot_widen_itself() {
 #[tokio::test]
 async fn a_player_never_finds_a_hidden_entry_or_its_words() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = test_db();
     let open = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
     let secret = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
@@ -106,8 +105,7 @@ async fn a_player_never_finds_a_hidden_entry_or_its_words() {
 #[tokio::test]
 async fn only_the_game_master_hides_an_entry() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = test_db();
     let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
 

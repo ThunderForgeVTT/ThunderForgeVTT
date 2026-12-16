@@ -8,20 +8,18 @@
 
 use async_graphql::{Context, Enum, Error, Result as GraphQLResult, SimpleObject};
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
-use crate::auth::npc_visibility::{is_actor_visible_sync, require_actor_visible};
+use crate::auth::npc_visibility::{is_actor_visible_sync_pg, require_actor_visible};
 use crate::auth::viewer::viewer_for;
-use crate::graphql::objectives::{db, with_conn};
+use crate::graphql::objectives::{conn_of, db_pg};
 use crate::graphql::objectives_types::View;
-use crate::graphql::rewards_types::{GraphQLRewardGrant, grant_view};
+use crate::graphql::rewards_types::{GraphQLRewardGrant, grant_view_pg};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{app_state, authenticated_user};
 use crate::objectives::models::Movement;
 use crate::objectives::tracing::{self, Reason};
-use crate::schema::{users, world_actors};
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
 #[graphql(name = "InventoryMovementReason")]
@@ -59,36 +57,31 @@ pub struct GraphQLMovement {
 }
 
 /// One movement as the reader may read it.
-///
-/// Spec 109: still Diesel, deliberately, with the two reads that call it.
-/// Both run on area D's `with_conn` and go through D's `View::new`,
-/// `tracing`, `grant::load` and `grant_view`, which decide what a reader may
-/// see of a grant (objective sight, held characters, link readers); a sqlx
-/// copy of those here would be a second statement of who sees what.
-/// TODO(109): switch when area D's twins land (T031).
-fn movement_view(
-    conn: &mut PgConnection,
+async fn movement_view(
+    conn: &mut sqlx::PgConnection,
     view: &View,
     m: Movement,
-) -> QueryResult<Option<GraphQLMovement>> {
+) -> Result<Option<GraphQLMovement>, sqlx::Error> {
     let Some(reason) = Reason::from_db(&m.reason) else {
         return Ok(None);
     };
-    let actor_label = world_actors::table
-        .find(m.actor_id)
-        .select(world_actors::label)
-        .first::<String>(conn)
-        .optional()?
-        .unwrap_or_default();
-    let by_name = users::table
-        .find(m.created_by)
-        .select(users::username)
-        .first::<String>(conn)
-        .optional()?
-        .unwrap_or_default();
+    let actor_label = sqlx::query_scalar!(
+        "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+        m.actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
+    let by_name = sqlx::query_scalar!(
+        "SELECT username FROM users WHERE id = $1 LIMIT 1",
+        m.created_by
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
     let grant = match m.grant_id {
         Some(id) => {
-            let granted = crate::objectives::grant::load(conn, id)?;
+            let granted = crate::objectives::grant::load_pg(&mut *conn, id).await?;
             // The reader sees this character's inventory, so the receipt
             // for it is theirs to read even when they hold no other.
             let mut view_for_row = View {
@@ -100,7 +93,7 @@ fn movement_view(
                 units: view.units.clone(),
             };
             view_for_row.held.insert(m.actor_id);
-            grant_view(conn, &view_for_row, granted)?
+            grant_view_pg(&mut *conn, &view_for_row, granted).await?
         }
         None => None,
     };
@@ -150,18 +143,20 @@ impl TracingQuery {
         .await
         .map_err(|_| Error::new("Actor not found"))?;
         let viewer = viewer_for(ctx, world_id).await?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let mut out = Vec::new();
-            for m in tracing::origins(conn, actor_id).map_err(db)? {
-                if let Some(row) = movement_view(conn, &view, m).map_err(db)? {
-                    out.push(row);
-                }
+        let mut conn = conn_of(state).await?;
+        let view = View::new_pg(&mut conn, viewer, world_id, &state.directories.systems_dir)
+            .await
+            .map_err(db_pg)?;
+        let mut out = Vec::new();
+        for m in tracing::origins_pg(&mut conn, actor_id)
+            .await
+            .map_err(db_pg)?
+        {
+            if let Some(row) = movement_view(&mut conn, &view, m).await.map_err(db_pg)? {
+                out.push(row);
             }
-            Ok(out)
-        })
-        .await
+        }
+        Ok(out)
     }
 
     /// Spec 106 (FR-032): who received this item and how, among the
@@ -183,21 +178,27 @@ impl TracingQuery {
         .await
         .map_err(|_| Error::new("Item not found"))?;
         let viewer = viewer_for(ctx, world_id).await?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let gm = view.runs_world();
-            let mut out = Vec::new();
-            for m in tracing::receipts_of_item(conn, item_id).map_err(db)? {
-                if !gm && !is_actor_visible_sync(conn, viewer, m.actor_id).map_err(db)? {
-                    continue;
-                }
-                if let Some(row) = movement_view(conn, &view, m).map_err(db)? {
-                    out.push(row);
-                }
+        let mut conn = conn_of(state).await?;
+        let view = View::new_pg(&mut conn, viewer, world_id, &state.directories.systems_dir)
+            .await
+            .map_err(db_pg)?;
+        let gm = view.runs_world();
+        let mut out = Vec::new();
+        for m in tracing::receipts_of_item_pg(&mut conn, item_id)
+            .await
+            .map_err(db_pg)?
+        {
+            if !gm
+                && !is_actor_visible_sync_pg(&mut conn, viewer, m.actor_id)
+                    .await
+                    .map_err(db_pg)?
+            {
+                continue;
             }
-            Ok(out)
-        })
-        .await
+            if let Some(row) = movement_view(&mut conn, &view, m).await.map_err(db_pg)? {
+                out.push(row);
+            }
+        }
+        Ok(out)
     }
 }

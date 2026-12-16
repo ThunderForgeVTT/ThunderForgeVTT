@@ -119,10 +119,10 @@ impl GraphQLScene {
         ctx: &Context<'_>,
     ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
         let (world_id, scene_id) = (self.world_id, self.scene_id);
-        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, reader| {
-            crate::graphql::backlinks::appearing_sync(conn, world_id, scene_id, reader)
-        })
-        .await
+        let (mut conn, reader) = crate::graphql::backlinks::reader_view_pg(ctx, world_id).await?;
+        crate::graphql::backlinks::appearing_pg(&mut conn, world_id, scene_id, &reader)
+            .await
+            .map_err(crate::graphql::backlinks::links_failed)
     }
 
     /// Spec 088 (FR-029): whose the background is, when it is one of the
@@ -315,10 +315,10 @@ impl GraphQLWorldActor {
         ctx: &Context<'_>,
     ) -> GraphQLResult<Vec<crate::graphql::backlinks::GraphQLBacklink>> {
         let (world_id, actor_id) = (self.world_id, self.id);
-        crate::graphql::backlinks::in_reader_view(ctx, world_id, move |conn, _| {
-            crate::graphql::backlinks::carries_sync(conn, world_id, actor_id)
-        })
-        .await
+        let (mut conn, _) = crate::graphql::backlinks::reader_view_pg(ctx, world_id).await?;
+        crate::graphql::backlinks::carries_pg(&mut conn, world_id, actor_id)
+            .await
+            .map_err(crate::graphql::backlinks::links_failed)
     }
 
     /// Spec 105 (FR-019): to whom the Game Master has shown this NPC.

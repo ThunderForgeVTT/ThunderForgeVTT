@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::{NOT_ADOPTED, NOT_ADOPTED_CODE};
 use crate::combat::attack::FightRefusal;
-use crate::combat::weapon::find_weapon;
+use crate::combat::weapon::{Part, Weapon, find_weapon_pg, parts_of_pg};
 use crate::graphql::mutations_ability_shares::create_ability_share_link_impl;
 use crate::graphql::mutations_inventory::{
     AdjustInventoryQuantityInput, adjust_inventory_quantity_impl,
@@ -33,6 +33,26 @@ fn code(error: &async_graphql::Error) -> Option<String> {
 fn assert_not_adopted(error: &async_graphql::Error) {
     assert_eq!(code(error).as_deref(), Some(NOT_ADOPTED_CODE));
     assert_eq!(error.message, NOT_ADOPTED);
+}
+
+/// [`find_weapon_pg`] from a synchronous test.
+fn find_weapon(
+    world_id: uuid::Uuid,
+    actor_id: Option<uuid::Uuid>,
+    runs_the_world: bool,
+    ability_id: Option<uuid::Uuid>,
+    item_id: Option<uuid::Uuid>,
+) -> Result<Weapon, FightRefusal> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            find_weapon_pg(c, world_id, actor_id, runs_the_world, ability_id, item_id).await
+        })
+    })
+}
+
+/// [`parts_of_pg`] from a synchronous test.
+fn parts_of(world_id: uuid::Uuid, weapon: Weapon) -> Result<Vec<Part>, FightRefusal> {
+    db_sync(move |c| Box::pin(async move { parts_of_pg(c, world_id, &weapon).await }))
 }
 
 /// `Weapon` is not `Debug`, so `expect_err` cannot be used on it.
@@ -60,7 +80,7 @@ fn an_attack_with_a_staged_ability_or_item_is_refused_and_says_why() {
 
     for (ability, item) in [(Some(spell), None), (None, Some(sword))] {
         let refusal = refused(
-            find_weapon(&mut w.conn(), w.world, Some(actor), false, ability, item),
+            find_weapon(w.world, Some(actor), false, ability, item),
             "a staged piece is not a weapon",
         );
         let FightRefusal::NotAdopted(piece) = &refusal else {
@@ -73,7 +93,7 @@ fn an_attack_with_a_staged_ability_or_item_is_refused_and_says_why() {
 
     // The Game Master runs the world, so is told too.
     let gm = refused(
-        find_weapon(&mut w.conn(), w.world, None, true, Some(spell), None),
+        find_weapon(w.world, None, true, Some(spell), None),
         "still not adopted",
     );
     assert!(matches!(gm, FightRefusal::NotAdopted(_)));
@@ -87,14 +107,7 @@ fn a_declined_piece_is_refused_and_an_adopted_one_is_the_worlds() {
     w.link_ability(actor, declined, "Ember Lance");
     decline(&mut w.db(), w.gm, declined).expect("declined");
     let refusal = refused(
-        find_weapon(
-            &mut w.conn(),
-            w.world,
-            Some(actor),
-            false,
-            Some(declined),
-            None,
-        ),
+        find_weapon(w.world, Some(actor), false, Some(declined), None),
         "declined is not usable",
     );
     assert!(matches!(refusal, FightRefusal::NotAdopted(_)));
@@ -105,27 +118,12 @@ fn a_declined_piece_is_refused_and_an_adopted_one_is_the_worlds() {
     assert_eq!(piece.state, StagedState::Adopted);
     // The staged id names nothing in play now; the world's id does.
     let by_staged = refused(
-        find_weapon(
-            &mut w.conn(),
-            w.world,
-            Some(actor),
-            false,
-            None,
-            Some(adopted),
-        ),
+        find_weapon(w.world, Some(actor), false, None, Some(adopted)),
         "the staged id is spent",
     );
     assert!(matches!(by_staged, FightRefusal::NotFound(_)));
     assert!(
-        find_weapon(
-            &mut w.conn(),
-            w.world,
-            Some(actor),
-            false,
-            None,
-            piece.adopted_item_id,
-        )
-        .is_ok(),
+        find_weapon(w.world, Some(actor), false, None, piece.adopted_item_id,).is_ok(),
         "the world's item is a weapon"
     );
 }
@@ -139,14 +137,7 @@ fn someone_who_does_not_hold_the_piece_is_not_told_it_exists() {
     w.link_ability(holder, spell, "Ember Lance");
 
     let refusal = refused(
-        find_weapon(
-            &mut w.conn(),
-            w.world,
-            Some(other),
-            false,
-            Some(spell),
-            None,
-        ),
+        find_weapon(w.world, Some(other), false, Some(spell), None),
         "not this creature's",
     );
     assert!(matches!(refusal, FightRefusal::NotFound(_)));
@@ -243,7 +234,6 @@ fn an_entry_that_carries_a_world_item_is_not_a_staged_piece() {
 /// finds nothing to roll.
 #[test]
 fn an_adopted_weapon_or_attack_carries_its_effects_and_reach() {
-    use crate::combat::weapon::parts_of;
     let w = world();
     let actor = w.actor();
     let attack = |reach: Value, normal: Value, long: Value| {
@@ -276,11 +266,10 @@ fn an_adopted_weapon_or_attack_carries_its_effects_and_reach() {
         (None, sword.adopted_item_id, Some(5.0), None),
         (bow.adopted_ability_id, None, None, Some(80.0)),
     ] {
-        let Ok(weapon) = find_weapon(&mut w.conn(), w.world, Some(actor), false, ability, item)
-        else {
+        let Ok(weapon) = find_weapon(w.world, Some(actor), false, ability, item) else {
             panic!("the adopted piece is a weapon");
         };
-        let parts = match parts_of(&mut w.conn(), w.world, &weapon) {
+        let parts = match parts_of(w.world, weapon) {
             Ok(parts) => parts,
             Err(refusal) => panic!("{}", refusal.message()),
         };

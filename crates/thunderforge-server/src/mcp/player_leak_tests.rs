@@ -16,12 +16,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use async_graphql::{EmptySubscription, Schema};
-use diesel::prelude::*;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::auth::reveals::RevealTarget;
-use crate::combat::fixtures::{FightTable, table};
+use crate::combat::fixtures::FightTable;
+use crate::combat::fixtures::pg::table;
 use crate::graphql::{MutationRoot, QueryRoot};
 use crate::mcp::executor::{Call, ThunderForgeExecutor};
 use crate::mcp::grant::{McpGrant, Perspective, WorldCapabilities, WorldGrant};
@@ -53,10 +53,7 @@ struct Secrets {
     gms_character: Uuid,
 }
 
-/// `conn` is a Diesel connection for area D's objective and reward stores,
-/// which have no sqlx twins on this branch yet (TODO(109): area D); `pg`
-/// does the rest.
-async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
+async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
     let tag = Uuid::new_v4().simple().to_string();
     let marker = |what: &str| format!("LEAK{what}{tag}");
     let mut db = test_db();
@@ -83,11 +80,8 @@ async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTab
     .await
     .unwrap();
 
-    // TODO(109): area D: `store::create`, `store::add_task` and
-    // `rewards::add` move to their sqlx twins when area D lands.
-
-    let hidden_objective = store::create(
-        conn,
+    let hidden_objective = store::create_pg(
+        &mut *pg,
         t.world_id,
         t.gm,
         ObjectiveDraft {
@@ -95,10 +89,11 @@ async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTab
             ..Default::default()
         },
     )
+    .await
     .unwrap()
     .id;
-    let shown_objective = store::create(
-        conn,
+    let shown_objective = store::create_pg(
+        &mut *pg,
         t.world_id,
         t.gm,
         ObjectiveDraft {
@@ -106,10 +101,11 @@ async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTab
             ..Default::default()
         },
     )
+    .await
     .unwrap()
     .id;
-    let hidden_task = store::add_task(
-        conn,
+    let hidden_task = store::add_task_pg(
+        &mut *pg,
         shown_objective,
         t.gm,
         TaskDraft {
@@ -118,10 +114,11 @@ async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTab
             ..Default::default()
         },
     )
+    .await
     .unwrap();
     // A reward the party has not been told of, on an objective they have.
-    let reward = crate::objectives::rewards::add(
-        conn,
+    let reward = crate::objectives::rewards::add_pg(
+        &mut *pg,
         &crate::objectives::manifest::rewards_from_manifest(&json!({})),
         shown_objective,
         t.gm,
@@ -136,6 +133,7 @@ async fn hide(conn: &mut PgConnection, pg: &mut sqlx::PgConnection, t: &FightTab
             known: false,
         },
     )
+    .await
     .unwrap();
     crate::graphql::reveals::reveal(
         pg,
@@ -317,12 +315,9 @@ fn grant(t: &FightTable, user: Uuid, actor: Uuid) -> McpGrant {
 
 async fn setup() -> (FightTable, Secrets, Vec<Uuid>) {
     let state = test_app_state();
-    // TODO(109): area D: the fight table and the objective stores are on
-    // Diesel until area D's twins land.
-    let mut conn = crate::test_support::try_test_connection().expect("the test database");
     let mut pg = crate::db::acquire(&state.pg).await.unwrap();
-    let t = table(&mut conn);
-    let s = hide(&mut conn, &mut pg, &t).await;
+    let t = table(&mut test_db());
+    let s = hide(&mut pg, &t).await;
     crate::graphql::assistants::set_capabilities(
         &mut pg,
         t.world_id,

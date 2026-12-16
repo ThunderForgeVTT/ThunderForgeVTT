@@ -6,14 +6,12 @@ use uuid::Uuid;
 
 use super::{LinkKind, appearing_pg, backlinks_pg};
 use crate::auth::viewer::Viewer;
-use crate::combat::fixtures::{FightTable, OGRE_NAME, table};
+use crate::combat::fixtures::{FightTable, OGRE_NAME, pg::table};
 use crate::markdown::links::{LinkReader, LinkSource, LinkTarget, save_links_pg};
-use crate::test_support::try_test_connection;
 
-/// The fight table. `combat::fixtures::table` is the combat area's, on a
-/// Diesel connection.
+/// The fight table.
 fn fight_table() -> FightTable {
-    table(&mut try_test_connection().expect("connection"))
+    table(&mut crate::test_support::pg::test_db())
 }
 
 async fn entry(

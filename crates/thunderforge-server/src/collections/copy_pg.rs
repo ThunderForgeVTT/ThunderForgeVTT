@@ -449,38 +449,17 @@ async fn carry_ai_provenance_pg(
     ];
     for (kind, map) in maps {
         for (from, to) in map {
-            copy_provenance_pg(&mut *conn, kind, *from, *to, Some(ctx.destination_world_id))
-                .await?;
+            crate::mcp::provenance::copy_provenance(
+                &mut *conn,
+                kind,
+                *from,
+                *to,
+                Some(ctx.destination_world_id),
+            )
+            .await?;
         }
     }
     Ok(())
-}
-
-/// `mcp::provenance::copy_provenance` (area G) through sqlx, as a private
-/// twin: it has none of its own yet, and it runs inside this transaction.
-async fn copy_provenance_pg(
-    conn: &mut sqlx::PgConnection,
-    kind: crate::mcp::provenance::Kind,
-    from: Uuid,
-    to: Uuid,
-    to_world: Option<Uuid>,
-) -> Result<u64, sqlx::Error> {
-    sqlx::query!(
-        "INSERT INTO content_ai_provenance
-           (kind, content_id, world_id, client_name, assisted_for, last_client_name,
-            edited_by, first_at, last_assisted_at, last_human_edit_at)
-         SELECT kind, $3, $4, client_name, assisted_for, last_client_name,
-                edited_by, first_at, last_assisted_at, last_human_edit_at
-         FROM content_ai_provenance WHERE kind = $1 AND content_id = $2
-         ON CONFLICT (kind, content_id) DO NOTHING",
-        kind.as_str(),
-        from,
-        to,
-        to_world,
-    )
-    .execute(conn)
-    .await
-    .map(|done| done.rows_affected())
 }
 
 /// ADR-079: one adoption per copied entity, in the copy's transaction, so a

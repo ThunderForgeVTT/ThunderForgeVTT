@@ -121,14 +121,6 @@ pub(crate) fn world() -> World {
 }
 
 impl World {
-    /// A Diesel connection, for the other areas' helpers the guard tests
-    /// call (`combat::weapon`, area D) until they convert (spec 109).
-    pub(crate) fn conn(
-        &self,
-    ) -> diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<diesel::PgConnection>> {
-        self.state.db_pool.get().expect("conn")
-    }
-
     /// The test database, for the decisions and the fixtures.
     pub(crate) fn db(&self) -> TestDb {
         test_db()

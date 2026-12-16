@@ -1,6 +1,4 @@
-//! Spec 109: the store through sqlx. Each function is its Diesel original's
-//! twin (same name + `_pg`): the same checks, statements, order and
-//! transaction, `FOR UPDATE` kept.
+//! The store's writes and reads, each write in one transaction.
 
 use chrono::Utc;
 use sqlx::{Connection, PgConnection};
@@ -11,12 +9,11 @@ use super::{
     normalise_tags, title_of, world_of_objective_pg, world_of_task_pg,
 };
 use crate::auth::reveals::RevealTarget;
-use crate::markdown::links::{LinkReader, LinkSource};
-use crate::objectives::links_pg::{extract_and_resolve_pg, replace_links_pg};
+use crate::markdown::links::{LinkReader, LinkSource, extract_and_resolve_pg, replace_links_pg};
 use crate::objectives::log::{self, Action, Step};
 use crate::objectives::models::{Objective, ObjectiveTask};
 
-/// [`super::objectives_shown_to_actor`] through sqlx.
+/// Objectives revealed to the party or to `actor_id`, for its log.
 pub async fn objectives_shown_to_actor_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -82,7 +79,7 @@ async fn check_draft_pg(
     Ok(())
 }
 
-/// [`super::load`] through sqlx.
+/// One objective by id.
 pub async fn load_pg(conn: &mut PgConnection, id: Uuid) -> Result<Objective, sqlx::Error> {
     sqlx::query_as!(
         Objective,
@@ -110,7 +107,8 @@ async fn store_links_pg(
     replace_links_pg(conn, source, &links).await
 }
 
-/// [`super::create`] through sqlx.
+/// Writes a new objective, last in the world's order, with its links and
+/// the log step for it.
 pub async fn create_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -167,7 +165,7 @@ pub async fn create_pg(
     Ok(objective)
 }
 
-/// [`super::update`] through sqlx.
+/// Rewrites an objective's text, giver, place and tags.
 pub async fn update_pg(
     conn: &mut PgConnection,
     id: Uuid,
@@ -204,7 +202,8 @@ pub async fn update_pg(
     Ok(objective)
 }
 
-/// [`super::delete`] through sqlx.
+/// Deletes an objective. What it granted stays granted; its log stays, by
+/// its title (spec edge case "A deleted objective").
 pub async fn delete_pg(conn: &mut PgConnection, id: Uuid, by: Uuid) -> Outcome<bool> {
     let mut tx = conn.begin().await?;
     let Some(objective) = sqlx::query!(
@@ -240,7 +239,8 @@ pub async fn delete_pg(conn: &mut PgConnection, id: Uuid, by: Uuid) -> Outcome<b
     Ok(true)
 }
 
-/// [`super::reorder`] through sqlx.
+/// Puts the listed objectives in that order; ones not listed keep their
+/// places after them.
 pub async fn reorder_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -272,8 +272,8 @@ pub async fn reorder_pg(
     Ok(())
 }
 
-/// [`super::list`] through sqlx. The optional filters are `IS NULL OR`
-/// parameters of one query rather than a query built per filter.
+/// The world's objectives in the Game Master's order, narrowed by `filter`.
+/// Visibility is the caller's: filter the result through the reader's sight.
 pub async fn list_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -325,7 +325,7 @@ pub async fn list_pg(
     Ok(rows)
 }
 
-/// [`super::tasks_of`] through sqlx.
+/// Sub-tasks of these objectives, in order.
 pub async fn tasks_of_pg(
     conn: &mut PgConnection,
     objective_ids: &[Uuid],
@@ -342,7 +342,7 @@ pub async fn tasks_of_pg(
     .await
 }
 
-/// [`super::add_task`] through sqlx.
+/// Adds a sub-task, last in its objective's order. Returns its id.
 pub async fn add_task_pg(
     conn: &mut PgConnection,
     objective_id: Uuid,
@@ -391,7 +391,7 @@ pub async fn add_task_pg(
     Ok(id)
 }
 
-/// [`super::update_task`] through sqlx.
+/// Rewrites a sub-task. Returns its objective's id.
 pub async fn update_task_pg(
     conn: &mut PgConnection,
     task_id: Uuid,
@@ -432,7 +432,7 @@ pub async fn update_task_pg(
     Ok(objective_id)
 }
 
-/// [`super::delete_task`] through sqlx.
+/// Deletes a sub-task. Returns its objective's id.
 pub async fn delete_task_pg(conn: &mut PgConnection, task_id: Uuid, by: Uuid) -> Outcome<Uuid> {
     let mut tx = conn.begin().await?;
     let (world_id, objective_id) = world_of_task_pg(&mut tx, task_id)
@@ -446,7 +446,7 @@ pub async fn delete_task_pg(conn: &mut PgConnection, task_id: Uuid, by: Uuid) ->
     Ok(objective_id)
 }
 
-/// [`super::reorder_tasks`] through sqlx.
+/// Puts the listed sub-tasks of an objective in that order.
 pub async fn reorder_tasks_pg(
     conn: &mut PgConnection,
     objective_id: Uuid,
@@ -481,7 +481,9 @@ pub async fn reorder_tasks_pg(
     Ok(())
 }
 
-/// [`super::set_status`] through sqlx.
+/// Complete, fail or reopen an objective (FR-003, FR-014). Its sub-tasks
+/// stay as they are (FR-015). Setting the status it already has changes
+/// nothing and logs nothing.
 pub async fn set_status_pg(
     conn: &mut PgConnection,
     id: Uuid,
@@ -544,7 +546,10 @@ pub async fn set_status_pg(
     Ok(objective)
 }
 
-/// [`super::settle_task`] through sqlx.
+/// Clear, fail or reopen a sub-task (FR-003, FR-014). For a hidden
+/// sub-task, `show` decides whether it is shown to everyone who sees its
+/// objective; absent, it is shown when cleared and kept hidden when failed
+/// (FR-016). Returns the objective's id.
 pub async fn settle_task_pg(
     conn: &mut PgConnection,
     task_id: Uuid,

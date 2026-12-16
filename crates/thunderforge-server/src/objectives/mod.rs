@@ -10,7 +10,6 @@
 //! these modules hold the rules.
 
 pub mod grant;
-pub(crate) mod links_pg;
 pub mod log;
 pub mod manifest;
 pub mod models;

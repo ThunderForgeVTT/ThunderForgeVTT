@@ -14,7 +14,6 @@ use std::collections::HashSet;
 
 use async_graphql::{Context, Enum, Error, ErrorExtensions, Result as GraphQLResult, SimpleObject};
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use sqlx::pool::PoolConnection;
 use sqlx::{Connection as _, Postgres};
 use uuid::Uuid;
@@ -27,7 +26,6 @@ use crate::graphql::types::GraphQLLoreEntry;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
 use crate::models::{LoreEntry, WorldActor};
 use crate::play_pause::gate::refuse_if_paused_pg;
-use crate::schema::{world_actors, world_lore_entries, world_reveals};
 use crate::state::AppState;
 
 /// The kinds of thing that can be shown, as the API names them.
@@ -110,45 +108,6 @@ fn reveal_from_row(row: RevealRow) -> Option<GraphQLReveal> {
     })
 }
 
-/// Every reveal of one target, the party's first.
-pub fn reveals_of_sync(
-    conn: &mut PgConnection,
-    target: RevealTarget,
-    target_id: Uuid,
-) -> QueryResult<Vec<GraphQLReveal>> {
-    let query = world_reveals::table
-        // Spec 108: secrets' reveals are listed by their own tools.
-        .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
-        .select((
-            world_reveals::id,
-            world_reveals::target_kind,
-            world_reveals::target_actor_id,
-            world_reveals::target_lore_entry_id,
-            world_reveals::target_objective_id,
-            world_reveals::target_objective_task_id,
-            world_reveals::to_actor_id,
-            world_reveals::created_at,
-        ))
-        .order((
-            world_reveals::to_actor_id.is_not_null(),
-            world_reveals::created_at,
-        ))
-        .into_boxed();
-    let query = match target {
-        RevealTarget::Actor => query.filter(world_reveals::target_actor_id.eq(target_id)),
-        RevealTarget::LoreEntry => query.filter(world_reveals::target_lore_entry_id.eq(target_id)),
-        RevealTarget::Objective => query.filter(world_reveals::target_objective_id.eq(target_id)),
-        RevealTarget::ObjectiveTask => {
-            query.filter(world_reveals::target_objective_task_id.eq(target_id))
-        }
-    };
-    Ok(query
-        .load::<RevealRow>(conn)?
-        .into_iter()
-        .filter_map(reveal_from_row)
-        .collect())
-}
-
 /// Why a reveal could not be made, in words for the Game Master.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RevealRefusal {
@@ -170,118 +129,7 @@ impl RevealRefusal {
     }
 }
 
-/// Shows `target_id` to the party (`to_actor_ids` empty) or to each listed
-/// character. Showing what was already shown changes nothing. Returns every
-/// reveal of the target afterwards.
-pub fn reveal_sync(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    created_by: Uuid,
-    target: RevealTarget,
-    target_id: Uuid,
-    to_actor_ids: &[Uuid],
-) -> QueryResult<Result<Vec<GraphQLReveal>, RevealRefusal>> {
-    match target {
-        RevealTarget::Actor => {
-            let found: Option<bool> = world_actors::table
-                .filter(world_actors::id.eq(target_id))
-                .filter(world_actors::world_id.eq(world_id))
-                .select(world_actors::is_npc)
-                .first(conn)
-                .optional()?;
-            match found {
-                None => return Ok(Err(RevealRefusal::NoSuchTarget)),
-                Some(false) => return Ok(Err(RevealRefusal::NotAnNpc)),
-                Some(true) => {}
-            }
-        }
-        RevealTarget::LoreEntry => {
-            let found = diesel::select(diesel::dsl::exists(
-                world_lore_entries::table
-                    .filter(world_lore_entries::id.eq(target_id))
-                    .filter(world_lore_entries::world_id.eq(world_id)),
-            ))
-            .get_result::<bool>(conn)?;
-            if !found {
-                return Ok(Err(RevealRefusal::NoSuchTarget));
-            }
-        }
-        RevealTarget::Objective | RevealTarget::ObjectiveTask => {
-            if crate::objectives::store::target_in_world(conn, target, target_id, world_id)?
-                .is_none()
-            {
-                return Ok(Err(RevealRefusal::NoSuchTarget));
-            }
-        }
-    }
-
-    let recipients: HashSet<Uuid> = to_actor_ids.iter().copied().collect();
-    if !recipients.is_empty() {
-        let characters: i64 = world_actors::table
-            .filter(world_actors::id.eq_any(recipients.iter().copied().collect::<Vec<_>>()))
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(world_actors::is_npc.eq(false))
-            .count()
-            .get_result(conn)?;
-        if characters != recipients.len() as i64 {
-            return Ok(Err(RevealRefusal::NoSuchCharacter));
-        }
-    }
-
-    let (actor, lore, objective, task) = match target {
-        RevealTarget::Actor => (Some(target_id), None, None, None),
-        RevealTarget::LoreEntry => (None, Some(target_id), None, None),
-        RevealTarget::Objective => (None, None, Some(target_id), None),
-        RevealTarget::ObjectiveTask => (None, None, None, Some(target_id)),
-    };
-    let to: Vec<Option<Uuid>> = if recipients.is_empty() {
-        vec![None]
-    } else {
-        recipients.into_iter().map(Some).collect()
-    };
-    let shown_to = to.clone();
-    let rows: Vec<_> = to
-        .into_iter()
-        .map(|to_actor| {
-            (
-                world_reveals::id.eq(Uuid::now_v7()),
-                world_reveals::world_id.eq(world_id),
-                world_reveals::target_kind.eq(target.as_db_str()),
-                world_reveals::target_actor_id.eq(actor),
-                world_reveals::target_lore_entry_id.eq(lore),
-                world_reveals::target_objective_id.eq(objective),
-                world_reveals::target_objective_task_id.eq(task),
-                world_reveals::to_actor_id.eq(to_actor),
-                world_reveals::created_by.eq(created_by),
-            )
-        })
-        .collect();
-    let added = diesel::insert_into(world_reveals::table)
-        .values(rows)
-        .on_conflict_do_nothing()
-        .execute(conn)?;
-    if added > 0
-        && matches!(
-            target,
-            RevealTarget::Objective | RevealTarget::ObjectiveTask
-        )
-    {
-        crate::objectives::log::record_reveal(
-            conn,
-            world_id,
-            created_by,
-            target,
-            target_id,
-            &shown_to,
-            crate::objectives::log::Action::Shown,
-        )?;
-    }
-    Ok(Ok(reveals_of_sync(conn, target, target_id)?))
-}
-
-/// [`reveals_of_sync`] through sqlx (spec 109): the same rows, the party's
-/// first. The target's column is chosen by the target kind, so the query is
-/// built rather than written out four times.
+/// Every reveal of one target, the party's first.
 pub async fn reveals_of(
     conn: &mut sqlx::PgConnection,
     target: RevealTarget,
@@ -314,12 +162,9 @@ pub async fn reveals_of(
         .collect())
 }
 
-/// [`reveal_sync`] through sqlx (spec 109): the same checks, the same rows
-/// and the same refusals, on the caller's connection.
-///
-/// The Diesel version writes every recipient's row in one multi-row insert;
-/// this writes them one statement each, every one `ON CONFLICT DO NOTHING`,
-/// and adds up what was written.
+/// Shows `target_id` to the party (`to_actor_ids` empty) or to each listed
+/// character. Showing what was already shown changes nothing. Returns every
+/// reveal of the target afterwards.
 pub async fn reveal(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -684,51 +529,6 @@ impl RevealsMutation {
 
 /// Deletes one reveal; for an objective or a sub-task, logs the withdrawal
 /// (spec 106 FR-026). True when it was there.
-pub fn withdraw_sync(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    by: Uuid,
-    reveal_id: Uuid,
-) -> QueryResult<bool> {
-    conn.transaction(|conn| {
-        let row = world_reveals::table
-            .find(reveal_id)
-            .select((
-                world_reveals::target_objective_id,
-                world_reveals::target_objective_task_id,
-                world_reveals::to_actor_id,
-            ))
-            .first::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)
-            .optional()?;
-        let Some((objective, task, to)) = row else {
-            return Ok(false);
-        };
-        // Spec 108 (FR-027): a secret's withdrawal is recorded however it
-        // is taken back.
-        crate::graphql::lore_secrets::log_secret_withdrawal(conn, by, reveal_id)?;
-        diesel::delete(world_reveals::table.find(reveal_id)).execute(conn)?;
-        let target = match (objective, task) {
-            (Some(id), _) => Some((RevealTarget::Objective, id)),
-            (_, Some(id)) => Some((RevealTarget::ObjectiveTask, id)),
-            _ => None,
-        };
-        if let Some((target, id)) = target {
-            crate::objectives::log::record_reveal(
-                conn,
-                world_id,
-                by,
-                target,
-                id,
-                &[to],
-                crate::objectives::log::Action::Withdrawn,
-            )?;
-        }
-        Ok(true)
-    })
-}
-
-/// [`withdraw_sync`] through sqlx (spec 109): the same statements in one
-/// transaction.
 pub async fn withdraw_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

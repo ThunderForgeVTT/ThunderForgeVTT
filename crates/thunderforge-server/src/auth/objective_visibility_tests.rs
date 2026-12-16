@@ -4,17 +4,16 @@
 //!
 //! The table is the fight fixture: a Game Master, a player who plays Aria,
 //! and a stranger who is a member and holds nothing.
-//!
-//! The fixture, the objectives and a withdrawal are other areas' writers, on
-//! a Diesel connection; the sight under test reads through sqlx.
 
 use super::*;
-use crate::combat::fixtures::{FightTable, table};
+use crate::combat::fixtures::FightTable;
+use crate::combat::fixtures::pg::table;
 use crate::objectives::store::{self, ObjectiveDraft, TaskDraft};
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::test_support::pg::test_db;
+use crate::test_support::test_app_state;
 
-fn objective(conn: &mut PgConnection, t: &FightTable) -> Uuid {
-    store::create(
+async fn objective(conn: &mut sqlx::PgConnection, t: &FightTable) -> Uuid {
+    store::create_pg(
         conn,
         t.world_id,
         t.gm,
@@ -23,12 +22,18 @@ fn objective(conn: &mut PgConnection, t: &FightTable) -> Uuid {
             ..Default::default()
         },
     )
+    .await
     .expect("create")
     .id
 }
 
-fn task(conn: &mut PgConnection, t: &FightTable, objective: Uuid, hidden: bool) -> Uuid {
-    store::add_task(
+async fn task(
+    conn: &mut sqlx::PgConnection,
+    t: &FightTable,
+    objective: Uuid,
+    hidden: bool,
+) -> Uuid {
+    store::add_task_pg(
         conn,
         objective,
         t.gm,
@@ -38,6 +43,7 @@ fn task(conn: &mut PgConnection, t: &FightTable, objective: Uuid, hidden: bool) 
             ..Default::default()
         },
     )
+    .await
     .expect("task")
 }
 
@@ -66,11 +72,10 @@ use crate::auth::reveals::RevealTarget;
 #[tokio::test]
 async fn the_game_master_sees_every_objective_and_sub_task() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
-    let hidden = task(&mut d, &t, o, true);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
+    let hidden = task(&mut conn, &t, o, true).await;
 
     let gm = sight(&mut conn, &t, t.gm).await;
     assert!(gm.sees_objective(o));
@@ -81,10 +86,9 @@ async fn the_game_master_sees_every_objective_and_sub_task() {
 #[tokio::test]
 async fn a_new_objective_is_hidden_from_every_player() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
 
     for who in [t.player, t.stranger] {
         let s = sight(&mut conn, &t, who).await;
@@ -101,12 +105,11 @@ async fn a_new_objective_is_hidden_from_every_player() {
 #[tokio::test]
 async fn shown_to_the_party_it_reaches_every_member_without_its_hidden_sub_task() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
-    let open = task(&mut d, &t, o, false);
-    let hidden = task(&mut d, &t, o, true);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
+    let open = task(&mut conn, &t, o, false).await;
+    let hidden = task(&mut conn, &t, o, true).await;
     reveal(&mut conn, &t, RevealTarget::Objective, o, None).await;
 
     for who in [t.player, t.stranger] {
@@ -121,11 +124,10 @@ async fn shown_to_the_party_it_reaches_every_member_without_its_hidden_sub_task(
 #[tokio::test]
 async fn a_secret_sub_task_reaches_only_the_player_of_that_character() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
-    let hidden = task(&mut d, &t, o, true);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
+    let hidden = task(&mut conn, &t, o, true).await;
     reveal(&mut conn, &t, RevealTarget::Objective, o, None).await;
     reveal(
         &mut conn,
@@ -149,11 +151,10 @@ async fn a_secret_sub_task_reaches_only_the_player_of_that_character() {
 #[tokio::test]
 async fn a_sub_task_shown_without_its_objective_stays_unseen() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
-    let hidden = task(&mut d, &t, o, true);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
+    let hidden = task(&mut conn, &t, o, true).await;
     reveal(&mut conn, &t, RevealTarget::ObjectiveTask, hidden, None).await;
 
     let player = sight(&mut conn, &t, t.player).await;
@@ -164,10 +165,9 @@ async fn a_sub_task_shown_without_its_objective_stays_unseen() {
 #[tokio::test]
 async fn an_objective_shown_to_aria_is_a_secret_the_stranger_never_sees() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
     reveal(
         &mut conn,
         &t,
@@ -186,10 +186,9 @@ async fn an_objective_shown_to_aria_is_a_secret_the_stranger_never_sees() {
 #[tokio::test]
 async fn withdrawn_it_is_gone_again() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let o = objective(&mut d, &t);
+    let t = table(&mut test_db());
+    let o = objective(&mut conn, &t).await;
     reveal(&mut conn, &t, RevealTarget::Objective, o, None).await;
     let reveal_id = sqlx::query_scalar!(
         "SELECT id FROM world_reveals WHERE target_objective_id = $1 LIMIT 1",
@@ -198,7 +197,11 @@ async fn withdrawn_it_is_gone_again() {
     .fetch_one(&mut *conn)
     .await
     .expect("reveal row");
-    assert!(crate::graphql::reveals::withdraw_sync(&mut d, t.world_id, t.gm, reveal_id).unwrap());
+    assert!(
+        crate::graphql::reveals::withdraw_pg(&mut conn, t.world_id, t.gm, reveal_id)
+            .await
+            .unwrap()
+    );
 
     assert!(!sight(&mut conn, &t, t.player).await.sees_objective(o));
 }
@@ -206,11 +209,10 @@ async fn withdrawn_it_is_gone_again() {
 #[tokio::test]
 async fn seeing_as_a_player_the_game_master_reads_exactly_the_players_sight() {
     let state = test_app_state();
-    let mut d = try_test_connection().expect("connection");
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
-    let t = table(&mut d);
-    let shown = objective(&mut d, &t);
-    let unshown = objective(&mut d, &t);
+    let t = table(&mut test_db());
+    let shown = objective(&mut conn, &t).await;
+    let unshown = objective(&mut conn, &t).await;
     reveal(
         &mut conn,
         &t,

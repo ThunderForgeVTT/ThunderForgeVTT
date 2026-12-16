@@ -9,10 +9,7 @@ use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
 use crate::markdown::links::LinkTarget;
-use crate::schema::{
-    scenes, world_abilities, world_actors, world_items, world_lore_entries, world_lore_permissions,
-    world_objectives, world_reveals,
-};
+use crate::schema::{world_lore_entries, world_lore_permissions, world_reveals};
 
 /// Built once per read, not per link.
 #[derive(Debug, Clone, Default)]
@@ -179,46 +176,6 @@ impl LinkReader {
 
     pub(crate) fn sees_objective(&self, id: Uuid) -> bool {
         self.runs_world || self.objectives.contains(&id)
-    }
-
-    /// Whether this reader may see `target`; `None` when it no longer exists.
-    pub fn sees(&self, conn: &mut PgConnection, target: LinkTarget) -> QueryResult<Option<bool>> {
-        Ok(match target {
-            LinkTarget::LoreEntry(id) => world_lore_entries::table
-                .find(id)
-                .select(world_lore_entries::hidden)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|hidden| self.sees_lore(id, hidden)),
-            LinkTarget::Actor(id) => world_actors::table
-                .find(id)
-                .select((world_actors::is_npc, world_actors::visible_to_players))
-                .first::<(bool, bool)>(conn)
-                .optional()?
-                .map(|(npc, visible)| self.sees_actor(id, npc, visible)),
-            LinkTarget::Item(id) => {
-                diesel::select(diesel::dsl::exists(world_items::table.find(id)))
-                    .get_result::<bool>(conn)
-                    .map(|exists| exists.then_some(true))?
-            }
-            LinkTarget::Ability(id) => world_abilities::table
-                .find(id)
-                .select(world_abilities::gm_only)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|gm_only| self.sees_ability(gm_only)),
-            LinkTarget::Scene(id) => scenes::table
-                .find(id)
-                .select(scenes::hidden)
-                .first::<bool>(conn)
-                .optional()?
-                .map(|hidden| self.sees_scene(hidden)),
-            LinkTarget::Objective(id) => {
-                diesel::select(diesel::dsl::exists(world_objectives::table.find(id)))
-                    .get_result::<bool>(conn)?
-                    .then(|| self.sees_objective(id))
-            }
-        })
     }
 
     /// [`LinkReader::sees`] through sqlx (spec 109).

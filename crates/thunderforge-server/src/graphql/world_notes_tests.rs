@@ -8,8 +8,8 @@ use uuid::Uuid;
 
 use crate::auth::viewer::ViewAsRequest;
 use crate::auth_middleware::AuthenticatedUser;
-use crate::combat::fixtures::table;
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::combat::fixtures::pg::table;
+use crate::test_support::test_app_state;
 
 fn caller(user_id: Uuid) -> AuthenticatedUser {
     AuthenticatedUser {
@@ -48,8 +48,7 @@ async fn read_notes(
 #[tokio::test]
 async fn only_whoever_runs_the_world_reads_its_notes() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut crate::test_support::pg::test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     sqlx::query!(
         "UPDATE worlds SET session_notes = $2, players_recap = $3 WHERE id = $1",

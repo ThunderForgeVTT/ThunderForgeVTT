@@ -4,9 +4,6 @@
 //! spec Assumptions). See contracts/graphql-inventory.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-// Diesel stays only for `upsert_inventory_entry`, which area D's reward
-// grants still call on a Diesel connection (spec 109; gone in Phase 5).
-use diesel::prelude::*;
 use sqlx::Connection as _;
 use uuid::Uuid;
 
@@ -16,7 +13,6 @@ use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
 use crate::models::ActorInventoryEntry;
-use crate::schema::{world_actor_inventory, world_items};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -93,82 +89,9 @@ pub async fn add_item_to_inventory_impl(
 ///
 /// Spec 106 US6: every arrival records where it came from (`reason`, and the
 /// grant for a reward) in the same transaction as the row it adds to.
-pub(crate) fn upsert_inventory_entry(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    item_id: Uuid,
-    quantity: i32,
-    acting_user_id: Uuid,
-    reason: crate::objectives::tracing::Reason,
-    grant_id: Option<Uuid>,
-) -> Result<ActorInventoryEntry, String> {
-    struct Failed(String);
-    impl From<diesel::result::Error> for Failed {
-        fn from(e: diesel::result::Error) -> Self {
-            Failed(format!("Failed to record where the item came from: {e}"))
-        }
-    }
-    conn.transaction(|conn| {
-        let entry =
-            upsert_row(conn, actor_id, item_id, quantity, acting_user_id).map_err(Failed)?;
-        crate::objectives::tracing::record(
-            conn,
-            actor_id,
-            item_id,
-            quantity,
-            reason,
-            grant_id,
-            acting_user_id,
-        )?;
-        Ok(entry)
-    })
-    .map_err(|Failed(message)| message)
-}
-
-fn upsert_row(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    item_id: Uuid,
-    quantity: i32,
-    acting_user_id: Uuid,
-) -> Result<ActorInventoryEntry, String> {
-    let item_name = world_items::table
-        .filter(world_items::id.eq(item_id))
-        .select(world_items::name)
-        .first::<String>(conn)
-        .map_err(|_| "Item not found".to_string())?;
-
-    diesel::insert_into(world_actor_inventory::table)
-        .values((
-            world_actor_inventory::actor_id.eq(actor_id),
-            world_actor_inventory::item_id.eq(item_id),
-            world_actor_inventory::item_name_snapshot.eq(item_name.clone()),
-            world_actor_inventory::quantity.eq(quantity),
-            world_actor_inventory::created_by.eq(acting_user_id),
-            world_actor_inventory::updated_by.eq(acting_user_id),
-        ))
-        .on_conflict((
-            world_actor_inventory::actor_id,
-            world_actor_inventory::item_id,
-        ))
-        .do_update()
-        .set((
-            world_actor_inventory::quantity.eq(world_actor_inventory::quantity + quantity),
-            world_actor_inventory::item_name_snapshot.eq(item_name),
-            world_actor_inventory::updated_at.eq(chrono::Utc::now().naive_utc()),
-            // created_by is deliberately NOT touched on conflict: the row's
-            // author is whoever first stocked it, not whoever topped it up.
-            world_actor_inventory::updated_by.eq(acting_user_id),
-        ))
-        .returning(ActorInventoryEntry::as_returning())
-        .get_result::<ActorInventoryEntry>(conn)
-        .map_err(|e| format!("Failed to add item to inventory: {e}"))
-}
-
-/// [`upsert_inventory_entry`] through sqlx (spec 109): the row and where it
-/// came from, in a transaction of their own (a savepoint inside a caller's
-/// transaction, as Diesel's nested transaction was). The same statements in
-/// the same order, and the same messages.
+///
+/// The row and where it came from go in a transaction of their own: a
+/// savepoint inside a caller's transaction.
 pub(crate) async fn upsert_inventory_entry_pg(
     conn: &mut sqlx::PgConnection,
     actor_id: Uuid,
@@ -213,36 +136,15 @@ pub(crate) async fn upsert_inventory_entry_pg(
     .await
     .map_err(|e| format!("Failed to add item to inventory: {e}"))?;
 
-    // `objectives::tracing::record`. TODO(109): switch to area D's twin.
-    let world_id = sqlx::query_scalar!(
-        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
-        actor_id
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(traced)?;
-    let name = sqlx::query_scalar!(
-        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
-        item_id
-    )
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(traced)?
-    .unwrap_or_default();
-    sqlx::query!(
-        "INSERT INTO world_inventory_movements
-             (world_id, actor_id, item_id, item_name, quantity, reason, grant_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        world_id,
+    crate::objectives::tracing::record_pg(
+        &mut tx,
         actor_id,
         item_id,
-        name,
         quantity,
-        reason.as_db_str(),
+        reason,
         grant_id,
         acting_user_id,
     )
-    .execute(&mut *tx)
     .await
     .map_err(traced)?;
 

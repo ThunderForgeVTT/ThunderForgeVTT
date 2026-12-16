@@ -373,11 +373,9 @@ async fn deleting_the_owners_account_still_takes_their_worlds_additions() {
         .await
         .unwrap();
 
-    // Spec 109: `delete_user_data_on` is area A's and has no sqlx twin yet, so
-    // it runs on a Diesel connection of its own (TODO(109): its twin).
-    let mut diesel_conn = state.db_pool.get().unwrap();
-    crate::users::delete_user_data_on(&mut diesel_conn, t.owner).unwrap();
-    drop(diesel_conn);
+    crate::users::delete_user_data_on_pg(&mut conn, t.owner)
+        .await
+        .unwrap();
 
     assert!(held(&mut conn, t.world).await.is_empty());
     assert!(held(&mut conn, other).await.is_empty());

@@ -2,7 +2,7 @@
 
 use super::{Reason, origins_pg, receipts_of_item_pg};
 use crate::combat::fixtures::pg::table;
-use crate::graphql::mutations_inventory::upsert_inventory_entry;
+use crate::graphql::mutations_inventory::upsert_inventory_entry_pg;
 use crate::objectives::grant::{GrantDraft, Share, grant_pg, revoke_pg};
 use crate::objectives::manifest::SystemRewards;
 use crate::objectives::rewards::Kind;
@@ -16,16 +16,9 @@ async fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
     let mut conn = state.pg.acquire().await.expect("connection");
     let t = table(&mut test_db());
     let rope = insert_test_item(&mut test_db(), t.world_id, t.gm);
-    // `upsert_inventory_entry` is area B2's and still Diesel: on a Diesel
-    // connection of its own (TODO(109): its twin).
-    let (aria, gm) = (t.aria_actor, t.gm);
-    tokio::task::spawn_blocking(move || {
-        let mut dconn = test_app_state().db_pool.get().expect("connection");
-        upsert_inventory_entry(&mut dconn, aria, rope, 1, gm, Reason::Added, None)
-    })
-    .await
-    .expect("join")
-    .expect("added");
+    upsert_inventory_entry_pg(&mut conn, t.aria_actor, rope, 1, t.gm, Reason::Added, None)
+        .await
+        .expect("added");
 
     let objective = store::create_pg(
         &mut conn,

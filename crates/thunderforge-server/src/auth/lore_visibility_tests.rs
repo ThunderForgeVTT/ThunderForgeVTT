@@ -7,14 +7,13 @@
 
 use super::*;
 use crate::auth::viewer::Viewer;
-use crate::combat::fixtures::{FightTable, table};
+use crate::combat::fixtures::{FightTable, pg::table};
 use crate::test_support::pg::{insert_test_lore_entry, test_db};
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::test_support::test_app_state;
 
-/// The fight table. `combat::fixtures::table` is the combat area's, on a
-/// Diesel connection.
+/// The fight table.
 fn fight_table() -> FightTable {
-    table(&mut try_test_connection().expect("connection"))
+    table(&mut test_db())
 }
 
 async fn hide(conn: &mut sqlx::PgConnection, entry: Uuid) {

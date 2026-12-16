@@ -768,10 +768,8 @@ async fn a_person_who_switched_a_book_on_can_still_delete_their_account() {
         .await
         .unwrap();
 
-    // Spec 109: `delete_user_data_on` is area A's and has no sqlx twin yet, so
-    // it runs on a Diesel connection of its own (TODO(109): its twin).
-    let mut diesel_conn = state.db_pool.get().unwrap();
-    crate::users::delete_user_data_on(&mut diesel_conn, trusted)
+    crate::users::delete_user_data_on_pg(&mut conn, trusted)
+        .await
         .expect("the account deletion must not be refused by a book they switched on");
 
     let still = books_on(&mut conn, world).await.unwrap();

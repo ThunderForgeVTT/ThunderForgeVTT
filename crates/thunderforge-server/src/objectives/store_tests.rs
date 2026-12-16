@@ -305,7 +305,7 @@ async fn deleting_an_objective_keeps_its_log_by_title() {
 
 #[tokio::test]
 async fn showing_and_withdrawing_are_steps_of_the_log_naming_who() {
-    use crate::graphql::reveals::{reveal, withdraw_sync};
+    use crate::graphql::reveals::{reveal, withdraw_pg};
     let (mut conn, t) = setup().await;
     let o = store::create_pg(&mut conn, t.world_id, t.gm, draft("Clear the chapel"))
         .await
@@ -321,16 +321,9 @@ async fn showing_and_withdrawing_are_steps_of_the_log_naming_who() {
         .await
         .unwrap()
         .unwrap();
-    // `withdraw_sync` is area C's and still Diesel: driven on a Diesel
-    // connection of its own (TODO(109): its twin).
-    let (world_id, gm, reveal_id) = (t.world_id, t.gm, shown[0].id);
-    let withdrawn = tokio::task::spawn_blocking(move || {
-        let mut dconn = test_app_state().db_pool.get().expect("connection");
-        withdraw_sync(&mut dconn, world_id, gm, reveal_id)
-    })
-    .await
-    .expect("join")
-    .unwrap();
+    let withdrawn = withdraw_pg(&mut conn, t.world_id, t.gm, shown[0].id)
+        .await
+        .unwrap();
     assert!(withdrawn);
 
     assert_eq!(

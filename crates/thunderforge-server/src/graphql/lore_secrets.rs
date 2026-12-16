@@ -13,7 +13,6 @@ use async_graphql::{
     Context, Error, ErrorExtensions, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use sqlx::Connection;
 use uuid::Uuid;
 
@@ -23,7 +22,6 @@ use crate::graphql::{app_state, authenticated_user};
 use crate::markdown::blocks::{Segment, segments};
 use crate::mcp::directive::mcp;
 use crate::play_pause::gate::refuse_if_paused_pg;
-use crate::schema::{world_reveal_log, world_reveals};
 use crate::state::AppState;
 
 /// Longest private note, in characters.
@@ -113,40 +111,6 @@ async fn label_of(
 
 /// Records that the reveal `reveal_id` is being taken back, when it is a
 /// secret's. Called by `withdrawReveal` before it deletes the row.
-pub fn log_secret_withdrawal(
-    conn: &mut PgConnection,
-    by: Uuid,
-    reveal_id: Uuid,
-) -> QueryResult<()> {
-    let row = world_reveals::table
-        .find(reveal_id)
-        .filter(world_reveals::target_kind.eq(LORE_SECRET))
-        .select((
-            world_reveals::world_id,
-            world_reveals::target_lore_entry_id,
-            world_reveals::target_secret_key,
-            world_reveals::to_actor_id,
-        ))
-        .first::<(Uuid, Option<Uuid>, Option<String>, Option<Uuid>)>(conn)
-        .optional()?;
-    if let Some((world_id, entry, key, to)) = row {
-        diesel::insert_into(world_reveal_log::table)
-            .values((
-                world_reveal_log::id.eq(Uuid::now_v7()),
-                world_reveal_log::world_id.eq(world_id),
-                world_reveal_log::target_kind.eq(LORE_SECRET),
-                world_reveal_log::target_lore_entry_id.eq(entry),
-                world_reveal_log::target_secret_key.eq(key),
-                world_reveal_log::to_actor_id.eq(to),
-                world_reveal_log::action.eq("withdraw"),
-                world_reveal_log::by_user_id.eq(by),
-            ))
-            .execute(conn)?;
-    }
-    Ok(())
-}
-
-/// [`log_secret_withdrawal`] through sqlx (spec 109).
 pub async fn log_secret_withdrawal_pg(
     conn: &mut sqlx::PgConnection,
     by: Uuid,

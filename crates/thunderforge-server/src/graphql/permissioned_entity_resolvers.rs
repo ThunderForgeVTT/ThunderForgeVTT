@@ -102,7 +102,8 @@ pub(crate) async fn refuse_content_if_paused(
 
 /// `world_events::announce_actor_access_changed` through sqlx (spec 109): the
 /// same event, best-effort as the original (`record_world_event_pg` logs a
-/// failure). TODO(109): switch to the owning area's twin when one lands.
+/// failure). `world_events` has no sqlx twin of its own, and that file is
+/// group 1's in T030: pass 2 moves this there when the Diesel one goes.
 pub(crate) async fn announce_actor_access_changed_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

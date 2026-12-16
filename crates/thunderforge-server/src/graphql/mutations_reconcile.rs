@@ -576,7 +576,6 @@ impl ReconcileMutation {
             if let Some(intent) = parse_attack_intent(&change.command.0) {
                 outcomes.push(
                     apply_attack_intent(
-                        state,
                         &mut conn,
                         &systems_dir,
                         world_id,

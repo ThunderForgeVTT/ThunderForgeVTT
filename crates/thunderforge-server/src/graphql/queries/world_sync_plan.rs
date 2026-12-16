@@ -48,7 +48,7 @@ use async_graphql::{
     Context, Error, ErrorExtensions, InputObject, Result as GraphQLResult, SimpleObject,
 };
 use sqlx::PgConnection;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use thunderforge_cache_core::delta::{CurrentItem, SyncPlan, compute_plan};
 use thunderforge_cache_core::manifest::CANONICAL_VERSION;
 use thunderforge_cache_core::{Fingerprint, HeldItem, ItemId};
@@ -58,7 +58,7 @@ use crate::auth::world_membership::WorldMembershipError;
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
-use crate::world::twins::{readable_levels, require_world_member};
+use crate::world::twins::require_world_member;
 
 /// Upper bound on a single manifest, per the contract's "`held` exceeds a
 /// sane bound → rejected; clients must page".
@@ -206,7 +206,6 @@ fn parse_held(held: Vec<GraphQLHeldItemInput>) -> Result<Vec<HeldItem>, WorldSyn
 /// DM-ness is already in hand from `require_world_member`, so re-deriving it
 /// would take a second query to answer a question already answered.
 async fn authorized_current(
-    state: &AppState,
     conn: &mut PgConnection,
     user_id: Uuid,
     is_admin: bool,
@@ -236,7 +235,10 @@ async fn authorized_current(
     // which assets a player may have. Building the visible-scene set first
     // and deriving everything else from it keeps this query's answer
     // consistent with what the ordinary scene queries would return.
-    let visible_scenes: Vec<Uuid> = visible_scene_ids(state, conn, is_dm, world_id).await?;
+    let visible_scenes: Vec<Uuid> =
+        crate::auth::scene_visibility::visible_scene_ids_pg(conn, is_dm, world_id)
+            .await
+            .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?;
     let visible_scene_set: HashSet<Uuid> = visible_scenes.iter().copied().collect();
 
     let mut current: BTreeMap<ItemId, CurrentItem> = BTreeMap::new();
@@ -300,9 +302,14 @@ async fn authorized_current(
 
     // Scene levels: the background of a floor the caller may not read is
     // dropped too, by the rule the asset route itself asks.
-    let withheld = withheld_backgrounds(conn, user_id, is_dm, &visible_scenes)
-        .await
-        .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?;
+    let withheld = crate::auth::level_visibility::withheld_backgrounds_pg(
+        conn,
+        user_id,
+        is_dm,
+        &visible_scenes,
+    )
+    .await
+    .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?;
 
     for asset in assets {
         if let Some(scene_id) = asset.scene_id
@@ -332,98 +339,6 @@ async fn authorized_current(
     Ok(current)
 }
 
-/// `auth::scene_visibility::visible_scene_ids` through sqlx: a private twin
-/// of that module's read, query for query. Whether a scene is taken down is
-/// still asked of moderation's own rule (`moderation::effective_status`),
-/// never restated here, so its lazy restoration happens on this path as on
-/// every other. TODO(109): switch to the owning area's twin (T031).
-async fn visible_scene_ids(
-    state: &AppState,
-    conn: &mut PgConnection,
-    is_dm: bool,
-    world_id: Uuid,
-) -> Result<Vec<Uuid>, WorldSyncPlanError> {
-    let candidates = if is_dm {
-        sqlx::query_scalar!("SELECT scene_id FROM scenes WHERE world_id = $1", world_id)
-            .fetch_all(&mut *conn)
-            .await
-    } else {
-        // One extra read rather than a correlated subquery, as the original.
-        let active: Option<Uuid> = sqlx::query_scalar!(
-            "SELECT active_scene_id FROM worlds WHERE id = $1 LIMIT 1",
-            world_id
-        )
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?
-        .flatten();
-        sqlx::query_scalar!(
-            "SELECT scene_id FROM scenes
-             WHERE world_id = $1 AND (hidden = false OR scene_id = $2)",
-            world_id,
-            active,
-        )
-        .fetch_all(&mut *conn)
-        .await
-    }
-    .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?;
-
-    let entity = crate::graphql::types::ModerationEntityType::Scene.as_db_str();
-    let mut visible = Vec::with_capacity(candidates.len());
-    for scene_id in candidates {
-        let taken_down = crate::moderation::effective_status(state, entity, scene_id)
-            .await
-            .map_err(|e| WorldSyncPlanError::Database(e.message))?
-            .is_some();
-        if !taken_down {
-            visible.push(scene_id);
-        }
-    }
-    Ok(visible)
-}
-
-/// `auth::level_visibility::withheld_backgrounds` through sqlx: a private
-/// twin, query for query, over `world::twins::readable_levels`.
-/// TODO(109): switch to the owning area's twin (T031).
-async fn withheld_backgrounds(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_gm: bool,
-    scene_ids: &[Uuid],
-) -> Result<HashSet<Uuid>, sqlx::Error> {
-    use std::collections::hash_map::Entry;
-
-    if is_gm {
-        return Ok(HashSet::new());
-    }
-    let floors = sqlx::query!(
-        "SELECT level_id, scene_id, background_asset_id FROM scene_levels
-         WHERE scene_id = ANY($1) AND background_asset_id IS NOT NULL",
-        scene_ids
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-
-    let mut may_read: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    let mut allowed = HashSet::new();
-    let mut withheld = HashSet::new();
-    for floor in floors {
-        let Some(asset_id) = floor.background_asset_id else {
-            continue;
-        };
-        if let Entry::Vacant(unread) = may_read.entry(floor.scene_id) {
-            unread.insert(readable_levels(conn, user_id, false, floor.scene_id).await?);
-        }
-        if may_read[&floor.scene_id].contains(&floor.level_id) {
-            allowed.insert(asset_id);
-        } else {
-            withheld.insert(asset_id);
-        }
-    }
-    // One readable floor using the image is enough to have it.
-    Ok(withheld.difference(&allowed).copied().collect())
-}
-
 /// Compute one caller's plan for one world.
 ///
 /// Separated from the resolver, like `upload_canvas_image_impl`, so the
@@ -442,7 +357,7 @@ pub async fn world_sync_plan_impl(
         .await
         .map_err(|e| WorldSyncPlanError::Database(e.to_string()))?;
 
-    let current = authorized_current(state, &mut conn, user_id, is_admin, world_id).await?;
+    let current = authorized_current(&mut conn, user_id, is_admin, world_id).await?;
     // The only place the client's claims meet the server's answer, and it
     // happens after the map is already restricted to what the caller may see.
     Ok(compute_plan(&held, &current))

@@ -211,7 +211,7 @@ fn source_columns(source: LinkSource) -> SourceColumns {
     columns
 }
 
-/// [`super::stored_links`] through sqlx.
+/// The links the last save of `source` stored.
 pub async fn stored_links_pg(
     conn: &mut sqlx::PgConnection,
     source: LinkSource,
@@ -329,7 +329,10 @@ pub async fn save_links_pg(
     replace_links_pg(conn, source, &links).await
 }
 
-/// [`super::render_links`] through sqlx.
+/// Renders `markdown` to safe HTML for `reader`, with each link resolved as
+/// its writer saw it and shown only if `reader` may see the target. With
+/// `show_broken`, a link that leads nowhere is marked; otherwise it reads
+/// as the words the author wrote.
 pub async fn render_links_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

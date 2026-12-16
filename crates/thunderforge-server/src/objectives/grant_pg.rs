@@ -1,6 +1,4 @@
-//! Spec 109: granting and revoking through sqlx, beside the Diesel path in
-//! the parent module until that goes (T035). The same checks, statements,
-//! order, locks and sentences, in one transaction each.
+//! Granting and revoking, each in one transaction.
 
 use chrono::Utc;
 use sqlx::{Connection as _, PgConnection};
@@ -9,6 +7,7 @@ use uuid::Uuid;
 use super::{GrantDraft, Granted, Share, describe, number_at, split, with_number};
 use crate::combat::hit_points::{slot_column, write_slot_column_pg};
 use crate::combat::manifest::slot_key;
+use crate::graphql::mutations_inventory::upsert_inventory_entry_pg;
 use crate::objectives::log::{self, Action, Step};
 use crate::objectives::manifest::SystemRewards;
 use crate::objectives::models::{Grant, PlannedReward, Receipt};
@@ -16,60 +15,6 @@ use crate::objectives::rewards::{self, Kind};
 use crate::objectives::store::{Outcome, Refusal};
 use crate::objectives::tracing::Reason;
 use crate::world_events::{EVENT_CODE_ACTOR_SHEET_CHANGED, record_world_event_pg};
-
-/// A private twin of `graphql::mutations_inventory::upsert_inventory_entry`
-/// (area B2, still Diesel): the row topped up or made, and where it came
-/// from, in a savepoint of the caller's transaction as Diesel's nested
-/// transaction was. The same sentences.
-/// TODO(109): switch to area B2's twin when it lands (T031).
-async fn upsert_inventory_entry_pg(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    item_id: Uuid,
-    quantity: i32,
-    acting_user_id: Uuid,
-    reason: Reason,
-    grant_id: Option<Uuid>,
-) -> Result<(), String> {
-    let traced = |e: sqlx::Error| format!("Failed to record where the item came from: {e}");
-    let mut tx = conn.begin().await.map_err(traced)?;
-    let item_name = sqlx::query_scalar!("SELECT name FROM world_items WHERE id = $1", item_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| "Item not found".to_string())?;
-    sqlx::query!(
-        "INSERT INTO world_actor_inventory
-             (actor_id, item_id, item_name_snapshot, quantity, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $5)
-         ON CONFLICT (actor_id, item_id) DO UPDATE SET
-             quantity = world_actor_inventory.quantity + $4,
-             item_name_snapshot = EXCLUDED.item_name_snapshot,
-             updated_at = $6,
-             updated_by = EXCLUDED.updated_by",
-        actor_id,
-        item_id,
-        item_name,
-        quantity,
-        acting_user_id,
-        Utc::now().naive_utc(),
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(|e| format!("Failed to add item to inventory: {e}"))?;
-    crate::objectives::tracing::record_pg(
-        &mut tx,
-        actor_id,
-        item_id,
-        quantity,
-        reason,
-        grant_id,
-        acting_user_id,
-    )
-    .await
-    .map_err(traced)?;
-    tx.commit().await.map_err(traced)?;
-    Ok(())
-}
 
 async fn lock_sheet_pg(
     conn: &mut PgConnection,
@@ -199,7 +144,7 @@ async fn already_granted_pg(
     ))
 }
 
-/// [`super::load`] through sqlx.
+/// One grant with its receipts.
 pub async fn load_pg(conn: &mut PgConnection, grant_id: Uuid) -> Result<Granted, sqlx::Error> {
     let grant = sqlx::query_as!(
         Grant,
@@ -222,7 +167,8 @@ pub async fn load_pg(conn: &mut PgConnection, grant_id: Uuid) -> Result<Granted,
     Ok(Granted { grant, receipts })
 }
 
-/// [`super::grant`] through sqlx: grant, apply and record, all or nothing.
+/// R7: grant, apply and record, all or nothing. The caller has checked the
+/// granter runs the world and play is not paused.
 pub async fn grant_pg(
     conn: &mut PgConnection,
     units: &SystemRewards,
@@ -420,7 +366,7 @@ pub async fn grant_pg(
     Ok(granted)
 }
 
-/// [`super::revoke`] through sqlx: take back what is still there.
+/// R8: take back what is still there. A grant revoked twice is refused.
 pub async fn revoke_pg(
     conn: &mut PgConnection,
     units: &SystemRewards,

@@ -174,7 +174,6 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     );
 
     let refused = apply_attack_intent(
-        &state,
         &mut conn,
         SYSTEMS_DIR,
         t.world_id,
@@ -209,7 +208,6 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     .unwrap();
     crate::combat::turn::tests::pg::set_turn(&mut dconn, combat, aria_combatant);
     let made = apply_attack_intent(
-        &state,
         &mut conn,
         SYSTEMS_DIR,
         t.world_id,

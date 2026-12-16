@@ -195,17 +195,17 @@ async fn a_scene_copied_before_its_takedown_goes_dark_with_it_and_returns_with_i
         "the adopter cannot read the disabled copy"
     );
     {
-        // `moderation::strikes_of` is area F's and has no sqlx twin yet, so
-        // it is asked on a Diesel connection of its own (spec 109).
-        let mut conn = s.state.db_pool.get().expect("connection");
+        let mut conn = s.state.pg.acquire().await.expect("connection");
         assert!(
-            crate::moderation::strikes_of(&mut conn, s.recipient_id, 365)
+            crate::moderation::strikes_of_pg(&mut conn, s.recipient_id, 365)
+                .await
                 .expect("strikes")
                 .is_empty(),
             "FR-023b: the adopter holds no strike for somebody else's upload"
         );
         assert_eq!(
-            crate::moderation::strikes_of(&mut conn, s.owner_id, 365)
+            crate::moderation::strikes_of_pg(&mut conn, s.owner_id, 365)
+                .await
                 .expect("strikes")
                 .len(),
             1

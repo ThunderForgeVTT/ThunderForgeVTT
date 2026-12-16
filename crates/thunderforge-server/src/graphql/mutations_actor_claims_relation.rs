@@ -161,31 +161,10 @@ pub(super) async fn revoke_claim_access(
     user_id: Uuid,
 ) -> Result<u64, sqlx::Error> {
     // Spec 107 FR-018: an assistant connected as this character goes too.
-    forget_character_pg(conn, user_id, actor_id).await?;
+    crate::mcp::ending::forget_character(conn, user_id, actor_id).await?;
     Ok(sqlx::query!(
         "DELETE FROM world_actor_permissions
          WHERE actor_id = $1 AND user_id = $2 AND granted_by_claim = true",
-        actor_id,
-        user_id,
-    )
-    .execute(conn)
-    .await?
-    .rows_affected())
-}
-
-/// [`crate::mcp::ending::forget_character`] through sqlx (spec 109), written
-/// here until that module has a twin of its own: `user_id` no longer holds
-/// `actor_id`, so their assistant connections as that character go.
-/// TODO(109): switch to `mcp::ending`'s own twin (T031).
-async fn forget_character_pg(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    actor_id: Uuid,
-) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query!(
-        "DELETE FROM assistant_connection_worlds
-         WHERE actor_id = $1
-           AND connection_id IN (SELECT id FROM assistant_connections WHERE user_id = $2)",
         actor_id,
         user_id,
     )

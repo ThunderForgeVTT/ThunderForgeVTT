@@ -335,7 +335,7 @@ pub fn extract_and_resolve(
 }
 
 /// What the writer's save resolved, one row per `[[...]]` occurrence.
-#[derive(Debug, Clone, Queryable)]
+#[derive(Debug, Clone)]
 pub struct StoredLink {
     pub raw_title: String,
     pub target_lore_entry_id: Option<Uuid>,
@@ -358,35 +358,6 @@ pub enum LinkSource {
     ObjectiveTask(Uuid),
     /// Spec 108 (US5): a session recap's text.
     SessionRecap(Uuid),
-}
-
-/// The links the last save of `source` stored.
-pub fn stored_links(conn: &mut PgConnection, source: LinkSource) -> QueryResult<Vec<StoredLink>> {
-    let query = world_lore_links::table
-        .select((
-            world_lore_links::raw_title,
-            world_lore_links::target_lore_entry_id,
-            world_lore_links::target_actor_id,
-            world_lore_links::target_item_id,
-            world_lore_links::target_ability_id,
-            world_lore_links::target_scene_id,
-            world_lore_links::target_objective_id,
-        ))
-        .into_boxed();
-    let query = match source {
-        LinkSource::LoreEntry(id) => query.filter(world_lore_links::source_lore_entry_id.eq(id)),
-        LinkSource::Actor(id) => query.filter(world_lore_links::source_actor_id.eq(id)),
-        LinkSource::Item(id) => query.filter(world_lore_links::source_item_id.eq(id)),
-        LinkSource::Scene(id) => query.filter(world_lore_links::source_scene_id.eq(id)),
-        LinkSource::Objective(id) => query.filter(world_lore_links::source_objective_id.eq(id)),
-        LinkSource::ObjectiveTask(id) => {
-            query.filter(world_lore_links::source_objective_task_id.eq(id))
-        }
-        LinkSource::SessionRecap(id) => {
-            query.filter(world_lore_links::source_session_recap_id.eq(id))
-        }
-    };
-    query.load(conn)
 }
 
 /// Replaces the links stored for `source` with `links`, its text's links as
@@ -492,74 +463,6 @@ pub enum Written<'a> {
     /// Resolved now in this view: text with no stored links, written by
     /// someone whose view is known (the Game Master's recap).
     By(&'a LinkReader),
-}
-
-/// Renders `markdown` to safe HTML for `reader`, with each link resolved as
-/// its writer saw it and shown only if `reader` may see the target. With
-/// `show_broken`, a link that leads nowhere is marked; otherwise it reads
-/// as the words the author wrote.
-pub fn render_links(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    markdown: &str,
-    written: Written<'_>,
-    reader: &LinkReader,
-    show_broken: bool,
-) -> QueryResult<String> {
-    let public = LinkReader::public();
-    let (rewritten, links) = rewrite(markdown, world_id, |title| match &written {
-        Written::Stored(stored) => {
-            let saved = stored
-                .iter()
-                .find(|row| row.raw_title.eq_ignore_ascii_case(title))
-                .and_then(LinkTarget::from_row);
-            match saved {
-                Some(target) => Ok(Some(target)),
-                // Unresolved when saved: what everyone may see may exist now.
-                None => resolve_title(conn, world_id, title, &public),
-            }
-        }
-        Written::By(writer) => resolve_title(conn, world_id, title, writer),
-    })?;
-    let html = crate::markdown::render_to_safe_html(&rewritten);
-    let mut out = html;
-    for link in &links {
-        let words = html_escape(&link.display);
-        let seen = match link.target() {
-            Some(target) => reader.sees(conn, target)?,
-            None => None,
-        };
-        // Spec 108 (FR-013): a red link only where nothing by that name
-        // exists at all; a link whose writer could not see its target is
-        // not an invitation to write it twice.
-        let wanted = link.href.is_none()
-            && reader.runs_world()
-            && resolve_title(conn, world_id, &link.raw_title, &LinkReader::game_master())?
-                .is_none();
-        let replacement = match (seen, link.href.as_ref()) {
-            (Some(true), Some(href)) => {
-                format!(
-                    "<a class=\"lore-link\" href=\"{}\">{words}</a>",
-                    html_escape(href)
-                )
-            }
-            // Hidden from this reader: the author's words, no target.
-            (Some(false), _) => words,
-            // Spec 108 (FR-013): leads nowhere yet, for whoever may write
-            // the entry it asks for: one click creates it.
-            (None, None) if wanted => format!(
-                "<a class=\"lore-link-missing\" href=\"#\" data-title=\"{}\" title=\"Not yet written\">{words}</a>",
-                html_escape(&link.raw_title)
-            ),
-            // Leads nowhere.
-            _ if show_broken => format!(
-                "<span class=\"lore-link-broken\" title=\"This link leads nowhere\">{words}</span>"
-            ),
-            _ => words,
-        };
-        out = out.replace(&link.placeholder, &replacement);
-    }
-    Ok(out)
 }
 
 /// Substitutes each `PreparedLink`'s placeholder token in `html` for a

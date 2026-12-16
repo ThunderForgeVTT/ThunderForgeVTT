@@ -7,7 +7,6 @@
 //! of the log with its world event (FR-026).
 
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::viewer::{Viewer, viewer_for};
@@ -17,37 +16,17 @@ use crate::graphql::objectives_types::{
     ObjectiveTaskInput, View, objectives_view_pg,
 };
 use crate::graphql::{app_state, authenticated_user};
-use crate::markdown::links::LinkReader;
 use crate::mcp::directive::mcp;
 use crate::objectives::store::{self, ListFilter, Refusal};
 use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
-/// A Diesel connection for a closure, for `graphql/inventory_origins.rs`
-/// (area E), which still reads through Diesel. TODO(109): goes with it.
-pub(crate) async fn with_conn<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-}
-
-pub(crate) fn db(e: diesel::result::Error) -> Error {
-    Error::new(format!("Failed to load objectives: {e}"))
-}
-
-/// [`db`] for a sqlx failure: the same words.
+/// A failed objectives read.
 pub(crate) fn db_pg(e: sqlx::Error) -> Error {
     Error::new(format!("Failed to load objectives: {e}"))
 }
 
-/// A pooled sqlx connection, refused in the words `with_conn` used.
+/// A pooled sqlx connection, or the refusal every objectives read gives.
 pub(crate) async fn conn_of(
     state: &AppState,
 ) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
@@ -56,42 +35,16 @@ pub(crate) async fn conn_of(
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
-/// The reader's link view. Someone who runs the world sees every link;
-/// anyone else's view is built by `LinkReader::for_viewer`, area C's and
-/// still Diesel, on a Diesel connection of its own.
-/// TODO(109): switch to area C's `LinkReader` twin when it lands (T031).
-pub(crate) async fn link_reader(
-    state: &AppState,
-    conn: &mut sqlx::PgConnection,
-    viewer: Viewer,
-    world_id: Uuid,
-) -> GraphQLResult<LinkReader> {
-    if viewer.runs_world_pg(conn, world_id).await {
-        return Ok(LinkReader::game_master());
-    }
-    with_conn(state, move |conn| {
-        LinkReader::for_viewer(conn, viewer, world_id).map_err(db)
-    })
-    .await
-}
-
-/// [`View::new_pg`] with its link reader: one reader's eyes on one world.
+/// [`View::new_pg`]: one reader's eyes on one world.
 pub(crate) async fn view_pg(
     state: &AppState,
     conn: &mut sqlx::PgConnection,
     viewer: Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<View> {
-    let reader = link_reader(state, &mut *conn, viewer, world_id).await?;
-    View::new_pg(
-        conn,
-        viewer,
-        world_id,
-        &state.directories.systems_dir,
-        reader,
-    )
-    .await
-    .map_err(db_pg)
+    View::new_pg(conn, viewer, world_id, &state.directories.systems_dir)
+        .await
+        .map_err(db_pg)
 }
 
 pub(crate) fn refused(refusal: Refusal) -> Error {

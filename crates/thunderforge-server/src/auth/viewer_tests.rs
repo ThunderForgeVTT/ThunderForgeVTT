@@ -29,7 +29,6 @@ fn the_header_reads_only_a_user_id() {
 #[tokio::test]
 async fn a_game_master_reads_as_the_member_they_name() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
     let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
@@ -50,7 +49,6 @@ async fn a_game_master_reads_as_the_member_they_name() {
 #[tokio::test]
 async fn a_player_who_sends_the_header_reads_as_themselves() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
     let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
@@ -72,7 +70,6 @@ async fn a_player_who_sends_the_header_reads_as_themselves() {
 #[tokio::test]
 async fn a_header_naming_someone_outside_the_world_is_ignored() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
     let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let outsider = insert_test_user(&mut test_db());
@@ -84,7 +81,6 @@ async fn a_header_naming_someone_outside_the_world_is_ignored() {
 #[tokio::test]
 async fn running_another_world_does_not_count() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
     let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let other_gm = insert_test_user(&mut test_db());
@@ -148,7 +144,6 @@ async fn reads_go_through_while_viewing_as_and_mutations_without_it() {
 #[tokio::test]
 async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
     let state = test_app_state();
-    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
     let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let character = Uuid::now_v7();

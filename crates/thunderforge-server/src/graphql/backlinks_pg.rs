@@ -1,6 +1,4 @@
-//! Spec 109: `backlinks.rs` through sqlx. The Diesel forms there stay while
-//! callers outside the lore area (`types_scene`, `types_items`, the
-//! objectives tests) still hold a Diesel connection.
+//! Spec 109: the backlink reads through sqlx.
 
 use uuid::Uuid;
 
@@ -17,7 +15,8 @@ type SourceRow = (
     Option<Uuid>,
 );
 
-/// [`super::backlinks_sync`] through sqlx.
+/// The texts linking to `target` that `reader` may see, lore first, each
+/// source once, by title within its kind.
 pub async fn backlinks_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -198,7 +197,7 @@ async fn objectives_naming_pg(
     }
 }
 
-/// [`super::carried_by_sync`] through sqlx.
+/// Characters `reader` may see whose inventory holds `item_id`.
 pub async fn carried_by_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -219,7 +218,7 @@ pub async fn carried_by_pg(
     visible_actors_pg(conn, world_id, actors, reader).await
 }
 
-/// [`super::appearing_sync`] through sqlx.
+/// Characters `reader` may see with a token in `scene_id`.
 pub async fn appearing_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -240,7 +239,7 @@ pub async fn appearing_pg(
     visible_actors_pg(conn, world_id, actors, reader).await
 }
 
-/// [`super::carries_sync`] through sqlx.
+/// What `actor_id` carries, each item once.
 pub async fn carries_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

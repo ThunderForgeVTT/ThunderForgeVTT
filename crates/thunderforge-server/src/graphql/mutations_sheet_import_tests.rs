@@ -608,14 +608,12 @@ async fn a_staged_link_is_absent_from_every_play_read() {
     }
 
     // Neither the player nor the GM can swing what was never adopted.
-    // `find_weapon` is area D's and still Diesel (spec 109), so it gets a
-    // Diesel connection of its own.
-    use crate::combat::weapon::find_weapon;
-    let mut conn = t.state.db_pool.get().expect("conn");
+    use crate::combat::weapon::find_weapon_pg;
+    let mut conn = t.state.pg.acquire().await.expect("conn");
     for runs_the_world in [false, true] {
         for (_, staged, _) in &staged_abilities {
             assert!(
-                find_weapon(
+                find_weapon_pg(
                     &mut conn,
                     t.world,
                     Some(t.actor),
@@ -623,12 +621,13 @@ async fn a_staged_link_is_absent_from_every_play_read() {
                     Some(*staged),
                     None
                 )
+                .await
                 .is_err()
             );
         }
         for (_, staged, _) in &staged_items {
             assert!(
-                find_weapon(
+                find_weapon_pg(
                     &mut conn,
                     t.world,
                     Some(t.actor),
@@ -636,6 +635,7 @@ async fn a_staged_link_is_absent_from_every_play_read() {
                     None,
                     Some(*staged)
                 )
+                .await
                 .is_err()
             );
         }
