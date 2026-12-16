@@ -143,12 +143,10 @@ pub fn refuse_if_paused(conn: &mut PgConnection, world_id: Uuid) -> Result<(), G
 /// connection. Takes one from the pool; a pool that gives none refuses, as an
 /// unreadable answer does.
 pub async fn refuse_world_if_paused(state: &AppState, world_id: Uuid) -> Result<(), GateError> {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return Err(GateError::Unreadable("no database connection".into()));
     };
-    tokio::task::spawn_blocking(move || refuse_if_paused(&mut conn, world_id))
-        .await
-        .map_err(|e| GateError::Unreadable(e.to_string()))?
+    refuse_if_paused_pg(&mut conn, world_id).await
 }
 
 /// [`refuse_if_paused`], for calls that carry a scene rather than a world.
@@ -179,4 +177,86 @@ pub(crate) fn active_pause_at(
         .select(world_play_pauses::paused_at)
         .first(conn)
         .optional()
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same gate through sqlx. The Diesel versions above stay for
+// the areas that have not converted yet (Phase 5 removes them).
+// ---------------------------------------------------------------------------
+
+/// A refusal carried out of code whose error type is sqlx's, as
+/// [`CarriedRefusal`] carries one through diesel's: `?` beside the lookup,
+/// and the surrounding transaction rolls back. sqlx has no variant meant for
+/// a caller's own error, so it rides in `AnyDriverError`, which nothing in
+/// this server otherwise produces (the server uses only the Postgres driver).
+impl From<GateError> for sqlx::Error {
+    fn from(e: GateError) -> Self {
+        sqlx::Error::AnyDriverError(Box::new(CarriedRefusal(e)))
+    }
+}
+
+/// [`carried`], for a sqlx error.
+pub fn carried_pg(e: &sqlx::Error) -> Option<GateError> {
+    match e {
+        sqlx::Error::AnyDriverError(inner) => inner
+            .downcast_ref::<CarriedRefusal>()
+            .map(|carried| carried.0.clone()),
+        _ => None,
+    }
+}
+
+/// [`refusal_or`], for a sqlx error.
+pub fn refusal_or_pg(e: sqlx::Error, message: &str) -> Error {
+    match carried_pg(&e) {
+        Some(refusal) => refusal.into(),
+        None => Error::new(message),
+    }
+}
+
+/// [`refuse_if_paused`] through sqlx.
+pub async fn refuse_if_paused_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<(), GateError> {
+    match active_pause_at_pg(conn, world_id).await {
+        Ok(None) => Ok(()),
+        Ok(Some(paused_at)) => Err(PlayPaused {
+            world_id,
+            paused_at,
+        }
+        .into()),
+        Err(e) => Err(GateError::Unreadable(e.to_string())),
+    }
+}
+
+/// [`refuse_scene_if_paused`] through sqlx.
+pub async fn refuse_scene_if_paused_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> Result<(), GateError> {
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| GateError::Unreadable(e.to_string()))?;
+    match world_id {
+        Some(world_id) => refuse_if_paused_pg(conn, world_id).await,
+        None => Ok(()),
+    }
+}
+
+/// [`active_pause_at`] through sqlx.
+pub(crate) async fn active_pause_at_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<NaiveDateTime>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT paused_at FROM world_play_pauses
+         WHERE world_id = $1 AND lifted_at IS NULL LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
 }

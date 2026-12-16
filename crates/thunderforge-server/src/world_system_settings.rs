@@ -192,3 +192,136 @@ pub fn write(
         Ok(())
     })
 }
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same reads and the write through sqlx. The Diesel versions
+// above stay for callers in areas not yet converted (Phase 5 removes them).
+// ---------------------------------------------------------------------------
+
+/// [`system_of_world`] through sqlx.
+pub async fn system_of_world_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// [`read_effective`] through sqlx.
+pub async fn read_effective_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    system_id: &str,
+    declarations: Vec<SystemSetting>,
+) -> Result<Vec<EffectiveSetting>, sqlx::Error> {
+    let stored: Vec<(String, Value)> = sqlx::query!(
+        "SELECT key, value FROM world_system_settings WHERE world_id = $1 AND system_id = $2",
+        world_id,
+        system_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.key, row.value))
+    .collect();
+
+    Ok(declarations
+        .into_iter()
+        .map(|declaration| {
+            let usable = stored
+                .iter()
+                .find(|(key, _)| *key == declaration.id)
+                .map(|(_, value)| value)
+                .filter(|value| validate(system_id, &declaration, value).is_ok());
+            match usable {
+                Some(value) => EffectiveSetting {
+                    value: value.clone(),
+                    is_default: false,
+                    declaration,
+                },
+                None => EffectiveSetting {
+                    value: declaration.default.clone(),
+                    is_default: true,
+                    declaration,
+                },
+            }
+        })
+        .collect())
+}
+
+/// [`effective_value`] through sqlx.
+pub async fn effective_value_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    key: &str,
+) -> Result<Option<Value>, sqlx::Error> {
+    let Some(system_id) = system_of_world_pg(conn, world_id).await? else {
+        return Ok(None);
+    };
+    let declarations = declarations_for_system(systems_dir, &system_id)
+        .into_iter()
+        .filter(|declaration| declaration.id == key)
+        .collect();
+    Ok(read_effective_pg(conn, world_id, &system_id, declarations)
+        .await?
+        .into_iter()
+        .next()
+        .map(|setting| setting.value))
+}
+
+/// [`write`] through sqlx: one transaction, the row and its change.
+pub async fn write_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    system_id: &str,
+    key: &str,
+    value: &Value,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    use sqlx::Connection as _;
+
+    let mut tx = conn.begin().await?;
+    let old: Option<Value> = sqlx::query_scalar!(
+        "SELECT value FROM world_system_settings
+         WHERE world_id = $1 AND system_id = $2 AND key = $3 LIMIT 1",
+        world_id,
+        system_id,
+        key,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    sqlx::query!(
+        "INSERT INTO world_system_settings (world_id, system_id, key, value, updated_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (world_id, system_id, key)
+         DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()",
+        world_id,
+        system_id,
+        key,
+        value,
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    sqlx::query!(
+        "INSERT INTO world_system_setting_changes
+             (world_id, system_id, key, old_value, new_value, changed_by)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        world_id,
+        system_id,
+        key,
+        old,
+        value,
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}

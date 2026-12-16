@@ -9,12 +9,10 @@
 use crate::auth_middleware::AuthenticatedUser;
 use crate::models::*;
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
 use diesel::result::DatabaseErrorKind;
 use diesel::result::Error as DieselError;
 
 use crate::AppState;
-use crate::schema::*;
 
 // ============================================================================
 // CONTEXT HELPERS
@@ -237,44 +235,51 @@ pub fn world_write_error(error: DieselError, fallback_message: &str) -> Error {
     }
 }
 
+/// [`world_write_error`] for a sqlx error (spec 109).
+pub fn world_write_error_pg(error: &sqlx::Error, fallback_message: &str) -> Error {
+    if crate::db::Failure::of(error).is_unique() {
+        Error::new("You already own a world with this name")
+    } else {
+        Error::new(fallback_message)
+    }
+}
+
 // ============================================================================
 // DATA LOADERS
 // ============================================================================
 
 /// Load all worlds owned by the given user, ordered by most recently updated.
 pub async fn load_owned_worlds(state: &AppState, user_id: uuid::Uuid) -> GraphQLResult<Vec<World>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        worlds::table
-            .filter(worlds::created_by.eq(user_id))
-            .order(worlds::created_at.desc())
-            .select(World::as_select())
-            .load::<World>(&mut conn)
-    })
+    sqlx::query_as!(
+        World,
+        "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                updated_by, created_at, updated_at, session_notes,
+                allow_player_created_actors, genie_resource_carryover_enabled,
+                default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                allow_player_actor_art, rolls_cleared_at, players_recap,
+                players_recap_updated_at, link_previews
+         FROM worlds WHERE created_by = $1 ORDER BY created_at DESC",
+        user_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to query worlds"))
 }
 
 /// Load all worlds in the system (admin use only). Ordered by most recently updated.
 pub async fn load_all_worlds(state: &AppState) -> GraphQLResult<Vec<World>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        worlds::table
-            .order((worlds::updated_at.desc(), worlds::created_at.desc()))
-            .select(World::as_select())
-            .load::<World>(&mut conn)
-    })
+    sqlx::query_as!(
+        World,
+        "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                updated_by, created_at, updated_at, session_notes,
+                allow_player_created_actors, genie_resource_carryover_enabled,
+                default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                allow_player_actor_art, rolls_cleared_at, players_recap,
+                players_recap_updated_at, link_previews
+         FROM worlds ORDER BY updated_at DESC, created_at DESC"
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to query worlds"))
 }
 
@@ -283,45 +288,18 @@ pub async fn load_owned_world_events(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<WorldEvent>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_events::table
-            .filter(world_events::created_by.eq(user_id))
-            .order(world_events::created_at.desc())
-            .select(WorldEvent::as_select())
-            .load::<WorldEvent>(&mut conn)
-    })
+    sqlx::query_as!(
+        WorldEvent,
+        "SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                updated_at, created_by, updated_by
+         FROM world_events WHERE created_by = $1 ORDER BY created_at DESC",
+        user_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to query world events"))
 }
 
-// /// Load all policies owned by the given user, ordered by most recently created.
-// pub async fn load_owned_policies(
-//     state: &AppState,
-//     user_id: uuid::Uuid,
-// ) -> GraphQLResult<Vec<Policy>> {
-//     let mut conn = state
-//         .db_pool
-//         .get()
-//         .map_err(|_| Error::new("Failed to get DB connection"))?;
-//
-//     tokio::task::spawn_blocking(move || {
-//         policies::table
-//             .filter(policies::created_by.eq(user_id))
-//             .order(policies::created_at.desc())
-//             .select(Policy::as_select())
-//             .load::<Policy>(&mut conn)
-//     })
-//     .await
-//     .map_err(|_| Error::new("Failed to spawn blocking task"))?
-//     .map_err(|_| Error::new("Failed to query policies"))
-// }
-//
 /// Load a single world by ID with permission checks.
 ///
 /// # Permissions
@@ -352,33 +330,35 @@ pub async fn load_visible_world_by_id(
     is_admin: bool,
     world_id: uuid::Uuid,
 ) -> GraphQLResult<Option<World>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let found = tokio::task::spawn_blocking(move || -> Result<Option<World>, String> {
-        if !is_admin {
-            use crate::auth::world_membership::{WorldMembershipError, require_world_member};
-            match require_world_member(&mut conn, user_id, world_id) {
-                Ok(_role) => {}
-                Err(WorldMembershipError::NotAMember) => return Ok(None),
-                Err(WorldMembershipError::Database(msg)) => return Err(msg),
+    if !is_admin {
+        use crate::auth::world_membership::WorldMembershipError;
+        match crate::world::twins::require_world_member(&mut conn, user_id, world_id).await {
+            Ok(_role) => {}
+            Err(WorldMembershipError::NotAMember) => return Ok(None),
+            Err(WorldMembershipError::Database(_)) => {
+                return Err(Error::new("Failed to query world"));
             }
         }
+    }
 
-        worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(World::as_select())
-            .first::<World>(&mut conn)
-            .optional()
-            .map_err(|e| e.to_string())
-    })
+    sqlx::query_as!(
+        World,
+        "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                updated_by, created_at, updated_at, session_notes,
+                allow_player_created_actors, genie_resource_carryover_enabled,
+                default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                allow_player_actor_art, rolls_cleared_at, players_recap,
+                players_recap_updated_at, link_previews
+         FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to query world"))?;
-
-    Ok(found)
+    .map_err(|_| Error::new("Failed to query world"))
 }
 
 /// Convenience wrapper around `load_visible_world_by_id` for resolvers
@@ -407,20 +387,15 @@ pub async fn load_owned_world_event_by_id(
     user_id: uuid::Uuid,
     event_id: i64,
 ) -> GraphQLResult<Option<WorldEvent>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let found = tokio::task::spawn_blocking(move || {
-        world_events::table
-            .filter(world_events::id.eq(event_id))
-            .select(WorldEvent::as_select())
-            .first::<WorldEvent>(&mut conn)
-            .optional()
-    })
+    let found = sqlx::query_as!(
+        WorldEvent,
+        "SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                updated_at, created_by, updated_by
+         FROM world_events WHERE id = $1 LIMIT 1",
+        event_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to query world event"))?;
 
     match found {
@@ -429,57 +404,20 @@ pub async fn load_owned_world_event_by_id(
     }
 }
 
-// Load a single policy by ID with ownership verification (disabled
-// pending schema — Policy is not wired into this pass).
-//
-// Permissions: returns the policy only if the user owns it (created_by match).
-// pub async fn load_owned_policy_by_id(
-//     state: &AppState,
-//     user_id: uuid::Uuid,
-//     policy_id: uuid::Uuid,
-// ) -> GraphQLResult<Option<Policy>> {
-//     let mut conn = state
-//         .db_pool
-//         .get()
-//         .map_err(|_| Error::new("Failed to get DB connection"))?;
-//
-//     let found = tokio::task::spawn_blocking(move || {
-//         policies::table
-//             .filter(policies::id.eq(policy_id))
-//             .select(Policy::as_select())
-//             .first::<Policy>(&mut conn)
-//             .optional()
-//     })
-//     .await
-//     .map_err(|_| Error::new("Failed to spawn blocking task"))?
-//     .map_err(|_| Error::new("Failed to query policy"))?;
-//
-//     match found {
-//         Some(policy) if policy.created_by != user_id => Err(Error::new("Forbidden")),
-//         other => Ok(other),
-//     }
-// }
-
 /// Load a single game system by ID.
 #[allow(dead_code)] // no call site yet — kept as the obvious lookup helper for when one is needed
 pub async fn load_game_system_by_id(
     state: &AppState,
     system_id: uuid::Uuid,
 ) -> GraphQLResult<Option<GameSystem>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        game_systems::table
-            .filter(game_systems::id.eq(system_id))
-            .select(GameSystem::as_select())
-            .first::<GameSystem>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        GameSystem,
+        "SELECT id, slug, title, manifest_url, version, installed_by, created_at, updated_at
+         FROM game_systems WHERE id = $1 LIMIT 1",
+        system_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to query game system"))
 }
 
@@ -491,25 +429,16 @@ pub async fn get_world_id_from_scene(
     state: &AppState,
     scene_id: uuid::Uuid,
 ) -> GraphQLResult<uuid::Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let scene = tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select((scenes::world_id,))
-            .first::<(uuid::Uuid,)>(&mut conn)
-            .optional()
-    })
+    let scene = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load scene"))?;
 
     match scene {
-        Some((world_id,)) => Ok(world_id),
+        Some(world_id) => Ok(world_id),
         None => Err(Error::new("Scene not found")),
     }
 }
@@ -517,7 +446,8 @@ pub async fn get_world_id_from_scene(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     /// Regression guard for a real, previously-shipped bug:
     /// `load_visible_world_by_id` used to have no authorization check at
@@ -529,7 +459,7 @@ mod tests {
     #[tokio::test]
     async fn load_visible_world_by_id_rejects_non_member_non_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -548,7 +478,7 @@ mod tests {
     #[tokio::test]
     async fn load_visible_world_by_id_allows_owner_via_created_by_fallback() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
@@ -563,7 +493,7 @@ mod tests {
     #[tokio::test]
     async fn load_visible_world_by_id_allows_accepted_world_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -583,7 +513,7 @@ mod tests {
     #[tokio::test]
     async fn require_visible_world_rejects_non_member_with_forbidden() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);

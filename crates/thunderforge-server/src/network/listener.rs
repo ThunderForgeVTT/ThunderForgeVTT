@@ -26,9 +26,6 @@
 //! What is gone is the pretence that it was already wired up.
 
 use crate::models::WorldEvent;
-use crate::schema::world_events;
-use diesel::prelude::*;
-use diesel::r2d2::{self, ConnectionManager};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
@@ -36,8 +33,6 @@ use thunderforge_pg::{DeliveryConfig, DeliveryMetrics, EventSink, EventSource, r
 use thunderforge_pg_sockets::SharedWorldRouter;
 use tokio::sync::broadcast;
 use tokio::time::sleep;
-
-type DbPool = r2d2::Pool<ConnectionManager<diesel::PgConnection>>;
 
 /// What the relay needs from a row: an id and a commit time.
 ///
@@ -62,22 +57,26 @@ const METRICS_LOG_INTERVAL_SECS: u64 = 10;
 
 /// The pool, presented to the delivery loop as a source of rows.
 ///
-/// Both calls block: `pool.get()` waits on a condvar and diesel's `load`
-/// blocks on a socket. The [`EventSource`] contract says so, which is what
-/// keeps the loop from ever running them on an async worker.
+/// Both calls block: the [`EventSource`] contract says they may, and the
+/// delivery loop runs them on a blocking thread, never an async worker. The
+/// queries are sqlx's (spec 109), so each call blocks that thread on the
+/// runtime the pool belongs to — `handle` is the runtime the task was spawned
+/// on — until the checkout and the query are done.
 struct PoolEventSource {
-    pool: DbPool,
+    pool: sqlx::PgPool,
+    handle: tokio::runtime::Handle,
 }
 
 impl EventSource for PoolEventSource {
     type Row = WorldEvent;
 
     fn poll(&self, after: i64) -> Result<Vec<WorldEvent>, String> {
-        poll_new_events_with_conn(&self.pool, after)
+        self.handle
+            .block_on(poll_new_events_with_conn(&self.pool, after))
     }
 
     fn high_water(&self) -> Option<i64> {
-        current_max_event_id(&self.pool)
+        self.handle.block_on(current_max_event_id(&self.pool))
     }
 }
 
@@ -138,10 +137,13 @@ impl EventSink for RouterSink {
 /// rather than things you can only witness by running the whole stack under
 /// load. What stays here is the part that genuinely needs Postgres and the
 /// router: the two adapters above, and the reporting below.
-pub fn spawn_listen_task(pool: DbPool, router: SharedWorldRouter<WorldEvent>) {
+pub fn spawn_listen_task(pool: sqlx::PgPool, router: SharedWorldRouter<WorldEvent>) {
     // The process's one set, so the OpenTelemetry instruments read it.
     let metrics = crate::telemetry::instruments::delivery();
-    let source = Arc::new(PoolEventSource { pool });
+    let source = Arc::new(PoolEventSource {
+        pool,
+        handle: tokio::runtime::Handle::current(),
+    });
     let sink = Arc::new(RouterSink {
         router,
         last_log: std::sync::Mutex::new(Instant::now()),
@@ -260,11 +262,11 @@ fn spawn_metrics_reporter(metrics: Arc<DeliveryMetrics>) {
 }
 
 /// The highest event id currently recorded, or `None` if that cannot be read.
-fn current_max_event_id(pool: &DbPool) -> Option<i64> {
-    let mut conn = pool.get().ok()?;
-    world_events::table
-        .select(diesel::dsl::max(world_events::id))
-        .first::<Option<i64>>(&mut conn)
+async fn current_max_event_id(pool: &sqlx::PgPool) -> Option<i64> {
+    let mut conn = crate::db::acquire(pool).await.ok()?;
+    sqlx::query_scalar!("SELECT max(id) FROM world_events")
+        .fetch_one(&mut *conn)
+        .await
         .ok()
         .flatten()
         .or(Some(0))
@@ -293,17 +295,25 @@ fn current_max_event_id(pool: &DbPool) -> Option<i64> {
 ///    "newest ten, filter afterwards" shape, eleven events inside one window
 ///    pushed the oldest out of the batch entirely, so they could never be
 ///    delivered no matter how the loop behaved.
-fn poll_new_events_with_conn(pool: &DbPool, after_id: i64) -> Result<Vec<WorldEvent>, String> {
-    let mut conn = pool
-        .get()
+async fn poll_new_events_with_conn(
+    pool: &sqlx::PgPool,
+    after_id: i64,
+) -> Result<Vec<WorldEvent>, String> {
+    let mut conn = crate::db::acquire(pool)
+        .await
         .map_err(|e| format!("Failed to get connection: {}", e))?;
 
-    world_events::table
-        .filter(world_events::id.gt(after_id))
-        .order(world_events::id.asc())
-        .limit(POLL_BATCH_SIZE)
-        .load::<WorldEvent>(&mut conn)
-        .map_err(|e| format!("Database query failed: {}", e))
+    sqlx::query_as!(
+        WorldEvent,
+        "SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                updated_at, created_by, updated_by
+         FROM world_events WHERE id > $1 ORDER BY id ASC LIMIT $2",
+        after_id,
+        POLL_BATCH_SIZE,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Database query failed: {}", e))
 }
 
 /// Spawns a background task that listens to presence changes via PostgreSQL NOTIFY.
@@ -344,49 +354,53 @@ mod tests {
     /// connections, two open transactions, ids taken in one order and
     /// committed in the other, with a poll in between. It failed before
     /// `settled_cursor` existed, reporting `Saw [901]`.
-    #[test]
-    fn a_poll_between_out_of_order_commits_still_delivers_the_lower_id() {
-        use crate::test_support::*;
-        use diesel::connection::SimpleConnection;
+    #[tokio::test]
+    async fn a_poll_between_out_of_order_commits_still_delivers_the_lower_id() {
+        use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+        use crate::test_support::test_app_state;
         use uuid::Uuid;
 
         let state = test_app_state();
-        let mut setup = state.db_pool.get().unwrap();
+        let mut setup = test_db();
         let owner_id = insert_test_user(&mut setup);
         let world_id = insert_test_world(&mut setup, owner_id);
-        let start = current_max_event_id(&state.db_pool).expect("high-water mark");
-        drop(setup);
+        let start = current_max_event_id(&state.pg)
+            .await
+            .expect("high-water mark");
+
+        async fn insert(conn: &mut sqlx::PgConnection, world: Uuid, user: Uuid, code: i32) {
+            sqlx::query!(
+                "INSERT INTO world_events
+                 (world_id, event_code, schema_version, created_at, updated_at,
+                  created_by, updated_by)
+                 VALUES ($1, $2, 1, now(), now(), $3, $3)",
+                world,
+                code,
+                user,
+            )
+            .execute(conn)
+            .await
+            .unwrap();
+        }
 
         // Two independent connections, so the transactions are genuinely
         // concurrent rather than nested.
-        let mut a = state.db_pool.get().unwrap();
-        let mut b = state.db_pool.get().unwrap();
-
-        let insert = |world: Uuid, user: Uuid, code: i32| {
-            format!(
-                "INSERT INTO world_events \
-                 (world_id, event_code, schema_version, created_at, updated_at, \
-                  created_by, updated_by) \
-                 VALUES ('{world}', {code}, 1, now(), now(), '{user}', '{user}')"
-            )
-        };
-
         // A takes the lower id first and holds its transaction open.
-        a.batch_execute("BEGIN").unwrap();
-        a.batch_execute(&insert(world_id, owner_id, 900)).unwrap();
+        let mut a = state.pg.begin().await.unwrap();
+        insert(&mut a, world_id, owner_id, 900).await;
 
         // B takes the higher id and commits immediately.
-        b.batch_execute("BEGIN").unwrap();
-        b.batch_execute(&insert(world_id, owner_id, 901)).unwrap();
-        b.batch_execute("COMMIT").unwrap();
+        let mut b = state.pg.begin().await.unwrap();
+        insert(&mut b, world_id, owner_id, 901).await;
+        b.commit().await.unwrap();
 
         // One turn of the listener's loop, exactly as `run_listen_loop` does
         // it: poll, deliver everything seen, then advance the cursor only as
         // far as `settled_cursor` permits.
         let mut relay = Relay::new(start);
         let mut delivered: Vec<(i64, i32)> = Vec::new();
-        let turn = |relay: &mut Relay, delivered: &mut Vec<(i64, i32)>| {
-            let events = poll_new_events_with_conn(&state.db_pool, relay.cursor()).unwrap();
+        let pool = state.pg.clone();
+        let turn = |relay: &mut Relay, events: Vec<WorldEvent>, delivered: &mut Vec<(i64, i32)>| {
             for event in relay.absorb(events, chrono::Utc::now().naive_utc()) {
                 if event.world_id == world_id {
                     delivered.push((event.id, event.event_code));
@@ -394,12 +408,18 @@ mod tests {
             }
         };
 
-        turn(&mut relay, &mut delivered);
+        let events = poll_new_events_with_conn(&pool, relay.cursor())
+            .await
+            .unwrap();
+        turn(&mut relay, events, &mut delivered);
 
         // A commits late, with the lower id.
-        a.batch_execute("COMMIT").unwrap();
+        a.commit().await.unwrap();
 
-        turn(&mut relay, &mut delivered);
+        let events = poll_new_events_with_conn(&pool, relay.cursor())
+            .await
+            .unwrap();
+        turn(&mut relay, events, &mut delivered);
 
         let codes: Vec<i32> = delivered.iter().map(|(_, code)| *code).collect();
         assert!(

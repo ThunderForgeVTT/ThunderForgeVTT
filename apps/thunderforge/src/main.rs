@@ -499,7 +499,7 @@ async fn run() {
 
     // Spawn the PostgreSQL LISTEN background task
     eprintln!("[Server] 🚀 Starting PostgreSQL LISTEN background task");
-    thunderforge_server::network::spawn_listen_task(db_pool.clone(), world_events);
+    thunderforge_server::network::spawn_listen_task(pg.clone(), world_events);
 
     // Drop presence for worlds everyone has left.
     //

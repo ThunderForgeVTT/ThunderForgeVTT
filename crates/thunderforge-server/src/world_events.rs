@@ -564,6 +564,20 @@ pub fn world_id_for_scene(conn: &mut PgConnection, scene_id: Uuid) -> GraphQLRes
         .map_err(|e| Error::new(format!("Failed to resolve scene's world: {}", e)))
 }
 
+/// [`world_id_for_scene`] through sqlx (spec 109).
+pub async fn world_id_for_scene_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> GraphQLResult<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to resolve scene's world: {}", e)))
+}
+
 #[cfg(test)]
 mod roll_event_tests {
     use super::*;
