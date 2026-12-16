@@ -17,8 +17,8 @@
  * and `--check` generates it afresh and fails on any difference. That is what
  * makes the commitment real rather than aspirational.
  *
- * The same shape as `schema.rs` for diesel: generated, committed, and wrong
- * loudly rather than quietly when it falls behind.
+ * The same shape as `.sqlx/` for the checked queries: generated, committed,
+ * and wrong loudly rather than quietly when it falls behind.
  *
  * # Why both modes export somewhere else first
  *

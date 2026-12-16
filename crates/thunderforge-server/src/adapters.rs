@@ -1,7 +1,7 @@
-//! Adapters between Diesel models and Core shared models
+//! Adapters between the server's row models and Core shared models
 //!
 //! This layer handles bidirectional conversion between:
-//! - Diesel ORM models (database-mapped)
+//! - Row models in `crate::models` (database-mapped)
 //! - Core shared models (serializable, engine-friendly)
 //!
 //! Adapters ensure persistence layer details don't leak into business logic.
@@ -15,7 +15,7 @@ use thunderforge_core::models::{
     world::{World as CoreWorld, WorldEvent as CoreWorldEvent},
 };
 
-/// Convert Diesel User to Core User
+/// Convert server User to Core User
 impl From<DbUser> for CoreUser {
     fn from(db: DbUser) -> Self {
         CoreUser {
@@ -29,7 +29,7 @@ impl From<DbUser> for CoreUser {
     }
 }
 
-/// Convert Core User back to Diesel User (for updates)
+/// Convert Core User back to server User (for updates)
 impl From<CoreUser> for DbUser {
     fn from(core: CoreUser) -> Self {
         DbUser {
@@ -48,7 +48,7 @@ impl From<CoreUser> for DbUser {
     }
 }
 
-/// Convert Diesel UserSession to Core UserSession
+/// Convert server UserSession to Core UserSession
 impl From<DbUserSession> for CoreUserSession {
     fn from(db: DbUserSession) -> Self {
         CoreUserSession {
@@ -61,7 +61,7 @@ impl From<DbUserSession> for CoreUserSession {
     }
 }
 
-/// Convert Core UserSession to Diesel UserSession
+/// Convert Core UserSession to server UserSession
 impl From<CoreUserSession> for DbUserSession {
     fn from(core: CoreUserSession) -> Self {
         DbUserSession {
@@ -81,7 +81,7 @@ impl From<CoreUserSession> for DbUserSession {
     }
 }
 
-/// Convert Diesel OAuthProvider to Core OAuthProvider
+/// Convert server OAuthProvider to Core OAuthProvider
 impl From<DbOAuthProvider> for CoreOAuthProvider {
     fn from(db: DbOAuthProvider) -> Self {
         CoreOAuthProvider {
@@ -100,7 +100,7 @@ impl From<DbOAuthProvider> for CoreOAuthProvider {
     }
 }
 
-/// Convert Core OAuthProvider to Diesel OAuthProvider
+/// Convert Core OAuthProvider to server OAuthProvider
 impl From<CoreOAuthProvider> for DbOAuthProvider {
     fn from(core: CoreOAuthProvider) -> Self {
         DbOAuthProvider {
@@ -134,7 +134,7 @@ impl From<CoreOAuthProvider> for DbOAuthProvider {
     }
 }
 
-/// Convert Diesel World to Core World
+/// Convert server World to Core World
 impl From<DbWorld> for CoreWorld {
     fn from(db: DbWorld) -> Self {
         CoreWorld {
@@ -151,7 +151,7 @@ impl From<DbWorld> for CoreWorld {
     }
 }
 
-/// Convert Core World to Diesel World
+/// Convert Core World to server World
 impl From<CoreWorld> for DbWorld {
     fn from(core: CoreWorld) -> Self {
         DbWorld {
@@ -180,7 +180,7 @@ impl From<CoreWorld> for DbWorld {
     }
 }
 
-/// Convert Diesel WorldEvent to Core WorldEvent
+/// Convert server WorldEvent to Core WorldEvent
 impl From<DbWorldEvent> for CoreWorldEvent {
     fn from(db: DbWorldEvent) -> Self {
         CoreWorldEvent {
@@ -197,7 +197,7 @@ impl From<DbWorldEvent> for CoreWorldEvent {
     }
 }
 
-/// Convert Core WorldEvent to Diesel WorldEvent
+/// Convert Core WorldEvent to server WorldEvent
 impl From<CoreWorldEvent> for DbWorldEvent {
     fn from(core: CoreWorldEvent) -> Self {
         DbWorldEvent {
@@ -214,9 +214,9 @@ impl From<CoreWorldEvent> for DbWorldEvent {
     }
 }
 
-// NOTE: WorldInvite adapters - convert Diesel ↔ Core models
+// NOTE: WorldInvite adapters - convert server ↔ Core models
 
-/// Convert Diesel WorldInvite to Core WorldInvite
+/// Convert server WorldInvite to Core WorldInvite
 impl From<crate::models::WorldInvite> for thunderforge_core::models::invites::WorldInvite {
     fn from(db: crate::models::WorldInvite) -> Self {
         thunderforge_core::models::invites::WorldInvite {
@@ -235,7 +235,7 @@ impl From<crate::models::WorldInvite> for thunderforge_core::models::invites::Wo
     }
 }
 
-/// Convert Core WorldInvite to Diesel WorldInvite
+/// Convert Core WorldInvite to server WorldInvite
 impl From<thunderforge_core::models::invites::WorldInvite> for crate::models::WorldInvite {
     fn from(core: thunderforge_core::models::invites::WorldInvite) -> Self {
         crate::models::WorldInvite {
@@ -258,9 +258,9 @@ impl From<thunderforge_core::models::invites::WorldInvite> for crate::models::Wo
     }
 }
 
-// NOTE: WorldMember adapters - convert Diesel ↔ Core models
+// NOTE: WorldMember adapters - convert server ↔ Core models
 
-/// Convert Diesel WorldMember to Core WorldMembership
+/// Convert server WorldMember to Core WorldMembership
 impl From<crate::models::WorldMember> for thunderforge_core::models::invites::WorldMembership {
     fn from(db: crate::models::WorldMember) -> Self {
         // An unreadable role becomes the lowest one, Player, rather than an
@@ -285,7 +285,7 @@ impl From<crate::models::WorldMember> for thunderforge_core::models::invites::Wo
     }
 }
 
-/// Convert Core WorldMembership to Diesel WorldMember
+/// Convert Core WorldMembership to server WorldMember
 impl From<thunderforge_core::models::invites::WorldMembership> for crate::models::WorldMember {
     fn from(core: thunderforge_core::models::invites::WorldMembership) -> Self {
         let role = core.role.to_string();

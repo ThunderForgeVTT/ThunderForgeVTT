@@ -21,10 +21,9 @@ use std::path::Path;
 
 const TABLE: &str = "content_adoptions";
 
-/// Relative to the server crate's `src/`: Diesel's declaration, the one reader
-/// and writer, its tests, and this file.
+/// Relative to the server crate's `src/`: the one reader and writer, its
+/// tests, and this file.
 const ALLOWED: &[&str] = &[
-    "schema.rs",
     "moderation/reach.rs",
     "moderation/reach_tests.rs",
     "graphql/adoption_surface_tests.rs",

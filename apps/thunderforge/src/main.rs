@@ -43,8 +43,6 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose};
 use clap::Parser;
-use diesel::pg::PgConnection;
-use diesel::r2d2::{ConnectionManager, Pool};
 use std::net::SocketAddr;
 use thunderforge_server::config::{Config, Directories};
 use thunderforge_server::graphql::SubscriptionRoot;
@@ -348,49 +346,23 @@ async fn run() {
 
     let key = Key::from(&general_purpose::STANDARD.decode(&config.secret).unwrap());
 
-    let manager = ConnectionManager::<PgConnection>::new(database_url.clone());
-
     // Sized on purpose, because the default is a number nobody chose.
     //
-    // This used to be a bare `Pool::builder().build(manager)`, which takes
-    // r2d2's `max_size` of **10** — a figure unrelated to this workload,
-    // where nearly every database access runs inside `spawn_blocking` and
-    // holds a connection for its duration, and a single busy world can put a
-    // hundred of those in flight at once.
+    // This used to take a pool library's default maximum of **10** — a
+    // figure unrelated to this workload, where a single busy world can put a
+    // hundred queries in flight at once. A few connections are kept warm
+    // (`min_idle`) so early requests do not each pay for a handshake, and a
+    // checkout fails in seconds rather than half a minute: a request that
+    // cannot get a connection is already in trouble, and making it wait
+    // turns a small capacity problem into a timeout cascade whose cause has
+    // long since scrolled away.
     //
     // The rules live in `thunderforge_pg::pool` so they can be tested as
     // rules; this is only the wiring.
     let sizing = thunderforge_pg::pool_sizing_from_env();
-
-    let db_pool = Pool::builder()
-        .max_size(sizing.max_size)
-        // A few connections kept warm so early requests do not each pay for a
-        // handshake. Left unset, r2d2 instead opens `max_size` connections
-        // eagerly at startup — a surprising number of Postgres backends for a
-        // process that may be about to idle.
-        .min_idle(Some(sizing.min_idle))
-        // Fail in seconds rather than the default half-minute: a request that
-        // cannot get a connection is already in trouble, and making it wait
-        // 30s turns a small capacity problem into a timeout cascade whose
-        // cause has long since scrolled away.
-        .connection_timeout(std::time::Duration::from_secs(
-            sizing.connection_timeout_secs,
-        ))
-        // Spec 086: the checkout wait and timeouts (FR-013, R18).
-        .event_handler(Box::new(
-            thunderforge_server::telemetry::pool_events::PoolEvents::default(),
-        ))
-        .build(manager)
-        .expect("Failed to create DB pool.");
-
-    // Spec 109: the sqlx pool, same sizing. While both drivers are in the
-    // branch it keeps no idle connections, so the two pools together hold no
-    // more than the busier of them needs; T035 removes the r2d2 pool and
-    // restores `min_idle` here.
     let pg = thunderforge_server::db::pool_options(&sizing)
-        .min_connections(0)
         .connect_lazy(&database_url)
-        .expect("Failed to create the sqlx pool.");
+        .expect("Failed to create the database pool.");
 
     eprintln!(
         "[Server] 🗄️  Database pool: max_size={} min_idle={} connection_timeout={}s",
@@ -429,7 +401,7 @@ async fn run() {
         installed.set_global();
         let meter = opentelemetry::global::meter("thunderforge");
         thunderforge_server::telemetry::instruments::register(&meter);
-        thunderforge_server::telemetry::pool_events::observe_pool(&meter, db_pool.clone());
+        thunderforge_server::telemetry::pool_events::observe_sqlx_pool(&meter, pg.clone());
     }
     let telemetry_layers = telemetry_guard
         .as_ref()
@@ -456,7 +428,6 @@ async fn run() {
         presence_sender: presence_sender.clone(),
         presence: presence.clone(),
         key,
-        db_pool: db_pool.clone(),
         pg: pg.clone(),
         adjudicator,
         // Spec 040 US4: no pinned transport. The mail settings are resolved

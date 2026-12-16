@@ -6,9 +6,6 @@
 //! it may show it but not use it; each attempt to use it is recorded for the
 //! GM (FR-034).
 
-// The enum keeps its Diesel mapping while `schema.rs` names it (spec 109
-// T035 removes both).
-use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -42,10 +39,9 @@ pub(crate) async fn require_manages_content_pg(
 }
 
 /// Where a staged piece stands. `Adopted` is final in spec 048.
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::StagedState"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"StagedState\"", rename_all = "lowercase")]
 pub enum StagedState {

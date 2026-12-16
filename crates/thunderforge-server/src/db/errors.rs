@@ -1,6 +1,6 @@
 //! Spec 109 (R9): what a failed query was, in the terms call sites branch on.
 //!
-//! Diesel callers match `Error::NotFound` and
+//! Call sites written for Diesel matched `Error::NotFound` and
 //! `DatabaseError(UniqueViolation | ForeignKeyViolation | CheckViolation, info)`;
 //! sqlx reports the same facts as `RowNotFound` and a SQLSTATE. This is the
 //! one place that translation lives, so every converted call site keeps the

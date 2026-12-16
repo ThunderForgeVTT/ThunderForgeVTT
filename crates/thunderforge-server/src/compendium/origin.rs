@@ -24,7 +24,6 @@
 //! here is the vocabulary: [`origin_of`], the one per-entry lookup that the
 //! guard and the application both ask, and the refusal a person is shown.
 
-use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -44,15 +43,13 @@ const UPLOADED_REFUSAL: &str = "This content was read out of a book you uploaded
 /// variant: the platform distributes it under the pack's own `legal` block
 /// (FR-050b), it has no row in `compendiums`, and giving it a value here
 /// would invite code to treat "shipped by us" as a kind of upload.
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::ContentOrigin"]
-// The migration writes 'Authored'/'Uploaded'; `diesel-derive-enum` would
-// otherwise send snake_case and every insert would fail at the database with
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// The migration writes 'Authored'/'Uploaded'; without `rename_all` the
+// variants would go as written and every insert would fail at the database with
 // "invalid input value for enum" — invisible to the type checker, and the
 // reason `CanvasImageAssetKindEnum` carries the same attribute.
-#[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"ContentOrigin\"", rename_all = "PascalCase")]
 pub enum ContentOrigin {

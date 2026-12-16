@@ -729,8 +729,7 @@ mod tests {
 
         // And the obligation was recorded as unmet rather than silently
         // dropped — FR-040d requires an administrator to be able to find it.
-        // `lore_sync::disassociate::failed_notices`'s question, asked through
-        // sqlx: that function is another area's and still takes Diesel.
+        // `lore_sync::disassociate::failed_notices`'s question.
         let unmet = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "count!" FROM lore_disassociation_notices
                WHERE outcome = 'failed'"#

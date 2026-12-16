@@ -20,16 +20,14 @@ pub mod staged_links;
 pub mod storage;
 pub mod telemetry;
 
-use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 /// Whether an `actor_imports` row applied a sheet or undid one.
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::ActorImportKind"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"ActorImportKind\"", rename_all = "lowercase")]
 pub enum ActorImportKind {

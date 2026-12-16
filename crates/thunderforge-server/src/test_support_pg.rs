@@ -1,8 +1,6 @@
-//! Spec 109: the test fixtures, through sqlx.
+//! The test fixtures.
 //!
-//! The same names and arguments as the Diesel fixtures in `test_support`,
-//! taking a [`TestDb`] where those take a Diesel connection, so a test
-//! converts by changing its `use` line and `let mut conn = test_db();`:
+//! Each takes a [`TestDb`]:
 //!
 //! ```ignore
 //! use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
@@ -10,9 +8,8 @@
 //! let owner = insert_test_user(&mut conn);
 //! ```
 //!
-//! Synchronous, like the Diesel ones, so they work in a `#[test]` and in a
-//! `#[tokio::test]` alike: each call runs on a connection of its own
-//! (`db_sync`). When Diesel goes (T035) these become the only fixtures.
+//! Synchronous, so they work in a `#[test]` and in a `#[tokio::test]`
+//! alike: each call runs on a connection of its own (`db_sync`).
 
 use uuid::Uuid;
 
@@ -401,8 +398,7 @@ pub fn insert_test_instance_invitation(
 mod tests {
     use super::*;
 
-    /// The sqlx fixtures leave the rows the Diesel ones do, so a test that
-    /// moves from one to the other is testing the same thing.
+    /// The fixtures leave the rows a test expects of them.
     #[test]
     fn the_fixtures_build_a_world_with_content_and_grants() {
         if super::super::try_test_database_url().is_none() {

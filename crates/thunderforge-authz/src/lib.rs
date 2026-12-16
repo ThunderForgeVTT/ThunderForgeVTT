@@ -4,7 +4,7 @@
 //!
 //! These are decisions, not queries. A role, an ownership fact and a scene
 //! flag go in; an allow or a deny comes out. But they lived inside the server
-//! welded to diesel and a live Postgres, so the only way to ask "may a Player
+//! welded to its database queries and a live Postgres, so the only way to ask "may a Player
 //! delete a world" was to stand up a database and try it.
 //!
 //! Three holes survived exactly that gap, and none of them was hard to write:

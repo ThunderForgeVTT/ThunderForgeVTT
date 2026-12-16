@@ -16,7 +16,7 @@
 //! not, and that presents as missing map art and silently lost edits.
 //!
 //! So the rules live here once, and this crate depends on nothing
-//! platform-specific: no `web-sys`, no Diesel, no network, no clock. That is
+//! platform-specific: no `web-sys`, no database, no network, no clock. That is
 //! what lets every rule below be exercised by plain `cargo test` rather than
 //! only inside a browser — the same reasoning ADR-038 used to split
 //! `thunderforge-canvas-core` out for native testability.

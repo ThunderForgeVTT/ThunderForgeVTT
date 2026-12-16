@@ -1,8 +1,8 @@
 //! Shared domain models for ThunderForgeVTT
 //!
-//! These types are serializable and contain no Diesel dependencies.
+//! These types are serializable and contain no database dependencies.
 //! They serve as the canonical data shapes for:
-//! - Server persistence (adapted to/from Diesel models)
+//! - Server persistence (adapted to/from the server's row models)
 //! - Engine state management (Bevy components)
 //! - Frontend state (RxDB collections)
 //!

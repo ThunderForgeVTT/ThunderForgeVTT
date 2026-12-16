@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Fails if any tracked Rust or TypeScript source file exceeds MAX_LINES,
-# except files in EXEMPT (generated code or pure data-struct files, where
-# "split it" buys nothing — see the discussion that introduced this script: a
-# 1000+-line file full of Diesel Queryable/Insertable structs isn't a
-# testability problem the way a 1000+-line file full of logic is).
+# except files in EXEMPT (pure data-struct files, where "split it" buys
+# nothing — see the discussion that introduced this script: a 1000+-line file
+# full of row structs isn't a testability problem the way a 1000+-line file
+# full of logic is).
 #
 # Clippy has no "file too long" lint (only `too-many-lines-threshold`, which
 # caps individual *function* length, configured in clippy.toml) — this
@@ -13,8 +13,7 @@ set -euo pipefail
 MAX_LINES=1000
 
 EXEMPT=(
-  "crates/thunderforge-server/src/schema.rs"   # diesel print_schema output — regenerated, never hand-edited
-  "crates/thunderforge-server/src/models.rs"   # Queryable/Insertable structs only, no logic to split out
+  "crates/thunderforge-server/src/models.rs"   # row structs only, no logic to split out
 )
 
 cd "$(git rev-parse --show-toplevel)"

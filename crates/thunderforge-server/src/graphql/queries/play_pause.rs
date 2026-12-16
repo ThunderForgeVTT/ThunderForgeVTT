@@ -513,9 +513,7 @@ impl PlayPauseQuery {
 }
 
 // ---------------------------------------------------------------------------
-// Spec 109: the operator record's assembly through sqlx. The Diesel versions
-// above stay for `graphql::mutations_play_pause`, outside this area, until
-// Phase 5.
+// The operator record's assembly.
 // ---------------------------------------------------------------------------
 
 async fn triggers_where_pg(

@@ -1,14 +1,13 @@
 //! How big the connection pool should be, decided rather than defaulted.
 //!
 //! The sizing itself is one struct and a couple of rules, but it had been
-//! nobody's decision: the server built its pool with `Pool::builder().build()`
-//! and inherited r2d2's `max_size` of 10. Ten is not wrong so much as
-//! unrelated — it was never chosen against this workload, where nearly every
-//! database access happens inside `spawn_blocking` and holds a connection for
-//! its duration, and where one busy world can have a hundred of those in
-//! flight at once.
+//! nobody's decision: the server built its pool with the pool library's
+//! defaults and inherited a maximum of 10. Ten is not wrong so much as
+//! unrelated — it was never chosen against this workload, where one busy
+//! world can have a hundred queries in flight at once.
 //!
-//! Kept here, away from `r2d2` itself, so the rules can be tested as rules.
+//! Kept here, away from the pool library itself, so the rules can be tested
+//! as rules.
 
 /// A pool configuration, as numbers rather than as a builder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,8 +63,8 @@ impl PoolSizing {
         let max_size = max_size.max(1);
         Self {
             max_size,
-            // Never ask to keep more connections warm than the pool may hold;
-            // r2d2 treats that as a configuration error and panics on build.
+            // Never ask to keep more connections warm than the pool may hold:
+            // that is a configuration error, not a request.
             min_idle: DEFAULT_MIN_IDLE.min(max_size),
             connection_timeout_secs: DEFAULT_CONNECTION_TIMEOUT_SECS,
         }
@@ -77,7 +76,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_is_a_deliberate_number_not_r2d2s() {
+    fn the_default_is_a_deliberate_number_not_the_librarys() {
         let sizing = PoolSizing::default();
         assert_eq!(sizing.max_size, 32);
         assert_ne!(
@@ -86,7 +85,7 @@ mod tests {
         );
     }
 
-    /// `min_idle > max_size` makes r2d2 panic at startup.
+    /// `min_idle > max_size` is a pool that cannot be built.
     #[test]
     fn a_tiny_pool_does_not_ask_to_keep_more_connections_warm_than_it_holds() {
         let sizing = PoolSizing::from_max_size(2);

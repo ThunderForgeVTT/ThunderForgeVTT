@@ -11,7 +11,7 @@
  * live here were a redundant, unread local-cache side-write. See
  * engine/world/sync/walls.ts's module doc comment (shapes mirrors it) for
  * the full architecture. Field names match the GraphQL `Shape` type on the
- * wire (camelCase) rather than the Diesel model's snake_case.
+ * wire (camelCase) rather than the database row's snake_case.
  */
 
 export type ShapeKind = "STROKE" | "RECT" | "ELLIPSE" | "LINE" | "TEXT";

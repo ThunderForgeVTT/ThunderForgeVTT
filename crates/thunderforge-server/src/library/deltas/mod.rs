@@ -54,7 +54,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -66,13 +65,11 @@ use crate::content::ReadValue;
 use super::book_list::{self, BookListError};
 
 /// The three forms a delta takes (FR-021).
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::DeltaForm"]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 // The migration writes PascalCase, for the reason `ContentOrigin` records:
 // without this every insert fails at the database, invisibly to the compiler.
-#[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"DeltaForm\"", rename_all = "PascalCase")]
 pub enum DeltaForm {

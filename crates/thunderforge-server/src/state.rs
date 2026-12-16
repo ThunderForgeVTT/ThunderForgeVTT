@@ -5,11 +5,6 @@ use thunderforge_pg_sockets::SharedWorldRouter;
 use tokio::sync::broadcast::Sender;
 use tower_cookies::Key;
 
-use diesel::pg::PgConnection;
-use diesel::r2d2::{ConnectionManager, Pool};
-
-pub type DbPool = Pool<ConnectionManager<PgConnection>>;
-
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
@@ -32,9 +27,7 @@ pub struct AppState {
     /// answer rather than merely the cheaper one.
     pub presence: std::sync::Arc<thunderforge_presence::PresenceRegistry>,
     pub key: Key,
-    pub db_pool: DbPool,
-    /// Spec 109: the sqlx pool. Beside `db_pool` until every area has moved
-    /// (T035), then the only one.
+    /// The database pool (sqlx).
     pub pg: sqlx::PgPool,
     // Spec 024, ADR-047: which `SessionAdjudicator` implementation is active
     // (`LocalAdjudicator` by default, or `RemoteAdjudicator` when

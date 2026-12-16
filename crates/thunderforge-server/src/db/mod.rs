@@ -1,8 +1,7 @@
 //! Spec 109: database access through sqlx.
 //!
 //! - `MIGRATOR` and `baseline`: the schema, brought up to date at start.
-//! - `pool_options`: the pool, sized by the same rules as the r2d2 pool it
-//!   replaces (`thunderforge_pg::pool`).
+//! - `pool_options`: the pool, sized by `thunderforge_pg::pool`'s rules.
 //! - `acquire`: a connection, with the wait recorded for telemetry.
 //! - `errors`: a failed query, classified the way call sites branch on it.
 
@@ -19,8 +18,8 @@ use std::time::{Duration, Instant};
 /// no rebuild of the test binaries.
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 
-/// Pool options with the numbers the r2d2 pool used (R5): the same maximum,
-/// minimum idle and checkout timeout, from the same environment variable.
+/// Pool options from `thunderforge_pg::pool`'s sizing (R5): the maximum,
+/// minimum idle and checkout timeout, from the environment.
 pub fn pool_options(sizing: &thunderforge_pg::PoolSizing) -> sqlx::postgres::PgPoolOptions {
     sqlx::postgres::PgPoolOptions::new()
         .max_connections(sizing.max_size)

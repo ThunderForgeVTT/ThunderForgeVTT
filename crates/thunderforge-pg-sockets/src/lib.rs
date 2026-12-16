@@ -21,7 +21,7 @@
 //!
 //! # What is deliberately not here
 //!
-//! The Postgres I/O. No `diesel`, no `tokio-postgres`, no connection pool and
+//! The Postgres I/O. No database driver, no connection pool and
 //! no schema: the poll query, the `LISTEN` connection and the `world_events`
 //! table stay in the server, where the pool and the migrations live. This
 //! crate takes what that machinery produces — ids, timestamps, a world id and

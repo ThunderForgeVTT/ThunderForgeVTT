@@ -30,10 +30,6 @@
       "why": "the template database and demo sign-in every run starts from"
     },
     {
-      "glob": "crates/thunderforge-server/src/schema.rs",
-      "why": "the database schema every query is written against"
-    },
-    {
       "glob": "crates/thunderforge-server/migrations/**",
       "why": "schema history every slice reads"
     },

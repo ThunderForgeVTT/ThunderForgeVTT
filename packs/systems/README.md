@@ -697,9 +697,8 @@ per-system settings, so a pack storing its own reads them itself.
 it plays belongs in your manifest's [`settings`](#settings) block, which needs
 no table and no panel. A pack whose settings that block cannot express owns
 the table they live in (ADR-063), declares it in a migration under
-`crates/thunderforge-server/migrations/`, and adds it to `except_tables` in
-both `diesel.toml` files so shared schema generation leaves it alone. Roll for
-Shoes' `server/src/settings/` predates the `settings` block and is the worked
+`crates/thunderforge-server/migrations/`. Roll for Shoes'
+`server/src/settings/` predates the `settings` block and is the worked
 example of that second route.
 
 ### What you touch outside your directory
@@ -743,11 +742,9 @@ system by id. Add yours to it: that list is the assertion that a deleted
 
 **A pack that owns tables (ADR-063), as well:**
 
-| File                                               | What you add                    | Why                                                                                       |
-| -------------------------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------- |
-| `crates/thunderforge-server/migrations/<stamp>_…/` | the migration that creates them | One database has one ordered migration history, and the server runs it at start.          |
-| `diesel.toml` (repository root)                    | a pattern in `except_tables`    | Shared schema generation would otherwise write your tables into the server's `schema.rs`. |
-| `crates/thunderforge-server/diesel.toml`           | each table in `except_tables`   | The same, for the copy of the configuration the crate's own tooling reads.                |
+| File                                               | What you add                    | Why                                                                              |
+| -------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------------- |
+| `crates/thunderforge-server/migrations/<stamp>_…/` | the migration that creates them | One database has one ordered migration history, and the server runs it at start. |
 
 Genie and Roll for Shoes each touch every file in all three tables, and are
 the worked examples. Moving a pack's migrations into the pack is the

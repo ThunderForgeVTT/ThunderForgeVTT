@@ -4,8 +4,8 @@
 //!
 //! A system pack must be able to own the tables it writes and contribute its
 //! own GraphQL (spec 032 FR-004, ADR-063). That means a pack crate has to
-//! depend on this code — for `AppState`, `is_dm_of_world`, `record_world_event`
-//! and the shared models and schema — and it could not, because this crate was
+//! depend on this code — for `AppState`, `is_dm_of_world`,
+//! `record_world_event_pg` and the shared models — and it could not, because this crate was
 //! binary-only and nothing can depend on a binary.
 //!
 //! Inverting it costs almost nothing. The whole server-to-pack coupling was
@@ -114,7 +114,6 @@ pub mod repo_host;
 pub mod rolls;
 pub mod scene_fingerprint;
 pub mod scene_levels;
-pub mod schema;
 pub mod session;
 pub mod settings;
 pub mod sheet;

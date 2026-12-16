@@ -11,7 +11,7 @@
 //!
 //! As in `db_parity_tests`, only `driver` below knows which driver it is.
 
-use crate::test_support::try_test_connection;
+use crate::test_support::{db_sync, try_test_database_url};
 
 /// Constraints an error mapper names or branches on, by table.
 const BRANCHED_ON: &[(&str, &str)] = &[
@@ -29,7 +29,7 @@ const BRANCHED_ON: &[(&str, &str)] = &[
     ),
     // `mutations_compendium`: re-importing the same file.
     ("compendiums", "compendiums_owner_source_hash_unique"),
-    // `helpers::world_write_error`: a second world of the same name.
+    // `helpers::world_write_error_pg`: a second world of the same name.
     ("worlds", "idx_worlds_owner_name_unique"),
     // `mutations_invites`: joining twice.
     ("world_members", "world_members_world_id_user_id_key"),
@@ -37,12 +37,12 @@ const BRANCHED_ON: &[(&str, &str)] = &[
 
 #[test]
 fn the_constraints_error_mappers_rely_on_still_exist() {
-    let Some(mut conn) = try_test_connection() else {
+    if try_test_database_url().is_none() {
         return;
-    };
+    }
     for (table, name) in BRANCHED_ON {
         assert!(
-            driver::constraint_or_unique_index_exists(&mut conn, table, name),
+            driver::constraint_or_unique_index_exists(table, name),
             "{table}.{name} is gone; the mapper that names it needs changing"
         );
     }
@@ -50,10 +50,10 @@ fn the_constraints_error_mappers_rely_on_still_exist() {
 
 #[test]
 fn a_violation_reports_its_kind_and_its_constraint() {
-    let Some(mut conn) = try_test_connection() else {
+    if try_test_database_url().is_none() {
         return;
-    };
-    let seen = driver::provoke_each(&mut conn);
+    }
+    let seen = driver::provoke_each();
     assert_eq!(
         seen,
         vec![
@@ -68,85 +68,78 @@ fn a_violation_reports_its_kind_and_its_constraint() {
     );
 }
 
-/// The driver-specific half. Diesel today.
+/// The driver-specific half: sqlx, classified by `db::Failure` as every
+/// mapper classifies it.
 mod driver {
-    use diesel::connection::SimpleConnection;
-    use diesel::prelude::*;
-    use diesel::result::{DatabaseErrorKind, Error};
-    use diesel::sql_types::{Bool, Integer, Text};
+    use super::db_sync;
+    use crate::db::Failure;
+    use sqlx::Connection as _;
 
-    #[derive(QueryableByName)]
-    struct Exists {
-        #[diesel(sql_type = Bool)]
-        exists: bool,
+    pub fn constraint_or_unique_index_exists(table: &str, name: &str) -> bool {
+        let (table, name) = (table.to_owned(), name.to_owned());
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2) \
+                         OR EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = $1 AND indexname = $2 \
+                                    AND indexdef LIKE 'CREATE UNIQUE%')",
+                )
+                .bind(table)
+                .bind(name)
+                .fetch_one(c)
+                .await
+                .expect("lookup")
+            })
+        })
     }
 
-    pub fn constraint_or_unique_index_exists(
-        conn: &mut PgConnection,
-        table: &str,
-        name: &str,
-    ) -> bool {
-        diesel::sql_query(
-            "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2) \
-                 OR EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = $1 AND indexname = $2 \
-                            AND indexdef LIKE 'CREATE UNIQUE%') AS exists",
-        )
-        .bind::<Text, _>(table)
-        .bind::<Text, _>(name)
-        .get_result::<Exists>(conn)
-        .expect("lookup")
-        .exists
-    }
-
-    fn describe(error: Error) -> (String, Option<String>) {
-        match error {
-            Error::NotFound => ("not_found".to_owned(), None),
-            Error::DatabaseError(kind, info) => {
-                let kind = match kind {
-                    DatabaseErrorKind::UniqueViolation => "unique",
-                    DatabaseErrorKind::ForeignKeyViolation => "foreign_key",
-                    DatabaseErrorKind::CheckViolation => "check",
-                    other => panic!("unexpected kind {other:?}"),
-                };
-                (kind.to_owned(), info.constraint_name().map(str::to_owned))
-            }
-            other => panic!("unexpected error {other:?}"),
+    fn describe(error: &sqlx::Error) -> (String, Option<String>) {
+        match Failure::of(error) {
+            Failure::NotFound => ("not_found".to_owned(), None),
+            Failure::Unique(c) => ("unique".to_owned(), c),
+            Failure::ForeignKey(c) => ("foreign_key".to_owned(), c),
+            Failure::Check(c) => ("check".to_owned(), c),
+            Failure::Other => panic!("unexpected error {error:?}"),
         }
     }
 
     /// Temporary tables, in a transaction that is always rolled back.
-    pub fn provoke_each(conn: &mut PgConnection) -> Vec<(String, Option<String>)> {
-        let mut seen = Vec::new();
-        let _ = conn.transaction::<(), Error, _>(|conn| {
-            conn.batch_execute(
-                "CREATE TEMP TABLE parity_u (id int PRIMARY KEY, name text, n int, \
-                   CONSTRAINT parity_u_name UNIQUE (name), CONSTRAINT parity_u_positive CHECK (n > 0)); \
-                 CREATE TEMP TABLE parity_child (id int PRIMARY KEY, parent int, \
-                   CONSTRAINT parity_child_parent_fkey FOREIGN KEY (parent) REFERENCES parity_u (id)); \
-                 INSERT INTO parity_u VALUES (1, 'a', 1)",
-            )?;
-            for statement in [
-                "INSERT INTO parity_u VALUES (2, 'a', 1)",
-                "INSERT INTO parity_child VALUES (1, 99)",
-                "INSERT INTO parity_u VALUES (3, 'c', 0)",
-            ] {
-                let err = conn
-                    .transaction::<(), Error, _>(|conn| diesel::sql_query(statement).execute(conn).map(|_| ()))
-                    .expect_err(statement);
-                seen.push(describe(err));
-            }
-            #[derive(QueryableByName, Debug)]
-            #[allow(dead_code)]
-            struct Row {
-                #[diesel(sql_type = Integer)]
-                id: i32,
-            }
-            let err = diesel::sql_query("SELECT id FROM parity_u WHERE id = 42")
-                .get_result::<Row>(conn)
-                .expect_err("no row");
-            seen.push(describe(err));
-            Err(Error::RollbackTransaction)
-        });
-        seen
+    pub fn provoke_each() -> Vec<(String, Option<String>)> {
+        db_sync(|c| {
+            Box::pin(async move {
+                let mut seen = Vec::new();
+                let mut tx = c.begin().await.expect("begin");
+                sqlx::raw_sql(
+                    "CREATE TEMP TABLE parity_u (id int PRIMARY KEY, name text, n int, \
+                       CONSTRAINT parity_u_name UNIQUE (name), CONSTRAINT parity_u_positive CHECK (n > 0)); \
+                     CREATE TEMP TABLE parity_child (id int PRIMARY KEY, parent int, \
+                       CONSTRAINT parity_child_parent_fkey FOREIGN KEY (parent) REFERENCES parity_u (id)); \
+                     INSERT INTO parity_u VALUES (1, 'a', 1)",
+                )
+                .execute(&mut *tx)
+                .await
+                .expect("setup");
+                for statement in [
+                    "INSERT INTO parity_u VALUES (2, 'a', 1)",
+                    "INSERT INTO parity_child VALUES (1, 99)",
+                    "INSERT INTO parity_u VALUES (3, 'c', 0)",
+                ] {
+                    let mut savepoint = tx.begin().await.expect("savepoint");
+                    let err = sqlx::query(statement)
+                        .execute(&mut *savepoint)
+                        .await
+                        .expect_err(statement);
+                    savepoint.rollback().await.expect("rollback to savepoint");
+                    seen.push(describe(&err));
+                }
+                let err = sqlx::query_scalar::<_, i32>("SELECT id FROM parity_u WHERE id = 42")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .expect_err("no row");
+                seen.push(describe(&err));
+                tx.rollback().await.expect("rollback");
+                seen
+            })
+        })
     }
 }

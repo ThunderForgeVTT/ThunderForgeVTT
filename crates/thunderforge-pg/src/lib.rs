@@ -9,7 +9,7 @@
 //! only symptom is that the game stops moving on everyone's screen.
 //!
 //! That loop used to live inside an async task in the server binary, wrapped
-//! around a connection pool, a diesel query and a timer. Every interesting
+//! around a connection pool, a query and a timer. Every interesting
 //! question about it — what happens when a poll panics, when it hangs, when
 //! it errors, when a burst arrives faster than one batch can carry — could
 //! only be asked by running the entire stack under load and watching. One
@@ -27,7 +27,7 @@
 //!
 //! # What is deliberately not here
 //!
-//! `diesel`, `r2d2`, the schema, and the `world_events` table. The server
+//! The database driver, the pool, the schema, and the `world_events` table. The server
 //! implements [`EventSource`] over its pool and passes it in. This crate has
 //! no idea Postgres exists, which is exactly why its tests run in
 //! milliseconds with nothing installed.

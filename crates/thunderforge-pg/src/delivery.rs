@@ -12,10 +12,10 @@ use thunderforge_pg_sockets::{Relay, Stamped};
 
 /// Where rows come from.
 ///
-/// Deliberately **blocking**, because the real implementation is diesel and
-/// diesel blocks. Saying so in the type is what stops the loop from calling
-/// it on an async worker thread by accident — which is exactly what the
-/// server used to do.
+/// Deliberately **blocking**: the server's implementation blocks its thread
+/// on the pool's runtime. Saying so in the type is what stops the loop from
+/// calling it on an async worker thread by accident — which is exactly what
+/// the server used to do.
 pub trait EventSource: Send + Sync + 'static {
     type Row: Stamped + Send + 'static;
 

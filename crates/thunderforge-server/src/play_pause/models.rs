@@ -1,19 +1,15 @@
 //! The four tables, as they are stored (data-model.md).
 
 use chrono::NaiveDateTime;
-use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// Where a request stands (FR-032 to FR-035).
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::PauseRequestState"]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 // The migration writes PascalCase, for the reason `ContentOrigin` records:
 // without this every insert fails at the database, invisibly to the compiler.
-#[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx. The Diesel derive stays for
-// `db_parity_tests` until T035. The name is quoted: sqlx resolves it with
-// `to_regtype`, which folds case otherwise.
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"PauseRequestState\"", rename_all = "PascalCase")]
 pub enum PauseRequestState {
@@ -26,12 +22,9 @@ pub enum PauseRequestState {
 }
 
 /// What led to a request or a pause (FR-037).
-#[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[ExistingTypePath = "crate::schema::sql_types::PauseTriggerKind"]
-#[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx. The Diesel derive stays for
-// `db_parity_tests` until T035. The name is quoted: sqlx resolves it with
-// `to_regtype`, which folds case otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// The type name is quoted: sqlx resolves it with `to_regtype`, which folds
+// case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"PauseTriggerKind\"", rename_all = "PascalCase")]
 pub enum PauseTriggerKind {
