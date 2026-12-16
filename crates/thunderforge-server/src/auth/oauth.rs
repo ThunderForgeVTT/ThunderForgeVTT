@@ -1,6 +1,10 @@
 //! The OAuth/OIDC login flow: start, callback, code exchange, and resolving
 //! what an external identity means for an account that may or may not exist.
 
+use super::oauth_store::{
+    ResolveIdentity, confirm_link, consume_authorization_session, enabled_provider_by_key,
+    resolve_identity,
+};
 use super::world_link_sign_in::is_world_link_return;
 use super::*;
 
@@ -9,30 +13,23 @@ pub(crate) async fn oauth_start(
     Query(query): Query<OAuthStartQuery>,
     State(state): State<AppState>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let provider_key_clone = provider_key.clone();
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let now = Utc::now().naive_utc();
     let state_token = generate_state();
     let code_verifier = generate_code_verifier();
 
-    let provider = tokio::task::spawn_blocking(move || {
-        oauth_providers::table
-            .filter(oauth_providers::provider_key.eq(provider_key_clone))
-            .filter(oauth_providers::enabled.eq(true))
-            .select(OAuthProvider::as_select())
-            .first::<OAuthProvider>(&mut conn)
-            .optional()
-    })
-    .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to query DB")
-    .ok_or_else(|| {
-        error_response(
-            StatusCode::NOT_FOUND,
-            "provider_not_found",
-            "OAuth provider is not configured or disabled",
-        )
-    })?;
+    let provider = enabled_provider_by_key(&mut conn, &provider_key)
+        .await
+        .expect("Failed to query DB")
+        .ok_or_else(|| {
+            error_response(
+                StatusCode::NOT_FOUND,
+                "provider_not_found",
+                "OAuth provider is not configured or disabled",
+            )
+        })?;
 
     if !provider.configured {
         return Err(error_response(
@@ -65,15 +62,28 @@ pub(crate) async fn oauth_start(
         created_at: now,
     };
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(oauth_authorization_sessions::table)
-            .values(&session)
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "INSERT INTO oauth_authorization_sessions
+             (id, provider_id, oauth_provider_key, oauth_client_id, state, code_verifier,
+              redirect_uri, return_to, invitation_code, expires_at, consumed_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        session.id,
+        session.provider_id,
+        session.oauth_provider_key,
+        session.oauth_client_id,
+        session.state,
+        session.code_verifier,
+        session.redirect_uri,
+        session.return_to,
+        session.invitation_code,
+        session.expires_at,
+        session.consumed_at,
+        session.created_at,
+    )
+    .execute(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
     .expect("Failed to persist oauth authorization session");
+    drop(conn);
 
     let authorization_url = build_authorize_url(&AuthorizeRequest {
         authorization_url: &provider.authorization_url,
@@ -280,7 +290,6 @@ pub(crate) async fn resolve_oauth_login(
         }
     };
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
     let now = Utc::now().naive_utc();
     let provider_key = request.provider_key;
     let provider_key_for_audit = provider_key.clone();
@@ -300,8 +309,8 @@ pub(crate) async fn resolve_oauth_login(
     // "closed signups" closed the registration form and kept admitting every
     // stranger who clicked Sign in with Google.
     //
-    // It runs here, ahead of the blocking closure, because that closure is
-    // synchronous diesel and the policy read is async. Consulting it needs to
+    // It runs here, ahead of the lookups below, because those are the
+    // provisioning itself. Consulting it needs to
     // know whether this call *would* create an account, which is: no existing
     // link, a verified email, and no existing user with that email. Anything
     // else is authentication or linking, and FR-009 says the policy must not
@@ -346,121 +355,27 @@ pub(crate) async fn resolve_oauth_login(
         matches!(admission, Some(Admission::AllowedByProvider)).then(|| route.clone());
     let claim_route = route.clone();
 
-    let outcome =
-        tokio::task::spawn_blocking(move || -> Result<ResolveOutcome, diesel::result::Error> {
-            let provider = oauth_providers::table
-                .filter(oauth_providers::provider_key.eq(&provider_key))
-                .filter(oauth_providers::enabled.eq(true))
-                .select(OAuthProvider::as_select())
-                .first::<OAuthProvider>(&mut conn)
-                .optional()?;
-
-            let Some(provider) = provider else {
-                return Ok(ResolveOutcome::ProviderNotFound);
-            };
-
-            let existing_link = user_oauth_accounts::table
-                .filter(user_oauth_accounts::provider_id.eq(provider.id))
-                .filter(user_oauth_accounts::provider_user_id.eq(&provider_user_id))
-                .select(UserOAuthAccount::as_select())
-                .first::<UserOAuthAccount>(&mut conn)
-                .optional()?;
-
-            if let Some(existing_link) = existing_link {
-                diesel::update(
-                    user_oauth_accounts::table.filter(user_oauth_accounts::id.eq(existing_link.id)),
-                )
-                .set((
-                    user_oauth_accounts::provider_email.eq(provider_email.clone()),
-                    user_oauth_accounts::access_token_encrypted.eq(access_token_encrypted.clone()),
-                    user_oauth_accounts::refresh_token_encrypted
-                        .eq(refresh_token_encrypted.clone()),
-                    user_oauth_accounts::token_expires_at.eq(token_expires_at),
-                    user_oauth_accounts::updated_at.eq(now),
-                ))
-                .execute(&mut conn)?;
-
-                return Ok(ResolveOutcome::LinkedUser(existing_link.user_id));
-            }
-
-            let Some(provider_email) = provider_email else {
-                return Ok(ResolveOutcome::NoMatchingUser);
-            };
-
-            let existing_user_id = users::table
-                .filter(users::email.eq(&provider_email))
-                .select(users::id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?;
-
-            let Some(existing_user_id) = existing_user_id else {
-                // ADR-042: unlike an existing local account (which still
-                // requires password confirmation below before linking), a
-                // first-time OAuth identity with no local account at all is
-                // auto-provisioned. The provider already vouched for this
-                // email, so there is no password to protect and no ambiguity
-                // about which account to link.
-                let username = unique_username_from_email_sync(&mut conn, &provider_email)?;
-                let random_password_hash = hash_password(&random_urlsafe(48))
-                    .expect("Failed to hash random password for auto-provisioned OAuth user");
-
-                let new_user_id = uuid::Uuid::now_v7();
-                let link = NewUserOAuthAccount {
-                    id: uuid::Uuid::now_v7(),
-                    user_id: new_user_id,
-                    provider_id: provider.id,
+    let resolved = match crate::db::acquire(&state.pg).await {
+        Ok(mut conn) => {
+            resolve_identity(
+                &mut conn,
+                ResolveIdentity {
+                    provider_key: &provider_key,
                     provider_user_id,
-                    provider_email: Some(provider_email.clone()),
+                    provider_email,
                     access_token_encrypted,
                     refresh_token_encrypted,
                     token_expires_at,
-                    linked_at: now,
-                    created_at: now,
-                    updated_at: now,
-                };
-                let invitation = invitation_id.map(|id| (id, &claim_route));
-                if !super::account_creation::provision_oauth_account_sync(
-                    &mut conn,
-                    &username,
-                    &provider_email,
-                    random_password_hash,
-                    &link,
-                    invitation,
-                    provider_route.as_ref(),
-                )? {
-                    return Ok(ResolveOutcome::NotAdmitted(
-                        "This invitation is no longer valid".to_string(),
-                    ));
-                }
-
-                return Ok(ResolveOutcome::ProvisionedUser(new_user_id));
-            };
-
-            let challenge_id = uuid::Uuid::now_v7();
-            let challenge = NewOAuthLinkChallenge {
-                id: challenge_id,
-                user_id: existing_user_id,
-                provider_id: provider.id,
-                provider_user_id,
-                provider_email: Some(provider_email),
-                challenge_code: uuid::Uuid::now_v7().to_string(),
-                expires_at: now + chrono::Duration::minutes(10),
-                consumed_at: None,
-                pending_access_token_encrypted: access_token_encrypted,
-                pending_refresh_token_encrypted: refresh_token_encrypted,
-                pending_token_expires_at: token_expires_at,
-                created_at: now,
-            };
-
-            diesel::insert_into(oauth_link_challenges::table)
-                .values(&challenge)
-                .execute(&mut conn)?;
-
-            Ok(ResolveOutcome::PasswordRequired(challenge_id))
-        })
-        .await
-        .ok()
-        .and_then(Result::ok);
+                    now,
+                    invitation: invitation_id.map(|id| (id, &claim_route)),
+                    admitted_by_provider: provider_route.as_ref(),
+                },
+            )
+            .await
+        }
+        Err(error) => Err(error),
+    };
+    let outcome = resolved.ok();
 
     // FR-016: an invitation whose last use went to a concurrent signup
     // between admission and the claim is refused here, as an exhausted one
@@ -599,51 +514,45 @@ async fn would_auto_provision(
     provider_user_id: &str,
     provider_email: Option<&str>,
 ) -> bool {
-    let Some(email) = provider_email.map(|e| e.to_string()) else {
+    let Some(email) = provider_email else {
         return false;
     };
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return false;
     };
-    let provider_key = provider_key.to_string();
-    let provider_user_id = provider_user_id.to_string();
 
-    tokio::task::spawn_blocking(move || {
-        let provider_id = oauth_providers::table
-            .filter(oauth_providers::provider_key.eq(&provider_key))
-            .filter(oauth_providers::enabled.eq(true))
-            .select(oauth_providers::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .ok()
-            .flatten();
-        let Some(provider_id) = provider_id else {
-            return false;
-        };
-
-        let linked = user_oauth_accounts::table
-            .filter(user_oauth_accounts::provider_id.eq(provider_id))
-            .filter(user_oauth_accounts::provider_user_id.eq(&provider_user_id))
-            .select(user_oauth_accounts::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .ok()
-            .flatten();
-        if linked.is_some() {
-            return false;
-        }
-
-        let existing_user = users::table
-            .filter(users::email.eq(&email))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .ok()
-            .flatten();
-        existing_user.is_none()
-    })
+    let provider_id = sqlx::query_scalar!(
+        "SELECT id FROM oauth_providers WHERE provider_key = $1 AND enabled = true LIMIT 1",
+        provider_key,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .unwrap_or(false)
+    .ok()
+    .flatten();
+    let Some(provider_id) = provider_id else {
+        return false;
+    };
+
+    let linked = sqlx::query_scalar!(
+        "SELECT id FROM user_oauth_accounts
+         WHERE provider_id = $1 AND provider_user_id = $2 LIMIT 1",
+        provider_id,
+        provider_user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .ok()
+    .flatten();
+    if linked.is_some() {
+        return false;
+    }
+
+    let existing_user = sqlx::query_scalar!("SELECT id FROM users WHERE email = $1 LIMIT 1", email)
+        .fetch_optional(&mut *conn)
+        .await
+        .ok()
+        .flatten();
+    existing_user.is_none()
 }
 
 pub(crate) async fn oauth_link_confirm(
@@ -653,95 +562,15 @@ pub(crate) async fn oauth_link_confirm(
     Json(request): Json<OAuthLinkConfirmRequest>,
 ) -> (StatusCode, Json<OAuthResponse>) {
     let challenge_id = request.challenge_id;
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let now = Utc::now().naive_utc();
 
-    let outcome = tokio::task::spawn_blocking(
-        move || -> Result<LinkConfirmOutcome, diesel::result::Error> {
-            let challenge = oauth_link_challenges::table
-                .filter(oauth_link_challenges::id.eq(request.challenge_id))
-                .select(OAuthLinkChallenge::as_select())
-                .first::<OAuthLinkChallenge>(&mut conn)
-                .optional()?;
-
-            let Some(challenge) = challenge else {
-                return Ok(LinkConfirmOutcome::ChallengeInvalid);
-            };
-
-            if challenge.consumed_at.is_some() {
-                return Ok(LinkConfirmOutcome::ChallengeInvalid);
-            }
-
-            if challenge.expires_at <= now {
-                return Ok(LinkConfirmOutcome::ChallengeExpired);
-            }
-
-            let password_hash = users::table
-                .filter(users::id.eq(challenge.user_id))
-                .select(users::password_hash)
-                .first::<String>(&mut conn)
-                .optional()?;
-
-            let Some(password_hash) = password_hash else {
-                return Ok(LinkConfirmOutcome::ChallengeInvalid);
-            };
-
-            if !thunderforge_axum_auth_core::hashing::verify(&request.password, &password_hash) {
-                return Ok(LinkConfirmOutcome::PasswordMismatch);
-            }
-
-            let account_for_subject = user_oauth_accounts::table
-                .filter(user_oauth_accounts::provider_id.eq(challenge.provider_id))
-                .filter(user_oauth_accounts::provider_user_id.eq(&challenge.provider_user_id))
-                .select(UserOAuthAccount::as_select())
-                .first::<UserOAuthAccount>(&mut conn)
-                .optional()?;
-
-            if let Some(account_for_subject) = account_for_subject.as_ref()
-                && account_for_subject.user_id != challenge.user_id
-            {
-                return Ok(LinkConfirmOutcome::LinkConflict);
-            }
-
-            let account_for_user_provider = user_oauth_accounts::table
-                .filter(user_oauth_accounts::user_id.eq(challenge.user_id))
-                .filter(user_oauth_accounts::provider_id.eq(challenge.provider_id))
-                .select(UserOAuthAccount::as_select())
-                .first::<UserOAuthAccount>(&mut conn)
-                .optional()?;
-
-            if account_for_user_provider.is_none() && account_for_subject.is_none() {
-                let account = NewUserOAuthAccount {
-                    id: uuid::Uuid::now_v7(),
-                    user_id: challenge.user_id,
-                    provider_id: challenge.provider_id,
-                    provider_user_id: challenge.provider_user_id,
-                    provider_email: challenge.provider_email,
-                    access_token_encrypted: challenge.pending_access_token_encrypted,
-                    refresh_token_encrypted: challenge.pending_refresh_token_encrypted,
-                    token_expires_at: challenge.pending_token_expires_at,
-                    linked_at: now,
-                    created_at: now,
-                    updated_at: now,
-                };
-
-                diesel::insert_into(user_oauth_accounts::table)
-                    .values(&account)
-                    .execute(&mut conn)?;
-            }
-
-            diesel::update(
-                oauth_link_challenges::table.filter(oauth_link_challenges::id.eq(challenge.id)),
-            )
-            .set(oauth_link_challenges::consumed_at.eq(Some(now)))
-            .execute(&mut conn)?;
-
-            Ok(LinkConfirmOutcome::Linked(challenge.user_id))
-        },
-    )
-    .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to confirm oauth link");
+    let outcome = confirm_link(&mut conn, &request, now)
+        .await
+        .expect("Failed to confirm oauth link");
+    drop(conn);
 
     match outcome {
         LinkConfirmOutcome::ChallengeInvalid => error_response(
@@ -802,53 +631,15 @@ pub(crate) async fn load_and_consume_authorization_session(
     provider_key: &str,
     state_token: &str,
 ) -> Result<OAuthAuthorizationContext, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let provider_key = provider_key.to_string();
-    let state_token = state_token.to_string();
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let now = Utc::now().naive_utc();
 
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<Option<OAuthAuthorizationContext>, diesel::result::Error> {
-            let session = oauth_authorization_sessions::table
-                .filter(oauth_authorization_sessions::oauth_provider_key.eq(&provider_key))
-                .filter(oauth_authorization_sessions::state.eq(&state_token))
-                .select(OAuthAuthorizationSession::as_select())
-                .first::<OAuthAuthorizationSession>(&mut conn)
-                .optional()?;
-
-            let Some(session) = session else {
-                return Ok(None);
-            };
-
-            if session.consumed_at.is_some() || session.expires_at <= now {
-                return Ok(None);
-            }
-
-            let provider = oauth_providers::table
-                .filter(oauth_providers::id.eq(session.provider_id))
-                .filter(oauth_providers::enabled.eq(true))
-                .filter(oauth_providers::configured.eq(true))
-                .select(OAuthProvider::as_select())
-                .first::<OAuthProvider>(&mut conn)
-                .optional()?;
-
-            let Some(provider) = provider else {
-                return Ok(None);
-            };
-
-            diesel::update(
-                oauth_authorization_sessions::table
-                    .filter(oauth_authorization_sessions::id.eq(session.id)),
-            )
-            .set(oauth_authorization_sessions::consumed_at.eq(Some(now)))
-            .execute(&mut conn)?;
-
-            Ok(Some(OAuthAuthorizationContext { provider, session }))
-        },
-    )
-    .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to query oauth authorization session");
+    let result = consume_authorization_session(&mut conn, provider_key, state_token, now)
+        .await
+        .expect("Failed to query oauth authorization session");
+    drop(conn);
 
     result.ok_or_else(|| {
         error_response(
@@ -970,7 +761,7 @@ pub(crate) fn extract_provider_user_id_from_token(token: &OAuthTokenResponse) ->
 
 /// The provider's configured scopes, with the SQL nulls dropped.
 ///
-/// `oauth_providers.scopes` is a `text[]`, so Diesel hands it back as
+/// `oauth_providers.scopes` is a `text[]` of nullable elements, read back as
 /// `Vec<Option<String>>`. A null element is a row nobody meant to write, and
 /// forwarding it as an empty scope makes some providers reject the whole
 /// authorization request.

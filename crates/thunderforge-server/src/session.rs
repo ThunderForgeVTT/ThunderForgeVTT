@@ -10,10 +10,8 @@
 //! this table now, so both functions below find nothing new to act on. They stay while
 //! they have callers, and go with the table when it is dropped.
 
-use crate::schema::players_online;
-use crate::state::DbPool;
 use chrono::{Duration, Utc};
-use diesel::prelude::*;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 const IDLE_THRESHOLD_SECS: i32 = 30 * 60; // 30 minutes
@@ -22,24 +20,22 @@ const IDLE_THRESHOLD_SECS: i32 = 30 * 60; // 30 minutes
 ///
 /// Called on every mutation to update activity timestamp.
 /// Used by cleanup task to identify idle players.
-pub async fn touch_last_seen(pool: DbPool, player_id: Uuid, world_id: Uuid) -> Result<(), String> {
-    let mut conn = pool.get().map_err(|e| format!("Pool error: {}", e))?;
+pub async fn touch_last_seen(pool: PgPool, player_id: Uuid, world_id: Uuid) -> Result<(), String> {
+    let mut conn = crate::db::acquire(&pool)
+        .await
+        .map_err(|e| format!("Pool error: {}", e))?;
 
     let now = Utc::now().naive_utc();
 
-    diesel::update(
-        players_online::table.filter(
-            players_online::player_id
-                .eq(player_id)
-                .and(players_online::world_id.eq(world_id)),
-        ),
+    sqlx::query!(
+        "UPDATE players_online SET last_seen = $3, idle_duration_secs = 0, updated_at = $3
+         WHERE player_id = $1 AND world_id = $2",
+        player_id,
+        world_id,
+        now,
     )
-    .set((
-        players_online::last_seen.eq(now),
-        players_online::idle_duration_secs.eq(0),
-        players_online::updated_at.eq(now),
-    ))
-    .execute(&mut conn)
+    .execute(&mut *conn)
+    .await
     .map_err(|e| format!("Failed to touch last_seen: {}", e))?;
 
     Ok(())
@@ -53,7 +49,7 @@ pub async fn touch_last_seen(pool: DbPool, player_id: Uuid, world_id: Uuid) -> R
 ///
 /// This prevents players_online from growing unbounded if clients crash
 /// without sending disconnect messages.
-pub fn spawn_session_cleanup_task(pool: DbPool) {
+pub fn spawn_session_cleanup_task(pool: PgPool) {
     crate::background::spawn_periodic(
         "session_cleanup",
         std::time::Duration::from_secs(60),
@@ -69,17 +65,20 @@ pub fn spawn_session_cleanup_task(pool: DbPool) {
 }
 
 /// Clean up idle sessions
-async fn cleanup_idle_sessions(pool: DbPool) -> Result<(), String> {
-    let mut conn = pool.get().map_err(|e| format!("Pool error: {}", e))?;
+async fn cleanup_idle_sessions(pool: PgPool) -> Result<(), String> {
+    let mut conn = crate::db::acquire(&pool)
+        .await
+        .map_err(|e| format!("Pool error: {}", e))?;
 
     let now = Utc::now().naive_utc();
     let threshold = now - Duration::seconds(IDLE_THRESHOLD_SECS as i64);
 
     // Delete sessions idle for > threshold
-    let deleted =
-        diesel::delete(players_online::table.filter(players_online::last_seen.lt(threshold)))
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to delete idle sessions: {}", e))?;
+    let deleted = sqlx::query!("DELETE FROM players_online WHERE last_seen < $1", threshold)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to delete idle sessions: {}", e))?
+        .rows_affected();
 
     if deleted > 0 {
         eprintln!("🧹 Cleaned up {} idle sessions", deleted);

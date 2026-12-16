@@ -25,11 +25,8 @@
 //! untouched password-confirmation rule for linking to an account that already
 //! exists. This module answers *whether*, and stops there.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::models::NewInstanceAccessEvent;
-use crate::schema::instance_access_events;
 use crate::state::AppState;
 
 /// The instance's three admission states (FR-001).
@@ -173,7 +170,7 @@ pub async fn record_access_event(
 /// # Judging and burning are two steps, on purpose
 ///
 /// A use is burned only when the account it admits is written, in the same
-/// transaction as that write — see [`claim_invitation_use_sync`]. This step
+/// transaction as that write — see [`claim_invitation_use_sync_pg`]. This step
 /// only answers "is this code usable right now?", so that a request refused
 /// later (a short password, a taken username, an abandoned OAuth flow, a bot
 /// replaying the link) leaves the count where it was. The owner's rule
@@ -253,32 +250,6 @@ pub(crate) async fn check_invitation_usable(
 /// claim and the account insert commit together, a signup that fails after
 /// the claim takes its use back with it, and an account never exists without
 /// the use that admitted it.
-pub(crate) fn claim_invitation_use_sync(
-    conn: &mut diesel::PgConnection,
-    invitation_id: Uuid,
-) -> QueryResult<bool> {
-    use crate::schema::instance_invitations as inv;
-    let now = chrono::Utc::now().naive_utc();
-    let updated = diesel::update(
-        inv::table
-            .filter(inv::id.eq(invitation_id))
-            .filter(inv::revoked.eq(false))
-            .filter(inv::expires_at.is_null().or(inv::expires_at.gt(now)))
-            .filter(inv::used_count.lt(inv::max_uses)),
-    )
-    .set((
-        inv::used_count.eq(inv::used_count + 1),
-        inv::updated_at.eq(now),
-    ))
-    .execute(conn)?;
-    Ok(updated == 1)
-}
-
-/// [`claim_invitation_use_sync`] through sqlx (spec 109).
-#[allow(
-    dead_code,
-    reason = "account_creation.rs still calls the Diesel original"
-)]
 pub(crate) async fn claim_invitation_use_sync_pg(
     conn: &mut sqlx::PgConnection,
     invitation_id: Uuid,
@@ -303,29 +274,6 @@ pub(crate) async fn claim_invitation_use_sync_pg(
 /// Records that an account was admitted by an invitation (FR-018), inside the
 /// same transaction as the claim, so a recorded redemption always has a burned
 /// use and an account behind it.
-pub(crate) fn record_redemption_sync(
-    conn: &mut diesel::PgConnection,
-    invitation_id: Uuid,
-    user_id: Uuid,
-    route: &AdmissionRoute,
-) -> QueryResult<()> {
-    let row = crate::models::NewInstanceInvitationRedemption {
-        id: Uuid::now_v7(),
-        invitation_id,
-        user_id,
-        route: route.as_db_str(),
-    };
-    diesel::insert_into(crate::schema::instance_invitation_redemptions::table)
-        .values(&row)
-        .execute(conn)?;
-    Ok(())
-}
-
-/// [`record_redemption_sync`] through sqlx (spec 109).
-#[allow(
-    dead_code,
-    reason = "account_creation.rs still calls the Diesel original"
-)]
 pub(crate) async fn record_redemption_sync_pg(
     conn: &mut sqlx::PgConnection,
     invitation_id: Uuid,
@@ -348,24 +296,6 @@ pub(crate) async fn record_redemption_sync_pg(
 /// Claims a use and records the redemption for an account just written in
 /// this transaction. `Ok(false)` means the invitation is no longer usable and
 /// the caller must roll back and refuse (FR-011).
-pub(crate) fn redeem_for_account_sync(
-    conn: &mut diesel::PgConnection,
-    invitation_id: Uuid,
-    user_id: Uuid,
-    route: &AdmissionRoute,
-) -> QueryResult<bool> {
-    if !claim_invitation_use_sync(conn, invitation_id)? {
-        return Ok(false);
-    }
-    record_redemption_sync(conn, invitation_id, user_id, route)?;
-    Ok(true)
-}
-
-/// [`redeem_for_account_sync`] through sqlx (spec 109).
-#[allow(
-    dead_code,
-    reason = "account_creation.rs still calls the Diesel original"
-)]
 pub(crate) async fn redeem_for_account_sync_pg(
     conn: &mut sqlx::PgConnection,
     invitation_id: Uuid,
@@ -403,31 +333,6 @@ pub(crate) async fn provider_admits_new_users(
 /// Records that a trusted provider admitted `user_id`, inside the transaction
 /// that writes the account, so the log never names an account that does not
 /// exist and never misses one that does. Only `invite_only` admits this way.
-pub(crate) fn record_provider_admission_sync(
-    conn: &mut diesel::PgConnection,
-    user_id: Uuid,
-    route: &AdmissionRoute,
-) -> QueryResult<()> {
-    let row = NewInstanceAccessEvent {
-        id: Uuid::now_v7(),
-        event_type: "admitted_by_provider".to_string(),
-        actor_user_id: Some(user_id),
-        previous_policy: None,
-        new_policy: None,
-        attempted_route: Some(route.as_db_str()),
-        policy_at_attempt: Some(InstanceAccessPolicy::InviteOnly.as_db_str().to_string()),
-    };
-    diesel::insert_into(instance_access_events::table)
-        .values(&row)
-        .execute(conn)?;
-    Ok(())
-}
-
-/// [`record_provider_admission_sync`] through sqlx (spec 109).
-#[allow(
-    dead_code,
-    reason = "account_creation.rs still calls the Diesel original"
-)]
 pub(crate) async fn record_provider_admission_sync_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,

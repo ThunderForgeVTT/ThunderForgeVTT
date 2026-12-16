@@ -15,28 +15,41 @@
 //! handler to prove it, because the arithmetic in `requirement.rs` being right
 //! and the handler acting on it are two different claims.
 
-use diesel::prelude::*;
 use tower_cookies::Cookies;
 use uuid::Uuid;
 
 use crate::auth::client_hint::ClientDescription;
 use crate::auth::sessions::authenticate_password_login;
-use crate::schema::users;
 use crate::state::AppState;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 const PASSWORD: &str = "correct horse battery staple";
 
-fn user_with_a_password(state: &AppState) -> (Uuid, String) {
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+async fn user_with_a_password(state: &AppState) -> (Uuid, String) {
+    let user_id = insert_test_user(&mut test_db());
     let hash = thunderforge_axum_auth_core::hashing::hash(PASSWORD).expect("hash");
-    let username: String = diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::password_hash.eq(hash))
-        .returning(users::username)
-        .get_result(&mut conn)
-        .expect("set password");
+    let username: String = sqlx::query_scalar!(
+        "UPDATE users SET password_hash = $2 WHERE id = $1 RETURNING username",
+        user_id,
+        hash,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("set password");
     (user_id, username)
+}
+
+/// Grant or remove the administrator role.
+async fn set_admin(state: &AppState, user_id: Uuid, is_admin: bool) {
+    sqlx::query!(
+        "UPDATE users SET is_admin = $2 WHERE id = $1",
+        user_id,
+        is_admin
+    )
+    .execute(&state.pg)
+    .await
+    .expect("role set");
 }
 
 /// FR-019, through the per-account requirement rather than the instance-wide
@@ -49,14 +62,15 @@ fn user_with_a_password(state: &AppState) -> (Uuid, String) {
 #[tokio::test]
 async fn a_required_account_that_has_not_enrolled_is_sent_to_enrol_not_refused() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
+    let (user_id, username) = user_with_a_password(&state).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::two_factor_admin_required.eq(true))
-        .execute(&mut conn)
-        .expect("require");
-    drop(conn);
+    sqlx::query!(
+        "UPDATE users SET two_factor_admin_required = true WHERE id = $1",
+        user_id
+    )
+    .execute(&state.pg)
+    .await
+    .expect("require");
 
     let (status, body) = authenticate_password_login(
         &state,
@@ -96,14 +110,9 @@ async fn a_required_account_that_has_not_enrolled_is_sent_to_enrol_not_refused()
 #[tokio::test]
 async fn an_administrator_who_has_never_enrolled_is_taken_through_enrolment() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
+    let (user_id, username) = user_with_a_password(&state).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::is_admin.eq(true))
-        .execute(&mut conn)
-        .expect("promote");
-    drop(conn);
+    set_admin(&state, user_id, true).await;
 
     let (_, body) = authenticate_password_login(
         &state,
@@ -130,28 +139,23 @@ async fn an_administrator_who_has_never_enrolled_is_taken_through_enrolment() {
 #[tokio::test]
 async fn taking_the_role_away_leaves_an_ordinary_account_behind() {
     let state = test_app_state();
-    let (user_id, username) = user_with_a_password(&state);
+    let (user_id, username) = user_with_a_password(&state).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::is_admin.eq(true))
-        .execute(&mut conn)
-        .expect("promote");
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set(users::is_admin.eq(false))
-        .execute(&mut conn)
-        .expect("demote");
+    set_admin(&state, user_id, true).await;
+    set_admin(&state, user_id, false).await;
 
-    let (enabled, required): (bool, bool) = users::table
-        .filter(users::id.eq(user_id))
-        .select((users::two_factor_enabled, users::two_factor_admin_required))
-        .first(&mut conn)
-        .expect("read");
+    let row = sqlx::query!(
+        "SELECT two_factor_enabled, two_factor_admin_required FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("read");
+    let (enabled, required) = (row.two_factor_enabled, row.two_factor_admin_required);
     assert!(
         !enabled && !required,
         "granting and removing the role must write no two-factor column",
     );
-    drop(conn);
 
     let (status, body) = authenticate_password_login(
         &state,

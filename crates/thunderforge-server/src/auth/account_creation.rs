@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::models::NewUserOAuthAccount;
-use crate::schema::user_oauth_accounts;
+use sqlx::Connection as _;
 
 /// Validates a registration and creates the account, or says why not.
 ///
@@ -50,68 +50,19 @@ pub(super) async fn create_local_account(
     };
 
     let now = Utc::now().naive_utc();
-    let route = route.clone();
-    let mut conn = state.db_pool.get().map_err(|_| registration_failed())?;
-    let create_result =
-        tokio::task::spawn_blocking(move || -> Result<uuid::Uuid, RegisterUserError> {
-            conn.transaction::<_, RegisterUserError, _>(|conn| {
-                let username_exists = users::table
-                    .filter(users::username.eq(&username))
-                    .select(users::id)
-                    .first::<uuid::Uuid>(conn)
-                    .optional()
-                    .map_err(|_| RegisterUserError::Storage)?;
-                if username_exists.is_some() {
-                    return Err(RegisterUserError::UsernameTaken);
-                }
-
-                let email_exists = users::table
-                    .filter(users::email.eq(&email))
-                    .select(users::id)
-                    .first::<uuid::Uuid>(conn)
-                    .optional()
-                    .map_err(|_| RegisterUserError::Storage)?;
-                if email_exists.is_some() {
-                    return Err(RegisterUserError::EmailTaken);
-                }
-
-                let user_id = uuid::Uuid::now_v7();
-                diesel::insert_into(users::table)
-                    .values((
-                        users::id.eq(user_id),
-                        users::username.eq(username),
-                        users::email.eq(email),
-                        users::is_admin.eq(false),
-                        users::password_hash.eq(password_hash),
-                        users::created_at.eq(now),
-                        users::updated_at.eq(now),
-                        users::two_factor_enabled.eq(false),
-                        users::two_factor_secret_encrypted.eq::<Option<String>>(None),
-                        users::two_factor_confirmed_at.eq::<Option<chrono::NaiveDateTime>>(None),
-                        users::two_factor_admin_required.eq(false),
-                    ))
-                    .execute(conn)
-                    .map_err(|_| RegisterUserError::Storage)?;
-
-                // The use is burned here, with the account, or not at all.
-                if let Some(invitation_id) = invitation_id {
-                    let redeemed = crate::auth::instance_access::redeem_for_account_sync(
-                        conn,
-                        invitation_id,
-                        user_id,
-                        &route,
-                    )?;
-                    if !redeemed {
-                        // Returning an error rolls the account insert back.
-                        return Err(RegisterUserError::InvitationUnusable);
-                    }
-                }
-
-                Ok(user_id)
-            })
-        })
+    let mut conn = crate::db::acquire(&state.pg)
         .await
         .map_err(|_| registration_failed())?;
+    let create_result = write_local_account(
+        &mut conn,
+        &username,
+        &email,
+        &password_hash,
+        now,
+        invitation_id,
+        route,
+    )
+    .await;
 
     let refusal = match create_result {
         Ok(value) => return Ok(value),
@@ -138,6 +89,82 @@ pub(super) async fn create_local_account(
     Err(Box::new(refusal))
 }
 
+/// The local signup transaction: uniqueness probes, the account insert, and
+/// the invitation claim, together or not at all.
+async fn write_local_account(
+    conn: &mut sqlx::PgConnection,
+    username: &str,
+    email: &str,
+    password_hash: &str,
+    now: chrono::NaiveDateTime,
+    invitation_id: Option<uuid::Uuid>,
+    route: &AdmissionRoute,
+) -> Result<uuid::Uuid, RegisterUserError> {
+    let mut tx = conn.begin().await?;
+
+    let username_exists =
+        sqlx::query_scalar!("SELECT id FROM users WHERE username = $1 LIMIT 1", username)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if username_exists.is_some() {
+        return Err(RegisterUserError::UsernameTaken);
+    }
+
+    let email_exists = sqlx::query_scalar!("SELECT id FROM users WHERE email = $1 LIMIT 1", email)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if email_exists.is_some() {
+        return Err(RegisterUserError::EmailTaken);
+    }
+
+    let user_id = uuid::Uuid::now_v7();
+    insert_account(&mut tx, user_id, username, email, password_hash, now).await?;
+
+    // The use is burned here, with the account, or not at all.
+    if let Some(invitation_id) = invitation_id {
+        let redeemed = crate::auth::instance_access::redeem_for_account_sync_pg(
+            &mut tx,
+            invitation_id,
+            user_id,
+            route,
+        )
+        .await?;
+        if !redeemed {
+            // Returning before the commit rolls the account insert back.
+            return Err(RegisterUserError::InvitationUnusable);
+        }
+    }
+
+    tx.commit().await?;
+    Ok(user_id)
+}
+
+/// The `users` row both signup paths write: no admin, no second factor.
+async fn insert_account(
+    conn: &mut sqlx::PgConnection,
+    user_id: uuid::Uuid,
+    username: &str,
+    email: &str,
+    password_hash: &str,
+    now: chrono::NaiveDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO users
+             (id, username, email, is_admin, password_hash, created_at, updated_at,
+              two_factor_enabled, two_factor_secret_encrypted, two_factor_confirmed_at,
+              two_factor_admin_required)
+         VALUES ($1, $2, $3, false, $4, $5, $5, false, NULL, NULL, false)",
+        user_id,
+        username,
+        email,
+        password_hash,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Writes an auto-provisioned OAuth account and its identity link in one
 /// transaction, claiming the invitation use with them when admission rested
 /// on one.
@@ -148,59 +175,61 @@ pub(super) async fn create_local_account(
 /// for an exhausted invitation. Before this, the use was taken ahead of the
 /// inserts and the two inserts ran without a transaction, so a failed link
 /// insert left an account no one could sign in to.
-pub(super) fn provision_oauth_account_sync(
-    conn: &mut diesel::PgConnection,
+pub(super) async fn provision_oauth_account(
+    conn: &mut sqlx::PgConnection,
     username: &str,
     email: &str,
     password_hash: String,
     link: &NewUserOAuthAccount,
     invitation: Option<(uuid::Uuid, &AdmissionRoute)>,
     admitted_by_provider: Option<&AdmissionRoute>,
-) -> Result<bool, diesel::result::Error> {
+) -> Result<bool, sqlx::Error> {
     let now = link.created_at;
-    let outcome = conn.transaction::<(), diesel::result::Error, _>(|conn| {
-        diesel::insert_into(users::table)
-            .values((
-                users::id.eq(link.user_id),
-                users::username.eq(username),
-                users::email.eq(email),
-                users::is_admin.eq(false),
-                users::password_hash.eq(password_hash),
-                users::created_at.eq(now),
-                users::updated_at.eq(now),
-                users::two_factor_enabled.eq(false),
-                users::two_factor_secret_encrypted.eq::<Option<String>>(None),
-                users::two_factor_confirmed_at.eq::<Option<chrono::NaiveDateTime>>(None),
-                users::two_factor_admin_required.eq(false),
-            ))
-            .execute(conn)?;
+    let mut tx = conn.begin().await?;
 
-        diesel::insert_into(user_oauth_accounts::table)
-            .values(link)
-            .execute(conn)?;
+    insert_account(&mut tx, link.user_id, username, email, &password_hash, now).await?;
 
-        if let Some((invitation_id, route)) = invitation
-            && !crate::auth::instance_access::redeem_for_account_sync(
-                conn,
-                invitation_id,
-                link.user_id,
-                route,
-            )?
-        {
-            return Err(diesel::result::Error::RollbackTransaction);
-        }
-        if let Some(route) = admitted_by_provider {
-            crate::auth::instance_access::record_provider_admission_sync(
-                conn,
-                link.user_id,
-                route,
-            )?;
-        }
-        Ok(())
-    });
-    match outcome {
-        Ok(()) => Ok(true),
-        Err(diesel::result::Error::RollbackTransaction) => Ok(false),
-        Err(error) => Err(error),
+    sqlx::query!(
+        "INSERT INTO user_oauth_accounts
+             (id, user_id, provider_id, provider_user_id, provider_email,
+              access_token_encrypted, refresh_token_encrypted, token_expires_at,
+              linked_at, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        link.id,
+        link.user_id,
+        link.provider_id,
+        link.provider_user_id,
+        link.provider_email,
+        link.access_token_encrypted,
+        link.refresh_token_encrypted,
+        link.token_expires_at,
+        link.linked_at,
+        link.created_at,
+        link.updated_at,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    if let Some((invitation_id, route)) = invitation
+        && !crate::auth::instance_access::redeem_for_account_sync_pg(
+            &mut tx,
+            invitation_id,
+            link.user_id,
+            route,
+        )
+        .await?
+    {
+        // Dropping the transaction uncommitted rolls everything back.
+        return Ok(false);
     }
+    if let Some(route) = admitted_by_provider {
+        crate::auth::instance_access::record_provider_admission_sync_pg(
+            &mut tx,
+            link.user_id,
+            route,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }

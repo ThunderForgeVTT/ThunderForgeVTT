@@ -21,49 +21,51 @@ use uuid::Uuid;
 
 use super::*;
 use crate::auth::sessions::{authenticate_password_login, hash_password};
-use crate::schema::{user_sessions, users};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 const PASSWORD: &str = "correct horse battery staple";
 
 /// A user who can actually sign in, with a live second factor.
-fn signable_user(state: &AppState) -> (Uuid, String) {
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    let username: String = users::table
-        .filter(users::id.eq(user_id))
-        .select(users::username)
-        .first(&mut conn)
+async fn signable_user(state: &AppState) -> (Uuid, String) {
+    let user_id = insert_test_user(&mut test_db());
+    let username: String = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", user_id)
+        .fetch_one(&state.pg)
+        .await
         .expect("the user exists");
 
-    diesel::update(users::table.filter(users::id.eq(user_id)))
-        .set((
-            users::password_hash.eq(hash_password(PASSWORD).expect("hashed")),
-            users::two_factor_enabled.eq(true),
-            users::two_factor_secret_encrypted.eq(Some("ciphertext".to_string())),
-            users::two_factor_confirmed_at.eq(Some(Utc::now().naive_utc())),
-        ))
-        .execute(&mut conn)
-        .expect("enrolled");
+    sqlx::query!(
+        "UPDATE users SET password_hash = $2, two_factor_enabled = true,
+             two_factor_secret_encrypted = $3, two_factor_confirmed_at = $4
+         WHERE id = $1",
+        user_id,
+        hash_password(PASSWORD).expect("hashed"),
+        "ciphertext",
+        Utc::now().naive_utc(),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("enrolled");
 
     (user_id, username)
 }
 
-fn live_session_count(state: &AppState, user_id: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().expect("conn");
-    user_sessions::table
-        .filter(user_sessions::user_id.eq(user_id))
-        .filter(user_sessions::revoked_at.is_null())
-        .count()
-        .get_result(&mut conn)
-        .expect("count sessions")
+async fn live_session_count(state: &AppState, user_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM user_sessions
+           WHERE user_id = $1 AND revoked_at IS NULL"#,
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count sessions")
 }
 
 /// The Edge Case spec 036 names: a second sign-in must still be challenged.
 #[tokio::test]
 async fn a_second_sign_in_is_still_challenged_for_a_second_factor() {
     let state = test_app_state();
-    let (user_id, username) = signable_user(&state);
+    let (user_id, username) = signable_user(&state).await;
 
     for attempt in ["the first", "the second"] {
         let (status, response) = authenticate_password_login(
@@ -96,7 +98,7 @@ async fn a_second_sign_in_is_still_challenged_for_a_second_factor() {
     // all. A challenge that issued a session and then asked for a code would
     // be a second factor in appearance only.
     assert_eq!(
-        live_session_count(&state, user_id),
+        live_session_count(&state, user_id).await,
         0,
         "a challenged sign-in must not leave a live session behind",
     );
@@ -108,18 +110,16 @@ async fn a_second_sign_in_is_still_challenged_for_a_second_factor() {
 #[tokio::test]
 async fn without_a_second_factor_two_sign_ins_leave_two_sessions() {
     let state = test_app_state();
-    let (user_id, username) = signable_user(&state);
-    {
-        let mut conn = state.db_pool.get().expect("conn");
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::two_factor_enabled.eq(false),
-                users::two_factor_secret_encrypted.eq(None::<String>),
-                users::two_factor_confirmed_at.eq(None::<chrono::NaiveDateTime>),
-            ))
-            .execute(&mut conn)
-            .expect("factor removed");
-    }
+    let (user_id, username) = signable_user(&state).await;
+    sqlx::query!(
+        "UPDATE users SET two_factor_enabled = false, two_factor_secret_encrypted = NULL,
+             two_factor_confirmed_at = NULL
+         WHERE id = $1",
+        user_id,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("factor removed");
 
     for _ in 0..2 {
         let (status, _) = authenticate_password_login(
@@ -135,7 +135,7 @@ async fn without_a_second_factor_two_sign_ins_leave_two_sessions() {
     }
 
     assert_eq!(
-        live_session_count(&state, user_id),
+        live_session_count(&state, user_id).await,
         2,
         "signing in twice must leave both sessions live — this is the \
          eviction ADR-073 removed",

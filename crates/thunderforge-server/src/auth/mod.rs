@@ -2,13 +2,12 @@ use crate::auth_middleware::resolve_authenticated_user;
 use crate::models::{
     AdminBootstrapOAuthSession, AdminBootstrapSetup, AuthSecuritySetting, LoginTwoFactorChallenge,
     NewAdminBootstrapOAuthSession, NewAdminBootstrapSetup, NewLoginTwoFactorChallenge,
-    NewOAuthAuthorizationSession, NewOAuthLinkChallenge, NewUserOAuthAccount, NewUserSession,
-    OAuthAuthorizationSession, OAuthLinkChallenge, OAuthProvider, UserOAuthAccount,
+    NewOAuthAuthorizationSession, NewUserOAuthAccount, OAuthAuthorizationSession,
+    OAuthLinkChallenge, OAuthProvider, UserOAuthAccount,
 };
 use crate::schema::{
     admin_bootstrap_oauth_sessions, admin_bootstrap_setup, auth_security_settings,
-    login_two_factor_challenges, oauth_authorization_sessions, oauth_link_challenges,
-    oauth_providers, user_oauth_accounts, user_sessions, users,
+    login_two_factor_challenges, oauth_providers, user_oauth_accounts, user_sessions, users,
 };
 use crate::state::AppState;
 use crate::users::{PublicUser, load_public_user, record_auth_audit_event};
@@ -129,7 +128,7 @@ mod provider_wiring;
 
 use registration::{
     Admission, AdmissionRefused, RegisterUserError, derive_bootstrap_username,
-    ensure_admission_allowed, random_setup_code, unique_username_from_email_sync,
+    ensure_admission_allowed, random_setup_code, unique_username_from_email,
     validate_registration_input,
 };
 
@@ -308,6 +307,8 @@ pub use two_factor::startup_reset::{StartupReset, apply_startup_second_factor_re
 
 #[path = "oauth.rs"]
 pub(crate) mod oauth;
+/// The queries behind `oauth`, split out for the file-length gate.
+mod oauth_store;
 // Spec 088 (FR-010): a sign-in from a world link never creates an account.
 mod world_link_sign_in;
 pub(crate) use oauth::*;

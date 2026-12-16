@@ -20,11 +20,10 @@
 //! with the change-password feature when that exists.
 
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::Connection as _;
 
 use crate::AppState;
 use crate::auth::sessions::ended_reason;
-use crate::schema::user_sessions;
 
 /// One live session as its owner sees it.
 pub struct SessionSummary {
@@ -47,48 +46,32 @@ pub async fn live_sessions(
     current_session_id: uuid::Uuid,
 ) -> Result<Vec<SessionSummary>, String> {
     let now = Utc::now().naive_utc();
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        user_sessions::table
-            .filter(user_sessions::user_id.eq(user_id))
-            .filter(user_sessions::revoked_at.is_null())
-            .filter(user_sessions::expires_at.gt(now))
-            .order(user_sessions::last_seen_at.desc())
-            .select((
-                user_sessions::id,
-                user_sessions::created_at,
-                user_sessions::last_seen_at,
-                user_sessions::expires_at,
-                user_sessions::client_description,
-            ))
-            .load::<(
-                uuid::Uuid,
-                chrono::NaiveDateTime,
-                chrono::NaiveDateTime,
-                chrono::NaiveDateTime,
-                Option<String>,
-            )>(&mut conn)
-    })
+    let rows = sqlx::query!(
+        "SELECT id, created_at, last_seen_at, expires_at, client_description
+         FROM user_sessions
+         WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
+         ORDER BY last_seen_at DESC",
+        user_id,
+        now,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to load sessions".to_string())?;
 
     Ok(rows
         .into_iter()
-        .map(
-            |(id, created_at, last_seen_at, expires_at, client_description)| SessionSummary {
-                id,
-                created_at,
-                last_seen_at,
-                expires_at,
-                client_description,
-                is_current: id == current_session_id,
-            },
-        )
+        .map(|row| SessionSummary {
+            id: row.id,
+            created_at: row.created_at,
+            last_seen_at: row.last_seen_at,
+            expires_at: row.expires_at,
+            client_description: row.client_description,
+            is_current: row.id == current_session_id,
+        })
         .collect())
 }
 
@@ -104,59 +87,73 @@ pub async fn end_session(
     session_id: uuid::Uuid,
 ) -> Result<usize, String> {
     let now = Utc::now().naive_utc();
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::update(
-            user_sessions::table
-                .filter(user_sessions::id.eq(session_id))
-                .filter(user_sessions::user_id.eq(user_id))
-                .filter(user_sessions::revoked_at.is_null()),
-        )
-        .set((
-            user_sessions::revoked_at.eq(Some(now)),
-            user_sessions::ended_reason.eq(Some(ended_reason::ENDED_BY_USER)),
-        ))
-        .execute(&mut conn)
-    })
+    sqlx::query!(
+        "UPDATE user_sessions SET revoked_at = $3, ended_reason = $4
+         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+        session_id,
+        user_id,
+        now,
+        ended_reason::ENDED_BY_USER,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
+    .map(|done| usize::try_from(done.rows_affected()).unwrap_or(usize::MAX))
     .map_err(|_| "Failed to end the session".to_string())
 }
 
 /// End every live session for this account, including the one asking.
 pub async fn end_all_sessions(state: &AppState, user_id: uuid::Uuid) -> Result<i32, String> {
     let now = Utc::now().naive_utc();
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let ended = tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| {
-            let ended = diesel::update(
-                user_sessions::table
-                    .filter(user_sessions::user_id.eq(user_id))
-                    .filter(user_sessions::revoked_at.is_null()),
-            )
-            .set((
-                user_sessions::revoked_at.eq(Some(now)),
-                user_sessions::ended_reason.eq(Some(ended_reason::ENDED_BY_USER)),
-            ))
-            .execute(conn)?;
-            // Spec 107: signing out everywhere signs assistants out too.
-            crate::mcp::ending::revoke_all(conn, user_id, "signed_out_everywhere", Utc::now())?;
-            Ok::<_, diesel::result::Error>(ended)
-        })
-    })
+    let ended = async {
+        let mut tx = conn.begin().await?;
+        let ended = sqlx::query!(
+            "UPDATE user_sessions SET revoked_at = $2, ended_reason = $3
+             WHERE user_id = $1 AND revoked_at IS NULL",
+            user_id,
+            now,
+            ended_reason::ENDED_BY_USER,
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        // Spec 107: signing out everywhere signs assistants out too.
+        revoke_assistant_connections(&mut tx, user_id, "signed_out_everywhere", Utc::now()).await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(ended)
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to end the sessions".to_string())?;
 
     Ok(i32::try_from(ended).unwrap_or(i32::MAX))
+}
+
+/// `crate::mcp::ending::revoke_all` through sqlx, for the transactions here
+/// and in `password_change` (spec 109). A local copy because `mcp::ending`
+/// belongs to another area and has no sqlx twin yet.
+pub(crate) async fn revoke_assistant_connections(
+    conn: &mut sqlx::PgConnection,
+    user_id: uuid::Uuid,
+    reason: &str,
+    now: chrono::DateTime<Utc>,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "UPDATE assistant_connections SET revoked_at = $2, revoked_reason = $3
+         WHERE user_id = $1 AND revoked_at IS NULL",
+        user_id,
+        now,
+        reason,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 #[cfg(test)]
@@ -164,14 +161,13 @@ mod tests {
     use super::*;
     use crate::auth::ClientDescription;
     use crate::auth::sessions::issue_session_cookie;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
     use tower_cookies::Cookies;
 
     async fn account_with_three_sessions() -> (AppState, uuid::Uuid, Vec<uuid::Uuid>) {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
         let mut ids = Vec::new();
         for _ in 0..3 {
@@ -220,9 +216,7 @@ mod tests {
     #[tokio::test]
     async fn a_listed_session_names_the_client_and_never_the_person() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
         let described = issue_session_cookie(
             &state,
@@ -294,9 +288,7 @@ mod tests {
     #[tokio::test]
     async fn one_account_cannot_end_anothers_session() {
         let (state, _owner, ids) = account_with_three_sessions().await;
-        let mut conn = state.db_pool.get().unwrap();
-        let stranger = insert_test_user(&mut conn);
-        drop(conn);
+        let stranger = insert_test_user(&mut test_db());
 
         let ended = end_session(&state, stranger, ids[0]).await.unwrap();
         let invented = end_session(&state, stranger, uuid::Uuid::now_v7())

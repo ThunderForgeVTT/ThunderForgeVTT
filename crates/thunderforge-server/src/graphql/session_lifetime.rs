@@ -41,7 +41,6 @@
 //! a client that cannot tell the two apart freezes on a paused world instead
 //! of saying so.
 
-use diesel::prelude::*;
 use futures_util::Stream;
 use futures_util::StreamExt as _;
 use std::sync::{Arc, Mutex};
@@ -50,7 +49,6 @@ use std::time::Duration;
 
 use crate::AppState;
 use crate::play_pause::gate::{PlayPaused, refuse_world_if_paused};
-use crate::schema::user_sessions;
 
 /// How long a revoked session's stream may keep running.
 ///
@@ -178,14 +176,6 @@ enum Standing {
     Paused(PlayPaused),
 }
 
-#[derive(diesel::QueryableByName)]
-struct StandingRow {
-    #[diesel(sql_type = diesel::sql_types::Bool)]
-    live: bool,
-    #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Timestamp>)]
-    paused_at: Option<chrono::NaiveDateTime>,
-}
-
 /// Session live, and world not paused — in one query.
 ///
 /// The session half is [`session_is_live`]'s two conditions; the pause half
@@ -198,35 +188,33 @@ async fn stream_standing(
     world_id: uuid::Uuid,
 ) -> Standing {
     let now = chrono::Utc::now().naive_utc();
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return Standing::Live;
     };
 
-    let row = tokio::task::spawn_blocking(move || {
-        diesel::sql_query(
-            "SELECT \
-               EXISTS (SELECT 1 FROM user_sessions \
-                        WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2) AS live, \
-               (SELECT paused_at FROM world_play_pauses \
-                 WHERE world_id = $3 AND lifted_at IS NULL) AS paused_at",
-        )
-        .bind::<diesel::sql_types::Uuid, _>(session_id)
-        .bind::<diesel::sql_types::Timestamp, _>(now)
-        .bind::<diesel::sql_types::Uuid, _>(world_id)
-        .get_result::<StandingRow>(&mut conn)
-    })
+    let row = sqlx::query!(
+        r#"SELECT
+             EXISTS (SELECT 1 FROM user_sessions
+                      WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2) AS "live!",
+             (SELECT paused_at FROM world_play_pauses
+               WHERE world_id = $3 AND lifted_at IS NULL) AS "paused_at?""#,
+        session_id,
+        now,
+        world_id,
+    )
+    .fetch_one(&mut *conn)
     .await;
 
     match row {
-        Ok(Ok(StandingRow { live: false, .. })) => Standing::SessionGone,
-        Ok(Ok(StandingRow {
-            paused_at: Some(paused_at),
-            ..
-        })) => Standing::Paused(PlayPaused {
-            world_id,
-            paused_at,
-        }),
-        _ => Standing::Live,
+        Ok(row) if !row.live => Standing::SessionGone,
+        Ok(row) => match row.paused_at {
+            Some(paused_at) => Standing::Paused(PlayPaused {
+                world_id,
+                paused_at,
+            }),
+            None => Standing::Live,
+        },
+        Err(_) => Standing::Live,
     }
 }
 
@@ -244,21 +232,20 @@ async fn stream_standing(
 /// closes it.
 async fn session_is_live(state: &AppState, session_id: uuid::Uuid) -> bool {
     let now = chrono::Utc::now().naive_utc();
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return true;
     };
 
-    tokio::task::spawn_blocking(move || {
-        user_sessions::table
-            .filter(user_sessions::id.eq(session_id))
-            .filter(user_sessions::revoked_at.is_null())
-            .filter(user_sessions::expires_at.gt(now))
-            .select(user_sessions::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-    })
+    sqlx::query_scalar!(
+        "SELECT id FROM user_sessions
+         WHERE id = $1 AND revoked_at IS NULL AND expires_at > $2
+         LIMIT 1",
+        session_id,
+        now,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_or(true, |result| result.map_or(true, |row| row.is_some()))
+    .map_or(true, |row| row.is_some())
 }
 
 #[cfg(test)]
@@ -267,7 +254,8 @@ mod tests {
     use crate::auth::ClientDescription;
     use crate::auth::session_registry::end_session;
     use crate::auth::sessions::issue_session_cookie;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
     use tower_cookies::Cookies;
 
     /// A stream that never ends on its own, so the only thing that can end it
@@ -282,9 +270,7 @@ mod tests {
     #[tokio::test]
     async fn a_live_session_keeps_its_stream() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
         let session = issue_session_cookie(
             &state,
             &Cookies::default(),
@@ -312,9 +298,7 @@ mod tests {
     #[tokio::test]
     async fn ending_the_session_ends_the_stream() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
         let session = issue_session_cookie(
             &state,
             &Cookies::default(),
@@ -364,11 +348,10 @@ mod tests {
 
     async fn a_table() -> Table {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let operator = insert_test_user(&mut conn);
         let member = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, member);
-        drop(conn);
         let session = issue_session_cookie(
             &state,
             &Cookies::default(),

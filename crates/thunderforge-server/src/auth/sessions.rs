@@ -268,18 +268,17 @@ pub(crate) async fn logout(
         && let Ok(session_id) = uuid::Uuid::parse_str(session_cookie.value())
     {
         let now = Utc::now().naive_utc();
-        if let Ok(mut conn) = state.db_pool.get() {
-            let _ = tokio::task::spawn_blocking(move || {
-                diesel::update(user_sessions::table.filter(user_sessions::id.eq(session_id)))
-                    // Spec 036 FR-006: signing out ends this session and no
-                    // other. Saying *why* it ended matters now that there are
-                    // several ways for one to.
-                    .set((
-                        user_sessions::revoked_at.eq(Some(now)),
-                        user_sessions::ended_reason.eq(Some(ended_reason::SIGNED_OUT)),
-                    ))
-                    .execute(&mut conn)
-            })
+        if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
+            // Spec 036 FR-006: signing out ends this session and no other.
+            // Saying *why* it ended matters now that there are several ways
+            // for one to.
+            let _ = sqlx::query!(
+                "UPDATE user_sessions SET revoked_at = $2, ended_reason = $3 WHERE id = $1",
+                session_id,
+                now,
+                ended_reason::SIGNED_OUT,
+            )
+            .execute(&mut *conn)
             .await;
         }
     }
@@ -321,21 +320,11 @@ pub(crate) async fn issue_session_cookie(
     let session_id = uuid::Uuid::now_v7();
     let expires_at = now + chrono::Duration::days(session::SESSION_TTL_DAYS);
     let client_description = client.into_inner();
-    let new_session = NewUserSession {
-        id: session_id,
-        user_id,
-        expires_at,
-        revoked_at: None,
-        created_at: now,
-        last_seen_at: now,
-        client_description: client_description.clone(),
-    };
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection")?;
-    tokio::task::spawn_blocking(move || {
+    async {
         // ADR-073: signing in no longer ends the sessions that came before it.
         //
         // It used to, "to reduce session replay risk" — and the cost was that
@@ -349,32 +338,47 @@ pub(crate) async fn issue_session_cookie(
         // recently used rather than refusing the new sign-in, because
         // refusing the new thing is the failure this whole change exists to
         // remove.
-        let live: Vec<(uuid::Uuid, chrono::NaiveDateTime)> = user_sessions::table
-            .filter(user_sessions::user_id.eq(user_id))
-            .filter(user_sessions::revoked_at.is_null())
-            .filter(user_sessions::expires_at.gt(now))
-            .select((user_sessions::id, user_sessions::last_seen_at))
-            .order(user_sessions::last_seen_at.asc())
-            .load(&mut conn)?;
+        let live: Vec<uuid::Uuid> = sqlx::query_scalar!(
+            "SELECT id FROM user_sessions
+             WHERE user_id = $1 AND revoked_at IS NULL AND expires_at > $2
+             ORDER BY last_seen_at ASC",
+            user_id,
+            now,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
         let over = (live.len() + 1).saturating_sub(MAX_CONCURRENT_SESSIONS);
         if over > 0 {
-            let evict: Vec<uuid::Uuid> = live.iter().take(over).map(|(id, _)| *id).collect();
-            diesel::update(user_sessions::table.filter(user_sessions::id.eq_any(&evict)))
-                .set((
-                    user_sessions::revoked_at.eq(Some(now)),
-                    user_sessions::ended_reason.eq(Some(ended_reason::BOUND_EXCEEDED)),
-                ))
-                .execute(&mut conn)?;
+            let evict: Vec<uuid::Uuid> = live.iter().take(over).copied().collect();
+            sqlx::query!(
+                "UPDATE user_sessions SET revoked_at = $2, ended_reason = $3
+                 WHERE id = ANY($1)",
+                &evict,
+                now,
+                ended_reason::BOUND_EXCEEDED,
+            )
+            .execute(&mut *conn)
+            .await?;
         }
 
-        diesel::insert_into(user_sessions::table)
-            .values(&new_session)
-            .execute(&mut conn)
-    })
+        sqlx::query!(
+            "INSERT INTO user_sessions
+                 (id, user_id, expires_at, revoked_at, created_at, last_seen_at,
+                  client_description)
+             VALUES ($1, $2, $3, NULL, $4, $4, $5)",
+            session_id,
+            user_id,
+            expires_at,
+            now,
+            client_description.as_deref(),
+        )
+        .execute(&mut *conn)
+        .await?;
+        Ok::<_, sqlx::Error>(())
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to persist user session".to_string()))?;
+    .map_err(|_| "Failed to persist user session".to_string())?;
 
     // The session cookie is encrypted (`.private`); the CSRF cookie is not,
     // because the front end has to be able to read it back. Both shapes are
@@ -436,33 +440,30 @@ pub(crate) async fn authenticate_password_login(
         );
     }
 
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let outcome = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(
-                users::username
-                    .eq(&identifier)
-                    .or(users::email.eq(&email_candidate)),
-            )
-            .select((
-                users::id,
-                users::password_hash,
-                users::two_factor_enabled,
-                users::is_admin,
-                users::two_factor_admin_required,
-            ))
-            .first::<(uuid::Uuid, String, bool, bool, bool)>(&mut conn)
-            .optional()
-    })
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
+    let outcome = sqlx::query!(
+        "SELECT id, password_hash, two_factor_enabled, is_admin, two_factor_admin_required
+         FROM users WHERE username = $1 OR email = $2 LIMIT 1",
+        identifier,
+        email_candidate,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .expect("Failed to spawn blocking task")
     .expect("Failed to query DB");
+    drop(conn);
 
-    let Some((user_id, password_hash, two_factor_enabled, is_admin, two_factor_admin_required)) =
-        outcome
-    else {
+    let Some(row) = outcome else {
         return auth_session_error(StatusCode::UNAUTHORIZED, "failure", "Invalid credentials");
     };
+    let (user_id, password_hash, two_factor_enabled, is_admin, two_factor_admin_required) = (
+        row.id,
+        row.password_hash,
+        row.two_factor_enabled,
+        row.is_admin,
+        row.two_factor_admin_required,
+    );
 
     // Was `PasswordHash::new(..).expect("Invalid hash in db")`, which panicked
     // the request handler on a stored value that would not parse — reachable
@@ -685,18 +686,15 @@ pub(crate) async fn build_session_response(
 /// client showing "0 codes left" to somebody who never enrolled would be
 /// alarming and wrong.
 async fn user_holds_second_factor(state: &AppState, user_id: uuid::Uuid) -> Result<bool, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-    tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::two_factor_enabled)
-            .first::<bool>(&mut conn)
-    })
+    sqlx::query_scalar!(
+        "SELECT two_factor_enabled FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the account".to_string())
 }
 
@@ -723,38 +721,46 @@ pub(crate) fn auth_session_error(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::user_sessions;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
     use tower_cookies::Cookies;
 
     /// Every live session row for one account, oldest use first.
-    fn live_sessions(state: &AppState, user_id: uuid::Uuid) -> Vec<(uuid::Uuid, Option<String>)> {
-        let mut conn = state.db_pool.get().unwrap();
-        user_sessions::table
-            .filter(user_sessions::user_id.eq(user_id))
-            .filter(user_sessions::revoked_at.is_null())
-            .order(user_sessions::last_seen_at.asc())
-            .select((user_sessions::id, user_sessions::ended_reason))
-            .load(&mut conn)
-            .unwrap()
+    async fn live_sessions(
+        state: &AppState,
+        user_id: uuid::Uuid,
+    ) -> Vec<(uuid::Uuid, Option<String>)> {
+        sqlx::query!(
+            "SELECT id, ended_reason FROM user_sessions
+             WHERE user_id = $1 AND revoked_at IS NULL
+             ORDER BY last_seen_at ASC",
+            user_id,
+        )
+        .fetch_all(&state.pg)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.id, row.ended_reason))
+        .collect()
     }
 
     /// Insert a live session whose last use was `minutes_ago`, so the eviction
     /// order under test is decided by the data rather than by insert order.
-    fn seed_session(state: &AppState, user_id: uuid::Uuid, minutes_ago: i64) -> uuid::Uuid {
+    async fn seed_session(state: &AppState, user_id: uuid::Uuid, minutes_ago: i64) -> uuid::Uuid {
         let id = uuid::Uuid::now_v7();
         let now = Utc::now().naive_utc();
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::insert_into(user_sessions::table)
-            .values((
-                user_sessions::id.eq(id),
-                user_sessions::user_id.eq(user_id),
-                user_sessions::expires_at.eq(now + chrono::Duration::hours(1)),
-                user_sessions::created_at.eq(now - chrono::Duration::minutes(minutes_ago)),
-                user_sessions::last_seen_at.eq(now - chrono::Duration::minutes(minutes_ago)),
-            ))
-            .execute(&mut conn)
-            .expect("failed to seed a session");
+        let used = now - chrono::Duration::minutes(minutes_ago);
+        sqlx::query!(
+            "INSERT INTO user_sessions (id, user_id, expires_at, created_at, last_seen_at)
+             VALUES ($1, $2, $3, $4, $4)",
+            id,
+            user_id,
+            now + chrono::Duration::hours(1),
+            used,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to seed a session");
         id
     }
 
@@ -799,9 +805,7 @@ mod tests {
     #[tokio::test]
     async fn a_second_sign_in_leaves_the_first_session_live() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
         let first = issue_session_cookie(
             &state,
@@ -822,6 +826,7 @@ mod tests {
 
         assert_ne!(first.id, second.id);
         let live: Vec<uuid::Uuid> = live_sessions(&state, user_id)
+            .await
             .into_iter()
             .map(|(id, _)| id)
             .collect();
@@ -838,14 +843,13 @@ mod tests {
     #[tokio::test]
     async fn the_bound_ends_the_least_recently_used_and_only_that_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
 
         // Fill the account to the bound, oldest use first.
-        let seeded: Vec<uuid::Uuid> = (0..MAX_CONCURRENT_SESSIONS)
-            .map(|i| seed_session(&state, user_id, (MAX_CONCURRENT_SESSIONS - i) as i64))
-            .collect();
+        let mut seeded: Vec<uuid::Uuid> = Vec::new();
+        for i in 0..MAX_CONCURRENT_SESSIONS {
+            seeded.push(seed_session(&state, user_id, (MAX_CONCURRENT_SESSIONS - i) as i64).await);
+        }
         let oldest = seeded[0];
 
         let fresh = issue_session_cookie(
@@ -858,6 +862,7 @@ mod tests {
         .expect("a sign-in at the bound must still succeed");
 
         let live: Vec<uuid::Uuid> = live_sessions(&state, user_id)
+            .await
             .into_iter()
             .map(|(id, _)| id)
             .collect();
@@ -878,12 +883,13 @@ mod tests {
             );
         }
 
-        let mut conn = state.db_pool.get().unwrap();
-        let reason: Option<String> = user_sessions::table
-            .filter(user_sessions::id.eq(oldest))
-            .select(user_sessions::ended_reason)
-            .first(&mut conn)
-            .unwrap();
+        let reason: Option<String> = sqlx::query_scalar!(
+            "SELECT ended_reason FROM user_sessions WHERE id = $1",
+            oldest
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(reason.as_deref(), Some(ended_reason::BOUND_EXCEEDED));
     }
 }

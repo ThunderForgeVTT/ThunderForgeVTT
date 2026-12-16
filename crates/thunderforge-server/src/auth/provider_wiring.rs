@@ -23,14 +23,11 @@
 
 use super::{extract_provider_user_id_from_token, router};
 use crate::config::oauth_env::{parse_oauth_env_vars, resolve};
-use crate::models::NewOAuthProvider;
-use crate::schema::oauth_providers;
 use crate::test_support::test_app_state;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use base64::Engine as _;
 use chrono::Utc;
-use diesel::prelude::*;
 use thunderforge_axum_oauth::provider_kind::{Flow, ProviderKind};
 use thunderforge_axum_oauth::token::TokenResponse;
 use tower::ServiceExt;
@@ -93,28 +90,29 @@ async fn every_declared_provider_reaches_a_live_authorization_route() {
         });
 
         let now = Utc::now().naive_utc();
-        let mut conn = state.db_pool.get().expect("failed to get DB connection");
-        diesel::insert_into(oauth_providers::table)
-            .values(&NewOAuthProvider {
-                id: uuid::Uuid::now_v7(),
-                provider_key: resolved.provider_key.clone(),
-                display_name: resolved.display_name.clone(),
-                authorization_url: resolved.authorization_url.clone(),
-                token_url: resolved.token_url.clone(),
-                userinfo_url: resolved.userinfo_url.clone(),
-                issuer_url: resolved.issuer_url.clone(),
-                scopes: resolved.scopes.iter().cloned().map(Some).collect(),
-                oauth_client_id: Some(resolved.client_id.clone()),
-                oauth_client_secret: Some(resolved.client_secret.clone()),
-                configured: true,
-                enabled: true,
-                created_at: now,
-                updated_at: now,
-                config_source: "env".to_string(),
-                admits_new_users: resolved.admits_new_users,
-            })
-            .execute(&mut conn)
-            .unwrap_or_else(|e| panic!("{kind:?}: failed to materialize provider row: {e}"));
+        let scopes: Vec<Option<String>> = resolved.scopes.iter().cloned().map(Some).collect();
+        sqlx::query!(
+            "INSERT INTO oauth_providers
+                 (id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  issuer_url, scopes, oauth_client_id, oauth_client_secret, configured,
+                  enabled, created_at, updated_at, config_source, admits_new_users)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, true, true, $11, $11, 'env', $12)",
+            uuid::Uuid::now_v7(),
+            resolved.provider_key,
+            resolved.display_name,
+            resolved.authorization_url,
+            resolved.token_url,
+            resolved.userinfo_url,
+            resolved.issuer_url,
+            &scopes as &[Option<String>],
+            resolved.client_id,
+            resolved.client_secret,
+            now,
+            resolved.admits_new_users,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap_or_else(|e| panic!("{kind:?}: failed to materialize provider row: {e}"));
 
         let request = Request::builder()
             .uri(format!(
@@ -163,10 +161,12 @@ async fn every_declared_provider_reaches_a_live_authorization_route() {
             );
         }
 
-        diesel::delete(
-            oauth_providers::table.filter(oauth_providers::provider_key.eq(&resolved.provider_key)),
+        sqlx::query!(
+            "DELETE FROM oauth_providers WHERE provider_key = $1",
+            resolved.provider_key,
         )
-        .execute(&mut conn)
+        .execute(&state.pg)
+        .await
         .expect("failed to clean up test provider row");
     }
 }

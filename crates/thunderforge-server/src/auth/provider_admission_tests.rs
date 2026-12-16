@@ -35,18 +35,26 @@ async fn first_sign_in(
 }
 
 /// The `admitted_by_provider` rows naming `user_id`, as (route, policy).
-fn provider_admissions_of(state: &crate::state::AppState, user_id: Uuid) -> Vec<(String, String)> {
-    use crate::schema::instance_access_events as ev;
-    let mut conn = state.db_pool.get().unwrap();
-    ev::table
-        .filter(ev::event_type.eq("admitted_by_provider"))
-        .filter(ev::actor_user_id.eq(user_id))
-        .select((ev::attempted_route, ev::policy_at_attempt))
-        .load::<(Option<String>, Option<String>)>(&mut conn)
-        .unwrap()
-        .into_iter()
-        .map(|(r, p)| (r.unwrap_or_default(), p.unwrap_or_default()))
-        .collect()
+async fn provider_admissions_of(
+    state: &crate::state::AppState,
+    user_id: Uuid,
+) -> Vec<(String, String)> {
+    sqlx::query!(
+        "SELECT attempted_route, policy_at_attempt FROM instance_access_events
+         WHERE event_type = 'admitted_by_provider' AND actor_user_id = $1",
+        user_id,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|row| {
+        (
+            row.attempted_route.unwrap_or_default(),
+            row.policy_at_attempt.unwrap_or_default(),
+        )
+    })
+    .collect()
 }
 
 /// The point of the feature: under `invite_only`, a first sign-in through a
@@ -69,7 +77,7 @@ async fn a_trusted_provider_admits_a_new_account_without_a_code() {
     let user_id = user_with_email(&state, &email)
         .unwrap_or_else(|| panic!("a trusted provider's first sign-in ({status}) made no account"));
     assert_eq!(
-        provider_admissions_of(&state, user_id),
+        provider_admissions_of(&state, user_id).await,
         vec![(format!("oauth:{trusted}"), "invite_only".to_string())],
         "the admission is recorded once, naming the provider and the policy"
     );
@@ -127,14 +135,13 @@ async fn closed_refuses_even_a_trusted_provider() {
 async fn a_disabled_trusted_provider_admits_nobody() {
     let (_policy, state, _admin) = arrange("invite_only").await;
     let trusted = insert_test_provider_admitting(&state, true);
-    {
-        use crate::schema::oauth_providers as op;
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(op::table.filter(op::provider_key.eq(&trusted)))
-            .set(op::enabled.eq(false))
-            .execute(&mut conn)
-            .unwrap();
-    }
+    sqlx::query!(
+        "UPDATE oauth_providers SET enabled = false WHERE provider_key = $1",
+        trusted,
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
     assert!(matches!(
         ensure_admission_allowed(&state, &AdmissionRoute::OAuth(trusted), None).await,
         Err(AdmissionRefused::Policy(_))

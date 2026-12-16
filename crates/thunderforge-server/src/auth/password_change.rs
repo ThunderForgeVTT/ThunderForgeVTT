@@ -27,12 +27,12 @@
 //! they just used would read as a failure.
 
 use axum::{Json, extract::State, http::StatusCode};
-use diesel::prelude::*;
+use sqlx::Connection as _;
 use tower_cookies::Cookies;
 
+use crate::auth::session_registry::revoke_assistant_connections;
 use crate::auth::sessions::{ended_reason, hash_password};
 use crate::auth_middleware::resolve_authenticated_user;
-use crate::schema::{user_sessions, users};
 use crate::state::AppState;
 
 #[derive(Debug, serde::Deserialize)]
@@ -90,35 +90,40 @@ pub(crate) fn validate_new_password(current: &str, proposed: &str) -> Result<(),
 /// One transaction. A hash written whose sessions were not ended is the
 /// cosmetic change this route exists to avoid, and sessions ended whose hash
 /// was not written would sign somebody out for nothing.
-fn apply_change_sync(
-    conn: &mut PgConnection,
+async fn apply_change(
+    conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
     keep_session: uuid::Uuid,
     new_hash: String,
-) -> Result<usize, diesel::result::Error> {
+) -> Result<u64, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
-    conn.transaction(|conn| {
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::password_hash.eq(new_hash))
-            .execute(conn)?;
+    let mut tx = conn.begin().await?;
 
-        diesel::update(
-            user_sessions::table
-                .filter(user_sessions::user_id.eq(user_id))
-                .filter(user_sessions::id.ne(keep_session))
-                .filter(user_sessions::revoked_at.is_null()),
-        )
-        .set((
-            user_sessions::revoked_at.eq(Some(now)),
-            user_sessions::ended_reason.eq(Some(ended_reason::PASSWORD_CHANGED)),
-        ))
-        .execute(conn)
-        .and_then(|ended| {
-            // Spec 107: a new password ends every assistant's connection.
-            crate::mcp::ending::revoke_all(conn, user_id, "password_changed", chrono::Utc::now())?;
-            Ok(ended)
-        })
-    })
+    sqlx::query!(
+        "UPDATE users SET password_hash = $2 WHERE id = $1",
+        user_id,
+        new_hash,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    let ended = sqlx::query!(
+        "UPDATE user_sessions SET revoked_at = $3, ended_reason = $4
+         WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL",
+        user_id,
+        keep_session,
+        now,
+        ended_reason::PASSWORD_CHANGED,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    // Spec 107: a new password ends every assistant's connection.
+    revoke_assistant_connections(&mut tx, user_id, "password_changed", chrono::Utc::now()).await?;
+
+    tx.commit().await?;
+    Ok(ended)
 }
 
 /// `POST /authentication/password`.
@@ -141,7 +146,7 @@ pub(crate) async fn change_password(
         return refuse(StatusCode::BAD_REQUEST, "invalid_password", &message);
     }
 
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "password_error",
@@ -149,14 +154,10 @@ pub(crate) async fn change_password(
         );
     };
 
-    let stored = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::password_hash)
-            .first::<String>(&mut conn)
-    })
-    .await;
-    let Ok(Ok(stored)) = stored else {
+    let stored = sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = $1", user_id)
+        .fetch_one(&mut *conn)
+        .await;
+    let Ok(stored) = stored else {
         return refuse(
             StatusCode::INTERNAL_SERVER_ERROR,
             "password_error",
@@ -183,20 +184,11 @@ pub(crate) async fn change_password(
         );
     };
 
-    let Ok(mut conn) = state.db_pool.get() else {
-        return refuse(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "password_error",
-            "Failed to get DB connection",
-        );
-    };
-    let applied = tokio::task::spawn_blocking(move || {
-        apply_change_sync(&mut conn, user_id, session_id, new_hash)
-    })
-    .await;
+    let applied = apply_change(&mut conn, user_id, session_id, new_hash).await;
+    drop(conn);
 
     let ended = match applied {
-        Ok(Ok(count)) => count,
+        Ok(count) => count,
         _ => {
             return refuse(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -230,8 +222,21 @@ mod tests {
     use crate::auth::ClientDescription;
     use crate::auth::session_registry::live_sessions;
     use crate::auth::sessions::issue_session_cookie;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
     use tower_cookies::Cookies;
+
+    /// Give `user_id` a password it can be asked for.
+    async fn set_password(state: &AppState, user_id: uuid::Uuid, password: &str) {
+        sqlx::query!(
+            "UPDATE users SET password_hash = $2 WHERE id = $1",
+            user_id,
+            hash_password(password).expect("hashed"),
+        )
+        .execute(&state.pg)
+        .await
+        .expect("password set");
+    }
 
     const CURRENT: &str = "correct horse battery staple";
 
@@ -257,13 +262,8 @@ mod tests {
     #[tokio::test]
     async fn changing_the_password_ends_every_other_session() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let user_id = insert_test_user(&mut conn);
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::password_hash.eq(hash_password(CURRENT).expect("hashed")))
-            .execute(&mut conn)
-            .expect("password set");
-        drop(conn);
+        let user_id = insert_test_user(&mut test_db());
+        set_password(&state, user_id, CURRENT).await;
 
         let mut ids = Vec::new();
         for _ in 0..3 {
@@ -281,13 +281,14 @@ mod tests {
         }
         let asking = ids[1];
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let ended = apply_change_sync(
+        let mut conn = state.pg.acquire().await.expect("conn");
+        let ended = apply_change(
             &mut conn,
             user_id,
             asking,
             hash_password("a different long password").expect("hashed"),
         )
+        .await
         .expect("the change applies");
         drop(conn);
 
@@ -308,13 +309,14 @@ mod tests {
         // The reason is the point: `ended_reason` is how somebody reading the
         // row later can tell a password change from a sign-out, and this
         // value had never been written by anything.
-        let mut conn = state.db_pool.get().expect("conn");
-        let reasons: Vec<Option<String>> = user_sessions::table
-            .filter(user_sessions::user_id.eq(user_id))
-            .filter(user_sessions::id.ne(asking))
-            .select(user_sessions::ended_reason)
-            .load(&mut conn)
-            .expect("read reasons");
+        let reasons: Vec<Option<String>> = sqlx::query_scalar!(
+            "SELECT ended_reason FROM user_sessions WHERE user_id = $1 AND id <> $2",
+            user_id,
+            asking,
+        )
+        .fetch_all(&state.pg)
+        .await
+        .expect("read reasons");
         assert_eq!(
             reasons,
             vec![
@@ -329,26 +331,24 @@ mod tests {
     #[tokio::test]
     async fn the_new_password_replaces_the_old_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let user_id = insert_test_user(&mut conn);
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set(users::password_hash.eq(hash_password(CURRENT).expect("hashed")))
-            .execute(&mut conn)
-            .expect("password set");
+        let user_id = insert_test_user(&mut test_db());
+        set_password(&state, user_id, CURRENT).await;
 
-        apply_change_sync(
+        let mut conn = state.pg.acquire().await.expect("conn");
+        apply_change(
             &mut conn,
             user_id,
             uuid::Uuid::now_v7(),
             hash_password("a different long password").expect("hashed"),
         )
+        .await
         .expect("the change applies");
 
-        let stored: String = users::table
-            .filter(users::id.eq(user_id))
-            .select(users::password_hash)
-            .first(&mut conn)
-            .expect("read back");
+        let stored: String =
+            sqlx::query_scalar!("SELECT password_hash FROM users WHERE id = $1", user_id)
+                .fetch_one(&mut *conn)
+                .await
+                .expect("read back");
 
         assert!(thunderforge_axum_auth_core::hashing::verify(
             "a different long password",
