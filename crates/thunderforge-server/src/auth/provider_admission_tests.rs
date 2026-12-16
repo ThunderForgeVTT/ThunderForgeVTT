@@ -150,7 +150,7 @@ async fn a_trusted_provider_still_honours_and_outlasts_an_invitation() {
     let route = AdmissionRoute::OAuth(trusted.clone());
 
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false)
     };
     assert!(
@@ -162,7 +162,7 @@ async fn a_trusted_provider_still_honours_and_outlasts_an_invitation() {
     );
 
     let revoked = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, true).1
     };
     assert!(

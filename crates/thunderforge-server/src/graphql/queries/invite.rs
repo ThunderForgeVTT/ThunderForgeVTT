@@ -3,11 +3,43 @@
 use async_graphql::Context;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::{WorldMembershipError, require_world_member_pg};
+use crate::db;
 use crate::graphql::*;
 use crate::models::{WorldInvite, WorldMember};
-use crate::schema::{world_invites, world_members, worlds};
 use crate::state::AppState;
+
+/// The link behind `code`, whatever its state.
+async fn invite_by_code(
+    conn: &mut sqlx::PgConnection,
+    code: &str,
+) -> Result<Option<WorldInvite>, sqlx::Error> {
+    sqlx::query_as!(
+        WorldInvite,
+        "SELECT id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                created_at, updated_at, revoked, rotated_from
+         FROM world_invites
+         WHERE invite_code = $1
+         LIMIT 1",
+        code,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// A world's id, name and description, for a link's preview.
+async fn world_preview(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<(Uuid, String, Option<String>)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT id, name, description FROM worlds WHERE id = $1 LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|w| (w.id, w.name, w.description)))
+}
 
 /// Testable core of `InviteQuery::world_invites` (see `actor.rs`'s
 /// `_impl` convention).
@@ -16,9 +48,8 @@ pub async fn world_invites_impl(
     user_id: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<crate::graphql::mutations_invites::WorldInvitePayload>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Verify user is Owner/GM of the world. Uses `require_world_member`
@@ -27,10 +58,12 @@ pub async fn world_invites_impl(
     // `generate_invite_code` (spec 005 US4) — otherwise a world's own
     // owner could not even list their own world's invites, which broke
     // `CampaignSettingsPanel.tsx`'s invite list on mount.
-    let role = require_world_member(&mut conn, user_id, world_id).map_err(|e| match e {
-        WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
-        WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
-    })?;
+    let role = require_world_member_pg(&mut conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
+            WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
+        })?;
 
     // A Trusted Player is refused with a Player: invites are running the
     // table, not managing its content (ADR-099).
@@ -41,11 +74,17 @@ pub async fn world_invites_impl(
     }
 
     // Load all invites for the world
-    let invites: Vec<WorldInvite> = world_invites::table
-        .filter(world_invites::world_id.eq(world_id))
-        .select(WorldInvite::as_select())
-        .load::<WorldInvite>(&mut conn)
-        .map_err(|e| Error::new(format!("Failed to load invites: {}", e)))?;
+    let invites: Vec<WorldInvite> = sqlx::query_as!(
+        WorldInvite,
+        "SELECT id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                created_at, updated_at, revoked, rotated_from
+         FROM world_invites
+         WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load invites: {}", e)))?;
 
     // Spec 027 (T035, FR-010): payloads are built by `from_row`, which derives
     // `state` and `remainingUses` rather than leaving each call site to
@@ -68,9 +107,8 @@ pub async fn world_members_impl(
     user_id: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<crate::graphql::mutations_invites::WorldMembershipPayload>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Verify user is a member of the world (any role can view members).
@@ -84,17 +122,24 @@ pub async fn world_members_impl(
     // `require_world_member` applies the same owner fallback every
     // other world-scoped query/mutation already uses (e.g.
     // `generate_invite_code`).
-    require_world_member(&mut conn, user_id, world_id).map_err(|e| match e {
-        WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
-        WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
-    })?;
+    require_world_member_pg(&mut conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
+            WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
+        })?;
 
     // Load all members for the world
-    let members: Vec<WorldMember> = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .select(WorldMember::as_select())
-        .load::<WorldMember>(&mut conn)
-        .map_err(|e| Error::new(format!("Failed to load members: {}", e)))?;
+    let members: Vec<WorldMember> = sqlx::query_as!(
+        WorldMember,
+        "SELECT id, world_id, user_id, role, joined_at, created_at, updated_at
+         FROM world_members
+         WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load members: {}", e)))?;
 
     let mut payloads: Vec<crate::graphql::mutations_invites::WorldMembershipPayload> = members
         .into_iter()
@@ -122,11 +167,15 @@ pub async fn world_members_impl(
     // dropping them.
     let owner_already_listed = payloads.iter().any(|p| p.role == "Owner");
     if !owner_already_listed {
-        let (created_by, created_at): (Uuid, chrono::NaiveDateTime) = worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select((worlds::created_by, worlds::created_at))
-            .first(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to load world: {}", e)))?;
+        let world = sqlx::query!(
+            "SELECT created_by, created_at FROM worlds WHERE id = $1 LIMIT 1",
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load world: {}", e)))?;
+        let (created_by, created_at): (Uuid, chrono::NaiveDateTime) =
+            (world.created_by, world.created_at);
         if !payloads.iter().any(|p| p.user_id == created_by) {
             payloads.insert(
                 0,
@@ -153,27 +202,33 @@ pub async fn world_member_impl(
     world_id: Uuid,
     user_id: Uuid,
 ) -> GraphQLResult<Option<crate::graphql::mutations_invites::WorldMembershipPayload>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Verify caller is a member of the world (spec 010 fix — see
     // `world_members_impl`'s own comment above on the missing owner
     // fallback this inline check used to have).
-    require_world_member(&mut conn, caller_id, world_id).map_err(|e| match e {
-        WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
-        WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
-    })?;
+    require_world_member_pg(&mut conn, caller_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
+            WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
+        })?;
 
     // Load the specific member
-    let member: Option<WorldMember> = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(WorldMember::as_select())
-        .first::<WorldMember>(&mut conn)
-        .optional()
-        .map_err(|e| Error::new(format!("Database error: {}", e)))?;
+    let member: Option<WorldMember> = sqlx::query_as!(
+        WorldMember,
+        "SELECT id, world_id, user_id, role, joined_at, created_at, updated_at
+         FROM world_members
+         WHERE world_id = $1 AND user_id = $2
+         LIMIT 1",
+        world_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Database error: {}", e)))?;
 
     Ok(member.map(
         |member| crate::graphql::mutations_invites::WorldMembershipPayload {
@@ -193,20 +248,14 @@ pub async fn world_by_invite_code_impl(
     state: &AppState,
     code: &str,
 ) -> GraphQLResult<Option<WorldPreviewPayload>> {
-    use crate::schema::worlds;
-
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Find the invite by code, read the way it was meant (spec 088, FR-006).
     let code = crate::graphql::share_codes::normalize_link_code(code);
-    let invite: Option<WorldInvite> = world_invites::table
-        .filter(world_invites::invite_code.eq(&code))
-        .select(WorldInvite::as_select())
-        .first::<WorldInvite>(&mut conn)
-        .optional()
+    let invite: Option<WorldInvite> = invite_by_code(&mut conn, &code)
+        .await
         .map_err(|e| Error::new(format!("Database error: {}", e)))?;
 
     let invite = match invite {
@@ -243,11 +292,8 @@ pub async fn world_by_invite_code_impl(
     }
 
     // Load the world info
-    let world = worlds::table
-        .find(invite.world_id)
-        .select((worlds::id, worlds::name, worlds::description))
-        .first::<(Uuid, String, Option<String>)>(&mut conn)
-        .optional()
+    let world = world_preview(&mut conn, invite.world_id)
+        .await
         .map_err(|e| Error::new(format!("Failed to load world: {}", e)))?;
 
     Ok(world.map(|(id, name, description)| WorldPreviewPayload {
@@ -289,30 +335,28 @@ async fn member_preview(
     caller: Uuid,
     code: String,
 ) -> GraphQLResult<Option<WorldPreviewPayload>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id: Option<Uuid> = world_invites::table
-        .filter(world_invites::invite_code.eq(&code))
-        .select(world_invites::world_id)
-        .first(&mut conn)
-        .optional()
-        .map_err(|e| Error::new(format!("Database error: {}", e)))?;
+    let world_id: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT world_id FROM world_invites WHERE invite_code = $1 LIMIT 1",
+        code,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Database error: {}", e)))?;
     let Some(world_id) = world_id else {
         return Ok(None);
     };
     let is_member =
         crate::graphql::mutations_invites::is_member_or_owner(&mut conn, caller, world_id)
+            .await
             .map_err(|e| Error::new(format!("Database error: {}", e)))?;
     if !is_member {
         return Ok(None);
     }
-    let world = worlds::table
-        .find(world_id)
-        .select((worlds::id, worlds::name, worlds::description))
-        .first::<(Uuid, String, Option<String>)>(&mut conn)
-        .optional()
+    let world = world_preview(&mut conn, world_id)
+        .await
         .map_err(|e| Error::new(format!("Failed to load world: {}", e)))?;
     Ok(world.map(|(id, name, description)| WorldPreviewPayload {
         id: id.to_string(),
@@ -327,18 +371,14 @@ pub async fn already_member_impl(
     user_id: Uuid,
     code: &str,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Find the invite by code, read the way it was meant (spec 088, FR-006).
     let code = crate::graphql::share_codes::normalize_link_code(code);
-    let invite: Option<WorldInvite> = world_invites::table
-        .filter(world_invites::invite_code.eq(&code))
-        .select(WorldInvite::as_select())
-        .first::<WorldInvite>(&mut conn)
-        .optional()
+    let invite: Option<WorldInvite> = invite_by_code(&mut conn, &code)
+        .await
         .map_err(|e| Error::new(format!("Database error: {}", e)))?;
 
     // Spec 027 (FR-011 / SC-005): an unknown code answers `false`, not an
@@ -362,6 +402,7 @@ pub async fn already_member_impl(
     // that would burn a use (owner's rule, 2026-10-09).
     let is_member =
         crate::graphql::mutations_invites::is_member_or_owner(&mut conn, user_id, invite.world_id)
+            .await
             .map_err(|e| Error::new(format!("Database error: {}", e)))?;
 
     Ok(is_member)
@@ -441,15 +482,13 @@ mod tests {
         already_member_impl, world_by_invite_code_impl, world_invites_impl, world_member_impl,
         world_members_impl,
     };
-    use crate::models::NewWorldInvite;
-    use crate::schema::world_invites;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
-    use diesel::prelude::*;
+    use crate::test_support::test_app_state;
 
     fn insert_test_invite(
-        conn: &mut diesel::PgConnection,
+        conn: &mut TestDb,
         world_id: uuid::Uuid,
         created_by: uuid::Uuid,
         max_uses: i32,
@@ -462,7 +501,7 @@ mod tests {
     }
 
     fn insert_test_invite_with_revocation(
-        conn: &mut diesel::PgConnection,
+        conn: &mut TestDb,
         world_id: uuid::Uuid,
         created_by: uuid::Uuid,
         max_uses: i32,
@@ -477,31 +516,37 @@ mod tests {
         // defect spec 005 fixed in production code, still living here. Uses
         // the shared v4-based generator now.
         let code = crate::graphql::share_codes::generate_link_code();
-        let invite = NewWorldInvite {
-            id: uuid::Uuid::now_v7(),
-            world_id,
-            invite_code: code.clone(),
-            // Test callers pass `0` for no limit.
-            max_uses: (max_uses > 0).then_some(max_uses),
-            used_count,
-            expires_at,
-            created_by,
-            created_at: now,
-            updated_at: now,
-            revoked,
-            rotated_from: None,
-        };
-        diesel::insert_into(world_invites::table)
-            .values(&invite)
-            .execute(conn)
-            .expect("failed to insert test invite");
+        let invite_code = code.clone();
+        // Test callers pass `0` for no limit.
+        let max_uses = (max_uses > 0).then_some(max_uses);
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_invites (id, world_id, invite_code, max_uses, used_count,
+                         expires_at, created_by, created_at, updated_at, revoked, rotated_from)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, NULL)",
+                    uuid::Uuid::now_v7(),
+                    world_id,
+                    invite_code,
+                    max_uses,
+                    used_count,
+                    expires_at,
+                    created_by,
+                    now,
+                    revoked,
+                )
+                .execute(c)
+                .await
+                .expect("failed to insert test invite");
+            })
+        });
         code
     }
 
     #[tokio::test]
     async fn world_invites_rejects_a_plain_player() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -519,7 +564,7 @@ mod tests {
     #[tokio::test]
     async fn world_invites_allows_the_owner_via_created_by_fallback() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
@@ -535,7 +580,7 @@ mod tests {
     #[tokio::test]
     async fn world_members_allows_the_owner_via_created_by_fallback() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
@@ -562,7 +607,7 @@ mod tests {
         // (e.g. backfilled some other way), the synthesized fallback
         // entry must not also be added alongside it.
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, owner_id, "Owner");
@@ -579,7 +624,7 @@ mod tests {
     #[tokio::test]
     async fn world_members_rejects_non_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -596,7 +641,7 @@ mod tests {
     #[tokio::test]
     async fn world_member_returns_the_specific_row() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -614,7 +659,7 @@ mod tests {
     #[tokio::test]
     async fn world_by_invite_code_returns_none_for_an_expired_invite() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let past = chrono::Utc::now().naive_utc() - chrono::Duration::hours(1);
@@ -634,7 +679,7 @@ mod tests {
     #[tokio::test]
     async fn world_by_invite_code_returns_none_for_an_exhausted_invite() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
@@ -653,7 +698,7 @@ mod tests {
     #[tokio::test]
     async fn world_by_invite_code_returns_world_for_a_valid_invite() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let code = insert_test_invite(&mut conn, world_id, owner_id, 5, 1, None);
@@ -672,7 +717,7 @@ mod tests {
     #[tokio::test]
     async fn world_by_invite_code_names_no_world_to_a_signed_out_caller() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let visitor = insert_test_user(&mut conn);
@@ -696,7 +741,7 @@ mod tests {
     #[tokio::test]
     async fn a_signed_in_visitor_reads_why_a_dead_link_admits_no_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let visitor = insert_test_user(&mut conn);
@@ -741,7 +786,7 @@ mod tests {
     #[tokio::test]
     async fn already_member_reflects_membership_state() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -763,7 +808,7 @@ mod tests {
         assert!(matches!(owner, Ok(true)));
 
         let stranger_id = {
-            let mut conn = state.db_pool.get().unwrap();
+            let mut conn = test_db();
             insert_test_user(&mut conn)
         };
         let not_yet = already_member_impl(&state, stranger_id, &code).await;
@@ -778,7 +823,7 @@ mod tests {
     #[tokio::test]
     async fn world_by_invite_code_hides_the_world_behind_every_dead_code() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
 
@@ -812,7 +857,7 @@ mod tests {
         use crate::graphql::mutations_invites::WorldAccessLinkState;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let active = insert_test_invite(&mut conn, world_id, owner_id, 5, 1, None);
@@ -845,7 +890,7 @@ mod tests {
     #[tokio::test]
     async fn already_member_answers_false_for_an_unknown_code_rather_than_erroring() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let revoked =

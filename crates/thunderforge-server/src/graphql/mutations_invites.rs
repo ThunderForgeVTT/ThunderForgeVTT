@@ -2,17 +2,15 @@
 
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::{WorldMembershipError, require_world_member_pg};
 use crate::auth_middleware::AuthenticatedUser;
+use crate::db;
 use crate::graphql::share_codes::generate_link_code;
 use crate::models::{NewWorldInvite, NewWorldMember, WorldInvite};
-use crate::play_pause::gate::{refusal_or, refuse_if_paused};
-use crate::schema::world_events;
-use crate::schema::world_invites;
-use crate::schema::world_members;
+use crate::play_pause::gate::{GateError, PlayPaused};
 use crate::state::AppState;
 
 // Event codes for world_events audit trail
@@ -41,7 +39,7 @@ fn get_authenticated_user(ctx: &Context<'_>) -> GraphQLResult<AuthenticatedUser>
 }
 
 /// Record a world event to the audit trail and trigger NOTIFY for real-time sync
-fn record_world_event(
+async fn record_world_event(
     conn: &mut PgConnection,
     world_id: Uuid,
     event_code: i32,
@@ -50,28 +48,57 @@ fn record_world_event(
 ) -> GraphQLResult<i64> {
     let now = Utc::now().naive_utc();
 
-    let event_id = diesel::insert_into(world_events::table)
-        .values((
-            world_events::world_id.eq(world_id),
-            world_events::event_code.eq(event_code),
-            world_events::token_event.eq(event_payload),
-            world_events::schema_version.eq(1),
-            world_events::created_at.eq(now),
-            world_events::updated_at.eq(now),
-            world_events::created_by.eq(user_id),
-            world_events::updated_by.eq(user_id),
-        ))
-        .returning(world_events::id)
-        .get_result::<i64>(conn)
-        .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
+    let event_id = sqlx::query_scalar!(
+        "INSERT INTO world_events (world_id, event_code, token_event, schema_version,
+             created_at, updated_at, created_by, updated_by)
+         VALUES ($1, $2, $3, 1, $4, $4, $5, $5)
+         RETURNING id",
+        world_id,
+        event_code,
+        event_payload,
+        now,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
 
     // Trigger pg_notify for backplane broadcast
-    diesel::sql_query("SELECT pg_notify('world_events_channel', $1)")
-        .bind::<diesel::sql_types::Text, _>(event_id.to_string())
-        .execute(conn)
-        .map_err(|e| Error::new(format!("Failed to notify: {}", e)))?;
+    sqlx::query!(
+        "SELECT pg_notify('world_events_channel', $1)",
+        event_id.to_string()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to notify: {}", e)))?;
 
     Ok(event_id)
+}
+
+/// [`crate::play_pause::gate::refuse_if_paused`] through sqlx (spec 109),
+/// written here until the play-pause gate has a twin of its own: the same
+/// read of the active pause, and the same fail-closed refusal.
+pub(crate) async fn refuse_if_paused_pg(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+) -> Result<(), GateError> {
+    let paused_at = sqlx::query_scalar!(
+        "SELECT paused_at FROM world_play_pauses
+         WHERE world_id = $1 AND lifted_at IS NULL
+         LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| GateError::Unreadable(e.to_string()))?;
+    match paused_at {
+        None => Ok(()),
+        Some(paused_at) => Err(PlayPaused {
+            world_id,
+            paused_at,
+        }
+        .into()),
+    }
 }
 
 // ========== Implementation (testable, no GraphQL Context) ==========
@@ -85,9 +112,8 @@ pub async fn generate_invite_code_impl(
     user_id: Uuid,
     input: GenerateInviteCodeInput,
 ) -> GraphQLResult<WorldInvitePayload> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let world_id = input.world_id;
@@ -106,11 +132,13 @@ pub async fn generate_invite_code_impl(
     // fixes it here rather than by inserting a row in `create_world`,
     // reusing the already-built, already-tested compensating helper
     // instead of introducing a second authorization path).
-    let role = require_world_member(&mut conn, user_id, world_id).map_err(|e| match e {
-        WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
-        WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
-    })?;
-    refuse_if_paused(&mut conn, world_id)?;
+    let role = require_world_member_pg(&mut conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => Error::new("User is not a member of this world"),
+            WorldMembershipError::Database(msg) => Error::new(format!("Database error: {}", msg)),
+        })?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
     // Unrecognised strings resolve to no role and are refused. A Trusted
     // Player is refused too: inviting people is running the table.
@@ -154,10 +182,25 @@ pub async fn generate_invite_code_impl(
         rotated_from: None,
     };
 
-    diesel::insert_into(world_invites::table)
-        .values(&new_invite)
-        .execute(&mut conn)
-        .map_err(|e| Error::new(format!("Failed to create invite: {}", e)))?;
+    sqlx::query!(
+        "INSERT INTO world_invites (id, world_id, invite_code, max_uses, used_count, expires_at,
+             created_by, created_at, updated_at, revoked, rotated_from)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        new_invite.id,
+        new_invite.world_id,
+        new_invite.invite_code,
+        new_invite.max_uses,
+        new_invite.used_count,
+        new_invite.expires_at,
+        new_invite.created_by,
+        new_invite.created_at,
+        new_invite.updated_at,
+        new_invite.revoked,
+        new_invite.rotated_from,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to create invite: {}", e)))?;
 
     // Record event for audit trail and real-time sync
     // Spec 088 (FR-001): every member of the world reads its events, so the
@@ -173,7 +216,8 @@ pub async fn generate_invite_code_impl(
         EVENT_CODE_INVITE_CREATED,
         Some(event_payload),
         user_id,
-    )?;
+    )
+    .await?;
 
     Ok(WorldInvitePayload {
         id: new_invite.id,
@@ -194,17 +238,36 @@ pub async fn generate_invite_code_impl(
 
 /// Whether `user_id` already belongs to `world_id`: a `world_members` row,
 /// or ownership through `worlds.created_by` (the owner has no members row).
-pub(crate) fn is_member_or_owner(
-    conn: &mut diesel::PgConnection,
+/// An `Err` is the database's message.
+pub(crate) async fn is_member_or_owner(
+    conn: &mut PgConnection,
     user_id: Uuid,
     world_id: Uuid,
-) -> Result<bool, diesel::result::Error> {
-    match require_world_member(conn, user_id, world_id) {
+) -> Result<bool, String> {
+    match require_world_member_pg(conn, user_id, world_id).await {
         Ok(_) => Ok(true),
         Err(WorldMembershipError::NotAMember) => Ok(false),
-        Err(WorldMembershipError::Database(message)) => {
-            Err(diesel::result::Error::QueryBuilderError(message.into()))
-        }
+        Err(WorldMembershipError::Database(message)) => Err(message),
+    }
+}
+
+/// Why a join's transaction rolled back.
+enum JoinRefused {
+    /// No link matched the validity predicate: nothing was used.
+    Unusable,
+    /// The joiner already belongs to the world (the re-check under lock).
+    AlreadyMember,
+    /// The play-pause gate refused.
+    Paused(GateError),
+    /// Anything else, including the membership insert failing.
+    Database(sqlx::Error),
+    /// The membership re-check could not be read.
+    Unreadable,
+}
+
+impl From<sqlx::Error> for JoinRefused {
+    fn from(e: sqlx::Error) -> Self {
+        JoinRefused::Database(e)
     }
 }
 
@@ -215,9 +278,8 @@ pub async fn join_world_impl(
     user_id: Uuid,
     input: JoinWorldInput,
 ) -> GraphQLResult<WorldMembershipPayload> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Spec 088 (FR-006): a code read aloud or retyped still finds its link.
@@ -234,25 +296,19 @@ pub async fn join_world_impl(
     // and gain a Player row beside their ownership (owner's rule, 2026-10-09:
     // a use counts only when someone becomes a new member).
     let already_a_member = {
-        let code = submitted_code.clone();
-        let mut probe_conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            let world_id = world_invites::table
-                .filter(world_invites::invite_code.eq(code))
-                .select(world_invites::world_id)
-                .first::<Uuid>(&mut probe_conn)
-                .optional()?;
-            match world_id {
-                Some(world_id) => is_member_or_owner(&mut probe_conn, user_id, world_id),
-                None => Ok(false),
-            }
-        })
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_invites WHERE invite_code = $1 LIMIT 1",
+            submitted_code,
+        )
+        .fetch_optional(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| Error::new(format!("Database error: {}", e)))?
+        .map_err(|e| Error::new(format!("Database error: {}", e)))?;
+        match world_id {
+            Some(world_id) => is_member_or_owner(&mut conn, user_id, world_id)
+                .await
+                .map_err(|e| Error::new(format!("Database error: {}", e)))?,
+            None => false,
+        }
     };
 
     if already_a_member {
@@ -271,79 +327,81 @@ pub async fn join_world_impl(
     //
     // Zero rows updated means unusable. Spec 088 (FR-008) then reads the row
     // to say why: revoked, expired, used up or unknown.
-    let mut txn_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let code_for_txn = submitted_code.clone();
+    let joined: Result<NewWorldMember, JoinRefused> = async {
+        let mut tx = conn.begin().await?;
+        let now = Utc::now().naive_utc();
 
-    let new_member = tokio::task::spawn_blocking(move || {
-        txn_conn.transaction::<NewWorldMember, diesel::result::Error, _>(|conn| {
-            let now = Utc::now().naive_utc();
+        // Spec 088 (FR-012): a NULL `max_uses` is no limit.
+        let consumed = sqlx::query!(
+            "UPDATE world_invites
+             SET used_count = used_count + 1, updated_at = $2
+             WHERE invite_code = $1
+               AND revoked = false
+               AND (expires_at IS NULL OR expires_at > $2)
+               AND (max_uses IS NULL OR used_count < max_uses)
+             RETURNING id, world_id",
+            submitted_code,
+            now,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
 
-            let consumed: Option<(Uuid, Uuid)> = diesel::update(
-                world_invites::table
-                    .filter(world_invites::invite_code.eq(&code_for_txn))
-                    .filter(world_invites::revoked.eq(false))
-                    .filter(
-                        world_invites::expires_at
-                            .is_null()
-                            .or(world_invites::expires_at.gt(now)),
-                    )
-                    // Spec 088 (FR-012): NULL is no limit.
-                    .filter(
-                        world_invites::max_uses
-                            .is_null()
-                            .or(world_invites::used_count
-                                .nullable()
-                                .lt(world_invites::max_uses)),
-                    ),
-            )
-            .set((
-                world_invites::used_count.eq(world_invites::used_count + 1),
-                world_invites::updated_at.eq(now),
-            ))
-            .returning((world_invites::id, world_invites::world_id))
-            .get_result::<(Uuid, Uuid)>(conn)
-            .optional()?;
+        // No row matched the predicate: the link is unusable. Returning
+        // drops the transaction, which rolls back, and the caller is told
+        // why below.
+        let Some(consumed) = consumed else {
+            return Err(JoinRefused::Unusable);
+        };
+        let world_id = consumed.world_id;
+        // Asked again now that the invite row is locked: a second join by
+        // the same person, racing this one, has committed by the time this
+        // statement runs, and must not count as a use (or report the link
+        // as unavailable). Rolls the use back.
+        if is_member_or_owner(&mut tx, user_id, world_id)
+            .await
+            .map_err(|_| JoinRefused::Unreadable)?
+        {
+            return Err(JoinRefused::AlreadyMember);
+        }
+        // Rolls the use back with it.
+        refuse_if_paused_pg(&mut tx, world_id)
+            .await
+            .map_err(JoinRefused::Paused)?;
 
-            // No row matched the predicate: the link is unusable. NotFound
-            // rolls back, and the caller is told why below.
-            let (_invite_id, world_id) = consumed.ok_or(diesel::result::Error::NotFound)?;
-            // Asked again now that the invite row is locked: a second join by
-            // the same person, racing this one, has committed by the time this
-            // statement runs, and must not count as a use (or report the link
-            // as unavailable). Rolls the use back.
-            if is_member_or_owner(conn, user_id, world_id)? {
-                return Err(diesel::result::Error::RollbackTransaction);
-            }
-            // Rolls the use back with it.
-            refuse_if_paused(conn, world_id)?;
+        let new_member = NewWorldMember {
+            id: Uuid::now_v7(),
+            world_id,
+            user_id,
+            role: "Player".to_string(),
+            joined_at: now,
+            created_at: now,
+            updated_at: now,
+        };
 
-            let new_member = NewWorldMember {
-                id: Uuid::now_v7(),
-                world_id,
-                user_id,
-                role: "Player".to_string(),
-                joined_at: now,
-                created_at: now,
-                updated_at: now,
-            };
+        // Inside the transaction: if this fails, the use is returned.
+        sqlx::query!(
+            "INSERT INTO world_members (id, world_id, user_id, role, joined_at, created_at,
+                 updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            new_member.id,
+            new_member.world_id,
+            new_member.user_id,
+            new_member.role,
+            new_member.joined_at,
+            new_member.created_at,
+            new_member.updated_at,
+        )
+        .execute(&mut *tx)
+        .await?;
 
-            // Inside the transaction: if this fails, the use is returned.
-            diesel::insert_into(world_members::table)
-                .values(&new_member)
-                .execute(conn)?;
+        tx.commit().await?;
+        Ok(new_member)
+    }
+    .await;
 
-            Ok(new_member)
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?;
-
-    let new_member = match new_member {
+    let new_member = match joined {
         Ok(new_member) => new_member,
-        Err(diesel::result::Error::NotFound) => {
+        Err(JoinRefused::Unusable) => {
             return Err(link_refusal(
                 link_state_of(state, submitted_code.clone()).await?,
             ));
@@ -351,14 +409,17 @@ pub async fn join_world_impl(
         // Already a member (the re-check above), or the unique (world_id,
         // user_id) row written by a concurrent join of the same person.
         // Either way the transaction rolled back and burned nothing.
-        Err(
-            diesel::result::Error::RollbackTransaction
-            | diesel::result::Error::DatabaseError(
-                diesel::result::DatabaseErrorKind::UniqueViolation,
-                _,
-            ),
-        ) => return Err(already_member_refusal()),
-        Err(e) => return Err(refusal_or(e, LINK_UNKNOWN_MESSAGE)),
+        Err(JoinRefused::AlreadyMember) => return Err(already_member_refusal()),
+        Err(JoinRefused::Database(e))
+            if db::Failure::of(&e)
+                == db::Failure::Unique(Some("world_members_world_id_user_id_key".to_owned())) =>
+        {
+            return Err(already_member_refusal());
+        }
+        Err(JoinRefused::Paused(refusal)) => return Err(refusal.into()),
+        Err(JoinRefused::Database(_) | JoinRefused::Unreadable) => {
+            return Err(Error::new(LINK_UNKNOWN_MESSAGE));
+        }
     };
 
     let world_id = new_member.world_id;
@@ -380,7 +441,8 @@ pub async fn join_world_impl(
         EVENT_CODE_MEMBER_JOINED,
         Some(event_payload),
         user_id,
-    )?;
+    )
+    .await?;
 
     Ok(WorldMembershipPayload {
         id: new_member.id,
@@ -401,19 +463,20 @@ pub(crate) async fn link_state_of(
     state: &AppState,
     code: String,
 ) -> GraphQLResult<Option<WorldAccessLinkState>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let row = tokio::task::spawn_blocking(move || {
-        world_invites::table
-            .filter(world_invites::invite_code.eq(code))
-            .select(WorldInvite::as_select())
-            .first::<WorldInvite>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query_as!(
+        WorldInvite,
+        "SELECT id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                created_at, updated_at, revoked, rotated_from
+         FROM world_invites
+         WHERE invite_code = $1
+         LIMIT 1",
+        code,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Database error: {}", e)))?;
     Ok(row.map(|invite| {
         derive_link_state(
@@ -450,37 +513,36 @@ pub async fn revoke_invite_code_impl(
     let world_id = world_id_of_invite(state, invite_id).await?;
     require_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
     // Spec 088 (FR-004): the revoke is a world event too, so every list of
     // the world's links updates without a reload. Code 2 is "a link was made
     // or changed"; the payload never carries the code (FR-001).
-    let updated = tokio::task::spawn_blocking(move || {
-        conn.transaction::<WorldInvite, Error, _>(|conn| {
-            let updated = diesel::update(world_invites::table.find(invite_id))
-                .set((
-                    world_invites::revoked.eq(true),
-                    world_invites::updated_at.eq(Utc::now().naive_utc()),
-                ))
-                .returning(WorldInvite::as_select())
-                .get_result::<WorldInvite>(conn)
-                .map_err(|e| Error::new(format!("Failed to revoke invite: {}", e)))?;
-            record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_INVITE_CREATED,
-                Some(serde_json::json!({ "invite_id": invite_id, "revoked": true })),
-                user_id,
-            )?;
-            Ok(updated)
-        })
-    })
+    let mut tx = conn.begin().await?;
+    let updated = sqlx::query_as!(
+        WorldInvite,
+        "UPDATE world_invites SET revoked = true, updated_at = $2
+         WHERE id = $1
+         RETURNING id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                   created_at, updated_at, revoked, rotated_from",
+        invite_id,
+        Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *tx)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    .map_err(|e| Error::new(format!("Failed to revoke invite: {}", e)))?;
+    record_world_event(
+        &mut tx,
+        world_id,
+        EVENT_CODE_INVITE_CREATED,
+        Some(serde_json::json!({ "invite_id": invite_id, "revoked": true })),
+        user_id,
+    )
+    .await?;
+    tx.commit().await?;
 
     Ok(WorldInvitePayload::from_row(&updated))
 }
@@ -507,64 +569,79 @@ pub async fn rotate_invite_code_impl(
     let world_id = world_id_of_invite(state, invite_id).await?;
     require_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
     let new_code = generate_link_code();
 
-    let replacement = tokio::task::spawn_blocking(move || {
-        conn.transaction::<WorldInvite, diesel::result::Error, _>(|conn| {
-            let now = Utc::now().naive_utc();
+    let replacement: Result<WorldInvite, sqlx::Error> = async {
+        let mut tx = conn.begin().await?;
+        let now = Utc::now().naive_utc();
 
-            // Retire the source, guarded on it not already being retired. Zero
-            // rows means it was — abort rather than mint a second replacement.
-            let retired: Option<WorldInvite> = diesel::update(
-                world_invites::table
-                    .find(invite_id)
-                    .filter(world_invites::revoked.eq(false)),
-            )
-            .set((
-                world_invites::revoked.eq(true),
-                world_invites::updated_at.eq(now),
-            ))
-            .returning(WorldInvite::as_select())
-            .get_result::<WorldInvite>(conn)
-            .optional()?;
+        // Retire the source, guarded on it not already being retired. Zero
+        // rows means it was — abort rather than mint a second replacement.
+        let retired = sqlx::query_as!(
+            WorldInvite,
+            "UPDATE world_invites SET revoked = true, updated_at = $2
+             WHERE id = $1 AND revoked = false
+             RETURNING id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                       created_at, updated_at, revoked, rotated_from",
+            invite_id,
+            now,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
 
-            let retired = retired.ok_or(diesel::result::Error::NotFound)?;
+        let retired = retired.ok_or(sqlx::Error::RowNotFound)?;
 
-            // Issue the replacement in the same transaction. FR-004: a failure
-            // here rolls the retirement back, leaving exactly one usable link.
-            let replacement = NewWorldInvite {
-                id: Uuid::now_v7(),
-                world_id: retired.world_id,
-                invite_code: new_code,
-                max_uses: retired.max_uses,
-                used_count: 0,
-                expires_at: rotated_expiry(&retired, now),
-                // The rotating GM, who need not be the original creator.
-                created_by: user_id,
-                created_at: now,
-                updated_at: now,
-                revoked: false,
-                rotated_from: Some(retired.id),
-            };
+        // Issue the replacement in the same transaction. FR-004: a failure
+        // here rolls the retirement back, leaving exactly one usable link.
+        let replacement = NewWorldInvite {
+            id: Uuid::now_v7(),
+            world_id: retired.world_id,
+            invite_code: new_code,
+            max_uses: retired.max_uses,
+            used_count: 0,
+            expires_at: rotated_expiry(&retired, now),
+            // The rotating GM, who need not be the original creator.
+            created_by: user_id,
+            created_at: now,
+            updated_at: now,
+            revoked: false,
+            rotated_from: Some(retired.id),
+        };
 
-            diesel::insert_into(world_invites::table)
-                .values(&replacement)
-                .returning(WorldInvite::as_select())
-                .get_result::<WorldInvite>(conn)
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| match e {
-        diesel::result::Error::NotFound => {
+        let inserted = sqlx::query_as!(
+            WorldInvite,
+            "INSERT INTO world_invites (id, world_id, invite_code, max_uses, used_count,
+                 expires_at, created_by, created_at, updated_at, revoked, rotated_from)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+             RETURNING id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                       created_at, updated_at, revoked, rotated_from",
+            replacement.id,
+            replacement.world_id,
+            replacement.invite_code,
+            replacement.max_uses,
+            replacement.used_count,
+            replacement.expires_at,
+            replacement.created_by,
+            replacement.created_at,
+            replacement.updated_at,
+            replacement.revoked,
+            replacement.rotated_from,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(inserted)
+    }
+    .await;
+    let replacement = replacement.map_err(|e| match db::Failure::of(&e) {
+        db::Failure::NotFound => {
             Error::new("This link has already been revoked and cannot be rotated.")
         }
-        other => Error::new(format!("Failed to rotate invite: {}", other)),
+        _ => Error::new(format!("Failed to rotate invite: {}", e)),
     })?;
 
     Ok(WorldInvitePayload::from_row(&replacement))
@@ -607,20 +684,16 @@ fn rotated_expiry(
 /// against it. A missing link is reported as unavailable rather than "not
 /// found", keeping this consistent with FR-011.
 async fn world_id_of_invite(state: &AppState, invite_id: Uuid) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        world_invites::table
-            .find(invite_id)
-            .select(world_invites::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_invites WHERE id = $1 LIMIT 1",
+        invite_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Database error: {}", e)))?
     .ok_or_else(|| Error::new(LINK_UNKNOWN_MESSAGE))
 }

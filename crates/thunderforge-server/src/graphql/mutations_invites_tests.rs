@@ -1,11 +1,8 @@
-use diesel::{Connection, PgConnection};
-
-/// Establishes a connection to the test database (see
-/// `test_support::test_database_url`). Skips (rather than fails)
-/// when no dev database is reachable, since this is a real-DB
-/// integration test, not a unit test.
-fn try_connect() -> Option<PgConnection> {
-    crate::test_support::try_test_connection()
+/// The test database (see `test_support::test_database_url`). Skips
+/// (rather than fails) when no dev database is reachable, since this is a
+/// real-DB integration test, not a unit test.
+fn try_connect() -> Option<TestDb> {
+    crate::test_support::try_test_database_url().map(|_| test_db())
 }
 
 /// Spec 005 US4 regression test (T020): before this fix,
@@ -29,29 +26,33 @@ fn owner_can_be_authorized_for_invites_immediately_after_world_creation() {
         return;
     };
 
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let owner_id = crate::test_support::insert_test_user(conn);
-        let world_id = crate::test_support::insert_test_world(conn, owner_id);
+    let owner_id = insert_test_user(&mut conn);
+    let world_id = insert_test_world(&mut conn, owner_id);
 
-        // No insert_test_world_member call here — deliberately, since
-        // this is exactly the state `create_world` leaves a fresh
-        // world in today.
-        let role = crate::auth::world_membership::require_world_member(conn, owner_id, world_id)
-            .expect("owner must be authorized immediately, with no separate membership step");
-        assert_eq!(role, "Owner");
+    // No insert_test_world_member call here — deliberately, since
+    // this is exactly the state `create_world` leaves a fresh
+    // world in today.
+    let role = conn
+        .run(move |c| {
+            Box::pin(async move {
+                crate::auth::world_membership::require_world_member_pg(c, owner_id, world_id).await
+            })
+        })
+        .expect("owner must be authorized immediately, with no separate membership step");
+    assert_eq!(role, "Owner");
 
-        // A non-owner, non-member user must still be rejected — this
-        // fix must not have loosened the check for anyone else.
-        let intruder_id = crate::test_support::insert_test_user(conn);
-        let intruder_result =
-            crate::auth::world_membership::require_world_member(conn, intruder_id, world_id);
-        assert!(
-            intruder_result.is_err(),
-            "a non-member/non-owner must still be rejected"
-        );
-
-        Ok(())
+    // A non-owner, non-member user must still be rejected — this
+    // fix must not have loosened the check for anyone else.
+    let intruder_id = insert_test_user(&mut conn);
+    let intruder_result = conn.run(move |c| {
+        Box::pin(async move {
+            crate::auth::world_membership::require_world_member_pg(c, intruder_id, world_id).await
+        })
     });
+    assert!(
+        intruder_result.is_err(),
+        "a non-member/non-owner must still be rejected"
+    );
 }
 
 // ===== Resolver-level tests for generate_invite_code_impl / join_world_impl =====
@@ -65,16 +66,17 @@ fn owner_can_be_authorized_for_invites_immediately_after_world_creation() {
 
 use super::*;
 use crate::models::WorldMember;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 /// Inserts an invite row. The **8-character** code is deliberate: it is
 /// exactly the shape codes had before spec 027, so every test built on
 /// this helper doubles as coverage that pre-existing links still work
 /// (FR-007 / SC-006).
 pub(super) fn insert_test_invite(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     world_id: Uuid,
     created_by: Uuid,
     max_uses: i32,
@@ -88,7 +90,7 @@ pub(super) fn insert_test_invite(
 
 /// As above, but lets a test build an already-retired link.
 pub(super) fn insert_test_invite_with_revocation(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     world_id: Uuid,
     created_by: Uuid,
     max_uses: i32,
@@ -105,23 +107,30 @@ pub(super) fn insert_test_invite_with_revocation(
         .collect::<String>()
         .to_uppercase();
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_invites::table)
-        .values(NewWorldInvite {
-            id,
-            world_id,
-            invite_code: code.clone(),
-            // Test callers pass `0` for no limit.
-            max_uses: (max_uses > 0).then_some(max_uses),
-            used_count,
-            expires_at,
-            created_by,
-            created_at: now,
-            updated_at: now,
-            revoked,
-            rotated_from: None,
+    let invite_code = code.clone();
+    // Test callers pass `0` for no limit.
+    let max_uses = (max_uses > 0).then_some(max_uses);
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_invites (id, world_id, invite_code, max_uses, used_count,
+                     expires_at, created_by, created_at, updated_at, revoked, rotated_from)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, NULL)",
+                id,
+                world_id,
+                invite_code,
+                max_uses,
+                used_count,
+                expires_at,
+                created_by,
+                now,
+                revoked,
+            )
+            .execute(c)
+            .await
+            .expect("failed to insert test invite");
         })
-        .execute(conn)
-        .expect("failed to insert test invite");
+    });
     (id, code)
 }
 
@@ -129,7 +138,7 @@ pub(super) fn insert_test_invite_with_revocation(
 async fn join_world_rejects_invalid_code() {
     let state = test_app_state();
     let joiner_id = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
 
@@ -147,7 +156,7 @@ async fn join_world_rejects_invalid_code() {
 #[tokio::test]
 async fn join_world_rejects_expired_invite() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let past = Utc::now().naive_utc() - chrono::Duration::days(1);
@@ -162,7 +171,7 @@ async fn join_world_rejects_expired_invite() {
 #[tokio::test]
 async fn join_world_rejects_exhausted_invite() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     // max_uses == used_count: no uses remaining.
@@ -177,7 +186,7 @@ async fn join_world_rejects_exhausted_invite() {
 #[tokio::test]
 async fn join_world_rejects_existing_member() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
@@ -200,7 +209,7 @@ async fn join_world_rejects_existing_member() {
 #[tokio::test]
 async fn join_world_success_creates_player_membership_and_increments_usage() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, None);
@@ -214,20 +223,12 @@ async fn join_world_success_creates_player_membership_and_increments_usage() {
     assert_eq!(payload.user_id, joiner_id);
     assert_eq!(payload.role, "Player");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let member: WorldMember = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(joiner_id))
-        .select(WorldMember::as_select())
-        .first(&mut conn)
-        .expect("membership row must have been created");
+    let mut conn = test_db();
+    let member: WorldMember =
+        member_of(&mut conn, world_id, joiner_id).expect("membership row must have been created");
     assert_eq!(member.role, "Player");
 
-    let updated_invite: WorldInvite = world_invites::table
-        .find(invite_id)
-        .select(WorldInvite::as_select())
-        .first(&mut conn)
-        .expect("invite row must still exist");
+    let updated_invite: WorldInvite = load_invite(&mut conn, invite_id);
     assert_eq!(
         updated_invite.used_count, 1,
         "used_count must be incremented on a successful join"
@@ -237,7 +238,7 @@ async fn join_world_success_creates_player_membership_and_increments_usage() {
 #[tokio::test]
 async fn generate_invite_code_rejects_non_member() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let outsider_id = insert_test_user(&mut conn);
@@ -262,7 +263,7 @@ async fn generate_invite_code_rejects_non_member() {
 #[tokio::test]
 async fn generate_invite_code_success_path() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     drop(conn);
@@ -298,12 +299,56 @@ async fn generate_invite_code_success_path() {
 
 // ===== Spec 027 US1: revoke and rotate =====
 
-pub(super) fn load_invite(conn: &mut PgConnection, id: Uuid) -> WorldInvite {
-    world_invites::table
-        .find(id)
-        .select(WorldInvite::as_select())
-        .first(conn)
-        .expect("invite row must exist")
+pub(super) fn load_invite(conn: &mut TestDb, id: Uuid) -> WorldInvite {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                WorldInvite,
+                "SELECT id, world_id, invite_code, max_uses, used_count, expires_at, created_by,
+                        created_at, updated_at, revoked, rotated_from
+                 FROM world_invites
+                 WHERE id = $1",
+                id,
+            )
+            .fetch_one(c)
+            .await
+            .expect("invite row must exist")
+        })
+    })
+}
+
+/// `user_id`'s membership row in `world_id`, if any.
+pub(super) fn member_of(conn: &mut TestDb, world_id: Uuid, user_id: Uuid) -> Option<WorldMember> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                WorldMember,
+                "SELECT id, world_id, user_id, role, joined_at, created_at, updated_at
+                 FROM world_members
+                 WHERE world_id = $1 AND user_id = $2",
+                world_id,
+                user_id,
+            )
+            .fetch_optional(c)
+            .await
+            .unwrap()
+        })
+    })
+}
+
+/// How many membership rows `world_id` has.
+pub(super) fn count_members(conn: &mut TestDb, world_id: Uuid) -> i64 {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "count!" FROM world_members WHERE world_id = $1"#,
+                world_id,
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 /// FR-003 / SC-001: the retired code fails on its very next use, and the
@@ -311,7 +356,7 @@ pub(super) fn load_invite(conn: &mut PgConnection, id: Uuid) -> WorldInvite {
 #[tokio::test]
 async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, old_code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
@@ -319,7 +364,7 @@ async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
 
     // Control: the code works before rotation.
     let first_joiner = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     join_world_impl(
@@ -344,7 +389,7 @@ async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
 
     // The retired code fails on its next use, with no grace window.
     let second_joiner = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     let refused = join_world_impl(
@@ -362,7 +407,7 @@ async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
 
     // The replacement works.
     let third_joiner = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     join_world_impl(
@@ -381,7 +426,7 @@ async fn rotating_kills_the_old_code_immediately_and_issues_a_working_one() {
 #[tokio::test]
 async fn rotation_inherits_cap_and_expiry_but_resets_the_count() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let expiry = Utc::now().naive_utc() + chrono::Duration::days(3);
@@ -426,7 +471,7 @@ async fn rotation_inherits_cap_and_expiry_but_resets_the_count() {
         "the replacement must record what it replaced"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert!(
         load_invite(&mut conn, invite_id).revoked,
         "the source link must be retired by the same action"
@@ -438,7 +483,7 @@ async fn rotation_inherits_cap_and_expiry_but_resets_the_count() {
 #[tokio::test]
 async fn rotation_leaves_existing_members_untouched() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
@@ -453,14 +498,8 @@ async fn rotation_leaves_existing_members_untouched() {
         .await
         .expect("rotation should succeed");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let still_a_member = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(joiner))
-        .select(WorldMember::as_select())
-        .first::<WorldMember>(&mut conn)
-        .optional()
-        .unwrap();
+    let mut conn = test_db();
+    let still_a_member = member_of(&mut conn, world_id, joiner);
     assert!(
         still_a_member.is_some(),
         "rotation must never retroactively remove someone who already joined"
@@ -473,7 +512,7 @@ async fn rotation_leaves_existing_members_untouched() {
 #[tokio::test]
 async fn expired_and_exhausted_links_rotate_but_revoked_ones_do_not() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
@@ -484,10 +523,19 @@ async fn expired_and_exhausted_links_rotate_but_revoked_ones_do_not() {
     // `rotated_expiry`'s defensive branch instead of the real path.
     let past = Utc::now().naive_utc() - chrono::Duration::days(1);
     let (expired_id, _) = insert_test_invite(&mut conn, world_id, owner_id, 5, 0, Some(past));
-    diesel::update(world_invites::table.find(expired_id))
-        .set(world_invites::created_at.eq(Utc::now().naive_utc() - chrono::Duration::days(2)))
-        .execute(&mut conn)
-        .expect("backdate the expired link's creation");
+    let backdated = Utc::now().naive_utc() - chrono::Duration::days(2);
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_invites SET created_at = $2 WHERE id = $1",
+                expired_id,
+                backdated,
+            )
+            .execute(c)
+            .await
+            .expect("backdate the expired link's creation");
+        })
+    });
     let (exhausted_id, _) = insert_test_invite(&mut conn, world_id, owner_id, 3, 3, None);
     let (revoked_id, _) =
         insert_test_invite_with_revocation(&mut conn, world_id, owner_id, 5, 0, None, true);
@@ -517,7 +565,7 @@ async fn expired_and_exhausted_links_rotate_but_revoked_ones_do_not() {
 #[tokio::test]
 async fn revoke_is_idempotent_and_both_operations_are_dm_only() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, _) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
@@ -562,7 +610,7 @@ async fn revoke_is_idempotent_and_both_operations_are_dm_only() {
 #[tokio::test]
 async fn concurrent_joins_on_the_last_use_admit_exactly_one() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     // Cap 5 with 4 spent: exactly one use remains.
@@ -595,18 +643,14 @@ async fn concurrent_joins_on_the_last_use_admit_exactly_one() {
         "exactly one racer may claim the last use (FR-012)"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let invite = load_invite(&mut conn, invite_id);
     assert_eq!(
         invite.used_count, 5,
         "used_count must land exactly on the cap, never past it"
     );
 
-    let members: i64 = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let members: i64 = count_members(&mut conn, world_id);
     assert_eq!(members, 1, "only one membership may be created");
 }
 
@@ -617,7 +661,7 @@ async fn concurrent_joins_on_the_last_use_admit_exactly_one() {
 #[tokio::test]
 async fn an_existing_member_gets_a_distinct_message_and_consumes_no_use() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let (invite_id, code) = insert_test_invite(&mut conn, world_id, owner_id, 10, 0, None);
@@ -635,7 +679,7 @@ async fn an_existing_member_gets_a_distinct_message_and_consumes_no_use() {
     .expect("first join should succeed");
 
     let count_after_first = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         load_invite(&mut conn, invite_id).used_count
     };
     assert_eq!(count_after_first, 1);
@@ -653,7 +697,7 @@ async fn an_existing_member_gets_a_distinct_message_and_consumes_no_use() {
     );
 
     let count_after_second = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         load_invite(&mut conn, invite_id).used_count
     };
     assert_eq!(

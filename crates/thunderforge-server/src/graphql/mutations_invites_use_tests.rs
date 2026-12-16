@@ -6,21 +6,28 @@
 use super::tests::{insert_test_invite, load_invite};
 use super::*;
 use crate::graphql::queries::invite::{already_member_impl, world_by_invite_code_impl};
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
-fn uses(state: &AppState, invite_id: Uuid) -> i32 {
-    let mut conn = state.db_pool.get().unwrap();
+fn uses(_state: &AppState, invite_id: Uuid) -> i32 {
+    let mut conn = test_db();
     load_invite(&mut conn, invite_id).used_count
 }
 
-fn memberships(state: &AppState, world_id: Uuid, user_id: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().unwrap();
-    world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+fn memberships(_state: &AppState, world_id: Uuid, user_id: Uuid) -> i64 {
+    test_db().run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "count!" FROM world_members
+                   WHERE world_id = $1 AND user_id = $2"#,
+                world_id,
+                user_id,
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 /// What the join page does on every load, for whoever loads it: resolve the
@@ -29,7 +36,7 @@ fn memberships(state: &AppState, world_id: Uuid, user_id: Uuid) -> i64 {
 async fn viewing_the_join_page_burns_no_use() {
     let state = test_app_state();
     let (invite_id, code, visitor) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let (id, code) = insert_test_invite(&mut conn, world, owner, 1, 0, None);
@@ -52,7 +59,7 @@ async fn viewing_the_join_page_burns_no_use() {
 async fn the_owner_opening_their_own_link_burns_nothing() {
     let state = test_app_state();
     let (world, owner, invite_id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let (id, code) = insert_test_invite(&mut conn, world, owner, 1, 0, None);
@@ -83,7 +90,7 @@ async fn the_owner_opening_their_own_link_burns_nothing() {
 async fn a_failed_join_burns_nothing() {
     let state = test_app_state();
     let (invite_id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         insert_test_invite(&mut conn, world, owner, 1, 0, None)
@@ -105,7 +112,7 @@ async fn a_failed_join_burns_nothing() {
 async fn a_join_burns_exactly_one_use() {
     let state = test_app_state();
     let (world, invite_id, code, joiner) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let (id, code) = insert_test_invite(&mut conn, world, owner, 3, 0, None);
@@ -125,7 +132,7 @@ async fn a_join_burns_exactly_one_use() {
 async fn the_same_person_joining_twice_at_once_burns_one_use() {
     let state = test_app_state();
     let (world, invite_id, code, joiner) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let (id, code) = insert_test_invite(&mut conn, world, owner, 5, 0, None);

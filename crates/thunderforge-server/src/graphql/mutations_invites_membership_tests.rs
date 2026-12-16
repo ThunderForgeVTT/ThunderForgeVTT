@@ -1,9 +1,9 @@
 use super::*;
 use crate::graphql::mutations_invites::*;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
-use diesel::PgConnection;
+use crate::test_support::test_app_state;
 
 // ===== Spec 027 US2: member removal must clear grants on EVERY type =====
 //
@@ -18,8 +18,8 @@ use diesel::PgConnection;
 /// Sets up a member holding an explicit grant on one row of each of the
 /// four permissioned content types.
 /// Returns `(world_id, owner_id, member_id)`.
-fn world_with_a_fully_granted_member(conn: &mut PgConnection, level: &str) -> (Uuid, Uuid, Uuid) {
-    use crate::test_support::{
+fn world_with_a_fully_granted_member(conn: &mut TestDb, level: &str) -> (Uuid, Uuid, Uuid) {
+    use crate::test_support::pg::{
         grant_all_content_permissions, insert_test_ability, insert_test_actor, insert_test_item,
         insert_test_lore_entry, insert_test_scene,
     };
@@ -46,10 +46,10 @@ fn world_with_a_fully_granted_member(conn: &mut PgConnection, level: &str) -> (U
 /// Before the fix this failed on the ability count alone.
 #[tokio::test]
 async fn removing_a_member_clears_grants_on_every_content_type() {
-    use crate::test_support::count_content_permissions;
+    use crate::test_support::pg::count_content_permissions;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let (world_id, owner_id, member_id) = world_with_a_fully_granted_member(&mut conn, "Editor");
 
     // Precondition: the member really does hold all four.
@@ -65,7 +65,7 @@ async fn removing_a_member_clears_grants_on_every_content_type() {
         .await
         .expect("owner must be able to remove a player");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let after = count_content_permissions(&mut conn, world_id, member_id);
     assert_eq!(
         after,
@@ -78,10 +78,10 @@ async fn removing_a_member_clears_grants_on_every_content_type() {
 /// SC-008 / US2-2: readmission grants nothing back.
 #[tokio::test]
 async fn a_readmitted_member_holds_no_elevated_rights() {
-    use crate::test_support::count_content_permissions;
+    use crate::test_support::pg::count_content_permissions;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let (world_id, owner_id, member_id) = world_with_a_fully_granted_member(&mut conn, "Owner");
     drop(conn);
 
@@ -90,7 +90,7 @@ async fn a_readmitted_member_holds_no_elevated_rights() {
         .expect("removal should succeed");
 
     // Re-invite: they come back as an ordinary Player.
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     insert_test_world_member(&mut conn, world_id, member_id, "Player");
 
     let after = count_content_permissions(&mut conn, world_id, member_id);
@@ -104,16 +104,16 @@ async fn a_readmitted_member_holds_no_elevated_rights() {
 /// US2-3: removal is scoped to one world, and an empty grant set is fine.
 #[tokio::test]
 async fn removal_is_world_scoped_and_tolerates_no_grants() {
-    use crate::test_support::count_content_permissions;
+    use crate::test_support::pg::count_content_permissions;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
 
     let (world_a, owner_a, member_id) = world_with_a_fully_granted_member(&mut conn, "Editor");
 
     // The same user holds grants in an unrelated world.
     let world_b = {
-        use crate::test_support::{
+        use crate::test_support::pg::{
             grant_all_content_permissions, insert_test_ability, insert_test_actor,
             insert_test_item, insert_test_lore_entry, insert_test_scene,
         };
@@ -136,7 +136,7 @@ async fn removal_is_world_scoped_and_tolerates_no_grants() {
         .await
         .expect("removal from world A should succeed");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(
         count_content_permissions(&mut conn, world_b, member_id),
         (1, 1, 1, 1),
@@ -160,7 +160,7 @@ async fn owner_with_no_membership_row_can_change_roles_and_remove_members() {
     // above, now fixed in `update_member_role_impl`/`remove_member_impl`
     // via `require_world_member`'s Owner-fallback.
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     // No insert_test_world_member for the owner — deliberately, matching
@@ -187,26 +187,57 @@ async fn owner_with_no_membership_row_can_change_roles_and_remove_members() {
         .expect("the world's own owner, with no world_members row, must be able to remove members");
     assert!(removed);
 
-    let mut conn = state.db_pool.get().unwrap();
-    let remaining: Option<WorldMember> = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(target_id))
-        .select(WorldMember::as_select())
-        .first(&mut conn)
-        .optional()
-        .unwrap();
+    let mut conn = test_db();
+    let remaining: Option<WorldMember> = conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                WorldMember,
+                "SELECT id, world_id, user_id, role, joined_at, created_at, updated_at
+                 FROM world_members
+                 WHERE world_id = $1 AND user_id = $2",
+                world_id,
+                target_id,
+            )
+            .fetch_optional(c)
+            .await
+            .unwrap()
+        })
+    });
     assert!(remaining.is_none(), "removed member's row must be gone");
 }
 
 // ===== ADR-099: who makes somebody a Trusted Player =====
 
-fn stored_role(conn: &mut PgConnection, world_id: Uuid, user_id: Uuid) -> String {
-    world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(world_members::role)
-        .first(conn)
-        .unwrap()
+fn stored_role(conn: &mut TestDb, world_id: Uuid, user_id: Uuid) -> String {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT role FROM world_members WHERE world_id = $1 AND user_id = $2",
+                world_id,
+                user_id,
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
+}
+
+/// Sets `user_id`'s stored role in `world_id` directly, past every check.
+fn set_role(conn: &mut TestDb, world_id: Uuid, user_id: Uuid, role: &'static str) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_members SET role = $3 WHERE world_id = $1 AND user_id = $2",
+                world_id,
+                user_id,
+                role,
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    })
 }
 
 fn change_to(world_id: Uuid, user_id: Uuid, role: &str) -> UpdateMemberRoleInput {
@@ -226,7 +257,7 @@ fn change_to(world_id: Uuid, user_id: Uuid, role: &str) -> UpdateMemberRoleInput
 #[tokio::test]
 async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     let game_master = insert_test_user(&mut conn);
@@ -251,7 +282,7 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
             update_member_role_impl(&state, caller, change_to(world, target, "TrustedPlayer"))
                 .await;
         assert_eq!(granted.is_ok(), may, "{who} granting: {:?}", granted.err());
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert_eq!(
             stored_role(&mut conn, world, target),
             if may { "TrustedPlayer" } else { "Player" },
@@ -260,35 +291,21 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
         if !may {
             // Make the target trusted by somebody who may, so the refusal
             // below is a refusal to take something away.
-            diesel::update(
-                world_members::table
-                    .filter(world_members::world_id.eq(world))
-                    .filter(world_members::user_id.eq(target)),
-            )
-            .set(world_members::role.eq("TrustedPlayer"))
-            .execute(&mut conn)
-            .unwrap();
+            set_role(&mut conn, world, target, "TrustedPlayer");
         }
         drop(conn);
 
         let revoked =
             update_member_role_impl(&state, caller, change_to(world, target, "Player")).await;
         assert_eq!(revoked.is_ok(), may, "{who} revoking: {:?}", revoked.err());
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert_eq!(
             stored_role(&mut conn, world, target),
             if may { "Player" } else { "TrustedPlayer" },
             "{who} revoking"
         );
         // Back to a plain Player for the next caller.
-        diesel::update(
-            world_members::table
-                .filter(world_members::world_id.eq(world))
-                .filter(world_members::user_id.eq(target)),
-        )
-        .set(world_members::role.eq("Player"))
-        .execute(&mut conn)
-        .unwrap();
+        set_role(&mut conn, world, target, "Player");
     }
 
     // A Trusted Player cannot promote themselves either, in either direction
@@ -303,7 +320,7 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
             .await
             .is_err()
     );
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(stored_role(&mut conn, world, trusted), "TrustedPlayer");
     assert_eq!(stored_role(&mut conn, world, player), "Player");
 }
@@ -314,7 +331,7 @@ async fn only_an_owner_or_game_master_grants_or_revokes_trusted_player() {
 #[tokio::test]
 async fn a_game_master_cannot_make_anybody_an_owner() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     let game_master = insert_test_user(&mut conn);
@@ -328,7 +345,7 @@ async fn a_game_master_cannot_make_anybody_an_owner() {
             .await
             .is_err()
     );
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(stored_role(&mut conn, world, player), "Player");
     drop(conn);
 
@@ -349,7 +366,7 @@ async fn a_game_master_cannot_make_anybody_an_owner() {
 #[tokio::test]
 async fn a_game_master_may_remove_a_trusted_player() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     let game_master = insert_test_user(&mut conn);
@@ -380,21 +397,27 @@ async fn a_removed_claimant_keeps_neither_the_claim_nor_its_access() {
     use crate::auth::actor_permissions::effective_actor_permission;
     use crate::graphql::mutations_actor_claims::{claim_actor_impl, create_and_claim_actor_impl};
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::schema::{world_actor_claims, world_actor_permissions, world_actors, worlds};
-    use crate::test_support::insert_test_scene;
+    use crate::test_support::pg::insert_test_scene;
 
     let state = test_app_state();
     let (world_id, owner_id, player_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::allow_player_created_actors.eq(true))
-            .execute(&mut conn)
-            .unwrap();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE worlds SET allow_player_created_actors = true WHERE id = $1",
+                    world_id,
+                )
+                .execute(c)
+                .await
+                .unwrap();
+            })
+        });
         (world_id, owner_id, player_id)
     };
 
@@ -413,31 +436,41 @@ async fn a_removed_claimant_keeps_neither_the_claim_nor_its_access() {
         .await
         .expect("removal should succeed");
 
-    let held = |conn: &mut PgConnection| -> (i64, i64) {
-        (
-            world_actor_claims::table
-                .filter(world_actor_claims::actor_id.eq(actor_id))
-                .count()
-                .get_result(conn)
-                .unwrap(),
-            world_actor_permissions::table
-                .filter(world_actor_permissions::actor_id.eq(actor_id))
-                .filter(world_actor_permissions::user_id.eq(player_id))
-                .count()
-                .get_result(conn)
-                .unwrap(),
-        )
+    let held = |conn: &mut TestDb| -> (i64, i64) {
+        conn.run(move |c| {
+            Box::pin(async move {
+                let row = sqlx::query!(
+                    r#"SELECT
+                        (SELECT COUNT(*) FROM world_actor_claims WHERE actor_id = $1) AS "claims!",
+                        (SELECT COUNT(*) FROM world_actor_permissions
+                          WHERE actor_id = $1 AND user_id = $2) AS "grants!""#,
+                    actor_id,
+                    player_id,
+                )
+                .fetch_one(c)
+                .await
+                .unwrap();
+                (row.claims, row.grants)
+            })
+        })
     };
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(held(&mut conn), (0, 0), "(claims, grants) after removal");
 
     // Readmitted: an ordinary Player again, with nothing carried over.
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     assert_eq!(held(&mut conn), (0, 0), "(claims, grants) on readmission");
-    diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-        .set(world_actors::available_for_claim.eq(true))
-        .execute(&mut conn)
-        .unwrap();
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actors SET available_for_claim = true WHERE id = $1",
+                actor_id,
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
     drop(conn);
     assert_eq!(
         effective_actor_permission(&state, player_id, false, actor_id)
@@ -450,6 +483,6 @@ async fn a_removed_claimant_keeps_neither_the_claim_nor_its_access() {
     claim_actor_impl(&state, player_id, world_id, actor_id)
         .await
         .expect("the readmitted player claims the character again");
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(held(&mut conn), (1, 1));
 }

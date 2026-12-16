@@ -12,18 +12,17 @@
 
 use async_graphql::{Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use std::str::FromStr;
 use uuid::Uuid;
 
 use super::{
     EVENT_CODE_MEMBER_REMOVED, EVENT_CODE_MEMBER_ROLE_CHANGED, UpdateMemberRoleInput,
-    WorldMembershipPayload, record_world_event,
+    WorldMembershipPayload, record_world_event, refuse_if_paused_pg,
 };
-use crate::auth::world_membership::require_world_member;
+use crate::auth::world_membership::require_world_member_pg;
+use crate::db;
 use crate::models::WorldMember;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::world_members;
 use crate::state::AppState;
 use thunderforge_core::models::invites::WorldMemberRole;
 
@@ -36,9 +35,8 @@ pub async fn update_member_role_impl(
     user_id: Uuid,
     input: UpdateMemberRoleInput,
 ) -> GraphQLResult<WorldMembershipPayload> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let world_id = input.world_id;
@@ -55,9 +53,10 @@ pub async fn update_member_role_impl(
     // have no `world_members` row of their own — `create_world`
     // never backfills one) instead of a raw row lookup, so the
     // world's actual Owner isn't wrongly rejected here.
-    let caller_role_str = require_world_member(&mut conn, user_id, world_id)
+    let caller_role_str = require_world_member_pg(&mut conn, user_id, world_id)
+        .await
         .map_err(|_| Error::new("You are not a member of this world"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
     let caller_role =
         WorldMemberRole::from_str(&caller_role_str).unwrap_or(WorldMemberRole::Player);
 
@@ -76,15 +75,11 @@ pub async fn update_member_role_impl(
     }
 
     // Get target member
-    let target_member: WorldMember = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(target_user_id))
-        .select(WorldMember::as_select())
-        .first::<WorldMember>(&mut conn)
-        .map_err(|e| match e {
-            diesel::result::Error::NotFound => {
-                Error::new("Target user is not a member of this world")
-            }
+    let target_member: WorldMember = member_row(&mut conn, world_id, target_user_id)
+        .await
+        .and_then(|row| row.ok_or(sqlx::Error::RowNotFound))
+        .map_err(|e| match db::Failure::of(&e) {
+            db::Failure::NotFound => Error::new("Target user is not a member of this world"),
             _ => Error::new(format!("Database error: {}", e)),
         })?;
 
@@ -100,13 +95,15 @@ pub async fn update_member_role_impl(
 
     // Update role
     let now = Utc::now().naive_utc();
-    diesel::update(world_members::table.find(target_member.id))
-        .set((
-            world_members::role.eq(new_role_str.clone()),
-            world_members::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .map_err(|e| Error::new(format!("Failed to update member: {}", e)))?;
+    sqlx::query!(
+        "UPDATE world_members SET role = $2, updated_at = $3 WHERE id = $1",
+        target_member.id,
+        new_role_str,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to update member: {}", e)))?;
 
     // Record event for audit trail and real-time sync
     let event_payload = serde_json::json!({
@@ -120,7 +117,8 @@ pub async fn update_member_role_impl(
         EVENT_CODE_MEMBER_ROLE_CHANGED,
         Some(event_payload),
         user_id,
-    )?;
+    )
+    .await?;
 
     Ok(WorldMembershipPayload {
         id: target_member.id,
@@ -141,9 +139,8 @@ pub async fn remove_member_impl(
     world_id: Uuid,
     user_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Prevent self-removal
@@ -153,9 +150,10 @@ pub async fn remove_member_impl(
 
     // Get caller's role. Spec 023 (research.md §3): same Owner-fallback
     // fix as `update_member_role_impl` above.
-    let caller_role_str = require_world_member(&mut conn, caller_id, world_id)
+    let caller_role_str = require_world_member_pg(&mut conn, caller_id, world_id)
+        .await
         .map_err(|_| Error::new("You are not a member of this world"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
     let caller_role =
         WorldMemberRole::from_str(&caller_role_str).unwrap_or(WorldMemberRole::Player);
 
@@ -167,12 +165,8 @@ pub async fn remove_member_impl(
     }
 
     // Get target member
-    let target_member: Option<WorldMember> = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(WorldMember::as_select())
-        .first::<WorldMember>(&mut conn)
-        .optional()
+    let target_member: Option<WorldMember> = member_row(&mut conn, world_id, user_id)
+        .await
         .map_err(|e| Error::new(format!("Database error: {}", e)))?;
 
     let target_member =
@@ -189,11 +183,13 @@ pub async fn remove_member_impl(
     }
 
     // Delete the membership
-    diesel::delete(world_members::table.find(target_member.id))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM world_members WHERE id = $1", target_member.id)
+        .execute(&mut *conn)
+        .await
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
     // Spec 107 FR-018: their assistants no longer reach this world.
-    crate::mcp::ending::forget_world(&mut conn, target_member.user_id, target_member.world_id)
+    forget_world_pg(&mut conn, target_member.user_id, target_member.world_id)
+        .await
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
 
     // Spec 027 (T058, FR-018): one call replaces four hand-written cleanup
@@ -209,7 +205,8 @@ pub async fn remove_member_impl(
     // The set of types walked is now the declaration in
     // `auth::permissioned_entities` itself, so a content type cannot be
     // declared and then forgotten here.
-    crate::auth::permissioned_entities::purge_member_grants(&mut conn, world_id, user_id)
+    crate::auth::permissioned_entities::purge_member_grants_pg(&mut conn, world_id, user_id)
+        .await
         .map_err(|e| Error::new(format!("Failed to clean up content permissions: {}", e)))?;
 
     // Record event for audit trail
@@ -223,9 +220,49 @@ pub async fn remove_member_impl(
         EVENT_CODE_MEMBER_REMOVED,
         Some(event_payload),
         caller_id,
-    )?;
+    )
+    .await?;
 
     Ok(true)
+}
+
+/// `user_id`'s membership row in `world_id`, if they have one.
+async fn member_row(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    user_id: Uuid,
+) -> Result<Option<WorldMember>, sqlx::Error> {
+    sqlx::query_as!(
+        WorldMember,
+        "SELECT id, world_id, user_id, role, joined_at, created_at, updated_at
+         FROM world_members
+         WHERE world_id = $1 AND user_id = $2
+         LIMIT 1",
+        world_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`crate::mcp::ending::forget_world`] through sqlx (spec 109), written here
+/// until that module has a twin of its own: `user_id`'s assistant
+/// connections no longer reach `world_id`.
+async fn forget_world_pg(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "DELETE FROM assistant_connection_worlds
+         WHERE world_id = $1
+           AND connection_id IN (SELECT id FROM assistant_connections WHERE user_id = $2)",
+        world_id,
+        user_id,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected())
 }
 
 #[cfg(test)]

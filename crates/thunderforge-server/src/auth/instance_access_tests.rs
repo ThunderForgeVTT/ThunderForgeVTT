@@ -1,9 +1,10 @@
 use super::*;
 use crate::auth::registration::{Admission, AdmissionRefused, ensure_admission_allowed};
-use crate::schema::users;
-use crate::test_support::{
-    insert_test_instance_invitation, insert_test_user, set_instance_access_policy, test_app_state,
+use crate::test_support::db_sync;
+use crate::test_support::pg::{
+    insert_test_instance_invitation, insert_test_user, set_instance_access_policy, test_db,
 };
+use crate::test_support::test_app_state;
 
 /// The instance's access policy is one row, and the events table is
 /// global. So these tests cannot be isolated by giving each its own data
@@ -35,16 +36,14 @@ static POLICY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// which every database this runs against does.
 struct PolicyGuard {
     _lock: tokio::sync::MutexGuard<'static, ()>,
-    pool: crate::state::DbPool,
 }
 
 impl Drop for PolicyGuard {
     fn drop(&mut self) {
         // Best-effort: a test that has already failed must not be reported
-        // as a panic in the cleanup instead.
-        if let Ok(mut conn) = self.pool.get() {
-            set_instance_access_policy(&mut conn, "open");
-        }
+        // as a panic in the cleanup instead. The write runs on a thread of
+        // its own, so a failure there ends that thread and nothing else.
+        let _ = std::thread::spawn(|| set_instance_access_policy(&mut test_db(), "open")).join();
     }
 }
 
@@ -56,32 +55,34 @@ async fn arrange(policy: &str) -> (PolicyGuard, crate::state::AppState, uuid::Uu
     let lock = POLICY_LOCK.lock().await;
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     // FR-010's exemption is unconditional and first, so every test that
     // wants a policy honoured needs an administrator to exist.
-    let admin_exists = users::table
-        .filter(users::is_admin.eq(true))
-        .select(users::id)
-        .first::<uuid::Uuid>(&mut conn)
-        .optional()
-        .unwrap();
+    let admin_exists = db_sync(|c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT id FROM users WHERE is_admin = true LIMIT 1")
+                .fetch_optional(c)
+                .await
+                .unwrap()
+        })
+    });
     let admin_id = match admin_exists {
         Some(id) => id,
         None => {
             let id = insert_test_user(&mut conn);
-            diesel::update(users::table.filter(users::id.eq(id)))
-                .set(users::is_admin.eq(true))
-                .execute(&mut conn)
-                .unwrap();
+            db_sync(move |c| {
+                Box::pin(async move {
+                    sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", id)
+                        .execute(c)
+                        .await
+                        .unwrap();
+                })
+            });
             id
         }
     };
     set_instance_access_policy(&mut conn, policy);
-    drop(conn);
-    let guard = PolicyGuard {
-        _lock: lock,
-        pool: state.db_pool.clone(),
-    };
+    let guard = PolicyGuard { _lock: lock };
     (guard, state, admin_id)
 }
 
@@ -141,7 +142,7 @@ async fn the_policy_decides_admission_on_every_route() {
     );
 
     {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         set_instance_access_policy(&mut conn, "invite_only");
     }
     assert!(
@@ -153,7 +154,7 @@ async fn the_policy_decides_admission_on_every_route() {
     );
 
     let code = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false).1
     };
     assert!(
@@ -168,11 +169,11 @@ async fn the_policy_decides_admission_on_every_route() {
     // reader is most likely to "fix" by adding an exception — it is not
     // an omission.
     {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         set_instance_access_policy(&mut conn, "closed");
     }
     let fresh = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false).1
     };
     assert!(
@@ -193,18 +194,22 @@ async fn every_unusable_invitation_refuses_identically() {
     let route = AdmissionRoute::Local;
 
     let (revoked, expired, exhausted) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let revoked = insert_test_instance_invitation(&mut conn, admin_id, 1, None, true).1;
         let past = chrono::Utc::now().naive_utc() - chrono::Duration::hours(1);
         let expired = insert_test_instance_invitation(&mut conn, admin_id, 1, Some(past), false).1;
         let (id, code) = insert_test_instance_invitation(&mut conn, admin_id, 1, None, false);
-        diesel::update(
-            crate::schema::instance_invitations::table
-                .filter(crate::schema::instance_invitations::id.eq(id)),
-        )
-        .set(crate::schema::instance_invitations::used_count.eq(1))
-        .execute(&mut conn)
-        .unwrap();
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE instance_invitations SET used_count = 1 WHERE id = $1",
+                    id
+                )
+                .execute(c)
+                .await
+                .unwrap();
+            })
+        });
         (revoked, expired, code)
     };
 
@@ -222,32 +227,44 @@ async fn every_unusable_invitation_refuses_identically() {
     }
 }
 
-fn used_count(state: &crate::state::AppState, id: Uuid) -> i32 {
-    let mut conn = state.db_pool.get().unwrap();
-    crate::schema::instance_invitations::table
-        .filter(crate::schema::instance_invitations::id.eq(id))
-        .select(crate::schema::instance_invitations::used_count)
-        .first::<i32>(&mut conn)
-        .unwrap()
+fn used_count(_state: &crate::state::AppState, id: Uuid) -> i32 {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT used_count FROM instance_invitations WHERE id = $1",
+                id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
-fn redemptions_of(state: &crate::state::AppState, id: Uuid) -> Vec<Uuid> {
-    let mut conn = state.db_pool.get().unwrap();
-    crate::schema::instance_invitation_redemptions::table
-        .filter(crate::schema::instance_invitation_redemptions::invitation_id.eq(id))
-        .select(crate::schema::instance_invitation_redemptions::user_id)
-        .load::<Uuid>(&mut conn)
-        .unwrap()
+fn redemptions_of(_state: &crate::state::AppState, id: Uuid) -> Vec<Uuid> {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT user_id FROM instance_invitation_redemptions WHERE invitation_id = $1",
+                id
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
-fn user_with_email(state: &crate::state::AppState, email: &str) -> Option<Uuid> {
-    let mut conn = state.db_pool.get().unwrap();
-    users::table
-        .filter(users::email.eq(email))
-        .select(users::id)
-        .first::<Uuid>(&mut conn)
-        .optional()
-        .unwrap()
+fn user_with_email(_state: &crate::state::AppState, email: &str) -> Option<Uuid> {
+    let email = email.to_owned();
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT id FROM users WHERE email = $1 LIMIT 1", email)
+                .fetch_optional(c)
+                .await
+                .unwrap()
+        })
+    })
 }
 
 async fn sign_up(
@@ -282,7 +299,7 @@ async fn sign_up(
 async fn judging_admission_burns_no_use() {
     let (_policy, state, admin_id) = arrange("invite_only").await;
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false)
     };
 
@@ -309,7 +326,7 @@ async fn judging_admission_burns_no_use() {
 async fn a_refused_signup_burns_no_use() {
     let (_policy, state, admin_id) = arrange("invite_only").await;
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 7, None, false)
     };
     let suffix = &Uuid::now_v7().simple().to_string()[..12];
@@ -317,16 +334,22 @@ async fn a_refused_signup_burns_no_use() {
     // the taken name is written here, short enough to pass validation.
     let taken = format!("t{suffix}");
     {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::insert_into(users::table)
-            .values((
-                users::id.eq(Uuid::now_v7()),
-                users::username.eq(&taken),
-                users::password_hash.eq("not-a-real-hash"),
-                users::email.eq(format!("taken-{suffix}@example.invalid")),
-            ))
-            .execute(&mut conn)
-            .unwrap();
+        let username = taken.clone();
+        let email = format!("taken-{suffix}@example.invalid");
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO users (id, username, password_hash, email)
+                     VALUES ($1, $2, 'not-a-real-hash', $3)",
+                    Uuid::now_v7(),
+                    username,
+                    email,
+                )
+                .execute(c)
+                .await
+                .unwrap();
+            })
+        });
     }
 
     let refused = [
@@ -374,7 +397,7 @@ async fn a_refused_signup_burns_no_use() {
 async fn a_successful_signup_burns_exactly_one_use() {
     let (_policy, state, admin_id) = arrange("invite_only").await;
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 5, None, false)
     };
     let suffix = &Uuid::now_v7().simple().to_string()[..12];
@@ -401,7 +424,7 @@ async fn a_successful_signup_burns_exactly_one_use() {
 async fn signups_racing_for_the_last_use_admit_exactly_one() {
     let (_policy, state, admin_id) = arrange("invite_only").await;
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false)
     };
 
@@ -458,7 +481,7 @@ async fn an_n_use_invitation_admits_exactly_n_under_concurrency() {
     let attempts = (N + 2) as usize;
 
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, N, None, false)
     };
 
@@ -504,31 +527,33 @@ fn insert_test_provider(state: &crate::state::AppState) -> String {
 
 /// As [`insert_test_provider`], choosing whether the provider is trusted to
 /// admit new accounts under `invite_only`.
-fn insert_test_provider_admitting(state: &crate::state::AppState, admits: bool) -> String {
+fn insert_test_provider_admitting(_state: &crate::state::AppState, admits: bool) -> String {
     let key = format!("test-{}", &Uuid::now_v7().simple().to_string()[20..]);
     let now = chrono::Utc::now().naive_utc();
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::insert_into(crate::schema::oauth_providers::table)
-        .values(&crate::models::NewOAuthProvider {
-            id: Uuid::now_v7(),
-            provider_key: key.clone(),
-            display_name: "Test".to_string(),
-            authorization_url: "https://idp.example.invalid/authorize".to_string(),
-            token_url: "https://idp.example.invalid/token".to_string(),
-            userinfo_url: None,
-            issuer_url: None,
-            scopes: vec![Some("openid".to_string())],
-            oauth_client_id: Some("client".to_string()),
-            oauth_client_secret: Some("secret".to_string()),
-            configured: true,
-            enabled: true,
-            created_at: now,
-            updated_at: now,
-            config_source: "test".to_string(),
-            admits_new_users: admits,
+    let provider_key = key.clone();
+    db_sync(move |c| {
+        Box::pin(async move {
+            let scopes: Vec<Option<String>> = vec![Some("openid".to_string())];
+            sqlx::query!(
+                "INSERT INTO oauth_providers
+                     (id, provider_key, display_name, authorization_url, token_url,
+                      userinfo_url, issuer_url, scopes, oauth_client_id, oauth_client_secret,
+                      configured, enabled, created_at, updated_at, config_source,
+                      admits_new_users)
+                 VALUES ($1, $2, 'Test', 'https://idp.example.invalid/authorize',
+                         'https://idp.example.invalid/token', NULL, NULL, $3, 'client',
+                         'secret', true, true, $4, $4, 'test', $5)",
+                Uuid::now_v7(),
+                provider_key,
+                &scopes as &[Option<String>],
+                now,
+                admits,
+            )
+            .execute(c)
+            .await
+            .unwrap();
         })
-        .execute(&mut conn)
-        .unwrap();
+    });
     key
 }
 
@@ -541,7 +566,7 @@ async fn oauth_signups_racing_for_the_last_use_admit_exactly_one() {
     let (_policy, state, admin_id) = arrange("invite_only").await;
     let provider_key = insert_test_provider(&state);
     let (id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_instance_invitation(&mut conn, admin_id, 1, None, false)
     };
 
@@ -610,15 +635,16 @@ async fn access_events_record_the_act_and_never_the_person() {
     // rather than trusting that the newest few are ours. A set difference
     // is used in preference to a timestamp or id boundary because both
     // order ambiguously for anything written in the same millisecond.
-    let existing: std::collections::HashSet<Uuid> = {
-        let mut conn = state.db_pool.get().unwrap();
-        crate::schema::instance_access_events::table
-            .select(crate::schema::instance_access_events::id)
-            .load::<Uuid>(&mut conn)
-            .unwrap()
-            .into_iter()
-            .collect()
-    };
+    let existing: std::collections::HashSet<Uuid> = db_sync(|c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT id FROM instance_access_events")
+                .fetch_all(c)
+                .await
+                .unwrap()
+        })
+    })
+    .into_iter()
+    .collect();
 
     record_refusal(&state, &AdmissionRoute::OAuth("google".to_string())).await;
     crate::admin::update_instance_access_policy(
@@ -629,15 +655,23 @@ async fn access_events_record_the_act_and_never_the_person() {
     .await
     .expect("an administrator may change the policy");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let rows = crate::schema::instance_access_events::table
-        .order(crate::schema::instance_access_events::occurred_at.desc())
-        .select(crate::models::InstanceAccessEvent::as_select())
-        .load::<crate::models::InstanceAccessEvent>(&mut conn)
-        .unwrap()
-        .into_iter()
-        .filter(|r| !existing.contains(&r.id))
-        .collect::<Vec<_>>();
+    let rows = db_sync(|c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                crate::models::InstanceAccessEvent,
+                "SELECT id, event_type, occurred_at, actor_user_id, previous_policy,
+                        new_policy, attempted_route, policy_at_attempt
+                 FROM instance_access_events
+                 ORDER BY occurred_at DESC"
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
+    .into_iter()
+    .filter(|r| !existing.contains(&r.id))
+    .collect::<Vec<_>>();
     assert_eq!(
         rows.len(),
         2,
@@ -716,7 +750,7 @@ async fn a_world_link_sign_in_never_creates_an_account_in_any_mode() {
         assert_eq!(status, StatusCode::OK, "the existing account is made");
 
         let invitation = {
-            let mut conn = state.db_pool.get().unwrap();
+            let mut conn = test_db();
             set_instance_access_policy(&mut conn, policy);
             insert_test_instance_invitation(&mut conn, admin_id, 5, None, false)
         };

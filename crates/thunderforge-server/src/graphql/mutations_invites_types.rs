@@ -9,7 +9,6 @@ use async_graphql::{
     SimpleObject,
 };
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::get_app_state;
@@ -264,19 +263,13 @@ impl WorldMembershipPayload {
     async fn username(&self, ctx: &Context<'_>) -> GraphQLResult<String> {
         let state = get_app_state(ctx)?;
         let user_id = self.user_id;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            crate::schema::users::table
-                .filter(crate::schema::users::id.eq(user_id))
-                .select(crate::schema::users::username)
-                .first::<String>(&mut conn)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| Error::new(format!("Failed to look up username: {e}")))
+        sqlx::query_scalar!("SELECT username FROM users WHERE id = $1 LIMIT 1", user_id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|e| Error::new(format!("Failed to look up username: {e}")))
     }
 }

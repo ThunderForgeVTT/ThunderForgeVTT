@@ -10,14 +10,12 @@
 //! would let it be confirmed without spending it.
 
 use async_graphql::{Context, Enum, Error, InputObject, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::instance_access::InstanceAccessPolicy;
 use crate::graphql::share_codes::generate_link_code;
 use crate::graphql::{admin_user, app_state};
 use crate::models::{InstanceInvitation, NewInstanceInvitation};
-use crate::schema::{instance_invitation_redemptions, instance_invitations, users};
 
 #[derive(Enum, Copy, Clone, Eq, PartialEq, Debug)]
 #[graphql(name = "InstanceAccessPolicy")]
@@ -148,19 +146,25 @@ pub async fn create_instance_invitation_impl(
         created_by: user_id,
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(instance_invitations::table)
-            .values(&row)
-            .returning(InstanceInvitation::as_returning())
-            .get_result::<InstanceInvitation>(&mut conn)
-    })
+    sqlx::query_as!(
+        InstanceInvitation,
+        "INSERT INTO instance_invitations (id, invite_code, max_uses, expires_at, note, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, invite_code, max_uses, used_count, expires_at, note, revoked,
+                   created_by, created_at, updated_at",
+        row.id,
+        row.invite_code,
+        row.max_uses,
+        row.expires_at,
+        row.note,
+        row.created_by,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to create the invitation: {e}")))
 }
 
@@ -168,24 +172,19 @@ pub async fn revoke_instance_invitation_impl(
     state: &crate::state::AppState,
     invitation_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let affected = tokio::task::spawn_blocking(move || {
-        diesel::update(
-            instance_invitations::table.filter(instance_invitations::id.eq(invitation_id)),
-        )
-        .set((
-            instance_invitations::revoked.eq(true),
-            instance_invitations::updated_at.eq(chrono::Utc::now().naive_utc()),
-        ))
-        .execute(&mut conn)
-    })
+    let affected = sqlx::query!(
+        "UPDATE instance_invitations SET revoked = true, updated_at = $2 WHERE id = $1",
+        invitation_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to revoke the invitation"))?;
+    .map_err(|_| Error::new("Failed to revoke the invitation"))?
+    .rows_affected();
 
     Ok(affected > 0)
 }
@@ -193,35 +192,41 @@ pub async fn revoke_instance_invitation_impl(
 pub async fn list_instance_invitations_impl(
     state: &crate::state::AppState,
 ) -> GraphQLResult<Vec<GraphQLInstanceInvitation>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        let invitations = instance_invitations::table
-            .order(instance_invitations::created_at.desc())
-            .select(InstanceInvitation::as_select())
-            .load::<InstanceInvitation>(&mut conn)?;
-
-        let redemptions = instance_invitation_redemptions::table
-            .inner_join(users::table.on(users::id.eq(instance_invitation_redemptions::user_id)))
-            .select((
-                instance_invitation_redemptions::invitation_id,
-                instance_invitation_redemptions::user_id,
-                users::username,
-                instance_invitation_redemptions::redeemed_at,
-                instance_invitation_redemptions::route,
-            ))
-            .load::<(Uuid, Uuid, String, chrono::NaiveDateTime, String)>(&mut conn)?;
-
-        Ok::<_, diesel::result::Error>((invitations, redemptions))
-    })
+    let invitations = sqlx::query_as!(
+        InstanceInvitation,
+        "SELECT id, invite_code, max_uses, used_count, expires_at, note, revoked,
+                created_by, created_at, updated_at
+         FROM instance_invitations
+         ORDER BY created_at DESC"
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load invitations"))?;
 
-    let (invitations, redemptions) = rows;
+    let redemptions = sqlx::query!(
+        "SELECT r.invitation_id, r.user_id, u.username, r.redeemed_at, r.route
+         FROM instance_invitation_redemptions r
+         INNER JOIN users u ON u.id = r.user_id"
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Failed to load invitations"))?
+    .into_iter()
+    .map(|r| {
+        (
+            r.invitation_id,
+            r.user_id,
+            r.username,
+            r.redeemed_at,
+            r.route,
+        )
+    })
+    .collect::<Vec<(Uuid, Uuid, String, chrono::NaiveDateTime, String)>>();
+
     Ok(invitations
         .into_iter()
         .map(|row| {
@@ -288,20 +293,21 @@ impl InstanceAccessQuery {
         let _ = admin_user(ctx)?;
         let limit = limit.unwrap_or(50).clamp(1, 500) as i64;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let rows = tokio::task::spawn_blocking(move || {
-            crate::schema::instance_access_events::table
-                .order(crate::schema::instance_access_events::occurred_at.desc())
-                .limit(limit)
-                .select(crate::models::InstanceAccessEvent::as_select())
-                .load::<crate::models::InstanceAccessEvent>(&mut conn)
-        })
+        let rows = sqlx::query_as!(
+            crate::models::InstanceAccessEvent,
+            "SELECT id, event_type, occurred_at, actor_user_id, previous_policy,
+                    new_policy, attempted_route, policy_at_attempt
+             FROM instance_access_events
+             ORDER BY occurred_at DESC
+             LIMIT $1",
+            limit,
+        )
+        .fetch_all(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load access events"))?;
 
         Ok(rows

@@ -3,7 +3,8 @@
 
 use super::tests::{insert_test_invite, insert_test_invite_with_revocation, load_invite};
 use super::*;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 use async_graphql::MaybeUndefined;
 
 fn code_of(err: &Error) -> String {
@@ -96,7 +97,7 @@ fn a_chosen_expiry_is_kept_in_utc() {
 async fn a_link_made_with_the_defaults_is_stored_without_a_limit() {
     let state = test_app_state();
     let (world_id, owner_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         (insert_test_world(&mut conn, owner), owner)
     };
@@ -117,7 +118,7 @@ async fn a_link_made_with_the_defaults_is_stored_without_a_limit() {
     assert!(payload.expires_at.is_some(), "seven days, not forever");
 
     let row = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         load_invite(&mut conn, payload.id)
     };
     assert_eq!(row.max_uses, None, "NULL is no limit");
@@ -127,7 +128,7 @@ async fn a_link_made_with_the_defaults_is_stored_without_a_limit() {
 async fn a_refused_link_is_not_stored() {
     let state = test_app_state();
     let (world_id, owner_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         (insert_test_world(&mut conn, owner), owner)
     };
@@ -146,12 +147,18 @@ async fn a_refused_link_is_not_stored() {
     assert_eq!(err.message, LINK_LIMIT_MESSAGE);
 
     let links: i64 = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_invites::table
-            .filter(world_invites::world_id.eq(world_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap()
+        let mut conn = test_db();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    r#"SELECT COUNT(*) AS "count!" FROM world_invites WHERE world_id = $1"#,
+                    world_id,
+                )
+                .fetch_one(c)
+                .await
+                .unwrap()
+            })
+        })
     };
     assert_eq!(links, 0);
 }
@@ -161,7 +168,7 @@ async fn a_refused_link_is_not_stored() {
 #[tokio::test]
 async fn each_dead_link_gives_its_own_code_and_message() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
@@ -183,7 +190,7 @@ async fn each_dead_link_gives_its_own_code_and_message() {
         ),
     ] {
         let joiner = {
-            let mut conn = state.db_pool.get().unwrap();
+            let mut conn = test_db();
             insert_test_user(&mut conn)
         };
         let err = join_world_impl(&state, joiner, JoinWorldInput { invite_code: code })
@@ -194,7 +201,7 @@ async fn each_dead_link_gives_its_own_code_and_message() {
     }
 
     // A failed join uses nothing.
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(load_invite(&mut conn, expired_id).used_count, 0);
     assert_eq!(load_invite(&mut conn, used_up_id).used_count, 3);
     assert_eq!(load_invite(&mut conn, revoked_id).used_count, 0);
@@ -204,7 +211,7 @@ async fn each_dead_link_gives_its_own_code_and_message() {
 async fn a_link_with_no_limit_keeps_admitting_and_keeps_counting() {
     let state = test_app_state();
     let (invite_id, code) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         // `0` here is the helper's spelling of no limit: NULL in the row.
@@ -213,7 +220,7 @@ async fn a_link_with_no_limit_keeps_admitting_and_keeps_counting() {
 
     for _ in 0..3 {
         let joiner = {
-            let mut conn = state.db_pool.get().unwrap();
+            let mut conn = test_db();
             insert_test_user(&mut conn)
         };
         join_world_impl(
@@ -226,7 +233,7 @@ async fn a_link_with_no_limit_keeps_admitting_and_keeps_counting() {
         .await
         .expect("a link with no limit admits everyone who comes");
     }
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let row = load_invite(&mut conn, invite_id);
     assert_eq!(row.max_uses, None);
     assert_eq!(row.used_count, 3, "joins are still counted");
@@ -236,7 +243,7 @@ async fn a_link_with_no_limit_keeps_admitting_and_keeps_counting() {
 async fn a_member_rejoining_is_told_so_and_uses_nothing() {
     let state = test_app_state();
     let (invite_id, code, owner) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let (id, code) = insert_test_invite(&mut conn, world, owner, 2, 0, None);
@@ -255,7 +262,7 @@ async fn a_member_rejoining_is_told_so_and_uses_nothing() {
     .expect_err("the owner is already in the world");
     assert_eq!(code_of(&err), "ALREADY_MEMBER");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(load_invite(&mut conn, invite_id).used_count, 0);
 }
 
@@ -263,7 +270,7 @@ async fn a_member_rejoining_is_told_so_and_uses_nothing() {
 async fn a_code_typed_in_lower_case_with_look_alikes_still_joins() {
     let state = test_app_state();
     let (world_id, owner_id, joiner) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         (world, owner, insert_test_user(&mut conn))
@@ -296,11 +303,9 @@ async fn a_code_typed_in_lower_case_with_look_alikes_still_joins() {
 
 #[tokio::test]
 async fn link_events_name_no_code_and_a_revoke_is_announced() {
-    use crate::schema::world_events;
-
     let state = test_app_state();
     let (world_id, owner_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         (insert_test_world(&mut conn, owner), owner)
     };
@@ -320,14 +325,20 @@ async fn link_events_name_no_code_and_a_revoke_is_announced() {
         .unwrap();
 
     let payloads: Vec<Option<serde_json::Value>> = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .filter(world_events::event_code.eq(2))
-            .order(world_events::id.asc())
-            .select(world_events::token_event)
-            .load(&mut conn)
-            .unwrap()
+        let mut conn = test_db();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT token_event FROM world_events
+                     WHERE world_id = $1 AND event_code = 2
+                     ORDER BY id ASC",
+                    world_id,
+                )
+                .fetch_all(c)
+                .await
+                .unwrap()
+            })
+        })
     };
     assert_eq!(payloads.len(), 2, "made, then revoked");
     for payload in &payloads {

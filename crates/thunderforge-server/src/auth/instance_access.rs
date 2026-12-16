@@ -28,8 +28,8 @@
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::models::{InstanceAccessSetting, NewInstanceAccessEvent};
-use crate::schema::{instance_access_events, instance_access_settings};
+use crate::models::NewInstanceAccessEvent;
+use crate::schema::instance_access_events;
 use crate::state::AppState;
 
 /// The instance's three admission states (FR-001).
@@ -103,24 +103,19 @@ pub async fn load_policy(state: &AppState) -> Result<InstanceAccessPolicy, Strin
     if let Some(pinned) = env_pinned_policy() {
         return Ok(pinned);
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        instance_access_settings::table
-            .filter(instance_access_settings::id.eq(1))
-            .select(InstanceAccessSetting::as_select())
-            .first::<InstanceAccessSetting>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query_scalar!(
+        "SELECT access_policy FROM instance_access_settings WHERE id = 1 LIMIT 1"
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to query the instance access policy".to_string())?;
 
     Ok(row
-        .map(|r| InstanceAccessPolicy::from_db_str(&r.access_policy))
+        .map(|policy| InstanceAccessPolicy::from_db_str(&policy))
         .unwrap_or(InstanceAccessPolicy::Closed))
 }
 
@@ -148,28 +143,25 @@ pub async fn record_access_event(
     attempted_route: Option<&AdmissionRoute>,
     policy_at_attempt: Option<InstanceAccessPolicy>,
 ) -> Result<(), String> {
-    let row = NewInstanceAccessEvent {
-        id: Uuid::now_v7(),
-        event_type: event_type.to_string(),
-        actor_user_id,
-        previous_policy: previous_policy.map(|p| p.as_db_str().to_string()),
-        new_policy: new_policy.map(|p| p.as_db_str().to_string()),
-        attempted_route: attempted_route.map(|r| r.as_db_str()),
-        policy_at_attempt: policy_at_attempt.map(|p| p.as_db_str().to_string()),
-    };
-
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(instance_access_events::table)
-            .values(&row)
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "INSERT INTO instance_access_events
+             (id, event_type, actor_user_id, previous_policy, new_policy,
+              attempted_route, policy_at_attempt)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        Uuid::now_v7(),
+        event_type,
+        actor_user_id,
+        previous_policy.map(InstanceAccessPolicy::as_db_str),
+        new_policy.map(InstanceAccessPolicy::as_db_str),
+        attempted_route.map(AdmissionRoute::as_db_str),
+        policy_at_attempt.map(InstanceAccessPolicy::as_db_str),
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to record the access event".to_string())?;
 
     Ok(())
@@ -206,7 +198,6 @@ pub(crate) async fn check_invitation_usable(
     route: &AdmissionRoute,
 ) -> Result<super::registration::Admission, super::registration::AdmissionRefused> {
     use super::registration::{Admission, AdmissionRefused};
-    use crate::schema::instance_invitations as inv;
 
     // Step 0. FR-019a.
     let caller = route.as_db_str();
@@ -216,26 +207,24 @@ pub(crate) async fn check_invitation_usable(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| AdmissionRefused::Unavailable("Failed to get DB connection".to_string()))?;
-    let code = code.to_string();
 
     // Step 1. Read-only: nothing is written until an account is.
-    let found = tokio::task::spawn_blocking(move || {
-        let now = chrono::Utc::now().naive_utc();
-        inv::table
-            .filter(inv::invite_code.eq(&code))
-            .filter(inv::revoked.eq(false))
-            .filter(inv::expires_at.is_null().or(inv::expires_at.gt(now)))
-            .filter(inv::used_count.lt(inv::max_uses))
-            .select(inv::id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    let now = chrono::Utc::now().naive_utc();
+    let found = sqlx::query_scalar!(
+        "SELECT id FROM instance_invitations
+         WHERE invite_code = $1
+           AND revoked = false
+           AND (expires_at IS NULL OR expires_at > $2)
+           AND used_count < max_uses
+         LIMIT 1",
+        code,
+        now,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| AdmissionRefused::Unavailable("Failed to spawn blocking task".to_string()))?
     .map_err(|_| AdmissionRefused::Unavailable("Failed to read the invitation".to_string()))?;
 
     match found {
@@ -285,6 +274,32 @@ pub(crate) fn claim_invitation_use_sync(
     Ok(updated == 1)
 }
 
+/// [`claim_invitation_use_sync`] through sqlx (spec 109).
+#[allow(
+    dead_code,
+    reason = "account_creation.rs still calls the Diesel original"
+)]
+pub(crate) async fn claim_invitation_use_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    invitation_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let now = chrono::Utc::now().naive_utc();
+    let updated = sqlx::query!(
+        "UPDATE instance_invitations
+         SET used_count = used_count + 1, updated_at = $2
+         WHERE id = $1
+           AND revoked = false
+           AND (expires_at IS NULL OR expires_at > $2)
+           AND used_count < max_uses",
+        invitation_id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    Ok(updated == 1)
+}
+
 /// Records that an account was admitted by an invitation (FR-018), inside the
 /// same transaction as the claim, so a recorded redemption always has a burned
 /// use and an account behind it.
@@ -306,6 +321,30 @@ pub(crate) fn record_redemption_sync(
     Ok(())
 }
 
+/// [`record_redemption_sync`] through sqlx (spec 109).
+#[allow(
+    dead_code,
+    reason = "account_creation.rs still calls the Diesel original"
+)]
+pub(crate) async fn record_redemption_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    invitation_id: Uuid,
+    user_id: Uuid,
+    route: &AdmissionRoute,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO instance_invitation_redemptions (id, invitation_id, user_id, route)
+         VALUES ($1, $2, $3, $4)",
+        Uuid::now_v7(),
+        invitation_id,
+        user_id,
+        route.as_db_str(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 /// Claims a use and records the redemption for an account just written in
 /// this transaction. `Ok(false)` means the invitation is no longer usable and
 /// the caller must roll back and refuse (FR-011).
@@ -322,28 +361,41 @@ pub(crate) fn redeem_for_account_sync(
     Ok(true)
 }
 
+/// [`redeem_for_account_sync`] through sqlx (spec 109).
+#[allow(
+    dead_code,
+    reason = "account_creation.rs still calls the Diesel original"
+)]
+pub(crate) async fn redeem_for_account_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    invitation_id: Uuid,
+    user_id: Uuid,
+    route: &AdmissionRoute,
+) -> Result<bool, sqlx::Error> {
+    if !claim_invitation_use_sync_pg(&mut *conn, invitation_id).await? {
+        return Ok(false);
+    }
+    record_redemption_sync_pg(&mut *conn, invitation_id, user_id, route).await?;
+    Ok(true)
+}
+
 /// Whether the enabled provider `provider_key` is trusted to admit new
 /// accounts under `invite_only`. A missing or disabled provider is not.
 pub(crate) async fn provider_admits_new_users(
     state: &AppState,
     provider_key: &str,
 ) -> Result<bool, String> {
-    use crate::schema::oauth_providers;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-    let key = provider_key.to_string();
-    let found = tokio::task::spawn_blocking(move || {
-        oauth_providers::table
-            .filter(oauth_providers::provider_key.eq(&key))
-            .filter(oauth_providers::enabled.eq(true))
-            .select(oauth_providers::admits_new_users)
-            .first::<bool>(&mut conn)
-            .optional()
-    })
+    let found = sqlx::query_scalar!(
+        "SELECT admits_new_users FROM oauth_providers
+         WHERE provider_key = $1 AND enabled = true
+         LIMIT 1",
+        provider_key,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the provider".to_string())?;
     Ok(found.unwrap_or(false))
 }
@@ -368,6 +420,30 @@ pub(crate) fn record_provider_admission_sync(
     diesel::insert_into(instance_access_events::table)
         .values(&row)
         .execute(conn)?;
+    Ok(())
+}
+
+/// [`record_provider_admission_sync`] through sqlx (spec 109).
+#[allow(
+    dead_code,
+    reason = "account_creation.rs still calls the Diesel original"
+)]
+pub(crate) async fn record_provider_admission_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    route: &AdmissionRoute,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO instance_access_events
+             (id, event_type, actor_user_id, attempted_route, policy_at_attempt)
+         VALUES ($1, 'admitted_by_provider', $2, $3, $4)",
+        Uuid::now_v7(),
+        user_id,
+        route.as_db_str(),
+        InstanceAccessPolicy::InviteOnly.as_db_str(),
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
