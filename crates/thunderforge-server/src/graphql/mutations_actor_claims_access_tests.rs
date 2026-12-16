@@ -3,10 +3,10 @@ use super::tests::{
     set_allow_player_created,
 };
 use super::*;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 // ===== Spec 063: a claim grants Editor, and a release takes it back =====
 //
@@ -20,7 +20,6 @@ use crate::graphql::mutations_actor_permissions::{
     SetActorPermissionInput, remove_actor_permission_impl, set_actor_permission_impl,
 };
 use crate::graphql::mutations_actors::{UpdateActorInput, update_actor_impl};
-use crate::schema::world_events;
 use crate::world_events::EVENT_CODE_ACTOR_ACCESS_CHANGED;
 
 /// One world, its Game Master, one offered character, one player.
@@ -33,8 +32,8 @@ struct Stage {
     member_id: Uuid,
 }
 
-fn a_stage(state: &AppState) -> Stage {
-    let mut conn = state.db_pool.get().unwrap();
+fn a_stage(_state: &AppState) -> Stage {
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -55,18 +54,21 @@ fn a_stage(state: &AppState) -> Stage {
 
 /// The explicit grant `user_id` holds on `actor_id`, as `(level, came from
 /// a claim)`. `None` is no row, which resolves to Viewer.
-fn grant_of(state: &AppState, actor_id: Uuid, user_id: Uuid) -> Option<(String, bool)> {
-    let mut conn = state.db_pool.get().unwrap();
-    world_actor_permissions::table
-        .filter(world_actor_permissions::actor_id.eq(actor_id))
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .select((
-            world_actor_permissions::level,
-            world_actor_permissions::granted_by_claim,
-        ))
-        .first::<(String, bool)>(&mut conn)
-        .optional()
-        .expect("failed to read the grant")
+fn grant_of(_state: &AppState, actor_id: Uuid, user_id: Uuid) -> Option<(String, bool)> {
+    test_db().run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT level, granted_by_claim FROM world_actor_permissions
+                 WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+                actor_id,
+                user_id
+            )
+            .fetch_optional(c)
+            .await
+            .expect("failed to read the grant")
+            .map(|r| (r.level, r.granted_by_claim))
+        })
+    })
 }
 
 fn claim_grant() -> Option<(String, bool)> {
@@ -123,15 +125,22 @@ async fn may_write(state: &AppState, user_id: Uuid, actor_id: Uuid) -> bool {
 }
 
 /// The access-changed events recorded for `actor_id`, as their payloads.
-fn access_events(state: &AppState, world_id: Uuid, actor_id: Uuid) -> Vec<serde_json::Value> {
-    let mut conn = state.db_pool.get().unwrap();
-    world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_ACTOR_ACCESS_CHANGED))
-        .order(world_events::id.asc())
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(&mut conn)
-        .expect("failed to read world events")
+fn access_events(_state: &AppState, world_id: Uuid, actor_id: Uuid) -> Vec<serde_json::Value> {
+    test_db()
+        .run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT token_event FROM world_events
+                     WHERE world_id = $1 AND event_code = $2
+                     ORDER BY id ASC",
+                    world_id,
+                    EVENT_CODE_ACTOR_ACCESS_CHANGED
+                )
+                .fetch_all(c)
+                .await
+                .expect("failed to read world events")
+            })
+        })
         .into_iter()
         .flatten()
         .filter(|payload| payload["actorId"] == serde_json::json!(actor_id))
@@ -201,7 +210,7 @@ async fn a_binding_from_the_roster_grants_what_a_claim_grants() {
 async fn a_created_character_is_editable_by_its_creator() {
     let state = test_app_state();
     let stage = a_stage(&state);
-    set_allow_player_created(&mut state.db_pool.get().unwrap(), stage.world_id, true);
+    set_allow_player_created(&mut test_db(), stage.world_id, true);
 
     let claim = create_and_claim_actor_impl(
         &state,
@@ -227,12 +236,15 @@ async fn a_created_character_is_editable_by_its_creator() {
 async fn a_created_character_takes_its_worlds_system() {
     let state = test_app_state();
     let stage = a_stage(&state);
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     set_allow_player_created(&mut conn, stage.world_id, true);
-    diesel::update(worlds::table.filter(worlds::id.eq(stage.world_id)))
-        .set(worlds::game_system_id.eq("roll_for_shoes"))
-        .execute(&mut conn)
-        .unwrap();
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'roll_for_shoes' WHERE id = $1",
+        stage.world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let claim = create_and_claim_actor_impl(
         &state,
@@ -244,11 +256,13 @@ async fn a_created_character_takes_its_worlds_system() {
     .await
     .expect("the player creates a character");
 
-    let system: Option<String> = world_actors::table
-        .filter(world_actors::id.eq(claim.actor_id))
-        .select(world_actors::game_system_id)
-        .first(&mut conn)
-        .unwrap();
+    let system = sqlx::query_scalar!(
+        "SELECT game_system_id FROM world_actors WHERE id = $1",
+        claim.actor_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap();
     assert_eq!(system.as_deref(), Some("roll_for_shoes"));
 }
 
@@ -259,7 +273,7 @@ async fn a_refused_claim_grants_nothing() {
     let state = test_app_state();
     let stage = a_stage(&state);
     let (late_id, hidden_actor_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let late_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, stage.world_id, late_id, "Player");
         // Never marked available.
@@ -297,7 +311,7 @@ async fn releasing_takes_back_what_the_claim_gave() {
     let state = test_app_state();
     let stage = a_stage(&state);
     let next_id = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let next_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, stage.world_id, next_id, "Player");
         next_id
@@ -433,7 +447,7 @@ async fn what_the_game_master_sets_during_a_claim_outlives_it() {
         "a claim sets a floor on the day it is made; it does not re-assert itself"
     );
     assert_eq!(
-        claimants_of(&mut state.db_pool.get().unwrap(), stage.actor_id),
+        claimants_of(&mut test_db(), stage.actor_id),
         vec![stage.member_id],
         "removing access is not a release"
     );
@@ -450,7 +464,7 @@ async fn rebinding_moves_the_access_with_the_claim() {
     let state = test_app_state();
     let stage = a_stage(&state);
     let second_actor_id = insert_test_pc(
-        &mut state.db_pool.get().unwrap(),
+        &mut test_db(),
         stage.world_id,
         stage.scene_id,
         stage.owner_id,
@@ -496,7 +510,7 @@ async fn a_refused_rebinding_leaves_the_access_where_it_was() {
     let state = test_app_state();
     let stage = a_stage(&state);
     let (taken_actor_id, other_member_id) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let taken = insert_test_pc(
             &mut conn,
             stage.world_id,
@@ -576,7 +590,7 @@ async fn a_stale_release_takes_no_access() {
 async fn editor_does_not_make_a_character_claimable() {
     let state = test_app_state();
     let stage = a_stage(&state);
-    mark_available(&mut state.db_pool.get().unwrap(), stage.actor_id, false);
+    mark_available(&mut test_db(), stage.actor_id, false);
     grant_by_hand(&state, &stage, ActorPermissionLevel::Editor).await;
 
     assert!(
@@ -651,7 +665,7 @@ async fn a_claim_and_its_release_each_announce_the_access_change() {
 async fn a_refused_claim_announces_nothing() {
     let state = test_app_state();
     let stage = a_stage(&state);
-    mark_available(&mut state.db_pool.get().unwrap(), stage.actor_id, false);
+    mark_available(&mut test_db(), stage.actor_id, false);
 
     claim_actor_impl(&state, stage.player_id, stage.world_id, stage.actor_id)
         .await

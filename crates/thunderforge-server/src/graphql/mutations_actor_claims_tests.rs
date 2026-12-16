@@ -1,75 +1,121 @@
 use super::*;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
+    test_db,
 };
+use crate::test_support::test_app_state;
 
-pub(super) fn mark_available(conn: &mut PgConnection, actor_id: Uuid, available: bool) {
-    diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-        .set(world_actors::available_for_claim.eq(available))
-        .execute(conn)
-        .expect("failed to mark actor availability");
+pub(super) fn mark_available(conn: &mut TestDb, actor_id: Uuid, available: bool) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actors SET available_for_claim = $2 WHERE id = $1",
+                actor_id,
+                available
+            )
+            .execute(c)
+            .await
+            .expect("failed to mark actor availability");
+        })
+    })
+}
+
+/// A world actor row written directly, as the claim tests' fixtures need it.
+pub(super) fn insert_test_actor_row(
+    conn: &mut TestDb,
+    world_id: Uuid,
+    scene_id: Uuid,
+    owner_id: Uuid,
+    label: &str,
+    is_npc: bool,
+) -> Uuid {
+    let id = Uuid::now_v7();
+    let now = chrono::Utc::now().naive_utc();
+    let label = label.to_string();
+    let actor_type = if is_npc { "npc" } else { "character" };
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_actors
+                     (origin, id, world_id, scene_id, actor_type, game_system_id, label,
+                      created_by, owned_by, is_public, is_npc, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, 'generic', $6, $7, $7, false, $8, $9, $9)",
+                crate::compendium::origin::ContentOrigin::Authored
+                    as crate::compendium::origin::ContentOrigin,
+                id,
+                world_id,
+                scene_id,
+                actor_type,
+                label,
+                owner_id,
+                is_npc,
+                now,
+            )
+            .execute(c)
+            .await
+            .expect("failed to insert test actor");
+        })
+    });
+    id
 }
 
 pub(super) fn insert_test_pc(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     world_id: Uuid,
     scene_id: Uuid,
     owner_id: Uuid,
     label: &str,
 ) -> Uuid {
-    let id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(id),
-            world_actors::world_id.eq(world_id),
-            world_actors::scene_id.eq(scene_id),
-            world_actors::actor_type.eq("character"),
-            world_actors::game_system_id.eq("generic"),
-            world_actors::label.eq(label),
-            world_actors::created_by.eq(owner_id),
-            world_actors::owned_by.eq(owner_id),
-            world_actors::is_public.eq(false),
-            world_actors::is_npc.eq(false),
-            world_actors::created_at.eq(now),
-            world_actors::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("failed to insert test PC actor");
-    id
+    insert_test_actor_row(conn, world_id, scene_id, owner_id, label, false)
 }
 
 /// The member ids currently claiming `actor_id`. Spec 031 tests assert on
 /// this rather than on what a mutation returned, because "exactly one
 /// player got the character" is a statement about the table — the same
 /// reason `mutations_pickup.rs` counts inventory rows.
-pub(super) fn claimants_of(conn: &mut PgConnection, actor_id: Uuid) -> Vec<Uuid> {
-    world_actor_claims::table
-        .filter(world_actor_claims::actor_id.eq(actor_id))
-        .select(world_actor_claims::world_member_id)
-        .load::<Uuid>(conn)
-        .expect("failed to read claims")
+pub(super) fn claimants_of(conn: &mut TestDb, actor_id: Uuid) -> Vec<Uuid> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT world_member_id FROM world_actor_claims WHERE actor_id = $1",
+                actor_id
+            )
+            .fetch_all(c)
+            .await
+            .expect("failed to read claims")
+        })
+    })
 }
 
 /// The actor ids `member_id` is bound to. More than one is the other
 /// half of FR-034 and would be just as much a bug as two claimants.
-fn characters_of(conn: &mut PgConnection, member_id: Uuid) -> Vec<Uuid> {
-    world_actor_claims::table
-        .filter(world_actor_claims::world_member_id.eq(member_id))
-        .select(world_actor_claims::actor_id)
-        .load::<Uuid>(conn)
-        .expect("failed to read claims")
+fn characters_of(conn: &mut TestDb, member_id: Uuid) -> Vec<Uuid> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT actor_id FROM world_actor_claims WHERE world_member_id = $1",
+                member_id
+            )
+            .fetch_all(c)
+            .await
+            .expect("failed to read claims")
+        })
+    })
 }
 
-pub(super) fn member_id_of(conn: &mut PgConnection, world_id: Uuid, user_id: Uuid) -> Uuid {
-    world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(world_members::id)
-        .first::<Uuid>(conn)
-        .expect("failed to read world member")
+pub(super) fn member_id_of(conn: &mut TestDb, world_id: Uuid, user_id: Uuid) -> Uuid {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+                world_id,
+                user_id
+            )
+            .fetch_one(c)
+            .await
+            .expect("failed to read world member")
+        })
+    })
 }
 
 pub(super) fn error_code(error: &Error) -> String {
@@ -81,24 +127,31 @@ pub(super) fn error_code(error: &Error) -> String {
         .unwrap_or_default()
 }
 
-pub(super) fn set_allow_player_created(conn: &mut PgConnection, world_id: Uuid, allow: bool) {
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::allow_player_created_actors.eq(allow))
-        .execute(conn)
-        .expect("failed to set allow_player_created_actors");
+pub(super) fn set_allow_player_created(conn: &mut TestDb, world_id: Uuid, allow: bool) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET allow_player_created_actors = $2 WHERE id = $1",
+                world_id,
+                allow
+            )
+            .execute(c)
+            .await
+            .expect("failed to set allow_player_created_actors");
+        })
+    })
 }
 
 #[tokio::test]
 async fn non_member_cannot_claim() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_id = insert_test_pc(&mut conn, world_id, scene_id, owner_id, "Aria");
     mark_available(&mut conn, actor_id, true);
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let result = claim_actor_impl(&state, outsider_id, world_id, actor_id).await;
     assert!(
@@ -110,10 +163,9 @@ async fn non_member_cannot_claim() {
 #[tokio::test]
 async fn gm_never_gated_myactorclaim_always_none() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let claim = my_actor_claim_impl(&state, owner_id, world_id)
         .await
@@ -127,14 +179,13 @@ async fn gm_never_gated_myactorclaim_always_none() {
 #[tokio::test]
 async fn claiming_unavailable_actor_errors() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_id = insert_test_pc(&mut conn, world_id, scene_id, owner_id, "Aria");
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     // available_for_claim defaults to false — never marked available.
     let result = claim_actor_impl(&state, player_id, world_id, actor_id).await;
@@ -144,7 +195,7 @@ async fn claiming_unavailable_actor_errors() {
 #[tokio::test]
 async fn claim_succeeds_and_actor_disappears_from_available_list() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -152,7 +203,6 @@ async fn claim_succeeds_and_actor_disappears_from_available_list() {
     mark_available(&mut conn, actor_id, true);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let before = available_actors_impl(&state, world_id).await.unwrap();
     assert_eq!(before.len(), 1);
@@ -182,7 +232,7 @@ async fn claim_succeeds_and_actor_disappears_from_available_list() {
 #[tokio::test]
 async fn claimed_actor_impl_returns_none_before_a_claim_and_the_actor_after() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -190,18 +240,11 @@ async fn claimed_actor_impl_returns_none_before_a_claim_and_the_actor_after() {
     mark_available(&mut conn, actor_id, true);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     // Need the member's own `world_members.id` (not `user_id`) — fetch
     // it the same way `claimed_by_impl`'s reverse resolver does.
-    let mut conn = state.db_pool.get().unwrap();
-    let member_id: Uuid = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(player_id))
-        .select(world_members::id)
-        .first(&mut conn)
-        .unwrap();
-    drop(conn);
+    let mut conn = test_db();
+    let member_id = member_id_of(&mut conn, world_id, player_id);
 
     let before = claimed_actor_impl(&state, member_id).await.unwrap();
     assert!(
@@ -225,7 +268,7 @@ async fn claimed_actor_impl_returns_none_before_a_claim_and_the_actor_after() {
 #[tokio::test]
 async fn member_with_existing_claim_cannot_claim_second_actor() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -235,7 +278,6 @@ async fn member_with_existing_claim_cannot_claim_second_actor() {
     mark_available(&mut conn, second_actor, true);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     claim_actor_impl(&state, player_id, world_id, first_actor)
         .await
@@ -251,13 +293,12 @@ async fn member_with_existing_claim_cannot_claim_second_actor() {
 #[tokio::test]
 async fn create_and_claim_rejected_when_setting_off() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let result = create_and_claim_actor_impl(
         &state,
@@ -276,14 +317,13 @@ async fn create_and_claim_rejected_when_setting_off() {
 #[tokio::test]
 async fn create_and_claim_succeeds_when_setting_on() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
     set_allow_player_created(&mut conn, world_id, true);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let claim = create_and_claim_actor_impl(
         &state,
@@ -304,14 +344,13 @@ async fn create_and_claim_succeeds_when_setting_on() {
 #[tokio::test]
 async fn set_availability_rejects_non_owner() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_id = insert_test_pc(&mut conn, world_id, scene_id, owner_id, "Aria");
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let result = set_actor_availability_impl(&state, player_id, false, actor_id, true).await;
     assert!(
@@ -323,31 +362,11 @@ async fn set_availability_rejects_non_owner() {
 #[tokio::test]
 async fn set_availability_rejects_npc() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-    let npc_id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(npc_id),
-            world_actors::world_id.eq(world_id),
-            world_actors::scene_id.eq(scene_id),
-            world_actors::actor_type.eq("npc"),
-            world_actors::game_system_id.eq("generic"),
-            world_actors::label.eq("Goblin"),
-            world_actors::created_by.eq(owner_id),
-            world_actors::owned_by.eq(owner_id),
-            world_actors::is_public.eq(false),
-            world_actors::is_npc.eq(true),
-            world_actors::created_at.eq(now),
-            world_actors::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    let npc_id = insert_test_actor_row(&mut conn, world_id, scene_id, owner_id, "Goblin", true);
 
     let result = set_actor_availability_impl(&state, owner_id, false, npc_id, true).await;
     assert!(
@@ -359,7 +378,7 @@ async fn set_availability_rejects_npc() {
 #[tokio::test]
 async fn unclaim_makes_actor_available_again_without_reflagging() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -367,7 +386,6 @@ async fn unclaim_makes_actor_available_again_without_reflagging() {
     mark_available(&mut conn, actor_id, true);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     claim_actor_impl(&state, player_id, world_id, actor_id)
         .await
@@ -400,12 +418,14 @@ async fn unclaim_makes_actor_available_again_without_reflagging() {
 
     // The un-claimed player's world_members row must remain untouched
     // (they stay a full world member, per FR-013).
-    let still_member: bool = diesel::select(diesel::dsl::exists(
-        world_members::table
-            .filter(world_members::world_id.eq(world_id))
-            .filter(world_members::user_id.eq(player_id)),
-    ))
-    .get_result::<bool>(&mut state.db_pool.get().unwrap())
+    let still_member = sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM world_members WHERE world_id = $1 AND user_id = $2)
+           AS "e!""#,
+        world_id,
+        player_id
+    )
+    .fetch_one(&state.pg)
+    .await
     .unwrap();
     assert!(
         still_member,
@@ -416,7 +436,7 @@ async fn unclaim_makes_actor_available_again_without_reflagging() {
 #[tokio::test]
 async fn concurrent_claims_exactly_one_succeeds() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -426,7 +446,6 @@ async fn concurrent_claims_exactly_one_succeeds() {
     insert_test_world_member(&mut conn, world_id, player_a, "Player");
     let player_b = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_b, "Player");
-    drop(conn);
 
     let (result_a, result_b) = tokio::join!(
         claim_actor_impl(&state, player_a, world_id, actor_id),
@@ -445,19 +464,15 @@ async fn concurrent_claims_exactly_one_succeeds() {
     // Sanity: the unique constraint is genuinely load-bearing, not
     // just the app-level pre-check — force a raw duplicate insert
     // past the app-level guard to confirm the DB itself rejects it.
-    let mut conn = state.db_pool.get().unwrap();
-    let member_id: Uuid = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(player_a))
-        .select(world_members::id)
-        .first(&mut conn)
-        .unwrap();
-    let dup = diesel::sql_query(
+    let mut conn = test_db();
+    let member_id = member_id_of(&mut conn, world_id, player_a);
+    let dup = sqlx::query!(
         "INSERT INTO world_actor_claims (actor_id, world_member_id) VALUES ($1, $2)",
+        actor_id,
+        member_id
     )
-    .bind::<diesel::sql_types::Uuid, _>(actor_id)
-    .bind::<diesel::sql_types::Uuid, _>(member_id)
-    .execute(&mut conn);
+    .execute(&state.pg)
+    .await;
     assert!(
         dup.is_err(),
         "the UNIQUE(actor_id) constraint must reject a duplicate claim row"
@@ -469,7 +484,7 @@ async fn concurrent_claims_exactly_one_succeeds() {
 #[tokio::test]
 async fn gm_binds_a_player_to_a_character() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -477,13 +492,12 @@ async fn gm_binds_a_player_to_a_character() {
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     let member_id = member_id_of(&mut conn, world_id, player_id);
-    drop(conn);
 
     set_player_character_binding_impl(&state, owner_id, false, world_id, member_id, Some(actor_id))
         .await
         .expect("the world's owner may set a player's character");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(claimants_of(&mut conn, actor_id), vec![member_id]);
 
     // The binding is visible to the player's own surfaces too — one
@@ -500,7 +514,7 @@ async fn gm_binds_a_player_to_a_character() {
 #[tokio::test]
 async fn rebinding_a_player_replaces_the_previous_character() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -509,7 +523,6 @@ async fn rebinding_a_player_replaces_the_previous_character() {
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     let member_id = member_id_of(&mut conn, world_id, player_id);
-    drop(conn);
 
     for actor_id in [first, second] {
         set_player_character_binding_impl(
@@ -524,7 +537,7 @@ async fn rebinding_a_player_replaces_the_previous_character() {
         .expect("a GM may re-bind a player");
     }
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(characters_of(&mut conn, member_id), vec![second]);
     assert!(
         claimants_of(&mut conn, first).is_empty(),
@@ -536,7 +549,7 @@ async fn rebinding_a_player_replaces_the_previous_character() {
 #[tokio::test]
 async fn clearing_a_binding_leaves_the_player_without_a_character() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -544,7 +557,6 @@ async fn clearing_a_binding_leaves_the_player_without_a_character() {
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     let member_id = member_id_of(&mut conn, world_id, player_id);
-    drop(conn);
 
     set_player_character_binding_impl(&state, owner_id, false, world_id, member_id, Some(actor_id))
         .await
@@ -555,7 +567,7 @@ async fn clearing_a_binding_leaves_the_player_without_a_character() {
             .expect("a GM may clear a binding");
     assert!(cleared.is_none());
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert!(characters_of(&mut conn, member_id).is_empty());
     assert!(claimants_of(&mut conn, actor_id).is_empty());
 }
@@ -565,7 +577,7 @@ async fn clearing_a_binding_leaves_the_player_without_a_character() {
 #[tokio::test]
 async fn binding_a_character_another_player_plays_is_refused() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -576,7 +588,6 @@ async fn binding_a_character_another_player_plays_is_refused() {
     let latecomer = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, latecomer, "Player");
     let latecomer_member = member_id_of(&mut conn, world_id, latecomer);
-    drop(conn);
 
     set_player_character_binding_impl(
         &state,
@@ -604,7 +615,7 @@ async fn binding_a_character_another_player_plays_is_refused() {
         "the refusal must be distinguishable from a malfunction; got {refusal:?}"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(
         claimants_of(&mut conn, actor_id),
         vec![holder_member],
@@ -617,7 +628,7 @@ async fn binding_a_character_another_player_plays_is_refused() {
 #[tokio::test]
 async fn a_player_may_not_set_another_players_binding() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -627,7 +638,6 @@ async fn a_player_may_not_set_another_players_binding() {
     let victim = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, victim, "Player");
     let victim_member = member_id_of(&mut conn, world_id, victim);
-    drop(conn);
 
     set_player_character_binding_impl(
         &state,
@@ -640,7 +650,7 @@ async fn a_player_may_not_set_another_players_binding() {
     .await
     .expect_err("a Player may not bind characters for other players");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert!(
         claimants_of(&mut conn, actor_id).is_empty(),
         "a refused binding must write nothing"
@@ -653,7 +663,7 @@ async fn a_player_may_not_set_another_players_binding() {
 #[tokio::test]
 async fn a_gm_binding_and_a_player_claim_cannot_both_win() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -667,7 +677,6 @@ async fn a_gm_binding_and_a_player_claim_cannot_both_win() {
     let bound_player = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, bound_player, "Player");
     let bound_member = member_id_of(&mut conn, world_id, bound_player);
-    drop(conn);
 
     let binding = {
         let state = state.clone();
@@ -707,7 +716,7 @@ async fn a_gm_binding_and_a_player_claim_cannot_both_win() {
 
     assert_eq!(winners, 1, "two writers, one character, one winner");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(
         claimants_of(&mut conn, actor_id).len(),
         1,
@@ -720,7 +729,7 @@ async fn a_gm_binding_and_a_player_claim_cannot_both_win() {
 #[tokio::test]
 async fn unclaiming_a_stale_claim_changes_nothing() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -731,7 +740,6 @@ async fn unclaiming_a_stale_claim_changes_nothing() {
     let second_player = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, second_player, "Player");
     let second_member = member_id_of(&mut conn, world_id, second_player);
-    drop(conn);
 
     // What the actor page rendered.
     set_player_character_binding_impl(
@@ -768,7 +776,7 @@ async fn unclaiming_a_stale_claim_changes_nothing() {
         "a stale release is a changed claim, not a malfunction; got {refusal:?}"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert_eq!(
         claimants_of(&mut conn, actor_id),
         vec![second_member],
@@ -776,10 +784,9 @@ async fn unclaiming_a_stale_claim_changes_nothing() {
     );
 
     // The release the page would issue after re-reading does work.
-    drop(conn);
     unclaim_actor_impl(&state, owner_id, false, actor_id, Some(second_member))
         .await
         .expect("releasing the claim that is actually there must succeed");
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     assert!(claimants_of(&mut conn, actor_id).is_empty());
 }

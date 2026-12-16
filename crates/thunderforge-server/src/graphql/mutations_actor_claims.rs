@@ -4,23 +4,25 @@
 //! specs/017-invite-actor-selection/contracts/graphql-actor-claim.md.
 
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
+use crate::compendium::origin::ContentOrigin;
+use crate::graphql::permissioned_entity_resolvers::announce_actor_access_changed_pg;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{
     GraphQLActorClaim, GraphQLWorldActor, GraphQLWorldMember, app_state, authenticated_user,
 };
-use crate::models::{ActorClaim, NewActorClaim, NewWorldActor, WorldActor, WorldMember};
-use crate::play_pause::gate::{GateError, refuse_if_paused, refuse_world_if_paused};
-use crate::schema::{
-    users, world_actor_claims, world_actor_permissions, world_actors, world_members, worlds,
-};
+use crate::models::{ActorClaim, WorldActor};
+use crate::play_pause::gate::{refuse_if_paused_pg, refuse_world_if_paused};
 use crate::state::AppState;
-use crate::world_events::announce_actor_access_changed;
+
+use relation::{
+    ClaimError, actor_row, bind_claim, explain_failed_bind, grant_claim_access, member_of,
+    require_no_existing_claim, revoke_claim_access,
+};
 
 /// The extension code the loser of a contested character receives.
 ///
@@ -40,194 +42,6 @@ pub const ALREADY_CLAIMED: &str = "ALREADY_CLAIMED";
 /// its operator never saw — the one outcome FR-034 is written to prevent.
 pub const CLAIM_CHANGED: &str = "CLAIM_CHANGED";
 
-/// `conn.transaction`'s closure error type requires `From<diesel::result::Error>`
-/// (the wrapper itself may fail to BEGIN/COMMIT) — mirrors
-/// `mutations_actor_shares.rs`'s `CopyError` for the same reason.
-///
-/// An enum rather than the plain string it used to be: a lost race has to
-/// keep its identity all the way out to `extensions.code`, and a message
-/// compared by text would break the moment somebody improved the wording.
-#[derive(Debug)]
-enum ClaimError {
-    AlreadyClaimed,
-    ClaimChanged,
-    Paused(GateError),
-    Message(String),
-}
-
-impl From<GateError> for ClaimError {
-    fn from(e: GateError) -> Self {
-        ClaimError::Paused(e)
-    }
-}
-
-impl From<diesel::result::Error> for ClaimError {
-    fn from(e: diesel::result::Error) -> Self {
-        ClaimError::Message(e.to_string())
-    }
-}
-
-impl From<String> for ClaimError {
-    fn from(s: String) -> Self {
-        ClaimError::Message(s)
-    }
-}
-
-impl From<ClaimError> for Error {
-    fn from(e: ClaimError) -> Self {
-        match e {
-            ClaimError::AlreadyClaimed => already_claimed(),
-            ClaimError::ClaimChanged => {
-                Error::new("That character's player has changed since this page was loaded")
-                    .extend_with(|_, ext| ext.set("code", CLAIM_CHANGED))
-            }
-            ClaimError::Paused(refusal) => refusal.into(),
-            ClaimError::Message(message) => Error::new(message),
-        }
-    }
-}
-
-fn already_claimed() -> Error {
-    Error::new("That character is already played by someone else")
-        .extend_with(|_, ext| ext.set("code", ALREADY_CLAIMED))
-}
-
-/// Bind `member_id` to `actor_id`, if nobody has taken either side yet.
-///
-/// The single arbiter of this relation. A conditional insert, and whether a
-/// row came back is the whole answer: `world_actor_claims` is unique on
-/// `actor_id` *and* on `world_member_id`, so `ON CONFLICT DO NOTHING`
-/// covers both halves of FR-034 — a character claimed twice, and a player
-/// bound to two characters — in one statement that Postgres serialises on
-/// the index. Every writer goes through here rather than issuing its own
-/// insert, which is what makes "all three agree" a property of the code
-/// rather than a promise.
-///
-/// A read-then-insert was the obvious alternative and is wrong for the
-/// usual reason: the gap between the read and the write is exactly where
-/// the second caller lands.
-fn bind_claim(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    member_id: Uuid,
-) -> Result<Option<ActorClaim>, DieselError> {
-    diesel::insert_into(world_actor_claims::table)
-        .values(&NewActorClaim {
-            actor_id,
-            world_member_id: member_id,
-        })
-        .on_conflict_do_nothing()
-        .returning(ActorClaim::as_returning())
-        .get_result::<ActorClaim>(conn)
-        .optional()
-}
-
-/// Give the player who has just been bound to `actor_id` the access playing
-/// it requires (spec 063 FR-001 to FR-005, ADR-110).
-///
-/// Called by every writer immediately after its `bind_claim` returns a row,
-/// inside that writer's transaction, and nowhere else. That placement is the
-/// requirement rather than a convenience: a claim that committed without the
-/// grant is the defect this exists to fix, and a grant that committed
-/// without a claim is write access nobody decided to give (FR-002). A lost
-/// race returns no row from `bind_claim` and never reaches here.
-///
-/// One statement covering the three cases the spec separates:
-///
-/// * no row — insert Editor, flagged as the claim's;
-/// * a row below Editor — raise it to Editor and flag it, because the raise
-///   is what the release must take back;
-/// * a row at Editor or Owner — left exactly as it is, flag included. That
-///   access is the Game Master's and has to survive the release (FR-005,
-///   FR-013), so the claim must not take it over by flagging it.
-///
-/// "Below Editor" is written as "not Editor and not Owner" so that a level
-/// the resolver cannot parse, which it reads as Viewer, is raised like one.
-fn grant_claim_access(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    user_id: Uuid,
-) -> Result<(), DieselError> {
-    let editor = ActorPermissionLevel::Editor.as_db_str();
-
-    let upsert = diesel::insert_into(world_actor_permissions::table)
-        .values((
-            world_actor_permissions::id.eq(Uuid::now_v7()),
-            world_actor_permissions::actor_id.eq(actor_id),
-            world_actor_permissions::user_id.eq(user_id),
-            world_actor_permissions::level.eq(editor),
-            world_actor_permissions::granted_by_claim.eq(true),
-        ))
-        .on_conflict((
-            world_actor_permissions::actor_id,
-            world_actor_permissions::user_id,
-        ))
-        .do_update()
-        .set((
-            world_actor_permissions::level.eq(editor),
-            world_actor_permissions::granted_by_claim.eq(true),
-            world_actor_permissions::updated_at.eq(chrono::Utc::now().naive_utc()),
-        ));
-    // Named through the trait: `QueryDsl::filter` is not offered on an
-    // insert, and this is the `WHERE` of the `DO UPDATE`.
-    diesel::query_dsl::methods::FilterDsl::filter(
-        upsert,
-        world_actor_permissions::level.ne_all([editor, ActorPermissionLevel::Owner.as_db_str()]),
-    )
-    .execute(conn)?;
-
-    Ok(())
-}
-
-/// Take back what [`grant_claim_access`] gave, and only that (FR-012,
-/// FR-013).
-///
-/// Deletes the row only while it is still flagged as the claim's. A hand
-/// grant made before the claim was never flagged; one made since cleared
-/// the flag (FR-008, in `permissioned_entity_resolvers`). Either way the row
-/// is the Game Master's by the time this runs and is not touched, whatever
-/// level it holds.
-///
-/// Deleted rather than lowered to what was there before: the only thing a
-/// claim can have raised is an explicit Viewer, and no row at all resolves
-/// to Viewer too.
-fn revoke_claim_access(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    user_id: Uuid,
-) -> Result<usize, DieselError> {
-    // Spec 107 FR-018: an assistant connected as this character goes too.
-    crate::mcp::ending::forget_character(conn, user_id, actor_id)?;
-    diesel::delete(
-        world_actor_permissions::table
-            .filter(world_actor_permissions::actor_id.eq(actor_id))
-            .filter(world_actor_permissions::user_id.eq(user_id))
-            .filter(world_actor_permissions::granted_by_claim.eq(true)),
-    )
-    .execute(conn)
-}
-
-/// Which of the two unique constraints refused a `bind_claim`.
-///
-/// Both surface as zero rows, and they are different news: the character is
-/// spoken for, or this player already has one. Read after the fact rather
-/// than inspecting the constraint name, because Diesel reports the name as
-/// free text and the two paths need different messages, not different
-/// parsing.
-fn explain_failed_bind(conn: &mut PgConnection, actor_id: Uuid) -> Result<ClaimError, DieselError> {
-    let taken = world_actor_claims::table
-        .filter(world_actor_claims::actor_id.eq(actor_id))
-        .count()
-        .get_result::<i64>(conn)?
-        > 0;
-
-    Ok(if taken {
-        ClaimError::AlreadyClaimed
-    } else {
-        ClaimError::Message("That player already plays another character".to_string())
-    })
-}
-
 fn actor_claim_to_graphql(claim: ActorClaim, claimed_by_user_id: Uuid) -> GraphQLActorClaim {
     GraphQLActorClaim {
         actor_id: claim.actor_id,
@@ -237,22 +51,20 @@ fn actor_claim_to_graphql(claim: ActorClaim, claimed_by_user_id: Uuid) -> GraphQ
     }
 }
 
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
+}
+
 /// Loads a `GraphQLWorldActor` by id — shared by `GraphQLActorClaim::actor`.
 pub async fn load_actor_impl(state: &AppState, actor_id: Uuid) -> GraphQLResult<GraphQLWorldActor> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let actor = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(WorldActor::as_select())
-            .first::<WorldActor>(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Actor not found"))?;
+    let mut conn = connection(state).await?;
+    let actor = actor_row(&mut conn, actor_id, None)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Error::new("Actor not found"))?;
 
     Ok(GraphQLWorldActor::from(actor))
 }
@@ -263,37 +75,27 @@ pub async fn claimed_by_impl(
     state: &AppState,
     actor_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLWorldMember>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        world_actor_claims::table
-            .inner_join(world_members::table)
-            .inner_join(users::table.on(world_members::user_id.eq(users::id)))
-            .filter(world_actor_claims::actor_id.eq(actor_id))
-            .select((
-                world_members::id,
-                world_members::world_id,
-                world_members::user_id,
-                users::username,
-            ))
-            .first::<(Uuid, Uuid, Uuid, String)>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT m.id, m.world_id, m.user_id, u.username
+         FROM world_actor_claims c
+         JOIN world_members m ON m.id = c.world_member_id
+         JOIN users u ON u.id = m.user_id
+         WHERE c.actor_id = $1
+         LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to look up claim: {e}")))?;
 
-    Ok(
-        row.map(|(id, world_id, user_id, username)| GraphQLWorldMember {
-            id,
-            world_id,
-            user_id,
-            username,
-        }),
-    )
+    Ok(row.map(|r| GraphQLWorldMember {
+        id: r.id,
+        world_id: r.world_id,
+        user_id: r.user_id,
+        username: r.username,
+    }))
 }
 
 /// Spec 023 (FR-004): the character `member_id` has claimed, if any — the
@@ -304,21 +106,22 @@ pub async fn claimed_actor_impl(
     state: &AppState,
     member_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLWorldActor>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let actor = tokio::task::spawn_blocking(move || {
-        world_actor_claims::table
-            .inner_join(world_actors::table)
-            .filter(world_actor_claims::world_member_id.eq(member_id))
-            .select(WorldActor::as_select())
-            .first::<WorldActor>(&mut conn)
-            .optional()
-    })
+    let actor = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT a.id, a.world_id, a.scene_id, a.actor_type, a.game_system_id, a.label,
+                  a.created_by, a.owned_by, a.is_public, a.is_npc, a.created_at, a.updated_at,
+                  a.description, a.available_for_claim, a.is_unique, a.visible_to_players,
+                  a.art_locked, a.origin AS "origin: ContentOrigin"
+           FROM world_actor_claims c
+           JOIN world_actors a ON a.id = c.actor_id
+           WHERE c.world_member_id = $1
+           LIMIT 1"#,
+        member_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to look up claimed actor: {e}")))?;
 
     Ok(actor.map(GraphQLWorldActor::from))
@@ -331,20 +134,10 @@ pub async fn my_actor_claim_impl(
     user_id: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLActorClaim>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
-        let member: Option<WorldMember> = world_members::table
-            .filter(world_members::world_id.eq(world_id))
-            .filter(world_members::user_id.eq(user_id))
-            .select(WorldMember::as_select())
-            .first::<WorldMember>(&mut conn)
-            .optional()?;
-
-        let Some(member) = member else {
+    let lookup: Result<Option<GraphQLActorClaim>, sqlx::Error> = async {
+        let Some(member) = member_of(&mut conn, world_id, user_id).await? else {
             return Ok(None);
         };
 
@@ -354,17 +147,19 @@ pub async fn my_actor_claim_impl(
             return Ok(None);
         }
 
-        let claim: Option<ActorClaim> = world_actor_claims::table
-            .filter(world_actor_claims::world_member_id.eq(member.id))
-            .select(ActorClaim::as_select())
-            .first::<ActorClaim>(&mut conn)
-            .optional()?;
+        let claim = sqlx::query_as!(
+            ActorClaim,
+            "SELECT id, actor_id, world_member_id, claimed_at
+             FROM world_actor_claims WHERE world_member_id = $1 LIMIT 1",
+            member.id,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
 
         Ok(claim.map(|c| actor_claim_to_graphql(c, member.user_id)))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e: diesel::result::Error| Error::new(format!("Failed to look up claim: {e}")))
+    }
+    .await;
+    lookup.map_err(|e| Error::new(format!("Failed to look up claim: {e}")))
 }
 
 /// `availableActors(worldId)`: PC-classified, flagged available, and
@@ -373,62 +168,25 @@ pub async fn available_actors_impl(
     state: &AppState,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<WorldActor>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(world_actors::is_npc.eq(false))
-            .filter(world_actors::available_for_claim.eq(true))
-            .filter(diesel::dsl::not(diesel::dsl::exists(
-                world_actor_claims::table.filter(world_actor_claims::actor_id.eq(world_actors::id)),
-            )))
-            .select(WorldActor::as_select())
-            .load::<WorldActor>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: ContentOrigin"
+           FROM world_actors a
+           WHERE world_id = $1 AND is_npc = false AND available_for_claim = true
+             AND NOT EXISTS (SELECT 1 FROM world_actor_claims c WHERE c.actor_id = a.id)"#,
+        world_id,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load available actors"))?;
+    drop(conn);
 
     crate::moderation::filter_visible(state, "world_actor", rows, |a| a.id).await
-}
-
-/// Looks up the caller's `world_members` row for `world_id`, and rejects
-/// (a) non-members, (b) the GM/Owner role (this feature is non-GM-only),
-/// and (c) a member who already holds a claim in this world (FR-014).
-/// Shared by `claimActor`/`createAndClaimActor`.
-fn require_no_existing_claim(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    user_id: Uuid,
-) -> Result<WorldMember, String> {
-    let member = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(WorldMember::as_select())
-        .first::<WorldMember>(conn)
-        .map_err(|_| "You are not a member of this world".to_string())?;
-
-    if thunderforge_authz::Role::from_stored(&member.role)
-        .is_some_and(thunderforge_authz::Role::runs_the_world)
-    {
-        return Err("The GM does not claim characters".to_string());
-    }
-
-    let already_claimed = world_actor_claims::table
-        .filter(world_actor_claims::world_member_id.eq(member.id))
-        .count()
-        .get_result::<i64>(conn)
-        .map_err(|e| format!("Failed to check existing claim: {e}"))?;
-
-    if already_claimed > 0 {
-        return Err("You have already claimed a character in this world".to_string());
-    }
-
-    Ok(member)
 }
 
 /// Testable core of `ActorClaimMutation::claim_actor`. Atomic: an
@@ -442,48 +200,43 @@ pub async fn claim_actor_impl(
     world_id: Uuid,
     actor_id: Uuid,
 ) -> GraphQLResult<GraphQLActorClaim> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let result = tokio::task::spawn_blocking(move || {
-        let claim = conn.transaction(|conn| -> Result<ActorClaim, ClaimError> {
-            let member = require_no_existing_claim(conn, world_id, user_id)?;
-            refuse_if_paused(conn, world_id)?;
+    let claimed: Result<ActorClaim, ClaimError> = async {
+        let mut tx = conn.begin().await?;
+        let member = require_no_existing_claim(&mut tx, world_id, user_id).await?;
+        refuse_if_paused_pg(&mut tx, world_id).await?;
 
-            let actor = world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .filter(world_actors::world_id.eq(world_id))
-                .select(WorldActor::as_select())
-                .first::<WorldActor>(conn)
-                .map_err(|_| "Actor not found in this world".to_string())?;
+        let actor = actor_row(&mut tx, actor_id, Some(world_id))
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| "Actor not found in this world".to_string())?;
 
-            if actor.is_npc || !actor.available_for_claim {
-                return Err("This character is not available to claim"
-                    .to_string()
-                    .into());
+        if actor.is_npc || !actor.available_for_claim {
+            return Err("This character is not available to claim"
+                .to_string()
+                .into());
+        }
+
+        let claim = match bind_claim(&mut tx, actor.id, member.id).await? {
+            Some(claim) => {
+                grant_claim_access(&mut tx, actor.id, member.user_id).await?;
+                claim
             }
+            None => return Err(explain_failed_bind(&mut tx, actor.id).await?),
+        };
+        tx.commit().await?;
+        Ok(claim)
+    }
+    .await;
+    let claim = claimed.map_err(Error::from)?;
 
-            match bind_claim(conn, actor.id, member.id)? {
-                Some(claim) => {
-                    grant_claim_access(conn, actor.id, member.user_id)?;
-                    Ok(claim)
-                }
-                None => Err(explain_failed_bind(conn, actor.id)?),
-            }
-        })?;
+    // After the commit, so nobody is told about access a rollback then
+    // takes away.
+    announce_actor_access_changed_pg(&mut conn, world_id, claim.actor_id, user_id).await;
 
-        // After the commit, so nobody is told about access a rollback then
-        // takes away.
-        announce_actor_access_changed(&mut conn, world_id, claim.actor_id, user_id);
-        Ok::<_, ClaimError>(claim)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::from)?;
-
-    Ok(actor_claim_to_graphql(result, user_id))
+    Ok(actor_claim_to_graphql(claim, user_id))
 }
 
 /// Testable core of `ActorClaimMutation::create_and_claim_actor`. Re-checks
@@ -501,97 +254,102 @@ pub async fn create_and_claim_actor_impl(
         return Err(Error::new("Character name must not be empty"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let result = tokio::task::spawn_blocking(move || {
-        let claim = conn.transaction(|conn| -> Result<ActorClaim, ClaimError> {
-            let member = require_no_existing_claim(conn, world_id, user_id)?;
-            refuse_if_paused(conn, world_id)?;
+    let claimed: Result<ActorClaim, ClaimError> = async {
+        let mut tx = conn.begin().await?;
+        let member = require_no_existing_claim(&mut tx, world_id, user_id).await?;
+        refuse_if_paused_pg(&mut tx, world_id).await?;
 
-            let (allow, world_system): (bool, Option<String>) = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select((worlds::allow_player_created_actors, worlds::game_system_id))
-                .first(conn)
-                .map_err(|_| "World not found".to_string())?;
+        let world = sqlx::query!(
+            "SELECT allow_player_created_actors, game_system_id FROM worlds WHERE id = $1",
+            world_id
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| "World not found".to_string())?;
 
-            if !allow {
-                return Err("This world's GM has not enabled player-created characters"
-                    .to_string()
-                    .into());
+        if !world.allow_player_created_actors {
+            return Err("This world's GM has not enabled player-created characters"
+                .to_string()
+                .into());
+        }
+
+        let scene_id = sqlx::query_scalar!(
+            "SELECT scene_id FROM scenes WHERE world_id = $1 ORDER BY created_at ASC LIMIT 1",
+            world_id
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| "World has no scenes to assign the new character to".to_string())?;
+
+        // The world's system, as `createActor` gives a Game Master's actor.
+        // This used to be "generic" outright, a system nothing declares: a
+        // player who made their own character in a Roll for Shoes world got
+        // no sheet, and every write to it was refused as a system mismatch.
+        // "generic" is only the placeholder for a world that has chosen
+        // nothing, because the DB check wants a non-null id for a character.
+        let game_system_id = world
+            .game_system_id
+            .unwrap_or_else(|| "generic".to_string());
+
+        let created_id = sqlx::query_scalar!(
+            "INSERT INTO world_actors
+                 (origin, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, description, visible_to_players, is_unique)
+             VALUES ($1, $2, $3, 'character', $4, $5, $6, $6, false, false, $7, false, false)
+             RETURNING id",
+            // Made here, by a person: authored (spec 048 FR-033a).
+            ContentOrigin::Authored as ContentOrigin,
+            world_id,
+            scene_id,
+            game_system_id,
+            name,
+            user_id,
+            description,
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to create character: {e}"))?;
+
+        // available_for_claim defaults to false at insert time (the
+        // migration's column default); flip it true so this new,
+        // already-claimed character is consistent with data-model.md's
+        // rule that a claimed actor's flag reflects reality even
+        // though it's excluded from `availableActors` while claimed.
+        sqlx::query!(
+            "UPDATE world_actors SET available_for_claim = true WHERE id = $1",
+            created_id
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to flag new character available: {e}"))?;
+
+        // Through the same arbiter as every other writer, even though
+        // this character was created a line ago and nobody else can be
+        // contending for it. One code path for the relation is the
+        // point of FR-034; an "it cannot race here" shortcut is how
+        // the three writers drifted apart in the first place.
+        let claim = match bind_claim(&mut tx, created_id, member.id).await? {
+            Some(claim) => {
+                grant_claim_access(&mut tx, created_id, member.user_id).await?;
+                claim
             }
+            None => return Err(explain_failed_bind(&mut tx, created_id).await?),
+        };
+        tx.commit().await?;
+        Ok(claim)
+    }
+    .await;
+    let claim = claimed.map_err(Error::from)?;
 
-            let scene_id = crate::schema::scenes::table
-                .filter(crate::schema::scenes::world_id.eq(world_id))
-                .order(crate::schema::scenes::created_at.asc())
-                .select(crate::schema::scenes::scene_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| "World has no scenes to assign the new character to".to_string())?;
+    announce_actor_access_changed_pg(&mut conn, world_id, claim.actor_id, user_id).await;
 
-            let new_actor = NewWorldActor {
-                // Made here, by a person: authored (spec 048 FR-033a).
-                origin: crate::compendium::origin::ContentOrigin::Authored,
-                world_id,
-                scene_id,
-                actor_type: "character".to_string(),
-                // The world's system, as `createActor` gives a Game
-                // Master's actor. This used to be "generic" outright, a
-                // system nothing declares: a player who made their own
-                // character in a Roll for Shoes world got no sheet, and every
-                // write to it was refused as a system mismatch. "generic" is
-                // only the placeholder for a world that has chosen nothing,
-                // because the DB check wants a non-null id for a character.
-                game_system_id: Some(world_system.unwrap_or_else(|| "generic".to_string())),
-                label: name,
-                created_by: user_id,
-                owned_by: user_id,
-                is_public: false,
-                is_npc: false,
-                description,
-                visible_to_players: false,
-                is_unique: false,
-            };
-
-            let created = diesel::insert_into(world_actors::table)
-                .values(&new_actor)
-                .returning(WorldActor::as_returning())
-                .get_result::<WorldActor>(conn)
-                .map_err(|e| format!("Failed to create character: {e}"))?;
-
-            // available_for_claim defaults to false at insert time (the
-            // migration's column default); flip it true so this new,
-            // already-claimed character is consistent with data-model.md's
-            // rule that a claimed actor's flag reflects reality even
-            // though it's excluded from `availableActors` while claimed.
-            diesel::update(world_actors::table.filter(world_actors::id.eq(created.id)))
-                .set(world_actors::available_for_claim.eq(true))
-                .execute(conn)
-                .map_err(|e| format!("Failed to flag new character available: {e}"))?;
-
-            // Through the same arbiter as every other writer, even though
-            // this character was created a line ago and nobody else can be
-            // contending for it. One code path for the relation is the
-            // point of FR-034; an "it cannot race here" shortcut is how
-            // the three writers drifted apart in the first place.
-            match bind_claim(conn, created.id, member.id)? {
-                Some(claim) => {
-                    grant_claim_access(conn, created.id, member.user_id)?;
-                    Ok(claim)
-                }
-                None => Err(explain_failed_bind(conn, created.id)?),
-            }
-        })?;
-
-        announce_actor_access_changed(&mut conn, world_id, claim.actor_id, user_id);
-        Ok::<_, ClaimError>(claim)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::from)?;
-
-    Ok(actor_claim_to_graphql(result, user_id))
+    Ok(actor_claim_to_graphql(claim, user_id))
 }
 
 /// Testable core of `ActorClaimMutation::set_actor_availability`. Requires
@@ -614,31 +372,33 @@ pub async fn set_actor_availability_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        let actor = world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(WorldActor::as_select())
-            .first::<WorldActor>(&mut conn)
-            .map_err(|_| "Actor not found".to_string())?;
+    let actor = actor_row(&mut conn, actor_id, None)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Error::new("Actor not found"))?;
 
-        if available && actor.is_npc {
-            return Err("Only player characters can be marked available for claiming".to_string());
-        }
+    if available && actor.is_npc {
+        return Err(Error::new(
+            "Only player characters can be marked available for claiming",
+        ));
+    }
 
-        diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set(world_actors::available_for_claim.eq(available))
-            .returning(WorldActor::as_returning())
-            .get_result::<WorldActor>(&mut conn)
-            .map_err(|e| format!("Failed to update availability: {e}"))
-    })
+    let updated = sqlx::query_as!(
+        WorldActor,
+        r#"UPDATE world_actors SET available_for_claim = $2 WHERE id = $1
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        actor_id,
+        available,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|e| Error::new(format!("Failed to update availability: {e}")))?;
 
     Ok(GraphQLWorldActor::from(updated))
 }
@@ -677,71 +437,60 @@ pub async fn unclaim_actor_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let actor = tokio::task::spawn_blocking(move || {
-        let (actor, released) =
-            conn.transaction(|conn| -> Result<(WorldActor, bool), ClaimError> {
-                let mut delete = diesel::delete(
-                    world_actor_claims::table.filter(world_actor_claims::actor_id.eq(actor_id)),
-                )
-                .into_boxed();
+    let released: Result<(WorldActor, bool), ClaimError> = async {
+        let mut tx = conn.begin().await?;
+        // The member each deleted claim belonged to, because that is whose
+        // access the claim created. Read from the delete itself rather than
+        // beforehand: a read-then-delete could revoke for a claim that a
+        // concurrent rebinding had already replaced. With an expectation, the
+        // delete is conditional on that member still holding the claim.
+        let released_members = sqlx::query_scalar!(
+            "DELETE FROM world_actor_claims
+             WHERE actor_id = $1 AND ($2::uuid IS NULL OR world_member_id = $2)
+             RETURNING world_member_id",
+            actor_id,
+            expected_world_member_id,
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|e| ClaimError::Message(format!("Failed to unclaim character: {e}")))?;
 
-                if let Some(member_id) = expected_world_member_id {
-                    delete = delete.filter(world_actor_claims::world_member_id.eq(member_id));
-                }
-
-                // The member each deleted claim belonged to, because that is
-                // whose access the claim created. Read from the delete itself
-                // rather than beforehand: a read-then-delete could revoke for
-                // a claim that a concurrent rebinding had already replaced.
-                let released_members = delete
-                    .returning(world_actor_claims::world_member_id)
-                    .get_results::<Uuid>(conn)
-                    .map_err(|e| {
-                        ClaimError::Message(format!("Failed to unclaim character: {e}"))
-                    })?;
-
-                // Zero rows with a stated expectation means the row moved on:
-                // the character is either free already or now played by
-                // somebody else. Either way the operator is looking at a stale
-                // screen, and the honest answer is to say so and let them
-                // re-read it.
-                if released_members.is_empty() && expected_world_member_id.is_some() {
-                    return Err(ClaimError::ClaimChanged);
-                }
-
-                for member_id in &released_members {
-                    let holder_id = world_members::table
-                        .filter(world_members::id.eq(member_id))
-                        .select(world_members::user_id)
-                        .first::<Uuid>(conn)?;
-                    revoke_claim_access(conn, actor_id, holder_id)?;
-                }
-
-                let actor = world_actors::table
-                    .filter(world_actors::id.eq(actor_id))
-                    .select(WorldActor::as_select())
-                    .first::<WorldActor>(conn)
-                    .map_err(|e| {
-                        ClaimError::Message(format!("Actor not found after unclaim: {e}"))
-                    })?;
-
-                Ok((actor, !released_members.is_empty()))
-            })?;
-
-        // Releasing a character nobody held changed nobody's access.
-        if released {
-            announce_actor_access_changed(&mut conn, actor.world_id, actor.id, user_id);
+        // Zero rows with a stated expectation means the row moved on:
+        // the character is either free already or now played by
+        // somebody else. Either way the operator is looking at a stale
+        // screen, and the honest answer is to say so and let them
+        // re-read it.
+        if released_members.is_empty() && expected_world_member_id.is_some() {
+            return Err(ClaimError::ClaimChanged);
         }
-        Ok::<_, ClaimError>(actor)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::from)?;
+
+        for member_id in &released_members {
+            let holder_id = sqlx::query_scalar!(
+                "SELECT user_id FROM world_members WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            revoke_claim_access(&mut tx, actor_id, holder_id).await?;
+        }
+
+        let actor = actor_row(&mut tx, actor_id, None)
+            .await
+            .and_then(|a| a.ok_or(sqlx::Error::RowNotFound))
+            .map_err(|e| ClaimError::Message(format!("Actor not found after unclaim: {e}")))?;
+
+        tx.commit().await?;
+        Ok((actor, !released_members.is_empty()))
+    }
+    .await;
+    let (actor, released) = released.map_err(Error::from)?;
+
+    // Releasing a character nobody held changed nobody's access.
+    if released {
+        announce_actor_access_changed_pg(&mut conn, actor.world_id, actor.id, user_id).await;
+    }
 
     Ok(GraphQLWorldActor::from(actor))
 }
@@ -787,87 +536,84 @@ pub async fn set_player_character_binding_impl(
     }
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
-    let bound = tokio::task::spawn_blocking(move || {
-        let (bound, released) = conn.transaction(
-            |conn| -> Result<(Option<WorldActor>, Vec<Uuid>), ClaimError> {
-                let member: WorldMember = world_members::table
-                    .filter(world_members::id.eq(world_member_id))
-                    .filter(world_members::world_id.eq(world_id))
-                    .select(WorldMember::as_select())
-                    .first::<WorldMember>(conn)
-                    .map_err(|_| "That player is not a member of this world".to_string())?;
+    let rebound: Result<(Option<WorldActor>, Vec<Uuid>), ClaimError> = async {
+        let mut tx = conn.begin().await?;
+        let member = sqlx::query!(
+            "SELECT id, user_id FROM world_members WHERE id = $1 AND world_id = $2 LIMIT 1",
+            world_member_id,
+            world_id,
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| "That player is not a member of this world".to_string())?;
 
-                // Spec 063 FR-012: the old character's claim goes, and with it
-                // the access that claim gave. Inside this transaction, so a
-                // refused bind below restores both together.
-                let released = diesel::delete(
-                    world_actor_claims::table
-                        .filter(world_actor_claims::world_member_id.eq(member.id)),
-                )
-                .returning(world_actor_claims::actor_id)
-                .get_results::<Uuid>(conn)?;
-                for released_actor_id in &released {
-                    revoke_claim_access(conn, *released_actor_id, member.user_id)?;
-                }
-
-                let Some(actor_id) = actor_id else {
-                    return Ok((None, released));
-                };
-
-                let actor = world_actors::table
-                    .filter(world_actors::id.eq(actor_id))
-                    .filter(world_actors::world_id.eq(world_id))
-                    .select(WorldActor::as_select())
-                    .first::<WorldActor>(conn)
-                    .map_err(|_| "Character not found in this world".to_string())?;
-
-                if actor.is_npc {
-                    return Err("An NPC cannot be given to a player".to_string().into());
-                }
-
-                // The arbiter. A refusal here rolls back the release above, so
-                // a lost race leaves the player on the character they had
-                // rather than on nobody.
-                if bind_claim(conn, actor.id, member.id)?.is_none() {
-                    return Err(explain_failed_bind(conn, actor.id)?);
-                }
-
-                // FR-003: a binding from the players section is a claim like
-                // any other and carries the same rights. A player re-bound to
-                // the character they already had lost the flagged row a few
-                // lines up and gets it back here, so that case needs no branch.
-                grant_claim_access(conn, actor.id, member.user_id)?;
-
-                // `available_for_claim` is deliberately left alone. It means
-                // "offered on the selection screen", and a GM handing out a
-                // character has not offered it to the room — flipping it true
-                // here would put the character on that screen the moment this
-                // binding was lifted.
-                Ok((Some(actor), released))
-            },
-        )?;
-
-        // Both ends of a re-binding changed: the character let go of, and
-        // the one taken up. Once each, including when they are the same one.
-        let mut changed = released;
-        if let Some(actor) = &bound {
-            changed.push(actor.id);
+        // Spec 063 FR-012: the old character's claim goes, and with it
+        // the access that claim gave. Inside this transaction, so a
+        // refused bind below restores both together.
+        let released = sqlx::query_scalar!(
+            "DELETE FROM world_actor_claims WHERE world_member_id = $1 RETURNING actor_id",
+            member.id
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for released_actor_id in &released {
+            revoke_claim_access(&mut tx, *released_actor_id, member.user_id).await?;
         }
-        changed.sort_unstable();
-        changed.dedup();
-        for changed_actor_id in changed {
-            announce_actor_access_changed(&mut conn, world_id, changed_actor_id, user_id);
+
+        let Some(actor_id) = actor_id else {
+            tx.commit().await?;
+            return Ok((None, released));
+        };
+
+        let actor = actor_row(&mut tx, actor_id, Some(world_id))
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| "Character not found in this world".to_string())?;
+
+        if actor.is_npc {
+            return Err("An NPC cannot be given to a player".to_string().into());
         }
-        Ok::<_, ClaimError>(bound)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::from)?;
+
+        // The arbiter. A refusal here rolls back the release above, so
+        // a lost race leaves the player on the character they had
+        // rather than on nobody.
+        if bind_claim(&mut tx, actor.id, member.id).await?.is_none() {
+            return Err(explain_failed_bind(&mut tx, actor.id).await?);
+        }
+
+        // FR-003: a binding from the players section is a claim like
+        // any other and carries the same rights. A player re-bound to
+        // the character they already had lost the flagged row a few
+        // lines up and gets it back here, so that case needs no branch.
+        grant_claim_access(&mut tx, actor.id, member.user_id).await?;
+
+        // `available_for_claim` is deliberately left alone. It means
+        // "offered on the selection screen", and a GM handing out a
+        // character has not offered it to the room — flipping it true
+        // here would put the character on that screen the moment this
+        // binding was lifted.
+        tx.commit().await?;
+        Ok((Some(actor), released))
+    }
+    .await;
+    let (bound, released) = rebound.map_err(Error::from)?;
+
+    // Both ends of a re-binding changed: the character let go of, and
+    // the one taken up. Once each, including when they are the same one.
+    let mut changed = released;
+    if let Some(actor) = &bound {
+        changed.push(actor.id);
+    }
+    changed.sort_unstable();
+    changed.dedup();
+    for changed_actor_id in changed {
+        announce_actor_access_changed_pg(&mut conn, world_id, changed_actor_id, user_id).await;
+    }
 
     Ok(bound.map(GraphQLWorldActor::from))
 }
@@ -988,6 +734,9 @@ impl ActorClaimQuery {
         Ok(actors.into_iter().map(GraphQLWorldActor::from).collect())
     }
 }
+
+#[path = "mutations_actor_claims_relation.rs"]
+mod relation;
 
 #[cfg(test)]
 #[path = "mutations_actor_claims_tests.rs"]

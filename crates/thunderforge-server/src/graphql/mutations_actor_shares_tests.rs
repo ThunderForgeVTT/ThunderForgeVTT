@@ -8,7 +8,8 @@ use super::*;
 use crate::graphql::mutations_actors::{CreateActorInput, create_actor_impl};
 use crate::graphql::mutations_collection_shares::publishing_gate::publishable_instance;
 use crate::publishing::an_agreement;
-use crate::test_support::{insert_test_scene, insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_scene, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 /// A distinct caller per test, so the shared rate limiter's window cannot
 /// leak between them: they run concurrently in one process, and a limiter
@@ -25,18 +26,15 @@ fn a_caller() -> String {
 /// the message names no valid identity, and **no share row is left behind**.
 #[tokio::test]
 async fn an_unknown_version_refuses_and_mints_no_actor_link() {
-    use crate::schema::world_actor_shares;
-
     // Publishable, so the refusal below can only be the agreement's — without
     // it, a missing notice contact refuses first and this passes for the
     // wrong reason.
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -74,12 +72,13 @@ async fn an_unknown_version_refuses_and_mints_no_actor_link() {
     assert!(!message.contains(&real.terms_version_id), "{message}");
     assert!(!message.contains('@'), "{message}");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let links: i64 = world_actor_shares::table
-        .filter(world_actor_shares::actor_id.eq(actor.id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let links = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_actor_shares WHERE actor_id = $1"#,
+        actor.id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count");
     assert_eq!(links, 0, "a refused publish must leave no share link");
 }
 
@@ -89,12 +88,11 @@ async fn an_unknown_version_refuses_and_mints_no_actor_link() {
 async fn create_share_link_requires_owner_level() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -146,11 +144,10 @@ async fn create_share_link_requires_owner_level() {
 async fn shared_actor_rejects_revoked_and_scrubs_identity() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -204,7 +201,7 @@ async fn shared_actor_rejects_revoked_and_scrubs_identity() {
 async fn copy_produces_independent_actor_and_rechecks_destination_access() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let source_owner_id = insert_test_user(&mut conn);
     let source_world_id = insert_test_world(&mut conn, source_owner_id);
     insert_test_scene(&mut conn, source_world_id, source_owner_id);
@@ -214,7 +211,6 @@ async fn copy_produces_independent_actor_and_rechecks_destination_access() {
     insert_test_scene(&mut conn, dest_world_id, dest_owner_id);
 
     let uninvolved_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let source_actor = create_actor_impl(
         &state,
@@ -299,11 +295,10 @@ async fn copy_produces_independent_actor_and_rechecks_destination_access() {
 async fn a_revoked_share_is_indistinguishable_from_a_code_that_never_existed() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -357,11 +352,10 @@ async fn a_revoked_share_is_indistinguishable_from_a_code_that_never_existed() {
 async fn the_read_needs_no_account() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -401,11 +395,10 @@ async fn the_read_needs_no_account() {
 async fn the_anonymous_read_is_rate_limited() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -461,11 +454,10 @@ async fn the_anonymous_read_is_rate_limited() {
 async fn the_owner_can_recover_the_share_code_after_closing_the_page() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_scene(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let actor = create_actor_impl(
         &state,
@@ -518,18 +510,15 @@ async fn the_owner_can_recover_the_share_code_after_closing_the_page() {
 /// one.
 #[tokio::test]
 async fn a_shared_actor_copy_keeps_whether_the_npc_is_unique() {
-    use crate::schema::world_actors;
-
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let source_owner_id = insert_test_user(&mut conn);
     let source_world_id = insert_test_world(&mut conn, source_owner_id);
     insert_test_scene(&mut conn, source_world_id, source_owner_id);
     let dest_owner_id = insert_test_user(&mut conn);
     let dest_world_id = insert_test_world(&mut conn, dest_owner_id);
     insert_test_scene(&mut conn, dest_world_id, dest_owner_id);
-    drop(conn);
 
     for unique in [true, false] {
         let source_actor = create_actor_impl(
@@ -547,12 +536,14 @@ async fn a_shared_actor_copy_keeps_whether_the_npc_is_unique() {
         )
         .await
         .expect("created");
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(world_actors::table.filter(world_actors::id.eq(source_actor.id)))
-            .set(world_actors::is_unique.eq(unique))
-            .execute(&mut conn)
-            .expect("set uniqueness");
-        drop(conn);
+        sqlx::query!(
+            "UPDATE world_actors SET is_unique = $2 WHERE id = $1",
+            source_actor.id,
+            unique
+        )
+        .execute(&state.pg)
+        .await
+        .expect("set uniqueness");
 
         let link = create_actor_share_link_impl(
             &state,

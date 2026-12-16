@@ -4,45 +4,26 @@
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::effective_actor_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::anonymous::caller_id;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::share_codes::generate_link_code;
 use crate::graphql::share_rate_limit as rate_limit;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLActorShareLink, SharedActorPreview};
 use crate::graphql::{GraphQLActorSystemData, GraphQLWorldActor, app_state, authenticated_user};
-use crate::models::{ActorShare, ActorSystemData, NewActorShare, NewWorldActor, WorldActor};
+use crate::models::{ActorShare, ActorSystemData, WorldActor};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{scenes, world_actor_shares, world_actor_system_data, world_actors};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
 pub struct CopySharedActorInput {
     pub share_code: String,
     pub destination_world_id: Uuid,
-}
-
-/// Local error wrapper so the Diesel transaction closure in
-/// `copy_shared_actor_to_world_impl` can mix diesel errors (via `?`) with
-/// our own descriptive `String` messages — `diesel::Connection::transaction`
-/// requires the closure's error type to implement `From<diesel::result::Error>`,
-/// which we can't implement directly on `String` (orphan rule).
-struct CopyError(String);
-
-impl From<diesel::result::Error> for CopyError {
-    fn from(e: diesel::result::Error) -> Self {
-        CopyError(e.to_string())
-    }
-}
-
-impl From<String> for CopyError {
-    fn from(s: String) -> Self {
-        CopyError(s)
-    }
 }
 
 /// The one sentence every failed lookup in this module produces.
@@ -54,21 +35,65 @@ impl From<String> for CopyError {
 /// which is exactly how this kind of leak is usually introduced.
 pub const UNAVAILABLE: &str = "This share link is no longer available";
 
-fn load_active_share(
-    conn: &mut diesel::PgConnection,
+async fn load_active_share(
+    conn: &mut sqlx::PgConnection,
     share_code: &str,
 ) -> Result<ActorShare, String> {
-    let share = world_actor_shares::table
-        .filter(world_actor_shares::share_code.eq(share_code))
-        .filter(world_actor_shares::revoked.eq(false))
-        .select(ActorShare::as_select())
-        .first::<ActorShare>(conn)
-        .map_err(|_| UNAVAILABLE.to_string())?;
+    let share = sqlx::query_as!(
+        ActorShare,
+        "SELECT id, actor_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_actor_shares
+         WHERE share_code = $1 AND revoked = false
+         LIMIT 1",
+        share_code,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(|| UNAVAILABLE.to_string())?;
     // Spec 039 FR-038: a disabled owner's links resolve as dead. Fails closed.
-    if crate::moderation::standing::is_disabled_sync(conn, share.created_by).unwrap_or(true) {
+    if crate::moderation::standing::is_disabled(conn, share.created_by)
+        .await
+        .unwrap_or(true)
+    {
         return Err(UNAVAILABLE.to_string());
     }
     Ok(share)
+}
+
+/// One actor row by id.
+async fn actor_by_id(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<Option<WorldActor>, sqlx::Error> {
+    sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: ContentOrigin"
+           FROM world_actors WHERE id = $1"#,
+        actor_id,
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// An actor's system data row, if it has one.
+async fn system_data_of(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<Option<ActorSystemData>, sqlx::Error> {
+    sqlx::query_as!(
+        ActorSystemData,
+        "SELECT id, actor_id, game_system_id, ability_data, resource_data, proficiency_data,
+                trait_data, spell_data, created_by, updated_by, created_at, updated_at
+         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(conn)
+    .await
 }
 
 /// Testable core of `sharedActor` (research.md §9).
@@ -96,32 +121,22 @@ pub async fn shared_actor_impl(
         return Err(Error::new(rate_limit::rate_limited_message()));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let (actor, system_data) = tokio::task::spawn_blocking(move || {
-        let share = load_active_share(&mut conn, &share_code)?;
-
-        let actor = world_actors::table
-            .filter(world_actors::id.eq(share.actor_id))
-            .select(WorldActor::as_select())
-            .first::<WorldActor>(&mut conn)
-            .map_err(|_| UNAVAILABLE.to_string())?;
-
-        let system_data = world_actor_system_data::table
-            .filter(world_actor_system_data::actor_id.eq(actor.id))
-            .select(ActorSystemData::as_select())
-            .first::<ActorSystemData>(&mut conn)
-            .optional()
-            .map_err(|e| format!("Failed to load actor system data: {e}"))?;
-
-        Ok::<_, String>((actor, system_data))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    let share = load_active_share(&mut conn, &share_code)
+        .await
+        .map_err(Error::new)?;
+    let actor = actor_by_id(&mut conn, share.actor_id)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Error::new(UNAVAILABLE))?;
+    let system_data = system_data_of(&mut conn, actor.id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load actor system data: {e}")))?;
+    drop(conn);
 
     // Spec 015: a share link must not become a moderation bypass — a
     // disabled actor's real content must never leak through this path.
@@ -180,22 +195,21 @@ pub async fn actor_share_link_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        world_actor_shares::table
-            .filter(world_actor_shares::actor_id.eq(actor_id))
-            .filter(world_actor_shares::revoked.eq(false))
-            .order(world_actor_shares::created_at.desc())
-            .select(ActorShare::as_select())
-            .first::<ActorShare>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        ActorShare,
+        "SELECT id, actor_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_actor_shares
+         WHERE actor_id = $1 AND revoked = false
+         ORDER BY created_at DESC
+         LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to load the share link: {e}")))
 }
 
@@ -241,47 +255,48 @@ pub async fn create_actor_share_link_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let new_share = NewActorShare {
-            id: Uuid::now_v7(),
+    // One transaction: no interleaving leaves a share link without its
+    // attestation, or an attestation for a share that failed (FR-011).
+    let created: Result<ActorShare, sqlx::Error> = async {
+        let mut tx = conn.begin().await?;
+        let share = sqlx::query_as!(
+            ActorShare,
+            "INSERT INTO world_actor_shares (id, actor_id, share_code, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, actor_id, share_code, created_by, revoked, created_at, updated_at",
+            Uuid::now_v7(),
             actor_id,
-            share_code: generate_link_code(),
-            created_by: user_id,
-        };
+            generate_link_code(),
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-        // One transaction: no interleaving leaves a share link without its
-        // attestation, or an attestation for a share that failed (FR-011).
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let share = diesel::insert_into(world_actor_shares::table)
-                .values(&new_share)
-                .returning(ActorShare::as_returning())
-                .get_result::<ActorShare>(conn)?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+            actor_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            let world_id: Uuid = world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select(world_actors::world_id)
-                .first(conn)?;
-
-            crate::attestation::record_sync(
-                conn,
-                &crate::attestation::PendingAttestation {
-                    world_id: Some(world_id),
-                    ..pending
-                },
-                share.id,
-            )?;
-            Ok(share)
-        })
-        .map_err(|e| format!("Failed to create share link: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+        crate::attestation::record(
+            &mut tx,
+            &crate::attestation::PendingAttestation {
+                world_id: Some(world_id),
+                ..pending
+            },
+            share.id,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(share)
+    }
+    .await;
+    created.map_err(|e| Error::new(format!("Failed to create share link: {e}")))
 }
 
 /// Testable core of `ActorShareMutation::revoke_actor_share_link`. Allowed
@@ -292,37 +307,29 @@ pub async fn revoke_actor_share_link_impl(
     is_admin: bool,
     share_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let share = tokio::task::spawn_blocking(move || {
-        world_actor_shares::table
-            .filter(world_actor_shares::id.eq(share_id))
-            .select(ActorShare::as_select())
-            .first::<ActorShare>(&mut conn)
-            .optional()
-    })
+    let share = sqlx::query_as!(
+        ActorShare,
+        "SELECT id, actor_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_actor_shares WHERE id = $1 LIMIT 1",
+        share_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load share link"))?
     .ok_or_else(|| Error::new("Share link not found"))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let actor_id = share.actor_id;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        share.actor_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor"))?;
+    drop(conn);
 
     let is_creator = share.created_by == user_id;
     let is_dm = is_dm_of_world(state, user_id, is_admin, world_id).await?;
@@ -333,21 +340,13 @@ pub async fn revoke_actor_share_link_impl(
     }
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::update(world_actor_shares::table.filter(world_actor_shares::id.eq(share_id)))
-            .set((
-                world_actor_shares::revoked.eq(true),
-                world_actor_shares::updated_at.eq(Utc::now().naive_utc()),
-            ))
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "UPDATE world_actor_shares SET revoked = true, updated_at = $2 WHERE id = $1",
+        share_id,
+        Utc::now().naive_utc(),
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to revoke share link"))?;
 
     Ok(true)
@@ -372,98 +371,108 @@ pub async fn copy_shared_actor_to_world_impl(
     }
     refuse_world_if_paused(state, destination_world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let share_code = input.share_code.clone();
-    tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| {
-            let share = load_active_share(conn, &share_code)?;
+    copy_in_transaction(&mut conn, &input.share_code, destination_world_id, user_id)
+        .await
+        .map_err(Error::new)
+}
 
-            let source = world_actors::table
-                .filter(world_actors::id.eq(share.actor_id))
-                .select(WorldActor::as_select())
-                .first::<WorldActor>(conn)
-                .map_err(|_| UNAVAILABLE.to_string())?;
+/// The copy itself, in one transaction (dropped without commit on any error).
+async fn copy_in_transaction(
+    conn: &mut sqlx::PgConnection,
+    share_code: &str,
+    destination_world_id: Uuid,
+    user_id: Uuid,
+) -> Result<WorldActor, String> {
+    let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
+    let share = load_active_share(&mut tx, share_code).await?;
 
-            let destination_scene_id = scenes::table
-                .filter(scenes::world_id.eq(destination_world_id))
-                .order(scenes::created_at.asc())
-                .select(scenes::scene_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| "Destination world has no scenes".to_string())?;
+    let source = actor_by_id(&mut tx, share.actor_id)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| UNAVAILABLE.to_string())?;
 
-            let new_actor_row = NewWorldActor {
-                // Spec 048 FR-033a: a copy carries where its source came from.
-                origin: source.origin,
-                world_id: destination_world_id,
-                scene_id: destination_scene_id,
-                actor_type: source.actor_type.clone(),
-                game_system_id: source.game_system_id.clone(),
-                label: source.label.clone(),
-                created_by: user_id,
-                owned_by: user_id,
-                is_public: false,
-                is_npc: source.is_npc,
-                description: source.description.clone(),
-                // A copy is exactly as visible as what it was copied from.
-                visible_to_players: source.visible_to_players,
-                // A copied Boblin is still Boblin: its tokens still place linked.
-                is_unique: source.is_unique,
-            };
-
-            let created = diesel::insert_into(world_actors::table)
-                .values(&new_actor_row)
-                .returning(WorldActor::as_returning())
-                .get_result::<WorldActor>(conn)
-                .map_err(|e| format!("Failed to create copied actor: {e}"))?;
-
-            if let Some(system_data) = world_actor_system_data::table
-                .filter(world_actor_system_data::actor_id.eq(source.id))
-                .select(ActorSystemData::as_select())
-                .first::<ActorSystemData>(conn)
-                .optional()
-                .map_err(|e| format!("Failed to load source actor system data: {e}"))?
-            {
-                diesel::insert_into(world_actor_system_data::table)
-                    .values((
-                        world_actor_system_data::id.eq(Uuid::now_v7()),
-                        world_actor_system_data::actor_id.eq(created.id),
-                        world_actor_system_data::game_system_id
-                            .eq(system_data.game_system_id.clone()),
-                        world_actor_system_data::ability_data.eq(system_data.ability_data.clone()),
-                        world_actor_system_data::resource_data
-                            .eq(system_data.resource_data.clone()),
-                        world_actor_system_data::proficiency_data
-                            .eq(system_data.proficiency_data.clone()),
-                        world_actor_system_data::trait_data.eq(system_data.trait_data.clone()),
-                        world_actor_system_data::spell_data.eq(system_data.spell_data.clone()),
-                        world_actor_system_data::created_by.eq(user_id),
-                        world_actor_system_data::updated_by.eq(user_id),
-                    ))
-                    .execute(conn)
-                    .map_err(|e| format!("Failed to clone actor system data: {e}"))?;
-            }
-
-            // ADR-079: so a takedown of the source reaches this copy.
-            crate::moderation::reach::record_adoption_sync(
-                conn,
-                "world_actor",
-                source.id,
-                created.id,
-                destination_world_id,
-                user_id,
-            )
-            .map_err(|e| format!("Failed to record the copy: {e}"))?;
-
-            Ok::<_, CopyError>(created)
-        })
-    })
+    let destination_scene_id = sqlx::query_scalar!(
+        "SELECT scene_id FROM scenes WHERE world_id = $1 ORDER BY created_at ASC LIMIT 1",
+        destination_world_id
+    )
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e: CopyError| Error::new(e.0))
+    .ok()
+    .flatten()
+    .ok_or_else(|| "Destination world has no scenes".to_string())?;
+
+    let created = sqlx::query_as!(
+        WorldActor,
+        r#"INSERT INTO world_actors
+               (origin, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                owned_by, is_public, is_npc, description, visible_to_players, is_unique)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $7, false, $8, $9, $10, $11)
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: ContentOrigin""#,
+        // Spec 048 FR-033a: a copy carries where its source came from.
+        source.origin as ContentOrigin,
+        destination_world_id,
+        destination_scene_id,
+        source.actor_type,
+        source.game_system_id,
+        source.label,
+        user_id,
+        source.is_npc,
+        source.description,
+        // A copy is exactly as visible as what it was copied from.
+        source.visible_to_players,
+        // A copied Boblin is still Boblin: its tokens still place linked.
+        source.is_unique,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| format!("Failed to create copied actor: {e}"))?;
+
+    if let Some(system_data) = system_data_of(&mut tx, source.id)
+        .await
+        .map_err(|e| format!("Failed to load source actor system data: {e}"))?
+    {
+        sqlx::query!(
+            "INSERT INTO world_actor_system_data
+                 (id, actor_id, game_system_id, ability_data, resource_data, proficiency_data,
+                  trait_data, spell_data, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+            Uuid::now_v7(),
+            created.id,
+            system_data.game_system_id,
+            system_data.ability_data,
+            system_data.resource_data,
+            system_data.proficiency_data,
+            system_data.trait_data,
+            system_data.spell_data,
+            user_id,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to clone actor system data: {e}"))?;
+    }
+
+    // ADR-079: so a takedown of the source reaches this copy.
+    crate::moderation::reach::record_adoption(
+        &mut tx,
+        "world_actor",
+        source.id,
+        created.id,
+        destination_world_id,
+        user_id,
+    )
+    .await
+    .map_err(|e| format!("Failed to record the copy: {e}"))?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(created)
 }
 
 #[derive(Default)]
