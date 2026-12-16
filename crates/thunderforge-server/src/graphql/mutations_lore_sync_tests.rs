@@ -409,6 +409,68 @@ async fn two_worlds_cannot_claim_one_repository_directory() {
     );
 }
 
+/// The race past the pre-checks: the insert itself is refused, and each of
+/// the two uniqueness constraints must come back as its own sentence. The
+/// directory clash used to come back as "already connected", because both
+/// constraint names contain "world".
+#[tokio::test]
+async fn a_lost_race_gets_the_sentence_for_the_constraint_that_fired() {
+    let state = test_app_state();
+    let mut conn = state.db_pool.get().unwrap();
+    let owner = insert_test_user(&mut conn);
+    let first_world = insert_test_world(&mut conn, owner);
+    let second_world = insert_test_world(&mut conn, owner);
+    let repo = format!("owner/{}", Uuid::now_v7());
+    insert_connection_row(&mut conn, first_world, owner, &repo, "lore");
+    drop(conn);
+
+    let row = |world_id: Uuid, directory: &str| {
+        let now = chrono::Utc::now().naive_utc();
+        LoreRepositoryConnection {
+            id: Uuid::now_v7(),
+            world_id,
+            host_kind: "test".to_string(),
+            installation_ref: "test-installation".to_string(),
+            repository_ref: repo.clone(),
+            branch: "main".to_string(),
+            directory: directory.to_string(),
+            incoming_enabled: false,
+            notice_acknowledged_at: None,
+            state: "never_configured".to_string(),
+            state_reason: None,
+            repository_is_public: None,
+            visibility_checked_at: None,
+            deactivated_at: None,
+            deactivated_reason: None,
+            last_synced_at: None,
+            last_written_commit: None,
+            created_by: owner,
+            updated_by: owner,
+            created_at: now,
+            updated_at: now,
+        }
+    };
+
+    let code = |err: Error| {
+        err.extensions
+            .and_then(|ext| ext.get("code").cloned())
+            .map(|code| code.to_string())
+    };
+
+    let claimed = insert_connection(&state, row(second_world, "lore"))
+        .await
+        .expect_err("a second world took the same directory");
+    assert_eq!(
+        code(claimed).as_deref(),
+        Some("\"REPOSITORY_DIRECTORY_CLAIMED\"")
+    );
+
+    let connected = insert_connection(&state, row(first_world, "elsewhere"))
+        .await
+        .expect_err("a world took a second connection");
+    assert_eq!(code(connected).as_deref(), Some("\"ALREADY_CONNECTED\""));
+}
+
 /// FR-005. Removing a connection is the platform forgetting, and forgetting
 /// must not take the world's lore with it.
 ///

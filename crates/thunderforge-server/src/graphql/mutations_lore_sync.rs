@@ -196,6 +196,18 @@ async fn repository_directory_is_claimed(
     .map_err(|_| Error::new("Failed to check repository directory"))
 }
 
+/// The sentence for a uniqueness violation on `lore_repository_connections`,
+/// by the exact constraint name. Matching a fragment does not work: both
+/// constraints' names contain "world", so a test for "world" sent the
+/// directory clash to the wrong sentence.
+fn conflict_for(constraint: Option<&str>) -> Error {
+    match constraint {
+        Some("lore_repository_connections_one_world_per_directory") => directory_claimed(),
+        Some("lore_repository_connections_world_id_key") => already_connected(),
+        _ => Error::new("Failed to save the repository connection"),
+    }
+}
+
 /// Inserts, and translates the two uniqueness constraints back into the same
 /// sentences the pre-checks produce. A caller that lost the race between the
 /// check and the insert gets the explanation, not a database error.
@@ -225,14 +237,7 @@ async fn insert_connection(
         ) => {
             // Which constraint fired decides which sentence is true, and the
             // constraint name is the only thing that distinguishes them.
-            if info
-                .constraint_name()
-                .is_some_and(|name| name.contains("world"))
-            {
-                already_connected()
-            } else {
-                directory_claimed()
-            }
+            conflict_for(info.constraint_name())
         }
         _ => {
             let _ = world_id;
