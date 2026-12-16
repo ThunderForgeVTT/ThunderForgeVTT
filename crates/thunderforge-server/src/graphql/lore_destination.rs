@@ -6,7 +6,7 @@
 //! a hit, and nothing of its text reaches an excerpt.
 
 use async_graphql::{Error, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::lore_visibility::{lore_not_found, retain_visible_lore};
@@ -15,8 +15,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::require_visible_world;
 use crate::graphql::types::GraphQLLoreEntry;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::world_lore_entries;
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// The most hits one search returns (FR-008).
@@ -125,26 +124,28 @@ pub async fn search_lore_impl(
         return Ok(Vec::new());
     }
     let pattern = ilike_pattern(query);
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let rows = tokio::task::spawn_blocking(move || {
-        world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .filter(
-                world_lore_entries::title
-                    .ilike(&pattern)
-                    .or(world_lore_entries::content.ilike(&pattern)),
-            )
-            .order(world_lore_entries::updated_at.desc())
-            .limit(SEARCH_CANDIDATES)
-            .select(LoreEntry::as_select())
-            .load::<LoreEntry>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries
+         WHERE world_id = $1 AND (title ILIKE $2 OR content ILIKE $2)
+         ORDER BY updated_at DESC
+         LIMIT $3",
+        world_id,
+        pattern,
+        SEARCH_CANDIDATES,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search lore"))?;
+    drop(conn);
 
     // Spec 015: a disabled entry is no hit at all, as in every list.
     let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
@@ -152,15 +153,10 @@ pub async fn search_lore_impl(
     // Spec 108 (FR-028): match and excerpt only the words this reader may
     // see; an entry found only by a secret's words is no hit for them.
     let sight = {
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            crate::graphql::lore_reader::SecretSight::for_viewer(&mut conn, &viewer, world_id)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        crate::graphql::lore_reader::SecretSight::for_viewer_pg(&mut conn, &viewer, world_id).await
     };
     let needle = query.trim().to_lowercase();
     Ok(rows
@@ -189,41 +185,49 @@ pub async fn set_lore_entry_hidden_impl(
     hidden: bool,
 ) -> GraphQLResult<LoreEntry> {
     let world_id = {
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(lore_entry_id))
-                .select(world_lore_entries::world_id)
-                .first::<Uuid>(&mut conn)
-                .optional()
-        })
+        sqlx::query_scalar!(
+            "SELECT world_id FROM world_lore_entries WHERE id = $1",
+            lore_entry_id
+        )
+        .fetch_optional(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load lore entry"))?
         .ok_or_else(lore_not_found)?
     };
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(lore_not_found());
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, Error, _>(|conn| {
-            refuse_if_paused(conn, world_id).map_err(Error::from)?;
-            diesel::update(world_lore_entries::table.find(lore_entry_id))
-                .set(world_lore_entries::hidden.eq(hidden))
-                .returning(LoreEntry::as_returning())
-                .get_result::<LoreEntry>(conn)
-                .map_err(|_| Error::new("Failed to update lore entry"))
-        })
-    })
+    let mut tx = conn
+        .begin()
+        .await
+        .map_err(|_| Error::new("Failed to update lore entry"))?;
+    refuse_if_paused_pg(&mut tx, world_id)
+        .await
+        .map_err(Error::from)?;
+    let entry = sqlx::query_as!(
+        LoreEntry,
+        "UPDATE world_lore_entries SET hidden = $2 WHERE id = $1
+         RETURNING id, world_id, title, slug, content, current_revision_id, created_by,
+                   created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                   cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                   date_start_year, date_start_month, date_start_day, date_end_year,
+                   date_end_month, date_end_day",
+        lore_entry_id,
+        hidden,
+    )
+    .fetch_one(&mut *tx)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| Error::new("Failed to update lore entry"))?;
+    tx.commit()
+        .await
+        .map_err(|_| Error::new("Failed to update lore entry"))?;
+    Ok(entry)
 }
 
 #[cfg(test)]

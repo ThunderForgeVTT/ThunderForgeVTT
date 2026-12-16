@@ -4,20 +4,16 @@
 //! `lore-revisions.md`.
 
 use async_graphql::{Context, Enum, Error, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::lore_visibility::{is_lore_visible_sync, retain_visible_lore};
+use crate::auth::lore_visibility::{is_lore_visible_pg, retain_visible_lore};
 use crate::auth::viewer::{Viewer, viewer_for};
 
 use crate::auth::lore_permissions::require_lore_permission;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry, GraphQLLoreRevision};
 use crate::graphql::{app_state, authenticated_user, require_visible_world};
+use crate::markdown::links::LinkTarget;
 use crate::models::{LoreEntry, LoreRevision};
-use crate::schema::{
-    world_abilities, world_actors, world_items, world_lore_entries, world_lore_links,
-    world_lore_revisions,
-};
 use crate::state::AppState;
 
 /// Where the links in a text were resolved, for [`render_lore_content`].
@@ -28,6 +24,14 @@ pub enum LinksFrom {
     /// Resolved now in the Game Master's view: text only the Game Master
     /// writes and nothing stores links for (the players' recap).
     GameMaster,
+}
+
+/// A pooled connection, or the message every lore read gives when none
+/// comes.
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
 /// Renders a world's Markdown for the reader asking (spec 105, FR-023a to
@@ -41,31 +45,27 @@ pub async fn render_lore_content(
     links: LinksFrom,
     show_broken: bool,
 ) -> GraphQLResult<String> {
+    use crate::markdown::links::{LinkReader, Written, render_links_pg, stored_links_pg};
     let state = app_state(ctx)?;
     let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let content = content.to_string();
-    tokio::task::spawn_blocking(move || {
-        use crate::markdown::links::{LinkReader, Written, render_links, stored_links};
-        let reader = LinkReader::for_viewer(&mut conn, viewer, world_id)?;
-        let game_master = LinkReader::game_master();
-        let stored;
-        let written = match links {
-            LinksFrom::Stored(source) => {
-                stored = stored_links(&mut conn, source)?;
-                Written::Stored(&stored)
-            }
-            LinksFrom::GameMaster => Written::By(&game_master),
-        };
-        let show_broken = show_broken || reader.runs_world();
-        render_links(&mut conn, world_id, &content, written, &reader, show_broken)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to resolve lore links"))
+    let mut conn = connection(state).await?;
+    let failed = |_| Error::new("Failed to resolve lore links");
+    let reader = LinkReader::for_viewer_pg(&mut conn, viewer, world_id)
+        .await
+        .map_err(failed)?;
+    let game_master = LinkReader::game_master();
+    let stored;
+    let written = match links {
+        LinksFrom::Stored(source) => {
+            stored = stored_links_pg(&mut conn, source).await.map_err(failed)?;
+            Written::Stored(&stored)
+        }
+        LinksFrom::GameMaster => Written::By(&game_master),
+    };
+    let show_broken = show_broken || reader.runs_world();
+    render_links_pg(&mut conn, world_id, content, written, &reader, show_broken)
+        .await
+        .map_err(failed)
 }
 
 /// The world a lore entry belongs to — used by
@@ -76,64 +76,121 @@ pub async fn world_id_for_lore_entry(
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Uuid> {
     let state = app_state(ctx)?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_lore_entries::table
-            .filter(world_lore_entries::id.eq(lore_entry_id))
-            .select(world_lore_entries::world_id)
-            .first::<Uuid>(&mut conn)
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Lore entry not found"))
 }
 
-/// Spec 108 (R4): a link inside a secret, or a Game-Master-only fact,
-/// the reader may not see does not make its entry a source.
-fn seen_sources(
-    conn: &mut PgConnection,
-    viewer: &Viewer,
-    world_id: Uuid,
-    rows: Vec<(LoreEntry, Option<String>)>,
-) -> Vec<LoreEntry> {
-    let sight = crate::graphql::lore_reader::SecretSight::for_viewer(conn, viewer, world_id);
-    rows.into_iter()
-        .filter(|(entry, key)| sight.sees_link(Some(entry.id), key.as_deref()))
-        .map(|(entry, _)| entry)
-        .collect()
+/// The lore entries with these ids, as rows (spec 109: the one place the
+/// lore reads spell out `LoreEntry`'s columns for a list by id).
+pub(crate) async fn lore_entries_by_ids(
+    conn: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<LoreEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE id = ANY($1)",
+        ids
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
-/// Every lore entry whose body currently contains a resolved in-text
-/// link to `target_lore_entry_id` (FR-006).
-pub async fn lore_entries_linking_to(
+/// Every lore entry of `world_id`, as rows.
+pub(crate) async fn lore_entries_of_world(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Vec<LoreEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// The lore entries whose text links to `target`, once per stored link,
+/// that this viewer may see the link of.
+///
+/// Spec 108 (R4): a link inside a secret, or a Game-Master-only fact, the
+/// reader may not see does not make its entry a source.
+async fn linking_sources(
+    conn: &mut sqlx::PgConnection,
+    viewer: &Viewer,
+    world_id: Uuid,
+    target: LinkTarget,
+) -> Result<Vec<LoreEntry>, sqlx::Error> {
+    let (lore, actor, item, ability) = match target {
+        LinkTarget::LoreEntry(id) => (Some(id), None, None, None),
+        LinkTarget::Actor(id) => (None, Some(id), None, None),
+        LinkTarget::Item(id) => (None, None, Some(id), None),
+        LinkTarget::Ability(id) => (None, None, None, Some(id)),
+        _ => return Ok(Vec::new()),
+    };
+    // Every target column but the one asked for is bound NULL, and
+    // `= NULL` is never true.
+    let links = sqlx::query!(
+        r#"SELECT l.source_lore_entry_id AS "source!", l.secret_key
+           FROM world_lore_links l
+           INNER JOIN world_lore_entries e ON e.id = l.source_lore_entry_id
+           WHERE l.target_lore_entry_id = $1 OR l.target_actor_id = $2
+              OR l.target_item_id = $3 OR l.target_ability_id = $4"#,
+        lore,
+        actor,
+        item,
+        ability,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let sight =
+        crate::graphql::lore_reader::SecretSight::for_viewer_pg(conn, viewer, world_id).await;
+    let seen: Vec<Uuid> = links
+        .into_iter()
+        .filter(|link| sight.sees_link(Some(link.source), link.secret_key.as_deref()))
+        .map(|link| link.source)
+        .collect();
+    let entries: std::collections::HashMap<Uuid, LoreEntry> = lore_entries_by_ids(conn, &seen)
+        .await?
+        .into_iter()
+        .map(|entry| (entry.id, entry))
+        .collect();
+    // One row per link, as the join gave: an entry linking twice is listed
+    // twice.
+    Ok(seen
+        .into_iter()
+        .filter_map(|id| entries.get(&id).cloned())
+        .collect())
+}
+
+/// The lore linking to `target` that this viewer may see, as the
+/// "linked from" lists give it.
+async fn lore_entries_linking(
     state: &AppState,
     viewer: Viewer,
     world_id: Uuid,
-    target_lore_entry_id: Uuid,
+    target: LinkTarget,
 ) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows =
-        tokio::task::spawn_blocking(move || {
-            world_lore_links::table
-                .filter(world_lore_links::target_lore_entry_id.eq(target_lore_entry_id))
-                .inner_join(world_lore_entries::table.on(
-                    world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
-                ))
-                .select((LoreEntry::as_select(), world_lore_links::secret_key))
-                .load::<(LoreEntry, Option<String>)>(&mut conn)
-                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
-        })
+    let mut conn = connection(state).await?;
+    let rows = linking_sources(&mut conn, &viewer, world_id, target)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load linked-from entries"))?;
+    drop(conn);
 
     // Spec 015: a disabled source entry must not leak its title/content
     // through a target's "linked from" list.
@@ -145,6 +202,23 @@ pub async fn lore_entries_linking_to(
 }
 
 /// Every lore entry whose body currently contains a resolved in-text
+/// link to `target_lore_entry_id` (FR-006).
+pub async fn lore_entries_linking_to(
+    state: &AppState,
+    viewer: Viewer,
+    world_id: Uuid,
+    target_lore_entry_id: Uuid,
+) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
+    lore_entries_linking(
+        state,
+        viewer,
+        world_id,
+        LinkTarget::LoreEntry(target_lore_entry_id),
+    )
+    .await
+}
+
+/// Every lore entry whose body currently contains a resolved in-text
 /// link to `target_actor_id` — the actor-side counterpart of
 /// `lore_entries_linking_to`, called from `queries::actor`.
 pub async fn lore_entries_linking_to_actor(
@@ -153,31 +227,7 @@ pub async fn lore_entries_linking_to_actor(
     world_id: Uuid,
     target_actor_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows =
-        tokio::task::spawn_blocking(move || {
-            world_lore_links::table
-                .filter(world_lore_links::target_actor_id.eq(target_actor_id))
-                .inner_join(world_lore_entries::table.on(
-                    world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
-                ))
-                .select((LoreEntry::as_select(), world_lore_links::secret_key))
-                .load::<(LoreEntry, Option<String>)>(&mut conn)
-                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load linked-from entries"))?;
-
-    let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
-    // Spec 105 (R4): a hidden source must not leak its title through a
-    // target's "linked from" list.
-    let rows = retain_visible_lore(state, viewer, world_id, rows).await?;
-    Ok(rows.into_iter().map(GraphQLLoreEntry::from).collect())
+    lore_entries_linking(state, viewer, world_id, LinkTarget::Actor(target_actor_id)).await
 }
 
 /// Every lore entry whose body currently contains a resolved in-text
@@ -190,37 +240,13 @@ pub async fn lore_entries_linking_to_item(
     world_id: Uuid,
     target_item_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows =
-        tokio::task::spawn_blocking(move || {
-            world_lore_links::table
-                .filter(world_lore_links::target_item_id.eq(target_item_id))
-                .inner_join(world_lore_entries::table.on(
-                    world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
-                ))
-                .select((LoreEntry::as_select(), world_lore_links::secret_key))
-                .load::<(LoreEntry, Option<String>)>(&mut conn)
-                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load linked-from entries"))?;
-
-    let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
-    // Spec 105 (R4): a hidden source must not leak its title through a
-    // target's "linked from" list.
-    let rows = retain_visible_lore(state, viewer, world_id, rows).await?;
-    Ok(rows.into_iter().map(GraphQLLoreEntry::from).collect())
+    lore_entries_linking(state, viewer, world_id, LinkTarget::Item(target_item_id)).await
 }
 
 /// Spec 025 (FR-029): every lore entry whose body currently contains a
-/// resolved in-text link to this ability. Verbatim copy of
-/// `lore_entries_linking_to_item`, including its moderation filter — a
-/// DMCA-disabled source entry must not leak its title through a backlink list.
+/// resolved in-text link to this ability, with the same moderation filter
+/// as `lore_entries_linking_to_item` — a DMCA-disabled source entry must
+/// not leak its title through a backlink list.
 ///
 /// Reachable only through `GraphQLAbility`, whose own query already denies a
 /// non-DM access to a GM-only ability, so no extra visibility filter is needed
@@ -231,31 +257,13 @@ pub async fn lore_entries_linking_to_ability(
     world_id: Uuid,
     target_ability_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLLoreEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows =
-        tokio::task::spawn_blocking(move || {
-            world_lore_links::table
-                .filter(world_lore_links::target_ability_id.eq(target_ability_id))
-                .inner_join(world_lore_entries::table.on(
-                    world_lore_links::source_lore_entry_id.eq(world_lore_entries::id.nullable()),
-                ))
-                .select((LoreEntry::as_select(), world_lore_links::secret_key))
-                .load::<(LoreEntry, Option<String>)>(&mut conn)
-                .map(|rows| seen_sources(&mut conn, &viewer, world_id, rows))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load linked-from entries"))?;
-
-    let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
-    // Spec 105 (R4): a hidden source must not leak its title through a
-    // target's "linked from" list.
-    let rows = retain_visible_lore(state, viewer, world_id, rows).await?;
-    Ok(rows.into_iter().map(GraphQLLoreEntry::from).collect())
+    lore_entries_linking(
+        state,
+        viewer,
+        world_id,
+        LinkTarget::Ability(target_ability_id),
+    )
+    .await
 }
 
 /// Testable core of `LoreQuery::world_lore_entries`. Listing is not
@@ -279,20 +287,11 @@ pub async fn world_lore_entries_for(
 ) -> GraphQLResult<Vec<LoreEntry>> {
     require_visible_world(state, viewer.user_id, viewer.is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .select(LoreEntry::as_select())
-            .load::<LoreEntry>(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load world lore entries"))?;
+    let mut conn = connection(state).await?;
+    let rows = lore_entries_of_world(&mut conn, world_id)
+        .await
+        .map_err(|_| Error::new("Failed to load world lore entries"))?;
+    drop(conn);
 
     // Spec 015: excluded from list queries entirely when disabled.
     let rows = crate::moderation::filter_visible(state, "world_lore_entry", rows, |e| e.id).await?;
@@ -313,6 +312,49 @@ pub async fn lore_entry_impl(
     lore_entry_for(state, Viewer::caller(user_id, is_admin), world_id, slug).await
 }
 
+/// The entry of `world_id` with this id, or (with no id) this slug.
+async fn lore_entry_addressed(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    by_id: Option<Uuid>,
+    slug: &str,
+) -> Result<Option<LoreEntry>, sqlx::Error> {
+    match by_id {
+        Some(id) => {
+            sqlx::query_as!(
+                LoreEntry,
+                "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                        created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                        cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                        date_start_year, date_start_month, date_start_day, date_end_year,
+                        date_end_month, date_end_day
+                 FROM world_lore_entries WHERE world_id = $1 AND id = $2
+                 LIMIT 1",
+                world_id,
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+        }
+        None => {
+            sqlx::query_as!(
+                LoreEntry,
+                "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                        created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                        cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                        date_start_year, date_start_month, date_start_day, date_end_year,
+                        date_end_month, date_end_day
+                 FROM world_lore_entries WHERE world_id = $1 AND slug = $2
+                 LIMIT 1",
+                world_id,
+                slug
+            )
+            .fetch_optional(&mut *conn)
+            .await
+        }
+    }
+}
+
 /// [`lore_entry_impl`] for a [`Viewer`].
 pub async fn lore_entry_for(
     state: &AppState,
@@ -323,34 +365,27 @@ pub async fn lore_entry_for(
     let (user_id, is_admin) = (viewer.user_id, viewer.is_admin);
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = connection(state).await?;
 
     // Spec 105 (R9, FR-011): an entry is addressed by its id. A slug, from
     // a link written before, still finds it.
     let by_id = Uuid::parse_str(slug).ok();
-    let slug = slug.to_string();
-    let row = tokio::task::spawn_blocking(move || {
-        let query = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .select(LoreEntry::as_select())
-            .into_boxed();
-        let query = match by_id {
-            Some(id) => query.filter(world_lore_entries::id.eq(id)),
-            None => query.filter(world_lore_entries::slug.eq(slug)),
-        };
-        let row = query.first::<LoreEntry>(&mut conn).optional()?;
-        // Spec 105 (R4): a hidden entry is missing to whoever may not see it.
-        match row {
-            Some(row) if is_lore_visible_sync(&mut conn, viewer, row.id)? => Ok(Some(row)),
-            _ => Ok::<_, diesel::result::Error>(None),
+    let failed = |_| Error::new("Failed to load lore entry");
+    let row = lore_entry_addressed(&mut conn, world_id, by_id, slug)
+        .await
+        .map_err(failed)?;
+    // Spec 105 (R4): a hidden entry is missing to whoever may not see it.
+    let row = match row {
+        Some(row)
+            if is_lore_visible_pg(&mut conn, viewer, row.id)
+                .await
+                .map_err(failed)? =>
+        {
+            Some(row)
         }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load lore entry"))?;
+        _ => None,
+    };
+    drop(conn);
 
     // Spec 015: a single-entity query returns a moderation placeholder
     // instead of real content, for every caller including the owner
@@ -437,188 +472,187 @@ pub async fn lore_link_targets_impl(
 ) -> GraphQLResult<Vec<GraphQLLoreLinkTarget>> {
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    // FR-024b: computed here, outside the blocking closure, so the ability
-    // branch below can hide GM-only names from a non-DM author.
+    // FR-024b: computed first, so the ability branch below can hide GM-only
+    // names from a non-DM author.
     let caller_is_dm =
         crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
+    let mut conn = connection(state).await?;
     let pattern = format!("{}%", prefix.replace('%', "\\%").replace('_', "\\_"));
-
-    tokio::task::spawn_blocking(move || {
-        let mut results = Vec::new();
-
-        // Spec 105 (R8): an author is offered only what they may see, so the
-        // popover cannot be used to probe for a hidden entry's name.
-        let lore_matches = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .filter(world_lore_entries::title.ilike(&pattern))
-            .select((
-                world_lore_entries::id,
-                world_lore_entries::title,
-                world_lore_entries::hidden,
-            ))
-            .load::<(Uuid, String, bool)>(&mut conn)?;
-        let lore_matches = crate::auth::lore_visibility::retain_visible_sync(
-            &mut conn,
-            Viewer::caller(user_id, is_admin),
-            world_id,
-            lore_matches,
-            |(id, _, hidden)| crate::auth::lore_visibility::LoreVisibility {
-                id: *id,
-                hidden: *hidden,
-            },
-        )?;
-        let lore_matches = lore_matches.into_iter().map(|(id, title, _)| (id, title));
-        results.extend(
-            lore_matches
-                .into_iter()
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::LoreEntry,
-                }),
-        );
-
-        // A hidden NPC is not a name a player can be offered (owner decision
-        // 2026-09-15), for the reason GM-only abilities are withheld below;
-        // one shown to them (spec 105) is.
-        let actor_matches = world_actors::table
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(world_actors::label.ilike(&pattern))
-            .select((
-                world_actors::id,
-                world_actors::label,
-                world_actors::is_npc,
-                world_actors::visible_to_players,
-                world_actors::owned_by,
-            ))
-            .load::<(Uuid, String, bool, bool, Uuid)>(&mut conn)?;
-        let actor_matches = crate::auth::npc_visibility::retain_visible_sync(
-            &mut conn,
-            Viewer::caller(user_id, is_admin),
-            world_id,
-            actor_matches,
-            |(id, _, is_npc, visible_to_players, owned_by)| {
-                crate::auth::npc_visibility::Visibility {
-                    id: *id,
-                    is_npc: *is_npc,
-                    visible_to_players: *visible_to_players,
-                    owned_by: *owned_by,
-                }
-            },
-        )?;
-        let actor_matches = actor_matches.into_iter().map(|(id, label, ..)| (id, label));
-        results.extend(
-            actor_matches
-                .into_iter()
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::Actor,
-                }),
-        );
-
-        // Spec 013 (US3): items are a third valid link target, alongside
-        // lore entries and actors. Item names may collide (FR-019 of spec
-        // 013), so — unlike lore-entry/actor titles, which this query
-        // already treats as independently listable matches — every
-        // matching item is still surfaced here as its own candidate; the
-        // author picks the intended one explicitly (FR-016).
-        let item_matches = world_items::table
-            .filter(world_items::world_id.eq(world_id))
-            .filter(world_items::name.ilike(&pattern))
-            .select((world_items::id, world_items::name))
-            .load::<(Uuid, String)>(&mut conn)?;
-        results.extend(
-            item_matches
-                .into_iter()
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::Item,
-                }),
-        );
-
-        // Spec 025 (FR-024b/FR-030b): a non-DM author must not discover
-        // GM-only ability names through the `[[` popover.
-        let mut ability_query = world_abilities::table
-            .filter(world_abilities::world_id.eq(world_id))
-            .filter(world_abilities::name.ilike(&pattern))
-            .into_boxed();
-        if !caller_is_dm {
-            ability_query = ability_query.filter(world_abilities::gm_only.eq(false));
-        }
-        let ability_matches = ability_query
-            .select((world_abilities::id, world_abilities::name))
-            .load::<(Uuid, String)>(&mut conn)?;
-        results.extend(
-            ability_matches
-                .into_iter()
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::Ability,
-                }),
-        );
-
-        // Spec 105 (T064): scenes too; one hidden from players is offered
-        // only to those who run the world.
-        let mut scene_query = crate::schema::scenes::table
-            .filter(crate::schema::scenes::world_id.eq(world_id))
-            .filter(crate::schema::scenes::name.ilike(&pattern))
-            .into_boxed();
-        if !caller_is_dm {
-            scene_query = scene_query.filter(crate::schema::scenes::hidden.eq(false));
-        }
-        let scene_matches = scene_query
-            .select((crate::schema::scenes::scene_id, crate::schema::scenes::name))
-            .load::<(Uuid, String)>(&mut conn)?;
-        results.extend(
-            scene_matches
-                .into_iter()
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::Scene,
-                }),
-        );
-
-        // Spec 106 (US7): objectives, each hidden until shown, so a player
-        // is offered only those shown to them.
-        let reader = crate::markdown::links::LinkReader::for_viewer(
-            &mut conn,
-            Viewer::caller(user_id, is_admin),
-            world_id,
-        )?;
-        let objective_matches = crate::schema::world_objectives::table
-            .filter(crate::schema::world_objectives::world_id.eq(world_id))
-            .filter(crate::schema::world_objectives::title.ilike(&pattern))
-            .select((
-                crate::schema::world_objectives::id,
-                crate::schema::world_objectives::title,
-            ))
-            .load::<(Uuid, String)>(&mut conn)?;
-        results.extend(
-            objective_matches
-                .into_iter()
-                .filter(|(id, _)| reader.sees_objective(*id))
-                .map(|(id, title)| GraphQLLoreLinkTarget {
-                    id,
-                    title,
-                    kind: GraphQLLoreLinkTargetKind::Objective,
-                }),
-        );
-
-        Ok::<_, diesel::result::Error>(results)
-    })
+    link_targets(
+        &mut conn,
+        user_id,
+        is_admin,
+        world_id,
+        caller_is_dm,
+        &pattern,
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search lore link targets"))
+}
+
+/// The autocomplete candidates whose names match `pattern` (an ILIKE
+/// pattern), in kind order.
+async fn link_targets(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+    caller_is_dm: bool,
+    pattern: &str,
+) -> Result<Vec<GraphQLLoreLinkTarget>, sqlx::Error> {
+    let mut results = Vec::new();
+    let candidate = |kind| move |(id, title)| GraphQLLoreLinkTarget { id, title, kind };
+
+    // Spec 105 (R8): an author is offered only what they may see, so the
+    // popover cannot be used to probe for a hidden entry's name.
+    let lore_matches: Vec<(Uuid, String, bool)> = sqlx::query!(
+        "SELECT id, title, hidden FROM world_lore_entries
+         WHERE world_id = $1 AND title ILIKE $2",
+        world_id,
+        pattern,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.title, row.hidden))
+    .collect();
+    let lore_matches = crate::auth::lore_visibility::retain_visible_pg(
+        conn,
+        Viewer::caller(user_id, is_admin),
+        world_id,
+        lore_matches,
+        |(id, _, hidden)| crate::auth::lore_visibility::LoreVisibility {
+            id: *id,
+            hidden: *hidden,
+        },
+    )
+    .await?;
+    results.extend(
+        lore_matches
+            .into_iter()
+            .map(|(id, title, _)| (id, title))
+            .map(candidate(GraphQLLoreLinkTargetKind::LoreEntry)),
+    );
+
+    // A hidden NPC is not a name a player can be offered (owner decision
+    // 2026-09-15), for the reason GM-only abilities are withheld below;
+    // one shown to them (spec 105) is.
+    let actor_matches: Vec<(Uuid, String, bool, bool, Uuid)> = sqlx::query!(
+        "SELECT id, label, is_npc, visible_to_players, owned_by FROM world_actors
+         WHERE world_id = $1 AND label ILIKE $2",
+        world_id,
+        pattern,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| {
+        (
+            row.id,
+            row.label,
+            row.is_npc,
+            row.visible_to_players,
+            row.owned_by,
+        )
+    })
+    .collect();
+    let actor_matches = crate::auth::npc_visibility::retain_visible_sync_pg(
+        conn,
+        Viewer::caller(user_id, is_admin),
+        world_id,
+        actor_matches,
+        |(id, _, is_npc, visible_to_players, owned_by)| crate::auth::npc_visibility::Visibility {
+            id: *id,
+            is_npc: *is_npc,
+            visible_to_players: *visible_to_players,
+            owned_by: *owned_by,
+        },
+    )
+    .await?;
+    results.extend(
+        actor_matches
+            .into_iter()
+            .map(|(id, label, ..)| (id, label))
+            .map(candidate(GraphQLLoreLinkTargetKind::Actor)),
+    );
+
+    // Spec 013 (US3): items are a third valid link target, alongside
+    // lore entries and actors. Item names may collide (FR-019 of spec
+    // 013), so — unlike lore-entry/actor titles, which this query
+    // already treats as independently listable matches — every
+    // matching item is still surfaced here as its own candidate; the
+    // author picks the intended one explicitly (FR-016).
+    results.extend(
+        sqlx::query!(
+            "SELECT id, name FROM world_items WHERE world_id = $1 AND name ILIKE $2",
+            world_id,
+            pattern,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.name))
+        .map(candidate(GraphQLLoreLinkTargetKind::Item)),
+    );
+
+    // Spec 025 (FR-024b/FR-030b): a non-DM author must not discover
+    // GM-only ability names through the `[[` popover.
+    results.extend(
+        sqlx::query!(
+            "SELECT id, name FROM world_abilities
+             WHERE world_id = $1 AND name ILIKE $2 AND ($3 OR gm_only = false)",
+            world_id,
+            pattern,
+            caller_is_dm,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.name))
+        .map(candidate(GraphQLLoreLinkTargetKind::Ability)),
+    );
+
+    // Spec 105 (T064): scenes too; one hidden from players is offered
+    // only to those who run the world.
+    results.extend(
+        sqlx::query!(
+            "SELECT scene_id, name FROM scenes
+             WHERE world_id = $1 AND name ILIKE $2 AND ($3 OR hidden = false)",
+            world_id,
+            pattern,
+            caller_is_dm,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| (row.scene_id, row.name))
+        .map(candidate(GraphQLLoreLinkTargetKind::Scene)),
+    );
+
+    // Spec 106 (US7): objectives, each hidden until shown, so a player
+    // is offered only those shown to them.
+    let reader = crate::markdown::links::LinkReader::for_viewer_pg(
+        conn,
+        Viewer::caller(user_id, is_admin),
+        world_id,
+    )
+    .await?;
+    results.extend(
+        sqlx::query!(
+            "SELECT id, title FROM world_objectives WHERE world_id = $1 AND title ILIKE $2",
+            world_id,
+            pattern,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .filter(|row| reader.sees_objective(row.id))
+        .map(|row| (row.id, row.title))
+        .map(candidate(GraphQLLoreLinkTargetKind::Objective)),
+    );
+
+    Ok(results)
 }
 
 /// Testable core of `LoreQuery::lore_entry_revisions`. Viewer-or-above
@@ -635,19 +669,13 @@ pub async fn lore_entry_revisions_impl(
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Vec<LoreRevision>> {
     let world_id = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(lore_entry_id))
-                .select(world_lore_entries::world_id)
-                .first::<Uuid>(&mut conn)
-                .optional()
-        })
+        let mut conn = connection(state).await?;
+        sqlx::query_scalar!(
+            "SELECT world_id FROM world_lore_entries WHERE id = $1",
+            lore_entry_id
+        )
+        .fetch_optional(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load lore entry"))?
         .ok_or_else(|| Error::new("Lore entry not found"))?
     };
@@ -668,20 +696,18 @@ pub async fn lore_entry_revisions_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_lore_revisions::table
-            .filter(world_lore_revisions::lore_entry_id.eq(lore_entry_id))
-            .order(world_lore_revisions::created_at.desc())
-            .select(LoreRevision::as_select())
-            .load::<LoreRevision>(&mut conn)
-    })
+    let mut conn = connection(state).await?;
+    sqlx::query_as!(
+        LoreRevision,
+        "SELECT id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,
+                created_at
+         FROM world_lore_revisions
+         WHERE lore_entry_id = $1
+         ORDER BY created_at DESC",
+        lore_entry_id
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load lore entry revisions"))
 }
 
@@ -783,213 +809,5 @@ impl LoreQuery {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
-    };
-
-    fn insert_lore_entry(
-        conn: &mut diesel::PgConnection,
-        world_id: Uuid,
-        created_by: Uuid,
-        title: &str,
-        slug: &str,
-    ) -> Uuid {
-        let id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_lore_entries::table)
-            .values((
-                world_lore_entries::id.eq(id),
-                world_lore_entries::world_id.eq(world_id),
-                world_lore_entries::title.eq(title),
-                world_lore_entries::slug.eq(slug),
-                world_lore_entries::content.eq(""),
-                world_lore_entries::created_by.eq(created_by),
-                world_lore_entries::created_at.eq(now),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test lore entry");
-        id
-    }
-
-    /// FR-001: any world member sees the full roster, unfiltered by
-    /// per-entry permission.
-    #[tokio::test]
-    async fn world_lore_entries_returns_all_entries_for_a_member() {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_lore_entry(&mut conn, world_id, owner_id, "Entry A", "entry-a");
-        insert_lore_entry(&mut conn, world_id, owner_id, "Entry B", "entry-b");
-        drop(conn);
-
-        let entries = world_lore_entries_impl(&state, owner_id, false, world_id)
-            .await
-            .expect("owner should list entries");
-        assert_eq!(entries.len(), 2);
-    }
-
-    /// FR-015: a non-member is denied entirely.
-    #[tokio::test]
-    async fn world_lore_entries_rejects_non_member() {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let outsider_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
-
-        let result = world_lore_entries_impl(&state, outsider_id, false, world_id).await;
-        assert!(
-            result.is_err(),
-            "a non-member must not see the world's lore entries"
-        );
-    }
-
-    /// FR-014: `lore_entry` returns `None` (not an error) for a
-    /// nonexistent slug.
-    #[tokio::test]
-    async fn lore_entry_returns_none_for_missing_slug() {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
-
-        let entry = lore_entry_impl(&state, owner_id, false, world_id, "does-not-exist")
-            .await
-            .expect("lookup should not error for a missing slug");
-        assert!(entry.is_none());
-    }
-
-    /// FR-007a: `lore_link_targets` returns both a lore entry and an
-    /// actor of the same title as distinct candidates.
-    #[tokio::test]
-    async fn lore_link_targets_disambiguates_same_title_across_kinds() {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
-        insert_lore_entry(&mut conn, world_id, owner_id, "Ambiguous", "ambiguous");
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(Uuid::now_v7()),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("npc"),
-                world_actors::game_system_id.eq("generic"),
-                world_actors::label.eq("Ambiguous"),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(true),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        drop(conn);
-
-        let targets = lore_link_targets_impl(&state, owner_id, false, world_id, "Ambig")
-            .await
-            .expect("search should succeed");
-        assert_eq!(targets.len(), 2);
-        assert!(
-            targets
-                .iter()
-                .any(|t| t.kind == GraphQLLoreLinkTargetKind::LoreEntry)
-        );
-        assert!(
-            targets
-                .iter()
-                .any(|t| t.kind == GraphQLLoreLinkTargetKind::Actor)
-        );
-    }
-
-    /// FR-017: revision history is Viewer-or-above gated and newest first.
-    #[tokio::test]
-    async fn lore_entry_revisions_requires_at_least_viewer() {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let entry_id = insert_lore_entry(&mut conn, world_id, owner_id, "Entry A", "entry-a");
-        let outsider_id = insert_test_user(&mut conn);
-        drop(conn);
-
-        let denied = lore_entry_revisions_impl(&state, outsider_id, false, entry_id).await;
-        assert!(denied.is_err(), "a non-member/non-viewer must be denied");
-
-        let mut conn = state.db_pool.get().unwrap();
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
-
-        let allowed = lore_entry_revisions_impl(&state, player_id, false, entry_id).await;
-        assert!(
-            allowed.is_ok(),
-            "a default-Viewer world member should be able to view history"
-        );
-    }
-
-    /// FR-030: an ability appears as its own disambiguated autocomplete
-    /// candidate, and FR-024b keeps GM-only names out of a non-DM's popover.
-    #[tokio::test]
-    async fn lore_link_targets_includes_abilities_and_hides_gm_only_from_players() {
-        use crate::schema::world_abilities;
-        crate::test_support::load_dotenv();
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let player_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-
-        for (name, gm_only) in [("Zephyr Bolt", false), ("Zephyr Secret", true)] {
-            diesel::insert_into(world_abilities::table)
-                .values((
-                    world_abilities::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                    world_abilities::world_id.eq(world_id),
-                    world_abilities::name.eq(name),
-                    world_abilities::classification.eq("spell"),
-                    world_abilities::gm_only.eq(gm_only),
-                    world_abilities::created_by.eq(owner_id),
-                    world_abilities::updated_by.eq(owner_id),
-                ))
-                .execute(&mut conn)
-                .expect("insert ability");
-        }
-        drop(conn);
-
-        let dm_hits = lore_link_targets_impl(&state, owner_id, false, world_id, "Zephyr")
-            .await
-            .unwrap();
-        let dm_titles: Vec<&str> = dm_hits.iter().map(|t| t.title.as_str()).collect();
-        assert!(dm_titles.contains(&"Zephyr Bolt"));
-        assert!(
-            dm_titles.contains(&"Zephyr Secret"),
-            "the DM sees their hidden ability"
-        );
-        assert!(
-            dm_hits
-                .iter()
-                .any(|t| matches!(t.kind, GraphQLLoreLinkTargetKind::Ability))
-        );
-
-        let player_hits = lore_link_targets_impl(&state, player_id, false, world_id, "Zephyr")
-            .await
-            .unwrap();
-        let player_titles: Vec<&str> = player_hits.iter().map(|t| t.title.as_str()).collect();
-        assert!(player_titles.contains(&"Zephyr Bolt"));
-        assert!(
-            !player_titles.contains(&"Zephyr Secret"),
-            "a GM-only ability name must not leak through the autocomplete"
-        );
-    }
-}
+#[path = "lore_tests.rs"]
+mod tests;

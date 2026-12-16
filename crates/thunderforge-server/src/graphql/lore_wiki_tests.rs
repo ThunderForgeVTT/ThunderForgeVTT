@@ -1,10 +1,12 @@
 //! Spec 108 US2 (T017): aliases, previews, upkeep and unlinked mentions.
 
 use super::*;
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::markdown::links::resolve_title_pg;
+use crate::test_support::pg::{
+    TestDb, insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+    test_db,
 };
+use crate::test_support::test_app_state;
 
 fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
@@ -30,15 +32,22 @@ fn a_mention_becomes_a_link_with_the_authors_words() {
     );
 }
 
-fn write(conn: &mut PgConnection, entry: Uuid, title: &str, content: &str, hidden: bool) {
-    diesel::update(world_lore_entries::table.find(entry))
-        .set((
-            world_lore_entries::title.eq(title),
-            world_lore_entries::content.eq(content),
-            world_lore_entries::hidden.eq(hidden),
-        ))
-        .execute(conn)
-        .expect("write");
+fn write(db: &mut TestDb, entry: Uuid, title: &str, content: &str, hidden: bool) {
+    let (title, content) = (title.to_owned(), content.to_owned());
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_lore_entries SET title = $2, content = $3, hidden = $4 WHERE id = $1",
+                entry,
+                title,
+                content,
+                hidden,
+            )
+            .execute(c)
+            .await
+            .expect("write");
+        })
+    });
 }
 
 struct Table {
@@ -47,7 +56,7 @@ struct Table {
     world: Uuid,
 }
 
-fn table(conn: &mut PgConnection) -> Table {
+fn table(conn: &mut TestDb) -> Table {
     let gm = insert_test_user(conn);
     let player = insert_test_user(conn);
     let world = insert_test_world(conn, gm);
@@ -59,13 +68,12 @@ fn table(conn: &mut PgConnection) -> Table {
 #[tokio::test]
 async fn an_alias_resolves_links_and_never_names_two_entries() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let hesk = insert_test_lore_entry(&mut conn, t.world, t.gm);
     let tavern = insert_test_lore_entry(&mut conn, t.world, t.gm);
     write(&mut conn, hesk, "Mother Hesk", "", false);
     write(&mut conn, tavern, "The Cracked Cauldron", "", false);
-    drop(conn);
 
     let alias = add_lore_alias_impl(&state, t.gm, false, hesk, "  Hesk ")
         .await
@@ -81,8 +89,10 @@ async fn an_alias_resolves_links_and_never_names_two_entries() {
             .is_err()
     );
 
-    let mut conn = state.db_pool.get().expect("connection");
-    let found = resolve_title(&mut conn, t.world, "HESK", &LinkReader::game_master()).unwrap();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let found = resolve_title_pg(&mut conn, t.world, "HESK", &LinkReader::game_master())
+        .await
+        .unwrap();
     assert!(matches!(found, Some(crate::markdown::links::LinkTarget::LoreEntry(id)) if id == hesk));
     drop(conn);
 
@@ -91,9 +101,10 @@ async fn an_alias_resolves_links_and_never_names_two_entries() {
             .await
             .unwrap()
     );
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     assert!(
-        resolve_title(&mut conn, t.world, "Hesk", &LinkReader::game_master())
+        resolve_title_pg(&mut conn, t.world, "Hesk", &LinkReader::game_master())
+            .await
             .unwrap()
             .is_none()
     );
@@ -102,7 +113,7 @@ async fn an_alias_resolves_links_and_never_names_two_entries() {
 #[tokio::test]
 async fn a_preview_says_no_more_than_the_link_does() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let open = insert_test_lore_entry(&mut conn, t.world, t.gm);
     let hidden = insert_test_lore_entry(&mut conn, t.world, t.gm);
@@ -114,7 +125,6 @@ async fn a_preview_says_no_more_than_the_link_does() {
         false,
     );
     write(&mut conn, hidden, "The Pact", "Signed in blood.", true);
-    drop(conn);
 
     let player = Viewer::caller(t.player, false);
     let seen = lore_link_preview_impl(&state, player, t.world, open)
@@ -139,7 +149,7 @@ async fn a_preview_says_no_more_than_the_link_does() {
 #[tokio::test]
 async fn upkeep_lists_wanted_orphans_stale_drafts_and_duplicates_for_the_game_master_only() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let asker = insert_test_lore_entry(&mut conn, t.world, t.gm);
     let lonely = insert_test_lore_entry(&mut conn, t.world, t.gm);
@@ -148,20 +158,29 @@ async fn upkeep_lists_wanted_orphans_stale_drafts_and_duplicates_for_the_game_ma
     write(&mut conn, lonely, "Lonely", "Nobody links here.", true);
     write(&mut conn, twin_a, "Twin", "[[Lonely Not]]", false);
     write(&mut conn, twin_b, "twin", "", false);
-    diesel::update(world_lore_entries::table.find(lonely))
-        .set(world_lore_entries::updated_at.eq(Utc::now().naive_utc() - Duration::days(40)))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_lore_entries SET updated_at = $2 WHERE id = $1",
+                lonely,
+                Utc::now().naive_utc() - Duration::days(40),
+            )
+            .execute(c)
+            .await
+            .unwrap();
+        })
+    });
     // Saved through the write path, so its links are stored.
     let content = "Ask about [[The Humming Order]] and [[Twin]].".to_string();
     let current = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_lore_entries::table
-            .find(asker)
-            .select(world_lore_entries::current_revision_id)
-            .first::<Option<Uuid>>(&mut conn)
-            .unwrap()
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        sqlx::query_scalar!(
+            "SELECT current_revision_id FROM world_lore_entries WHERE id = $1",
+            asker
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
     };
     crate::graphql::mutations_lore::update_lore_entry_impl(
         &state,
@@ -211,7 +230,7 @@ async fn upkeep_lists_wanted_orphans_stale_drafts_and_duplicates_for_the_game_ma
 #[tokio::test]
 async fn an_unlinked_mention_is_found_and_made_a_link() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let hesk = insert_test_lore_entry(&mut conn, t.world, t.gm);
     let tavern = insert_test_lore_entry(&mut conn, t.world, t.gm);
@@ -223,7 +242,6 @@ async fn an_unlinked_mention_is_found_and_made_a_link() {
         "Mother Hesk keeps the tab. [[Mother Hesk]] again.",
         false,
     );
-    drop(conn);
 
     let gm = Viewer::caller(t.gm, false);
     let mentions = lore_unlinked_mentions_impl(&state, gm, hesk)

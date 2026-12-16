@@ -6,19 +6,19 @@ use async_graphql::{
     Context, Error, ErrorExtensions, InputObject, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::Utc;
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
+use sqlx::pool::PoolConnection;
+use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
-use crate::auth::lore_visibility::{LoreVisibility, retain_visible_sync};
+use crate::auth::lore_visibility::{LoreVisibility, retain_visible_pg};
 use crate::auth::viewer::Viewer;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_calendars, world_lore_entries, world_lore_map_pins};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 pub const MAX_MONTHS: usize = 24;
@@ -121,31 +121,26 @@ fn database(e: impl std::fmt::Display) -> Error {
     Error::new(format!("database error: {e}"))
 }
 
-async fn blocking<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+async fn connection(state: &AppState) -> GraphQLResult<PoolConnection<Postgres>> {
+    crate::db::acquire(&state.pg).await.map_err(database)
 }
 
 /// The world's calendar, or the plain one.
-pub fn calendar_of(conn: &mut PgConnection, world_id: Uuid) -> GraphQLResult<WorldCalendar> {
-    let row = world_calendars::table
-        .find(world_id)
-        .select((world_calendars::months, world_calendars::eras))
-        .first::<(serde_json::Value, serde_json::Value)>(conn)
-        .optional()
-        .map_err(database)?;
-    let Some((months, eras)) = row else {
+pub async fn calendar_of(conn: &mut PgConnection, world_id: Uuid) -> GraphQLResult<WorldCalendar> {
+    let row = sqlx::query!(
+        "SELECT months, eras FROM world_calendars WHERE world_id = $1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)?;
+    let Some(row) = row else {
         return Ok(WorldCalendar::plain(world_id));
     };
     Ok(WorldCalendar {
         id: world_id,
-        months: serde_json::from_value(months).map_err(database)?,
-        eras: serde_json::from_value(eras).map_err(database)?,
+        months: serde_json::from_value(row.months).map_err(database)?,
+        eras: serde_json::from_value(row.eras).map_err(database)?,
         is_default: false,
     })
 }
@@ -195,40 +190,39 @@ pub fn tidy_calendar(
 }
 
 /// Testable core of `setWorldCalendar`: whoever runs the world.
-pub fn set_world_calendar_sync(
+pub async fn set_world_calendar_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     world_id: Uuid,
     input: CalendarInput,
 ) -> GraphQLResult<WorldCalendar> {
-    if !viewer.runs_world(conn, world_id) {
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(Error::new("Only whoever runs the world sets its calendar")
             .extend_with(|_, ext| ext.set("code", "FORBIDDEN")));
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     let (months, eras) = tidy_calendar(input)?;
     let months = serde_json::to_value(&months).map_err(database)?;
     let eras = serde_json::to_value(&eras).map_err(database)?;
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_calendars::table)
-        .values((
-            world_calendars::world_id.eq(world_id),
-            world_calendars::months.eq(&months),
-            world_calendars::eras.eq(&eras),
-            world_calendars::updated_by.eq(viewer.user_id),
-            world_calendars::updated_at.eq(now),
-        ))
-        .on_conflict(world_calendars::world_id)
-        .do_update()
-        .set((
-            world_calendars::months.eq(&months),
-            world_calendars::eras.eq(&eras),
-            world_calendars::updated_by.eq(viewer.user_id),
-            world_calendars::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(database)?;
-    calendar_of(conn, world_id)
+    sqlx::query!(
+        "INSERT INTO world_calendars (world_id, months, eras, updated_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (world_id) DO UPDATE
+         SET months = EXCLUDED.months, eras = EXCLUDED.eras,
+             updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+        world_id,
+        months,
+        eras,
+        viewer.user_id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
+    calendar_of(conn, world_id).await
 }
 
 /// Why `date` is not a day of `calendar`, if it is not.
@@ -257,27 +251,36 @@ pub fn check_date(calendar: &WorldCalendar, date: &LoreDate) -> GraphQLResult<()
     }
 }
 
-fn load_entry(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<LoreEntry> {
-    world_lore_entries::table
-        .find(id)
-        .select(LoreEntry::as_select())
-        .first::<LoreEntry>(conn)
-        .optional()
-        .map_err(database)?
-        .ok_or_else(|| Error::new("lore entry not found"))
+async fn load_entry(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<LoreEntry> {
+    sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)?
+    .ok_or_else(|| Error::new("lore entry not found"))
 }
 
 /// Testable core of `setLoreEntryDate`. No start clears the date; an end
 /// needs a start and comes no earlier.
-pub fn set_lore_entry_date_sync(
+pub async fn set_lore_entry_date_pg(
     conn: &mut PgConnection,
     lore_entry_id: Uuid,
     start: Option<LoreDate>,
     end: Option<LoreDate>,
 ) -> GraphQLResult<LoreEntry> {
-    let entry = load_entry(conn, lore_entry_id)?;
-    refuse_if_paused(conn, entry.world_id).map_err(Error::from)?;
-    let calendar = calendar_of(conn, entry.world_id)?;
+    let entry = load_entry(conn, lore_entry_id).await?;
+    refuse_if_paused_pg(conn, entry.world_id)
+        .await
+        .map_err(Error::from)?;
+    let calendar = calendar_of(conn, entry.world_id).await?;
     match (&start, &end) {
         (None, Some(_)) => return Err(Error::new("An end needs a start")),
         (Some(s), Some(e)) if e.key() < s.key() => {
@@ -297,19 +300,24 @@ pub fn set_lore_entry_date_sync(
     };
     let (sy, sm, sd) = part(&start);
     let (ey, em, ed) = part(&end);
-    diesel::update(world_lore_entries::table.find(entry.id))
-        .set((
-            world_lore_entries::date_start_year.eq(sy),
-            world_lore_entries::date_start_month.eq(sm),
-            world_lore_entries::date_start_day.eq(sd),
-            world_lore_entries::date_end_year.eq(ey),
-            world_lore_entries::date_end_month.eq(em),
-            world_lore_entries::date_end_day.eq(ed),
-            world_lore_entries::updated_at.eq(Utc::now().naive_utc()),
-        ))
-        .execute(conn)
-        .map_err(database)?;
-    load_entry(conn, entry.id)
+    sqlx::query!(
+        "UPDATE world_lore_entries
+         SET date_start_year = $2, date_start_month = $3, date_start_day = $4,
+             date_end_year = $5, date_end_month = $6, date_end_day = $7, updated_at = $8
+         WHERE id = $1",
+        entry.id,
+        sy,
+        sm,
+        sd,
+        ey,
+        em,
+        ed,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
+    load_entry(conn, entry.id).await
 }
 
 fn place(x: f64, y: f64) -> GraphQLResult<(f32, f32)> {
@@ -321,7 +329,7 @@ fn place(x: f64, y: f64) -> GraphQLResult<(f32, f32)> {
 }
 
 /// Testable core of `setLoreMapPin`.
-pub fn set_lore_map_pin_sync(
+pub async fn set_lore_map_pin_pg(
     conn: &mut PgConnection,
     by: Uuid,
     lore_entry_id: Uuid,
@@ -329,74 +337,88 @@ pub fn set_lore_map_pin_sync(
     y: f64,
 ) -> GraphQLResult<LoreEntry> {
     let (x, y) = place(x, y)?;
-    let entry = load_entry(conn, lore_entry_id)?;
-    refuse_if_paused(conn, entry.world_id).map_err(Error::from)?;
+    let entry = load_entry(conn, lore_entry_id).await?;
+    refuse_if_paused_pg(conn, entry.world_id)
+        .await
+        .map_err(Error::from)?;
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_lore_map_pins::table)
-        .values((
-            world_lore_map_pins::lore_entry_id.eq(entry.id),
-            world_lore_map_pins::world_id.eq(entry.world_id),
-            world_lore_map_pins::x.eq(x),
-            world_lore_map_pins::y.eq(y),
-            world_lore_map_pins::updated_by.eq(by),
-            world_lore_map_pins::updated_at.eq(now),
-        ))
-        .on_conflict(world_lore_map_pins::lore_entry_id)
-        .do_update()
-        .set((
-            world_lore_map_pins::x.eq(x),
-            world_lore_map_pins::y.eq(y),
-            world_lore_map_pins::updated_by.eq(by),
-            world_lore_map_pins::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(database)?;
+    sqlx::query!(
+        "INSERT INTO world_lore_map_pins (lore_entry_id, world_id, x, y, updated_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (lore_entry_id) DO UPDATE
+         SET x = EXCLUDED.x, y = EXCLUDED.y, updated_by = EXCLUDED.updated_by,
+             updated_at = EXCLUDED.updated_at",
+        entry.id,
+        entry.world_id,
+        x,
+        y,
+        by,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
     Ok(entry)
 }
 
 /// Testable core of `removeLoreMapPin`.
-pub fn remove_lore_map_pin_sync(
+pub async fn remove_lore_map_pin_pg(
     conn: &mut PgConnection,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let entry = load_entry(conn, lore_entry_id)?;
-    refuse_if_paused(conn, entry.world_id).map_err(Error::from)?;
-    let removed = diesel::delete(world_lore_map_pins::table.find(lore_entry_id))
-        .execute(conn)
-        .map_err(database)?;
-    Ok(removed > 0)
+    let entry = load_entry(conn, lore_entry_id).await?;
+    refuse_if_paused_pg(conn, entry.world_id)
+        .await
+        .map_err(Error::from)?;
+    let removed = sqlx::query!(
+        "DELETE FROM world_lore_map_pins WHERE lore_entry_id = $1",
+        lore_entry_id
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
+    Ok(removed.rows_affected() > 0)
+}
+
+/// A pinned entry, with what the visibility rule needs.
+struct PinRow {
+    id: Uuid,
+    title: String,
+    hidden: bool,
+    x: f32,
+    y: f32,
 }
 
 /// Testable core of `worldLorePins`: pins of entries `viewer` may see.
-pub fn world_lore_pins_sync(
+pub async fn world_lore_pins_pg(
     conn: &mut PgConnection,
     viewer: Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<WorldLorePin>> {
-    let rows = world_lore_map_pins::table
-        .inner_join(
-            world_lore_entries::table
-                .on(world_lore_entries::id.eq(world_lore_map_pins::lore_entry_id)),
-        )
-        .filter(world_lore_map_pins::world_id.eq(world_id))
-        .select((
-            LoreEntry::as_select(),
-            world_lore_map_pins::x,
-            world_lore_map_pins::y,
-        ))
-        .load::<(LoreEntry, f32, f32)>(conn)
-        .map_err(database)?;
-    let mut seen = retain_visible_sync(conn, viewer, world_id, rows, |(entry, _, _)| {
-        LoreVisibility::from(entry)
+    let rows = sqlx::query_as!(
+        PinRow,
+        "SELECT e.id, e.title, e.hidden, p.x, p.y
+         FROM world_lore_map_pins p
+         INNER JOIN world_lore_entries e ON e.id = p.lore_entry_id
+         WHERE p.world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
+    let mut seen = retain_visible_pg(conn, viewer, world_id, rows, |row| LoreVisibility {
+        id: row.id,
+        hidden: row.hidden,
     })
+    .await
     .map_err(database)?
     .into_iter()
-    .filter(|(entry, _, _)| !entry.title.is_empty())
-    .map(|(entry, x, y)| WorldLorePin {
-        lore_entry_id: entry.id,
-        title: entry.title,
-        x: f64::from(x),
-        y: f64::from(y),
+    .filter(|row| !row.title.is_empty())
+    .map(|row| WorldLorePin {
+        lore_entry_id: row.id,
+        title: row.title,
+        x: f64::from(row.x),
+        y: f64::from(row.y),
     })
     .collect::<Vec<_>>();
     seen.sort_by_key(|p| p.title.to_lowercase());
@@ -405,21 +427,20 @@ pub fn world_lore_pins_sync(
 
 /// The pin of an entry the caller already may see.
 pub async fn pin_of(ctx: &Context<'_>, lore_entry_id: Uuid) -> GraphQLResult<Option<LoreMapPin>> {
-    blocking(app_state(ctx)?, move |conn| {
-        world_lore_map_pins::table
-            .find(lore_entry_id)
-            .select((world_lore_map_pins::x, world_lore_map_pins::y))
-            .first::<(f32, f32)>(conn)
-            .optional()
-            .map_err(database)
-            .map(|p| {
-                p.map(|(x, y)| LoreMapPin {
-                    x: f64::from(x),
-                    y: f64::from(y),
-                })
-            })
-    })
+    let mut conn = connection(app_state(ctx)?).await?;
+    sqlx::query!(
+        "SELECT x, y FROM world_lore_map_pins WHERE lore_entry_id = $1",
+        lore_entry_id
+    )
+    .fetch_optional(&mut *conn)
     .await
+    .map_err(database)
+    .map(|p| {
+        p.map(|row| LoreMapPin {
+            x: f64::from(row.x),
+            y: f64::from(row.y),
+        })
+    })
 }
 
 async fn editor_of(ctx: &Context<'_>, lore_entry_id: Uuid) -> GraphQLResult<Uuid> {
@@ -461,7 +482,8 @@ impl LoreTimePlaceQuery {
         world_id: Uuid,
     ) -> GraphQLResult<WorldCalendar> {
         visible_world(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| calendar_of(conn, world_id)).await
+        let mut conn = connection(app_state(ctx)?).await?;
+        calendar_of(&mut conn, world_id).await
     }
 
     /// Entries pinned to the world's map, as the reader may see them.
@@ -472,10 +494,8 @@ impl LoreTimePlaceQuery {
         world_id: Uuid,
     ) -> GraphQLResult<Vec<WorldLorePin>> {
         let viewer = visible_world(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            world_lore_pins_sync(conn, viewer, world_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        world_lore_pins_pg(&mut conn, viewer, world_id).await
     }
 }
 
@@ -495,10 +515,8 @@ impl LoreTimePlaceMutation {
     ) -> GraphQLResult<WorldCalendar> {
         authenticated_user(ctx)?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            set_world_calendar_sync(conn, &viewer, world_id, input)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        set_world_calendar_pg(&mut conn, &viewer, world_id, input).await
     }
 
     /// Date an entry on the world's calendar: a year, a month or a day,
@@ -512,11 +530,10 @@ impl LoreTimePlaceMutation {
         end: Option<LoreDate>,
     ) -> GraphQLResult<GraphQLLoreEntry> {
         editor_of(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            set_lore_entry_date_sync(conn, lore_entry_id, start, end)
-        })
-        .await
-        .map(GraphQLLoreEntry::from)
+        let mut conn = connection(app_state(ctx)?).await?;
+        set_lore_entry_date_pg(&mut conn, lore_entry_id, start, end)
+            .await
+            .map(GraphQLLoreEntry::from)
     }
 
     /// Pin an entry to a spot on the world's map, x and y from 0 to 1
@@ -530,11 +547,10 @@ impl LoreTimePlaceMutation {
         y: f64,
     ) -> GraphQLResult<GraphQLLoreEntry> {
         let by = editor_of(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            set_lore_map_pin_sync(conn, by, lore_entry_id, x, y)
-        })
-        .await
-        .map(GraphQLLoreEntry::from)
+        let mut conn = connection(app_state(ctx)?).await?;
+        set_lore_map_pin_pg(&mut conn, by, lore_entry_id, x, y)
+            .await
+            .map(GraphQLLoreEntry::from)
     }
 
     /// Take an entry's pin off the map.
@@ -545,10 +561,8 @@ impl LoreTimePlaceMutation {
         lore_entry_id: Uuid,
     ) -> GraphQLResult<bool> {
         editor_of(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            remove_lore_map_pin_sync(conn, lore_entry_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        remove_lore_map_pin_pg(&mut conn, lore_entry_id).await
     }
 }
 

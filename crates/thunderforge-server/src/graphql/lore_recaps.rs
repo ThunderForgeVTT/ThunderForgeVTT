@@ -7,24 +7,23 @@ use async_graphql::{
     ComplexObject, Context, Error, ErrorExtensions, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::{NaiveDate, Utc};
-use diesel::prelude::*;
+use sqlx::pool::PoolConnection;
+use sqlx::{Connection as _, PgConnection, Postgres};
 use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
 use crate::graphql::{app_state, authenticated_user};
 use crate::markdown::blocks::{Segment, segments};
-use crate::markdown::links::{LinkReader, LinkSource, extract_and_resolve, replace_links};
+use crate::markdown::links::{LinkReader, LinkSource, extract_and_resolve_pg, replace_links_pg};
 use crate::mcp::directive::mcp;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_lore_links, world_session_recaps};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 const MAX_TITLE_CHARS: usize = 200;
 const MAX_BODY_CHARS: usize = 100_000;
 
 /// One session's recap.
-#[derive(SimpleObject, Debug, Clone, PartialEq, Queryable, Selectable)]
-#[diesel(table_name = world_session_recaps)]
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
 #[graphql(complex)]
 pub struct SessionRecap {
     pub id: Uuid,
@@ -56,7 +55,7 @@ impl SessionRecap {
 }
 
 /// The recap an entry last came up in.
-#[derive(SimpleObject, Debug, Clone, PartialEq, Queryable)]
+#[derive(SimpleObject, Debug, Clone, PartialEq)]
 pub struct SessionRecapRef {
     pub id: Uuid,
     pub number: i32,
@@ -67,14 +66,8 @@ fn database(e: impl std::fmt::Display) -> Error {
     Error::new(format!("database error: {e}"))
 }
 
-async fn blocking<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+async fn connection(state: &AppState) -> GraphQLResult<PoolConnection<Postgres>> {
+    crate::db::acquire(&state.pg).await.map_err(database)
 }
 
 fn only_the_gm() -> Error {
@@ -109,36 +102,49 @@ fn tidy(title: &str, body: &str) -> GraphQLResult<(String, String)> {
 
 /// Stores the recap's links as the Game Master resolves them: recaps are
 /// the Game Master's, and a reader sees a link only to what they may.
-fn store_links(conn: &mut PgConnection, world_id: Uuid, id: Uuid, body: &str) -> QueryResult<()> {
-    let (_, links) = extract_and_resolve(conn, world_id, body, &LinkReader::game_master())?;
-    replace_links(conn, LinkSource::SessionRecap(id), &links)
+async fn store_links(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    id: Uuid,
+    body: &str,
+) -> Result<(), sqlx::Error> {
+    let (_, links) =
+        extract_and_resolve_pg(conn, world_id, body, &LinkReader::game_master()).await?;
+    replace_links_pg(conn, LinkSource::SessionRecap(id), &links).await
 }
 
-fn load(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<SessionRecap> {
-    world_session_recaps::table
-        .find(id)
-        .select(SessionRecap::as_select())
-        .first(conn)
-        .optional()
-        .map_err(database)?
-        .ok_or_else(|| Error::new("No such recap"))
+async fn load(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<SessionRecap> {
+    sqlx::query_as!(
+        SessionRecap,
+        "SELECT id, world_id, number, title, played_on, body
+         FROM world_session_recaps WHERE id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)?
+    .ok_or_else(|| Error::new("No such recap"))
 }
 
 /// Testable core of `worldSessionRecaps`: the latest session first.
-pub fn world_session_recaps_sync(
+pub async fn world_session_recaps_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<SessionRecap>> {
-    world_session_recaps::table
-        .filter(world_session_recaps::world_id.eq(world_id))
-        .order(world_session_recaps::number.desc())
-        .select(SessionRecap::as_select())
-        .load(conn)
-        .map_err(database)
+    sqlx::query_as!(
+        SessionRecap,
+        "SELECT id, world_id, number, title, played_on, body
+         FROM world_session_recaps WHERE world_id = $1
+         ORDER BY number DESC",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)
 }
 
 /// Testable core of `createSessionRecap`: numbered after the last.
-pub fn create_session_recap_sync(
+pub async fn create_session_recap_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     world_id: Uuid,
@@ -146,40 +152,50 @@ pub fn create_session_recap_sync(
     body: &str,
     played_on: Option<NaiveDate>,
 ) -> GraphQLResult<SessionRecap> {
-    if !viewer.runs_world(conn, world_id) {
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     let (title, body) = tidy(title, body)?;
-    conn.transaction(|conn| {
-        let last: Option<i32> = world_session_recaps::table
-            .filter(world_session_recaps::world_id.eq(world_id))
-            .select(diesel::dsl::max(world_session_recaps::number))
-            .first(conn)?;
+    let id = async {
+        let mut tx = conn.begin().await?;
+        let last: Option<i32> = sqlx::query_scalar!(
+            "SELECT MAX(number) FROM world_session_recaps WHERE world_id = $1",
+            world_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         let id = Uuid::now_v7();
         let now = Utc::now().naive_utc();
-        diesel::insert_into(world_session_recaps::table)
-            .values((
-                world_session_recaps::id.eq(id),
-                world_session_recaps::world_id.eq(world_id),
-                world_session_recaps::number.eq(last.unwrap_or(0) + 1),
-                world_session_recaps::title.eq(&title),
-                world_session_recaps::played_on.eq(played_on),
-                world_session_recaps::body.eq(&body),
-                world_session_recaps::created_by.eq(viewer.user_id),
-                world_session_recaps::created_at.eq(now),
-                world_session_recaps::updated_at.eq(now),
-            ))
-            .execute(conn)?;
-        store_links(conn, world_id, id, &body)?;
-        Ok::<_, diesel::result::Error>(id)
-    })
-    .map_err(database)
-    .and_then(|id| load(conn, id))
+        sqlx::query!(
+            "INSERT INTO world_session_recaps
+                 (id, world_id, number, title, played_on, body, created_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            id,
+            world_id,
+            last.unwrap_or(0) + 1,
+            title,
+            played_on,
+            body,
+            viewer.user_id,
+            now,
+            now,
+        )
+        .execute(&mut *tx)
+        .await?;
+        store_links(&mut tx, world_id, id, &body).await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(id)
+    }
+    .await
+    .map_err(database)?;
+    load(conn, id).await
 }
 
 /// Testable core of `updateSessionRecap`.
-pub fn update_session_recap_sync(
+pub async fn update_session_recap_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     id: Uuid,
@@ -187,83 +203,88 @@ pub fn update_session_recap_sync(
     body: &str,
     played_on: Option<NaiveDate>,
 ) -> GraphQLResult<SessionRecap> {
-    let recap = load(conn, id)?;
-    if !viewer.runs_world(conn, recap.world_id) {
+    let recap = load(conn, id).await?;
+    if !viewer.runs_world_pg(conn, recap.world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, recap.world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, recap.world_id)
+        .await
+        .map_err(Error::from)?;
     let (title, body) = tidy(title, body)?;
-    conn.transaction(|conn| {
-        diesel::update(world_session_recaps::table.find(id))
-            .set((
-                world_session_recaps::title.eq(&title),
-                world_session_recaps::played_on.eq(played_on),
-                world_session_recaps::body.eq(&body),
-                world_session_recaps::updated_at.eq(Utc::now().naive_utc()),
-            ))
-            .execute(conn)?;
-        store_links(conn, recap.world_id, id, &body)
-    })
+    async {
+        let mut tx = conn.begin().await?;
+        sqlx::query!(
+            "UPDATE world_session_recaps
+             SET title = $2, played_on = $3, body = $4, updated_at = $5
+             WHERE id = $1",
+            id,
+            title,
+            played_on,
+            body,
+            Utc::now().naive_utc(),
+        )
+        .execute(&mut *tx)
+        .await?;
+        store_links(&mut tx, recap.world_id, id, &body).await?;
+        tx.commit().await
+    }
+    .await
     .map_err(database)?;
-    load(conn, id)
+    load(conn, id).await
 }
 
 /// Testable core of `deleteSessionRecap`. The sessions after it keep
 /// their numbers: a number is the session's, not a position in a list.
-pub fn delete_session_recap_sync(
+pub async fn delete_session_recap_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     id: Uuid,
 ) -> GraphQLResult<bool> {
-    let recap = load(conn, id)?;
-    if !viewer.runs_world(conn, recap.world_id) {
+    let recap = load(conn, id).await?;
+    if !viewer.runs_world_pg(conn, recap.world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, recap.world_id).map_err(Error::from)?;
-    diesel::delete(world_session_recaps::table.find(id))
-        .execute(conn)
+    refuse_if_paused_pg(conn, recap.world_id)
+        .await
+        .map_err(Error::from)?;
+    sqlx::query!("DELETE FROM world_session_recaps WHERE id = $1", id)
+        .execute(&mut *conn)
+        .await
         .map_err(database)
-        .map(|n| n > 0)
+        .map(|done| done.rows_affected() > 0)
 }
 
 /// The latest recap whose text links `lore_entry_id`.
-pub fn last_came_up_in_sync(
+pub async fn last_came_up_in_pg(
     conn: &mut PgConnection,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Option<SessionRecapRef>> {
-    world_lore_links::table
-        .inner_join(
-            world_session_recaps::table.on(world_session_recaps::id
-                .nullable()
-                .eq(world_lore_links::source_session_recap_id)),
-        )
-        .filter(world_lore_links::target_lore_entry_id.eq(lore_entry_id))
-        .order(world_session_recaps::number.desc())
-        .select((
-            world_session_recaps::id,
-            world_session_recaps::number,
-            world_session_recaps::title,
-        ))
-        .first::<SessionRecapRef>(conn)
-        .optional()
-        .map_err(database)
+    sqlx::query_as!(
+        SessionRecapRef,
+        "SELECT r.id, r.number, r.title
+         FROM world_lore_links l
+         INNER JOIN world_session_recaps r ON r.id = l.source_session_recap_id
+         WHERE l.target_lore_entry_id = $1
+         ORDER BY r.number DESC
+         LIMIT 1",
+        lore_entry_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)
 }
 
 pub async fn last_came_up_in(
     ctx: &Context<'_>,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Option<SessionRecapRef>> {
-    blocking(app_state(ctx)?, move |conn| {
-        last_came_up_in_sync(conn, lore_entry_id)
-    })
-    .await
+    let mut conn = connection(app_state(ctx)?).await?;
+    last_came_up_in_pg(&mut conn, lore_entry_id).await
 }
 
 async fn recap_world(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<Uuid> {
-    blocking(app_state(ctx)?, move |conn| {
-        load(conn, id).map(|r| r.world_id)
-    })
-    .await
+    let mut conn = connection(app_state(ctx)?).await?;
+    load(&mut conn, id).await.map(|r| r.world_id)
 }
 
 #[derive(Default)]
@@ -286,10 +307,8 @@ impl LoreRecapsQuery {
             world_id,
         )
         .await?;
-        blocking(app_state(ctx)?, move |conn| {
-            world_session_recaps_sync(conn, world_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        world_session_recaps_pg(&mut conn, world_id).await
     }
 }
 
@@ -311,10 +330,8 @@ impl LoreRecapsMutation {
     ) -> GraphQLResult<SessionRecap> {
         authenticated_user(ctx)?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            create_session_recap_sync(conn, &viewer, world_id, &title, &body, played_on)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        create_session_recap_pg(&mut conn, &viewer, world_id, &title, &body, played_on).await
     }
 
     /// Rewrite a session's recap. Its number stays.
@@ -330,10 +347,8 @@ impl LoreRecapsMutation {
         authenticated_user(ctx)?;
         let world_id = recap_world(ctx, id).await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            update_session_recap_sync(conn, &viewer, id, &title, &body, played_on)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        update_session_recap_pg(&mut conn, &viewer, id, &title, &body, played_on).await
     }
 
     /// Delete a session's recap. The entries it linked keep their words.
@@ -342,10 +357,8 @@ impl LoreRecapsMutation {
         authenticated_user(ctx)?;
         let world_id = recap_world(ctx, id).await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            delete_session_recap_sync(conn, &viewer, id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        delete_session_recap_pg(&mut conn, &viewer, id).await
     }
 }
 

@@ -15,16 +15,18 @@ use std::collections::HashSet;
 use async_graphql::{Context, Enum, Error, ErrorExtensions, Result as GraphQLResult, SimpleObject};
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
+use sqlx::pool::PoolConnection;
+use sqlx::{Connection as _, Postgres};
 use uuid::Uuid;
 
-use crate::auth::npc_visibility::held_in_world;
+use crate::auth::npc_visibility::held_in_world_pg;
 use crate::auth::reveals::RevealTarget;
 use crate::auth::viewer::viewer_for;
 use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::GraphQLLoreEntry;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
 use crate::models::{LoreEntry, WorldActor};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::schema::{world_actors, world_lore_entries, world_reveals};
 use crate::state::AppState;
 
@@ -71,20 +73,11 @@ impl GraphQLReveal {
             return Ok(None);
         };
         let state = app_state(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            world_actors::table
-                .find(actor_id)
-                .select(world_actors::label)
-                .first::<String>(&mut conn)
-                .optional()
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| Error::new(format!("Failed to load the character: {e}")))
+        let mut conn = connection(state).await?;
+        sqlx::query_scalar!("SELECT label FROM world_actors WHERE id = $1", actor_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(|e| Error::new(format!("Failed to load the character: {e}")))
     }
 }
 
@@ -451,32 +444,35 @@ pub struct Knowledge {
     pub secret_ids: Vec<Uuid>,
 }
 
-pub fn knowledge_sync(
-    conn: &mut PgConnection,
+pub async fn knowledge(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     actor_id: Uuid,
-) -> QueryResult<Knowledge> {
-    let rows = world_reveals::table
-        .filter(world_reveals::world_id.eq(world_id))
+) -> Result<Knowledge, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT target_actor_id, target_lore_entry_id, to_actor_id
+         FROM world_reveals
+         WHERE world_id = $1
+           AND target_kind <> $2
+           AND (to_actor_id IS NULL OR to_actor_id = $3)",
+        world_id,
         // Spec 108: a secret shown is not its entry known.
-        .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
-        .filter(
-            world_reveals::to_actor_id
-                .is_null()
-                .or(world_reveals::to_actor_id.eq(actor_id)),
-        )
-        .select((
-            world_reveals::target_actor_id,
-            world_reveals::target_lore_entry_id,
-            world_reveals::to_actor_id,
-        ))
-        .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
+        crate::auth::reveals::LORE_SECRET,
+        actor_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     let mut to_party = HashSet::new();
     let mut to_this = HashSet::new();
     let mut actors = HashSet::new();
     let mut entries = HashSet::new();
-    for (actor, lore, to) in rows {
+    for row in rows {
+        let (actor, lore, to) = (
+            row.target_actor_id,
+            row.target_lore_entry_id,
+            row.to_actor_id,
+        );
         let Some(target) = actor.or(lore) else {
             continue;
         };
@@ -492,15 +488,32 @@ pub fn knowledge_sync(
         }
     }
 
-    let mut met: Vec<WorldActor> = world_actors::table
-        .filter(world_actors::id.eq_any(actors.into_iter().collect::<Vec<_>>()))
-        .select(WorldActor::as_select())
-        .load(conn)?;
+    let actor_ids: Vec<Uuid> = actors.into_iter().collect();
+    let mut met: Vec<WorldActor> = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors WHERE id = ANY($1)"#,
+        &actor_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     met.sort_by_key(|a| a.label.to_lowercase());
-    let mut knows: Vec<LoreEntry> = world_lore_entries::table
-        .filter(world_lore_entries::id.eq_any(entries.into_iter().collect::<Vec<_>>()))
-        .select(LoreEntry::as_select())
-        .load(conn)?;
+    let entry_ids: Vec<Uuid> = entries.into_iter().collect();
+    let mut knows: Vec<LoreEntry> = sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE id = ANY($1)",
+        &entry_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     knows.sort_by_key(|e| e.title.to_lowercase());
     let mut secret_ids: Vec<Uuid> = to_this.difference(&to_party).copied().collect();
     secret_ids.sort();
@@ -511,17 +524,10 @@ pub fn knowledge_sync(
     })
 }
 
-async fn with_conn<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
+async fn connection(state: &AppState) -> GraphQLResult<PoolConnection<Postgres>> {
+    crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
 fn only_the_gm() -> Error {
@@ -539,14 +545,13 @@ pub async fn shown_to(
 ) -> GraphQLResult<Vec<GraphQLReveal>> {
     let state = app_state(ctx)?;
     let viewer = viewer_for(ctx, world_id).await?;
-    with_conn(state, move |conn| {
-        if !viewer.runs_world(conn, world_id) {
-            return Ok(Vec::new());
-        }
-        reveals_of_sync(conn, target, target_id)
-            .map_err(|e| Error::new(format!("Failed to load reveals: {e}")))
-    })
-    .await
+    let mut conn = connection(state).await?;
+    if !viewer.runs_world_pg(&mut conn, world_id).await {
+        return Ok(Vec::new());
+    }
+    reveals_of(&mut conn, target, target_id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load reveals: {e}")))
 }
 
 #[derive(SimpleObject)]
@@ -572,26 +577,31 @@ impl RevealsQuery {
     ) -> GraphQLResult<GraphQLActorKnowledge> {
         let state = app_state(ctx)?;
         let viewer = viewer_for(ctx, world_id).await?;
-        let knowledge = with_conn(state, move |conn| {
-            let in_world = diesel::select(diesel::dsl::exists(
-                world_actors::table
-                    .filter(world_actors::id.eq(actor_id))
-                    .filter(world_actors::world_id.eq(world_id)),
-            ))
-            .get_result::<bool>(conn)
+        let knowledge = {
+            let mut conn = connection(state).await?;
+            let in_world = sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                     SELECT 1 FROM world_actors WHERE id = $1 AND world_id = $2
+                   ) AS "found!""#,
+                actor_id,
+                world_id,
+            )
+            .fetch_one(&mut *conn)
+            .await
             .map_err(|e| Error::new(format!("Failed to load the character: {e}")))?;
             let allowed = in_world
-                && (viewer.runs_world(conn, world_id)
-                    || held_in_world(conn, viewer.user_id, world_id)
+                && (viewer.runs_world_pg(&mut conn, world_id).await
+                    || held_in_world_pg(&mut conn, viewer.user_id, world_id)
+                        .await
                         .map_err(|e| Error::new(format!("Failed to load characters: {e}")))?
                         .contains(&actor_id));
             if !allowed {
                 return Err(Error::new("Character not found"));
             }
-            knowledge_sync(conn, world_id, actor_id)
-                .map_err(|e| Error::new(format!("Failed to load what was shown: {e}")))
-        })
-        .await?;
+            knowledge(&mut conn, world_id, actor_id)
+                .await
+                .map_err(|e| Error::new(format!("Failed to load what was shown: {e}")))?
+        };
         let met = crate::moderation::filter_visible(state, "world_actor", knowledge.met, |a| a.id)
             .await?;
         let knows =
@@ -627,28 +637,35 @@ impl RevealsMutation {
         }
         let created_by = user.user_id;
         let to = to_actor_ids.unwrap_or_default();
-        with_conn(state, move |conn| {
-            refuse_if_paused(conn, world_id).map_err(Error::from)?;
-            reveal_sync(conn, world_id, created_by, target.into(), target_id, &to)
-                .map_err(|e| Error::new(format!("Failed to show it: {e}")))?
-                .map_err(|refusal| Error::new(refusal.message()))
-        })
+        let mut conn = connection(state).await?;
+        refuse_if_paused_pg(&mut conn, world_id)
+            .await
+            .map_err(Error::from)?;
+        reveal(
+            &mut conn,
+            world_id,
+            created_by,
+            target.into(),
+            target_id,
+            &to,
+        )
         .await
+        .map_err(|e| Error::new(format!("Failed to show it: {e}")))?
+        .map_err(|refusal| Error::new(refusal.message()))
     }
 
     /// Spec 105 (FR-019): take back one thing shown. True when it was there.
     async fn withdraw_reveal(&self, ctx: &Context<'_>, reveal_id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
-        let world_id = with_conn(state, move |conn| {
-            world_reveals::table
-                .find(reveal_id)
-                .select(world_reveals::world_id)
-                .first::<Uuid>(conn)
-                .optional()
-                .map_err(|e| Error::new(format!("Failed to load the reveal: {e}")))
-        })
-        .await?;
+        let mut conn = connection(state).await?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_reveals WHERE id = $1",
+            reveal_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load the reveal: {e}")))?;
         let Some(world_id) = world_id else {
             return Ok(false);
         };
@@ -656,12 +673,12 @@ impl RevealsMutation {
             return Err(only_the_gm());
         }
         let by = user.user_id;
-        with_conn(state, move |conn| {
-            refuse_if_paused(conn, world_id).map_err(Error::from)?;
-            withdraw_sync(conn, world_id, by, reveal_id)
-                .map_err(|e| Error::new(format!("Failed to withdraw it: {e}")))
-        })
-        .await
+        refuse_if_paused_pg(&mut conn, world_id)
+            .await
+            .map_err(Error::from)?;
+        withdraw_pg(&mut conn, world_id, by, reveal_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to withdraw it: {e}")))
     }
 }
 
@@ -708,6 +725,52 @@ pub fn withdraw_sync(
         }
         Ok(true)
     })
+}
+
+/// [`withdraw_sync`] through sqlx (spec 109): the same statements in one
+/// transaction.
+pub async fn withdraw_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    by: Uuid,
+    reveal_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let row = sqlx::query!(
+        "SELECT target_objective_id, target_objective_task_id, to_actor_id
+         FROM world_reveals WHERE id = $1",
+        reveal_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(false);
+    };
+    // Spec 108 (FR-027): a secret's withdrawal is recorded however it
+    // is taken back.
+    crate::graphql::lore_secrets::log_secret_withdrawal_pg(&mut tx, by, reveal_id).await?;
+    sqlx::query!("DELETE FROM world_reveals WHERE id = $1", reveal_id)
+        .execute(&mut *tx)
+        .await?;
+    let target = match (row.target_objective_id, row.target_objective_task_id) {
+        (Some(id), _) => Some((RevealTarget::Objective, id)),
+        (_, Some(id)) => Some((RevealTarget::ObjectiveTask, id)),
+        _ => None,
+    };
+    if let Some((target, id)) = target {
+        crate::objectives::log::record_reveal_pg(
+            &mut tx,
+            world_id,
+            by,
+            target,
+            id,
+            &[row.to_actor_id],
+            crate::objectives::log::Action::Withdrawn,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(true)
 }
 
 #[cfg(test)]

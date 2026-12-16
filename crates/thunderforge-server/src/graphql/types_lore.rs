@@ -225,17 +225,12 @@ impl GraphQLLoreEntry {
             return Ok(Vec::new());
         }
         let state = crate::graphql::app_state(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let entry_id = self.id;
-        tokio::task::spawn_blocking(move || {
-            crate::graphql::lore_wiki::aliases_of(&mut conn, entry_id)
-        })
-        .await
-        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| async_graphql::Error::new("Failed to load aliases"))
+        crate::graphql::lore_wiki::aliases_of(&mut conn, self.id)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to load aliases"))
     }
 
     /// Spec 031 (FR-038): this entry's tags, normalised and alphabetical.
@@ -249,17 +244,12 @@ impl GraphQLLoreEntry {
             return Ok(Vec::new());
         }
         let state = crate::graphql::app_state(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let entry_id = self.id;
-        tokio::task::spawn_blocking(move || {
-            crate::graphql::mutations_lore_tree::tags_for_entry(&mut conn, entry_id)
-        })
-        .await
-        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| async_graphql::Error::new("Failed to load lore tags"))
+        crate::graphql::mutations_lore_tree::tags_for_entry_pg(&mut conn, self.id)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to load lore tags"))
     }
 }
 
@@ -343,21 +333,15 @@ pub struct GraphQLLoreRevision {
 impl GraphQLLoreRevision {
     /// Made by an assistant's write (spec 107).
     async fn via_assistant(&self, ctx: &async_graphql::Context<'_>) -> async_graphql::Result<bool> {
-        use crate::schema::world_lore_revisions;
-        use diesel::prelude::*;
         let state = ctx.data::<crate::state::AppState>()?;
-        let mut conn = state.db_pool.get()?;
-        let id = self.id;
-        let via: Option<i64> = tokio::task::spawn_blocking(move || {
-            world_lore_revisions::table
-                .find(id)
-                .select(world_lore_revisions::via_assistant_write_id)
-                .first::<Option<i64>>(&mut conn)
-                .optional()
-                .map(Option::flatten)
-        })
-        .await
-        .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))??;
+        let mut conn = crate::db::acquire(&state.pg).await?;
+        let via: Option<i64> = sqlx::query_scalar!(
+            "SELECT via_assistant_write_id FROM world_lore_revisions WHERE id = $1",
+            self.id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten();
         Ok(via.is_some())
     }
 

@@ -38,17 +38,16 @@
 
 use async_graphql::{Context, Error, ErrorExtensions, InputObject, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
+use crate::graphql::mutations_lore::load_lore_entry_pg;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
-use crate::schema::{world_lore_entries, world_lore_tags};
+use crate::play_pause::gate::{GateError, carried_pg, refuse_if_paused_pg};
 use crate::state::AppState;
 
 /// The extension code a refused move carries, keyed on by
@@ -103,9 +102,9 @@ pub enum LoreTreeError {
     Paused(GateError),
 }
 
-impl From<DieselError> for LoreTreeError {
-    fn from(e: DieselError) -> Self {
-        match carried(&e) {
+impl From<sqlx::Error> for LoreTreeError {
+    fn from(e: sqlx::Error) -> Self {
+        match carried_pg(&e) {
             Some(refused) => LoreTreeError::Paused(refused),
             None => LoreTreeError::Database(e.to_string()),
         }
@@ -144,10 +143,16 @@ pub fn normalise_tag(raw: &str) -> Option<String> {
 /// Released by COMMIT or ROLLBACK, never by hand — an `xact` lock cannot be
 /// leaked by an early return, which is exactly why it is the transaction-
 /// scoped variant and not `pg_advisory_lock`.
-pub(crate) fn lock_world_tree(conn: &mut PgConnection, world_id: Uuid) -> Result<(), DieselError> {
-    diesel::sql_query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-        .bind::<diesel::sql_types::Text, _>(format!("lore-tree:{world_id}"))
-        .execute(conn)?;
+pub(crate) async fn lock_world_tree(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+        format!("lore-tree:{world_id}")
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -156,11 +161,11 @@ pub(crate) fn lock_world_tree(conn: &mut PgConnection, world_id: Uuid) -> Result
 /// Walks upward from the candidate rather than downward from the entry: a
 /// subtree can be wide, but the chain from any node to its root is as long as
 /// the tree is deep and no longer.
-fn would_cycle(
-    conn: &mut PgConnection,
+async fn would_cycle(
+    conn: &mut sqlx::PgConnection,
     entry_id: Uuid,
     candidate_parent: Uuid,
-) -> Result<bool, DieselError> {
+) -> Result<bool, sqlx::Error> {
     let mut cursor = Some(candidate_parent);
     for _ in 0..MAX_ANCESTOR_WALK {
         let Some(current) = cursor else {
@@ -169,12 +174,13 @@ fn would_cycle(
         if current == entry_id {
             return Ok(true);
         }
-        cursor = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(current))
-            .select(world_lore_entries::parent_id)
-            .first::<Option<Uuid>>(conn)
-            .optional()?
-            .flatten();
+        cursor = sqlx::query_scalar!(
+            "SELECT parent_id FROM world_lore_entries WHERE id = $1",
+            current
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten();
     }
     // The walk ran out of patience, which can only mean the chain already
     // loops. Refusing is the only safe answer: this move cannot make that
@@ -205,65 +211,79 @@ pub async fn move_lore_entry_impl(
     .await
     .map_err(|e| LoreTreeError::Database(e.message))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreTreeError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, LoreTreeError, _>(|conn| {
-            let entry = world_lore_entries::table
-                .filter(world_lore_entries::id.eq(input.lore_entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .optional()?
-                .ok_or(LoreTreeError::NotFound)?;
-            refuse_if_paused(conn, entry.world_id).map_err(LoreTreeError::Paused)?;
+    let mut tx = conn.begin().await?;
+    let entry = load_lore_entry_pg(&mut tx, input.lore_entry_id)
+        .await?
+        .ok_or(LoreTreeError::NotFound)?;
+    refuse_if_paused_pg(&mut tx, entry.world_id)
+        .await
+        .map_err(LoreTreeError::Paused)?;
 
-            // Before the check, not after: everything read below has to be
-            // read while no competing move can be writing it.
-            lock_world_tree(conn, entry.world_id)?;
+    // Before the check, not after: everything read below has to be
+    // read while no competing move can be writing it.
+    lock_world_tree(&mut tx, entry.world_id).await?;
 
-            if let Some(parent_id) = input.parent_id {
-                let parent_world = world_lore_entries::table
-                    .filter(world_lore_entries::id.eq(parent_id))
-                    .select(world_lore_entries::world_id)
-                    .first::<Uuid>(conn)
-                    .optional()?
-                    .ok_or(LoreTreeError::NotFound)?;
-                if parent_world != entry.world_id {
-                    return Err(LoreTreeError::OtherWorld);
-                }
-                if would_cycle(conn, entry.id, parent_id)? {
-                    return Err(LoreTreeError::Cycle);
-                }
-            }
+    if let Some(parent_id) = input.parent_id {
+        let parent_world = sqlx::query_scalar!(
+            "SELECT world_id FROM world_lore_entries WHERE id = $1",
+            parent_id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(LoreTreeError::NotFound)?;
+        if parent_world != entry.world_id {
+            return Err(LoreTreeError::OtherWorld);
+        }
+        if would_cycle(&mut tx, entry.id, parent_id).await? {
+            return Err(LoreTreeError::Cycle);
+        }
+    }
 
-            diesel::update(world_lore_entries::table.filter(world_lore_entries::id.eq(entry.id)))
-                .set((
-                    world_lore_entries::parent_id.eq(input.parent_id),
-                    world_lore_entries::updated_at.eq(Utc::now().naive_utc()),
-                ))
-                .execute(conn)?;
+    sqlx::query!(
+        "UPDATE world_lore_entries SET parent_id = $1, updated_at = $2 WHERE id = $3",
+        input.parent_id,
+        Utc::now().naive_utc(),
+        entry.id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(entry.id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .map_err(LoreTreeError::from)
-        })
-    })
-    .await
-    .map_err(|_| LoreTreeError::Database("Failed to spawn blocking task".to_string()))?
+    let moved = load_lore_entry_pg(&mut tx, entry.id)
+        .await?
+        .ok_or_else(|| LoreTreeError::from(sqlx::Error::RowNotFound))?;
+    tx.commit().await?;
+    Ok(moved)
 }
 
 /// Every tag on one entry, in the order a reader expects to see them.
-pub fn tags_for_entry(conn: &mut PgConnection, entry_id: Uuid) -> Result<Vec<String>, DieselError> {
-    world_lore_tags::table
-        .filter(world_lore_tags::lore_entry_id.eq(entry_id))
-        .order(world_lore_tags::tag.asc())
-        .select(world_lore_tags::tag)
-        .load::<String>(conn)
+pub async fn tags_for_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    entry_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT tag FROM world_lore_tags WHERE lore_entry_id = $1 ORDER BY tag ASC",
+        entry_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// The world of `entry_id`, refused if its play is paused.
+async fn world_unless_paused(
+    conn: &mut sqlx::PgConnection,
+    entry_id: Uuid,
+) -> Result<(), LoreTreeError> {
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(LoreTreeError::Paused)
 }
 
 /// Testable core of `LoreTreeMutation::add_lore_tag`. Editor, as for a move.
@@ -286,37 +306,26 @@ pub async fn add_lore_tag_impl(
     .map_err(|e| LoreTreeError::Database(e.message))?;
 
     let entry_id = input.lore_entry_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreTreeError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        let world_id = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entry_id))
-            .select(world_lore_entries::world_id)
-            .first::<Uuid>(&mut conn)?;
-        refuse_if_paused(&mut conn, world_id)?;
-        // `DO NOTHING` rather than a read-then-insert: tagging something that
-        // is already tagged is not an error a person should be shown, and the
-        // unique constraint is what makes the second attempt harmless without
-        // anyone having to check first.
-        diesel::insert_into(world_lore_tags::table)
-            .values((
-                world_lore_tags::id.eq(Uuid::now_v7()),
-                world_lore_tags::lore_entry_id.eq(entry_id),
-                world_lore_tags::tag.eq(&tag),
-                world_lore_tags::created_by.eq(user_id),
-                world_lore_tags::created_at.eq(Utc::now().naive_utc()),
-            ))
-            .on_conflict((world_lore_tags::lore_entry_id, world_lore_tags::tag))
-            .do_nothing()
-            .execute(&mut conn)?;
-        tags_for_entry(&mut conn, entry_id)
-    })
-    .await
-    .map_err(|_| LoreTreeError::Database("Failed to spawn blocking task".to_string()))?
-    .map_err(LoreTreeError::from)
+    world_unless_paused(&mut conn, entry_id).await?;
+    // `DO NOTHING` rather than a read-then-insert: tagging something that
+    // is already tagged is not an error a person should be shown, and the
+    // unique constraint is what makes the second attempt harmless without
+    // anyone having to check first.
+    sqlx::query!(
+        "INSERT INTO world_lore_tags (id, lore_entry_id, tag, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (lore_entry_id, tag) DO NOTHING",
+        Uuid::now_v7(),
+        entry_id,
+        tag,
+        user_id,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(tags_for_entry_pg(&mut conn, entry_id).await?)
 }
 
 /// Testable core of `LoreTreeMutation::remove_lore_tag`.
@@ -339,28 +348,17 @@ pub async fn remove_lore_tag_impl(
     .map_err(|e| LoreTreeError::Database(e.message))?;
 
     let entry_id = input.lore_entry_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreTreeError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        let world_id = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entry_id))
-            .select(world_lore_entries::world_id)
-            .first::<Uuid>(&mut conn)?;
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::delete(
-            world_lore_tags::table
-                .filter(world_lore_tags::lore_entry_id.eq(entry_id))
-                .filter(world_lore_tags::tag.eq(&tag)),
-        )
-        .execute(&mut conn)?;
-        tags_for_entry(&mut conn, entry_id)
-    })
-    .await
-    .map_err(|_| LoreTreeError::Database("Failed to spawn blocking task".to_string()))?
-    .map_err(LoreTreeError::from)
+    world_unless_paused(&mut conn, entry_id).await?;
+    sqlx::query!(
+        "DELETE FROM world_lore_tags WHERE lore_entry_id = $1 AND tag = $2",
+        entry_id,
+        tag,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(tags_for_entry_pg(&mut conn, entry_id).await?)
 }
 
 #[derive(Default)]
@@ -419,24 +417,29 @@ mod tests {
     use crate::graphql::mutations_lore::{
         CreateLoreEntryInput, create_lore_entry_impl, delete_lore_entry_impl,
     };
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     /// Reads an entry's parent straight out of the table. Every assertion
     /// below is about a row, not about what a mutation chose to return.
-    fn parent_of(conn: &mut PgConnection, entry_id: Uuid) -> Option<Uuid> {
-        world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entry_id))
-            .select(world_lore_entries::parent_id)
-            .first::<Option<Uuid>>(conn)
-            .expect("failed to read parent_id")
+    async fn parent_of(state: &AppState, entry_id: Uuid) -> Option<Uuid> {
+        sqlx::query_scalar!(
+            "SELECT parent_id FROM world_lore_entries WHERE id = $1",
+            entry_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("failed to read parent_id")
     }
 
-    fn entry_exists(conn: &mut PgConnection, entry_id: Uuid) -> bool {
-        world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entry_id))
-            .count()
-            .get_result::<i64>(conn)
-            .expect("failed to count lore entries")
+    async fn entry_exists(state: &AppState, entry_id: Uuid) -> bool {
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_lore_entries WHERE id = $1"#,
+            entry_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("failed to count lore entries")
             > 0
     }
 
@@ -491,10 +494,9 @@ mod tests {
     #[tokio::test]
     async fn a_move_writes_the_parent_and_a_null_parent_returns_to_the_root() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let parent = new_entry(&state, world_id, owner_id, "Kingdoms").await;
         let child = new_entry(&state, world_id, owner_id, "Veldrath").await;
@@ -511,9 +513,7 @@ mod tests {
         .await
         .expect("an Owner may move their own entry");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(parent_of(&mut conn, child), Some(parent));
-        drop(conn);
+        assert_eq!(parent_of(&state, child).await, Some(parent));
 
         move_lore_entry_impl(
             &state,
@@ -527,8 +527,7 @@ mod tests {
         .await
         .expect("moving back to the top level is the same operation");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(parent_of(&mut conn, child), None);
+        assert_eq!(parent_of(&state, child).await, None);
     }
 
     /// FR-038: an entry may not become its own ancestor, directly or through
@@ -537,10 +536,9 @@ mod tests {
     #[tokio::test]
     async fn a_move_that_would_close_a_loop_is_refused() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let a = new_entry(&state, world_id, owner_id, "A").await;
         let b = new_entry(&state, world_id, owner_id, "B").await;
@@ -586,14 +584,13 @@ mod tests {
         .expect_err("A may not move under its own grandchild");
         assert!(code_of(&to_graphql_error(onto_grandchild)).contains(LORE_CYCLE));
 
-        let mut conn = state.db_pool.get().unwrap();
         assert_eq!(
-            parent_of(&mut conn, a),
+            parent_of(&state, a).await,
             None,
             "a refused move must leave the tree exactly as it was"
         );
-        assert_eq!(parent_of(&mut conn, b), Some(a));
-        assert_eq!(parent_of(&mut conn, c), Some(b));
+        assert_eq!(parent_of(&state, b).await, Some(a));
+        assert_eq!(parent_of(&state, c).await, Some(b));
     }
 
     /// The case a client-side check cannot cover: two moves that are each
@@ -602,10 +599,9 @@ mod tests {
     #[tokio::test]
     async fn two_concurrent_moves_cannot_form_a_cycle_between_them() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let a = new_entry(&state, world_id, owner_id, "A").await;
         let b = new_entry(&state, world_id, owner_id, "B").await;
@@ -645,8 +641,7 @@ mod tests {
 
         // The table, not the return values: exactly one of the two rows has a
         // parent, which is the only shape that is not a loop.
-        let mut conn = state.db_pool.get().unwrap();
-        let parents = [parent_of(&mut conn, a), parent_of(&mut conn, b)];
+        let parents = [parent_of(&state, a).await, parent_of(&state, b).await];
         assert_eq!(
             parents.iter().filter(|p| p.is_some()).count(),
             1,
@@ -658,10 +653,9 @@ mod tests {
     #[tokio::test]
     async fn deleting_a_parent_reparents_its_children_to_the_grandparent() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let grandparent = new_entry(&state, world_id, owner_id, "Realms").await;
         let parent = new_entry(&state, world_id, owner_id, "Kingdoms").await;
@@ -685,14 +679,16 @@ mod tests {
             .await
             .expect("an Owner may delete their own entry");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert!(!entry_exists(&mut conn, parent));
+        assert!(!entry_exists(&state, parent).await);
         assert!(
-            entry_exists(&mut conn, child) && entry_exists(&mut conn, sibling),
+            entry_exists(&state, child).await && entry_exists(&state, sibling).await,
             "a deleted entry must never take its children with it"
         );
         assert_eq!(
-            (parent_of(&mut conn, child), parent_of(&mut conn, sibling)),
+            (
+                parent_of(&state, child).await,
+                parent_of(&state, sibling).await
+            ),
             (Some(grandparent), Some(grandparent)),
             "children inherit the deleted entry's own parent"
         );
@@ -704,10 +700,9 @@ mod tests {
     #[tokio::test]
     async fn deleting_a_root_makes_its_children_roots() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let root = new_entry(&state, world_id, owner_id, "Realms").await;
         let child = new_entry(&state, world_id, owner_id, "Kingdoms").await;
@@ -730,14 +725,13 @@ mod tests {
             .await
             .expect("an Owner may delete their own root entry");
 
-        let mut conn = state.db_pool.get().unwrap();
         assert_eq!(
-            parent_of(&mut conn, child),
+            parent_of(&state, child).await,
             None,
             "a root's child is a root"
         );
         assert_eq!(
-            parent_of(&mut conn, grandchild),
+            parent_of(&state, grandchild).await,
             Some(child),
             "only the deleted entry's own children move; the rest of the \
              subtree keeps its shape"
@@ -749,10 +743,9 @@ mod tests {
     #[tokio::test]
     async fn tags_are_normalised_and_a_repeat_tag_adds_nothing() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = new_entry(&state, world_id, owner_id, "Veldrath").await;
         for raw in ["Ancient Ruins", "  ancient   ruins ", "ANCIENT RUINS"] {
@@ -769,13 +762,13 @@ mod tests {
             .expect("tagging must accept a tag it has already stored");
         }
 
-        let mut conn = state.db_pool.get().unwrap();
         assert_eq!(
-            tags_for_entry(&mut conn, entry).unwrap(),
+            tags_for_entry_pg(&mut crate::db::acquire(&state.pg).await.unwrap(), entry)
+                .await
+                .unwrap(),
             vec!["ancient ruins".to_string()],
             "three spellings of one tag are one row"
         );
-        drop(conn);
 
         remove_lore_tag_impl(
             &state,
@@ -789,8 +782,12 @@ mod tests {
         .await
         .expect("removal normalises the same way adding does");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert!(tags_for_entry(&mut conn, entry).unwrap().is_empty());
+        assert!(
+            tags_for_entry_pg(&mut crate::db::acquire(&state.pg).await.unwrap(), entry)
+                .await
+                .unwrap()
+                .is_empty()
+        );
     }
 
     /// A deleted entry's tags go with it — the row is meaningless without the
@@ -798,10 +795,9 @@ mod tests {
     #[tokio::test]
     async fn deleting_an_entry_takes_its_tags() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = new_entry(&state, world_id, owner_id, "Veldrath").await;
         add_lore_tag_impl(
@@ -820,12 +816,13 @@ mod tests {
             .await
             .unwrap();
 
-        let mut conn = state.db_pool.get().unwrap();
-        let orphaned: i64 = world_lore_tags::table
-            .filter(world_lore_tags::lore_entry_id.eq(entry))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let orphaned = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_lore_tags WHERE lore_entry_id = $1"#,
+            entry
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(orphaned, 0);
     }
 }

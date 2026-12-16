@@ -8,7 +8,6 @@
 
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult, Upload};
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::assets_serve::lore::{full_key, thumb_key};
@@ -16,8 +15,7 @@ use crate::auth::lore_permissions::require_lore_permission;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreImageAsset};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{LoreImageAsset, NewLoreImageAsset};
-use crate::play_pause::gate::{GateError, refuse_if_paused};
-use crate::schema::{world_lore_entries, world_lore_image_assets};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, write_object};
 use crate::storage::transcode::{TranscodeError, transcode_to_lore_renditions};
@@ -78,20 +76,20 @@ pub async fn upload_lore_image_impl(
     .map_err(|_| UploadLoreImageError::Forbidden)?;
 
     // Before the object store is written: the entry's world, then the gate.
-    let mut gate_conn = state
-        .db_pool
-        .get()
+    let mut gate_conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
-    tokio::task::spawn_blocking(move || {
-        let world_id = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(lore_entry_id))
-            .select(world_lore_entries::world_id)
-            .first::<Uuid>(&mut gate_conn)
-            .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
-        refuse_if_paused(&mut gate_conn, world_id).map_err(UploadLoreImageError::Paused)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_one(&mut *gate_conn)
     .await
-    .map_err(|e| UploadLoreImageError::Database(e.to_string()))??;
+    .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
+    refuse_if_paused_pg(&mut gate_conn, world_id)
+        .await
+        .map_err(UploadLoreImageError::Paused)?;
+    drop(gate_conn);
 
     // 2. Decode + produce both WebP renditions, enforcing
     //    MAX_LORE_IMAGE_UPLOAD_BYTES (FR-010).
@@ -133,18 +131,24 @@ pub async fn upload_lore_image_impl(
         created_at: Utc::now().naive_utc(),
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_lore_image_assets::table)
-            .values(&new_asset)
-            .returning(LoreImageAsset::as_returning())
-            .get_result::<LoreImageAsset>(&mut conn)
-    })
+    sqlx::query_as!(
+        LoreImageAsset,
+        "INSERT INTO world_lore_image_assets
+             (id, lore_entry_id, uploaded_by, original_filename, content_type, byte_size,
+              created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, lore_entry_id, uploaded_by, original_filename, content_type,
+                   byte_size, created_at",
+        new_asset.id,
+        new_asset.lore_entry_id,
+        new_asset.uploaded_by,
+        new_asset.original_filename,
+        new_asset.content_type,
+        new_asset.byte_size,
+        new_asset.created_at,
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|e| UploadLoreImageError::Database(e.to_string()))?
     .map_err(|e| UploadLoreImageError::Database(e.to_string()))
 }
 
@@ -191,19 +195,18 @@ impl LoreImageMutation {
 mod tests {
     use super::*;
     use crate::graphql::mutations_lore::{CreateLoreEntryInput, create_lore_entry_impl};
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
-        tiny_png_bytes,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::{test_app_state, tiny_png_bytes};
 
     /// FR-008/009: a happy-path upload produces a `LoreImageAsset` row.
     #[tokio::test]
     async fn upload_lore_image_happy_path_produces_asset() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -234,13 +237,14 @@ mod tests {
         assert_eq!(asset.lore_entry_id, entry.id);
         assert_eq!(asset.content_type, "image/png");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let reloaded = world_lore_image_assets::table
-            .filter(world_lore_image_assets::id.eq(asset.id))
-            .select(LoreImageAsset::as_select())
-            .first::<LoreImageAsset>(&mut conn)
-            .expect("row should exist");
-        assert_eq!(reloaded.id, asset.id);
+        let reloaded = sqlx::query_scalar!(
+            "SELECT id FROM world_lore_image_assets WHERE id = $1",
+            asset.id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("row should exist");
+        assert_eq!(reloaded, asset.id);
     }
 
     /// FR-010: a Viewer-level (default) caller is rejected before any
@@ -248,12 +252,11 @@ mod tests {
     #[tokio::test]
     async fn upload_lore_image_rejects_viewer_level_caller() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let viewer_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, viewer_id, "Player");
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -281,12 +284,13 @@ mod tests {
         .await;
         assert!(matches!(result, Err(UploadLoreImageError::Forbidden)));
 
-        let mut conn = state.db_pool.get().unwrap();
-        let count: i64 = world_lore_image_assets::table
-            .filter(world_lore_image_assets::lore_entry_id.eq(entry.id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_lore_image_assets WHERE lore_entry_id = $1"#,
+            entry.id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(
             count, 0,
             "no partial asset row should be persisted for a rejected upload"
@@ -298,10 +302,9 @@ mod tests {
     #[tokio::test]
     async fn upload_lore_image_rejects_oversized_upload() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,

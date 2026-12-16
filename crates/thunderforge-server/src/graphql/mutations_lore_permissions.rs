@@ -23,11 +23,10 @@ mod tests {
     use super::*;
     use crate::graphql::mutations_lore::{CreateLoreEntryInput, create_lore_entry_impl};
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::schema::{world_lore_entries, world_lore_permissions};
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
-    use diesel::prelude::*;
+    use crate::test_support::test_app_state;
 
     /// FR-003: only the DM may view or change the ownership block; a
     /// non-DM member (even one holding explicit Owner via a prior grant)
@@ -35,12 +34,11 @@ mod tests {
     #[tokio::test]
     async fn only_dm_can_set_or_view_lore_permissions() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -109,14 +107,13 @@ mod tests {
     #[tokio::test]
     async fn removed_world_member_lore_permissions_are_cleaned_up_scoped_to_their_world() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let other_player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, other_player_id, "Player");
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -158,21 +155,16 @@ mod tests {
         .expect("DM should grant Owner to the staying player");
 
         // The exact scoped-delete query `remove_member` issues.
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::delete(
-            world_lore_permissions::table
-                .filter(world_lore_permissions::world_member_user_id.eq(player_id))
-                .filter(
-                    world_lore_permissions::lore_entry_id.eq_any(
-                        world_lore_entries::table
-                            .filter(world_lore_entries::world_id.eq(world_id))
-                            .select(world_lore_entries::id),
-                    ),
-                ),
+        sqlx::query!(
+            "DELETE FROM world_lore_permissions
+             WHERE world_member_user_id = $1
+               AND lore_entry_id IN (SELECT id FROM world_lore_entries WHERE world_id = $2)",
+            player_id,
+            world_id,
         )
-        .execute(&mut conn)
+        .execute(&state.pg)
+        .await
         .expect("cascade delete should succeed");
-        drop(conn);
 
         let remaining = lore_entry_permissions_impl(&state, owner_id, false, entry.id)
             .await

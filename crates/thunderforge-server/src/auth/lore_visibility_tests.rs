@@ -8,60 +8,92 @@
 use super::*;
 use crate::auth::viewer::Viewer;
 use crate::combat::fixtures::{FightTable, table};
-use crate::schema::world_reveals;
-use crate::test_support::{insert_test_lore_entry, test_app_state};
+use crate::test_support::pg::{insert_test_lore_entry, test_db};
+use crate::test_support::{test_app_state, try_test_connection};
 
-fn hide(conn: &mut PgConnection, entry: Uuid) {
-    diesel::update(world_lore_entries::table.filter(world_lore_entries::id.eq(entry)))
-        .set(world_lore_entries::hidden.eq(true))
-        .execute(conn)
-        .expect("hide entry");
+/// The fight table. `combat::fixtures::table` is the combat area's, on a
+/// Diesel connection.
+fn fight_table() -> FightTable {
+    table(&mut try_test_connection().expect("connection"))
 }
 
-fn reveal(conn: &mut PgConnection, t: &FightTable, entry: Uuid, to: Option<Uuid>) -> Uuid {
+async fn hide(conn: &mut sqlx::PgConnection, entry: Uuid) {
+    sqlx::query!(
+        "UPDATE world_lore_entries SET hidden = true WHERE id = $1",
+        entry
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("hide entry");
+}
+
+async fn reveal(
+    conn: &mut sqlx::PgConnection,
+    t: &FightTable,
+    entry: Uuid,
+    to: Option<Uuid>,
+) -> Uuid {
     let id = Uuid::now_v7();
-    diesel::insert_into(world_reveals::table)
-        .values((
-            world_reveals::id.eq(id),
-            world_reveals::world_id.eq(t.world_id),
-            world_reveals::target_kind.eq("lore_entry"),
-            world_reveals::target_lore_entry_id.eq(entry),
-            world_reveals::to_actor_id.eq(to),
-            world_reveals::created_by.eq(t.gm),
-        ))
-        .execute(conn)
-        .expect("reveal");
+    sqlx::query!(
+        "INSERT INTO world_reveals
+             (id, world_id, target_kind, target_lore_entry_id, to_actor_id, created_by)
+         VALUES ($1, $2, 'lore_entry', $3, $4, $5)",
+        id,
+        t.world_id,
+        entry,
+        to,
+        t.gm,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("reveal");
     id
 }
 
-fn sees(conn: &mut PgConnection, who: Uuid, entry: Uuid) -> bool {
-    is_lore_visible_sync(conn, Viewer::caller(who, false), entry).expect("visibility")
+async fn withdraw(conn: &mut sqlx::PgConnection, reveal: Uuid) {
+    sqlx::query!("DELETE FROM world_reveals WHERE id = $1", reveal)
+        .execute(&mut *conn)
+        .await
+        .expect("withdraw");
 }
 
-fn listed(conn: &mut PgConnection, t: &FightTable, who: Uuid, entry: Uuid) -> bool {
-    let rows: Vec<LoreEntry> = world_lore_entries::table
-        .filter(world_lore_entries::world_id.eq(t.world_id))
-        .select(LoreEntry::as_select())
-        .load(conn)
-        .expect("load");
-    retain_visible_sync(
-        conn,
-        Viewer::caller(who, false),
-        t.world_id,
-        rows,
-        |entry| LoreVisibility::from(entry),
+async fn sees(conn: &mut sqlx::PgConnection, who: Uuid, entry: Uuid) -> bool {
+    is_lore_visible_pg(conn, Viewer::caller(who, false), entry)
+        .await
+        .expect("visibility")
+}
+
+async fn listed(conn: &mut sqlx::PgConnection, t: &FightTable, who: Uuid, entry: Uuid) -> bool {
+    let rows = sqlx::query!(
+        "SELECT id, hidden FROM world_lore_entries WHERE world_id = $1",
+        t.world_id
     )
+    .fetch_all(&mut *conn)
+    .await
+    .expect("load");
+    retain_visible_pg(conn, Viewer::caller(who, false), t.world_id, rows, |row| {
+        LoreVisibility {
+            id: row.id,
+            hidden: row.hidden,
+        }
+    })
+    .await
     .expect("retain")
     .iter()
     .any(|e| e.id == entry)
 }
 
 /// Both paths must agree, or a list and an address would tell different stories.
-fn seen_both_ways(conn: &mut PgConnection, t: &FightTable, who: Uuid, entry: Uuid) -> bool {
-    let by_id = sees(conn, who, entry);
+async fn seen_both_ways(
+    conn: &mut sqlx::PgConnection,
+    t: &FightTable,
+    who: Uuid,
+    entry: Uuid,
+) -> bool {
+    let by_id = sees(conn, who, entry).await;
     assert_eq!(
         by_id,
-        listed(conn, t, who, entry),
+        listed(conn, t, who, entry).await,
         "list and address disagree"
     );
     by_id
@@ -70,99 +102,99 @@ fn seen_both_ways(conn: &mut PgConnection, t: &FightTable, who: Uuid, entry: Uui
 #[tokio::test]
 async fn an_entry_not_hidden_is_seen_by_every_member() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
     for who in [t.gm, t.player, t.stranger] {
-        assert!(seen_both_ways(&mut conn, &t, who, entry));
+        assert!(seen_both_ways(&mut conn, &t, who, entry).await);
     }
 }
 
 #[tokio::test]
 async fn a_hidden_entry_is_the_game_masters_alone() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
 
-    assert!(seen_both_ways(&mut conn, &t, t.gm, entry));
-    assert!(!seen_both_ways(&mut conn, &t, t.player, entry));
-    assert!(!seen_both_ways(&mut conn, &t, t.stranger, entry));
+    assert!(seen_both_ways(&mut conn, &t, t.gm, entry).await);
+    assert!(!seen_both_ways(&mut conn, &t, t.player, entry).await);
+    assert!(!seen_both_ways(&mut conn, &t, t.stranger, entry).await);
 }
 
 #[tokio::test]
 async fn shown_to_the_party_it_reaches_every_member() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
-    reveal(&mut conn, &t, entry, None);
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
+    reveal(&mut conn, &t, entry, None).await;
 
-    assert!(seen_both_ways(&mut conn, &t, t.player, entry));
-    assert!(seen_both_ways(&mut conn, &t, t.stranger, entry));
+    assert!(seen_both_ways(&mut conn, &t, t.player, entry).await);
+    assert!(seen_both_ways(&mut conn, &t, t.stranger, entry).await);
 }
 
 #[tokio::test]
 async fn a_secret_reaches_only_the_player_of_that_character() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
-    reveal(&mut conn, &t, entry, Some(t.aria_actor));
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
+    reveal(&mut conn, &t, entry, Some(t.aria_actor)).await;
 
-    assert!(seen_both_ways(&mut conn, &t, t.player, entry));
-    assert!(!seen_both_ways(&mut conn, &t, t.stranger, entry));
+    assert!(seen_both_ways(&mut conn, &t, t.player, entry).await);
+    assert!(!seen_both_ways(&mut conn, &t, t.stranger, entry).await);
 }
 
 #[tokio::test]
 async fn withdrawn_it_is_gone_again() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
-    let shown = reveal(&mut conn, &t, entry, None);
-    diesel::delete(world_reveals::table.filter(world_reveals::id.eq(shown)))
-        .execute(&mut conn)
-        .expect("withdraw");
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
+    let shown = reveal(&mut conn, &t, entry, None).await;
+    withdraw(&mut conn, shown).await;
 
-    assert!(!seen_both_ways(&mut conn, &t, t.player, entry));
+    assert!(!seen_both_ways(&mut conn, &t, t.player, entry).await);
 }
 
 #[tokio::test]
 async fn a_grant_on_one_hidden_entry_opens_that_entry() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    let other = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
-    hide(&mut conn, other);
-    diesel::insert_into(world_lore_permissions::table)
-        .values((
-            world_lore_permissions::id.eq(Uuid::now_v7()),
-            world_lore_permissions::lore_entry_id.eq(entry),
-            world_lore_permissions::world_member_user_id.eq(t.player),
-            world_lore_permissions::level.eq("Viewer"),
-        ))
-        .execute(&mut conn)
-        .expect("grant");
+    let t = fight_table();
+    let mut db = test_db();
+    let entry = insert_test_lore_entry(&mut db, t.world_id, t.gm);
+    let other = insert_test_lore_entry(&mut db, t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
+    hide(&mut conn, other).await;
+    sqlx::query!(
+        "INSERT INTO world_lore_permissions (id, lore_entry_id, world_member_user_id, level)
+         VALUES ($1, $2, $3, 'Viewer')",
+        Uuid::now_v7(),
+        entry,
+        t.player,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("grant");
 
-    assert!(seen_both_ways(&mut conn, &t, t.player, entry));
-    assert!(!seen_both_ways(&mut conn, &t, t.player, other));
+    assert!(seen_both_ways(&mut conn, &t, t.player, entry).await);
+    assert!(!seen_both_ways(&mut conn, &t, t.player, other).await);
 }
 
 #[tokio::test]
 async fn a_missing_entry_and_a_hidden_one_look_the_same() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    hide(&mut conn, entry);
+    let t = fight_table();
+    let entry = insert_test_lore_entry(&mut test_db(), t.world_id, t.gm);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    hide(&mut conn, entry).await;
 
     let hidden = require_lore_visible(&state, Viewer::caller(t.player, false), entry)
         .await
@@ -173,68 +205,60 @@ async fn a_missing_entry_and_a_hidden_one_look_the_same() {
     assert_eq!(hidden.message, missing.message);
 }
 
+async fn sees_actor(conn: &mut sqlx::PgConnection, who: Uuid, actor: Uuid) -> bool {
+    crate::auth::npc_visibility::is_actor_visible_sync_pg(conn, Viewer::caller(who, false), actor)
+        .await
+        .expect("visibility")
+}
+
 #[tokio::test]
 async fn a_hidden_npc_shown_to_the_party_is_seen_and_withdrawn_is_not() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let see = |conn: &mut PgConnection, who| {
-        crate::auth::npc_visibility::is_actor_visible_sync(
-            conn,
-            Viewer::caller(who, false),
-            t.goblin_actor,
-        )
-        .expect("visibility")
-    };
-    assert!(!see(&mut conn, t.player), "the goblin starts hidden");
+    let t = fight_table();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    assert!(
+        !sees_actor(&mut conn, t.player, t.goblin_actor).await,
+        "the goblin starts hidden"
+    );
 
     let id = Uuid::now_v7();
-    diesel::insert_into(world_reveals::table)
-        .values((
-            world_reveals::id.eq(id),
-            world_reveals::world_id.eq(t.world_id),
-            world_reveals::target_kind.eq("actor"),
-            world_reveals::target_actor_id.eq(t.goblin_actor),
-            world_reveals::created_by.eq(t.gm),
-        ))
-        .execute(&mut conn)
-        .expect("reveal goblin");
-    assert!(see(&mut conn, t.player));
-    assert!(see(&mut conn, t.stranger));
+    sqlx::query!(
+        "INSERT INTO world_reveals (id, world_id, target_kind, target_actor_id, created_by)
+         VALUES ($1, $2, 'actor', $3, $4)",
+        id,
+        t.world_id,
+        t.goblin_actor,
+        t.gm,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("reveal goblin");
+    assert!(sees_actor(&mut conn, t.player, t.goblin_actor).await);
+    assert!(sees_actor(&mut conn, t.stranger, t.goblin_actor).await);
 
-    diesel::delete(world_reveals::table.filter(world_reveals::id.eq(id)))
-        .execute(&mut conn)
-        .expect("withdraw");
-    assert!(!see(&mut conn, t.player));
+    withdraw(&mut conn, id).await;
+    assert!(!sees_actor(&mut conn, t.player, t.goblin_actor).await);
 }
 
 #[tokio::test]
 async fn a_hidden_npc_shown_to_aria_is_seen_by_her_player_alone() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    diesel::insert_into(world_reveals::table)
-        .values((
-            world_reveals::id.eq(Uuid::now_v7()),
-            world_reveals::world_id.eq(t.world_id),
-            world_reveals::target_kind.eq("actor"),
-            world_reveals::target_actor_id.eq(t.ogre_actor),
-            world_reveals::to_actor_id.eq(t.aria_actor),
-            world_reveals::created_by.eq(t.gm),
-        ))
-        .execute(&mut conn)
-        .expect("reveal ogre to aria");
+    let t = fight_table();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    sqlx::query!(
+        "INSERT INTO world_reveals
+             (id, world_id, target_kind, target_actor_id, to_actor_id, created_by)
+         VALUES ($1, $2, 'actor', $3, $4, $5)",
+        Uuid::now_v7(),
+        t.world_id,
+        t.ogre_actor,
+        t.aria_actor,
+        t.gm,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("reveal ogre to aria");
 
-    let player = crate::auth::npc_visibility::is_actor_visible_sync(
-        &mut conn,
-        Viewer::caller(t.player, false),
-        t.ogre_actor,
-    );
-    let stranger = crate::auth::npc_visibility::is_actor_visible_sync(
-        &mut conn,
-        Viewer::caller(t.stranger, false),
-        t.ogre_actor,
-    );
-    assert!(player.expect("player"));
-    assert!(!stranger.expect("stranger"));
+    assert!(sees_actor(&mut conn, t.player, t.ogre_actor).await);
+    assert!(!sees_actor(&mut conn, t.stranger, t.ogre_actor).await);
 }

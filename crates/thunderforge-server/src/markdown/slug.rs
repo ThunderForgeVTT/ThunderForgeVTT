@@ -5,10 +5,7 @@
 //! unrelated) — the `slug` crate handles Unicode-to-ASCII transliteration
 //! correctly, which a hand-rolled regex would not (FR-012, FR-013).
 
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::world_lore_entries;
 
 /// Pure title → slug transliteration (no DB access, no disambiguation).
 pub fn slugify_title(title: &str) -> String {
@@ -26,40 +23,6 @@ pub fn slugify_title(title: &str) -> String {
 /// existing row from the collision check — pass the entry's own id when
 /// regenerating its slug on a title change (FR-014), so an entry never
 /// collides with its own prior slug.
-///
-/// Blocking (issues synchronous Diesel queries) — callers run this
-/// inside `tokio::task::spawn_blocking`, matching every other Diesel call
-/// site in this codebase.
-pub fn unique_slug_for_world(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    title: &str,
-    exclude_entry_id: Option<Uuid>,
-) -> Result<String, diesel::result::Error> {
-    let base = slugify_title(title);
-    let mut candidate = base.clone();
-    let mut suffix = 2;
-
-    loop {
-        let mut query = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .filter(world_lore_entries::slug.eq(&candidate))
-            .into_boxed();
-        if let Some(exclude_id) = exclude_entry_id {
-            query = query.filter(world_lore_entries::id.ne(exclude_id));
-        }
-
-        let exists: bool = diesel::select(diesel::dsl::exists(query)).get_result(conn)?;
-        if !exists {
-            return Ok(candidate);
-        }
-
-        candidate = format!("{base}-{suffix}");
-        suffix += 1;
-    }
-}
-
-/// [`unique_slug_for_world`] through sqlx (spec 109).
 pub async fn unique_slug_for_world_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -96,7 +59,8 @@ pub async fn unique_slug_for_world_pg(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     #[test]
     fn slugify_title_ascii_folds_and_kebab_cases() {
@@ -114,27 +78,27 @@ mod tests {
         assert_eq!(slugify_title("!!!"), "entry");
     }
 
-    fn insert_entry_with_slug(
-        conn: &mut PgConnection,
+    async fn insert_entry_with_slug(
+        conn: &mut sqlx::PgConnection,
         world_id: Uuid,
         created_by: Uuid,
         slug: &str,
     ) -> Uuid {
         let id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_lore_entries::table)
-            .values((
-                world_lore_entries::id.eq(id),
-                world_lore_entries::world_id.eq(world_id),
-                world_lore_entries::title.eq("Whatever"),
-                world_lore_entries::slug.eq(slug),
-                world_lore_entries::content.eq(""),
-                world_lore_entries::created_by.eq(created_by),
-                world_lore_entries::created_at.eq(now),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test lore entry");
+        sqlx::query!(
+            "INSERT INTO world_lore_entries
+                 (id, world_id, title, slug, content, created_by, created_at, updated_at)
+             VALUES ($1, $2, 'Whatever', $3, '', $4, $5, $5)",
+            id,
+            world_id,
+            slug,
+            created_by,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test lore entry");
         id
     }
 
@@ -142,17 +106,20 @@ mod tests {
     #[tokio::test]
     async fn disambiguates_colliding_slug_with_numeric_suffix() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins");
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins").await;
 
-        let slug = unique_slug_for_world(&mut conn, world_id, "Ancient Ruins", None)
+        let slug = unique_slug_for_world_pg(&mut conn, world_id, "Ancient Ruins", None)
+            .await
             .expect("slug generation should succeed");
         assert_eq!(slug, "ancient-ruins-2");
 
-        insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins-2");
-        let slug = unique_slug_for_world(&mut conn, world_id, "Ancient Ruins", None)
+        insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins-2").await;
+        let slug = unique_slug_for_world_pg(&mut conn, world_id, "Ancient Ruins", None)
+            .await
             .expect("slug generation should succeed");
         assert_eq!(slug, "ancient-ruins-3");
     }
@@ -163,12 +130,14 @@ mod tests {
     #[tokio::test]
     async fn excludes_own_entry_from_collision_check() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let entry_id = insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins");
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let entry_id = insert_entry_with_slug(&mut conn, world_id, owner_id, "ancient-ruins").await;
 
-        let slug = unique_slug_for_world(&mut conn, world_id, "Ancient Ruins", Some(entry_id))
+        let slug = unique_slug_for_world_pg(&mut conn, world_id, "Ancient Ruins", Some(entry_id))
+            .await
             .expect("slug generation should succeed");
         assert_eq!(
             slug, "ancient-ruins",
@@ -181,13 +150,15 @@ mod tests {
     #[tokio::test]
     async fn slugs_are_scoped_per_world() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_a = insert_test_world(&mut conn, owner_id);
-        let world_b = insert_test_world(&mut conn, owner_id);
-        insert_entry_with_slug(&mut conn, world_a, owner_id, "ancient-ruins");
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let owner_id = insert_test_user(&mut db);
+        let world_a = insert_test_world(&mut db, owner_id);
+        let world_b = insert_test_world(&mut db, owner_id);
+        insert_entry_with_slug(&mut conn, world_a, owner_id, "ancient-ruins").await;
 
-        let slug = unique_slug_for_world(&mut conn, world_b, "Ancient Ruins", None)
+        let slug = unique_slug_for_world_pg(&mut conn, world_b, "Ancient Ruins", None)
+            .await
             .expect("slug generation should succeed");
         assert_eq!(
             slug, "ancient-ruins",

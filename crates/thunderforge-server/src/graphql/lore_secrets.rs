@@ -14,6 +14,7 @@ use async_graphql::{
 };
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::reveals::LORE_SECRET;
@@ -21,10 +22,8 @@ use crate::auth::viewer::Viewer;
 use crate::graphql::{app_state, authenticated_user};
 use crate::markdown::blocks::{Segment, segments};
 use crate::mcp::directive::mcp;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{
-    world_actors, world_lore_entries, world_lore_player_notes, world_reveal_log, world_reveals,
-};
+use crate::play_pause::gate::refuse_if_paused_pg;
+use crate::schema::{world_reveal_log, world_reveals};
 use crate::state::AppState;
 
 /// Longest private note, in characters.
@@ -83,24 +82,32 @@ fn only_the_gm() -> Error {
         .extend_with(|_, ext| ext.set("code", "FORBIDDEN"))
 }
 
-fn entry_world(conn: &mut PgConnection, lore_entry_id: Uuid) -> GraphQLResult<(Uuid, String)> {
-    world_lore_entries::table
-        .find(lore_entry_id)
-        .select((world_lore_entries::world_id, world_lore_entries::content))
-        .first::<(Uuid, String)>(conn)
-        .optional()
-        .map_err(database)?
-        .ok_or_else(|| Error::new("lore entry not found"))
+async fn entry_world(
+    conn: &mut sqlx::PgConnection,
+    lore_entry_id: Uuid,
+) -> GraphQLResult<(Uuid, String)> {
+    sqlx::query!(
+        "SELECT world_id, content FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)?
+    .map(|row| (row.world_id, row.content))
+    .ok_or_else(|| Error::new("lore entry not found"))
 }
 
-fn label_of(conn: &mut PgConnection, actor: Option<Uuid>) -> QueryResult<Option<String>> {
+async fn label_of(
+    conn: &mut sqlx::PgConnection,
+    actor: Option<Uuid>,
+) -> Result<Option<String>, sqlx::Error> {
     match actor {
         None => Ok(None),
-        Some(id) => world_actors::table
-            .find(id)
-            .select(world_actors::label)
-            .first::<String>(conn)
-            .optional(),
+        Some(id) => {
+            sqlx::query_scalar!("SELECT label FROM world_actors WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await
+        }
     }
 }
 
@@ -123,32 +130,76 @@ pub fn log_secret_withdrawal(
         .first::<(Uuid, Option<Uuid>, Option<String>, Option<Uuid>)>(conn)
         .optional()?;
     if let Some((world_id, entry, key, to)) = row {
-        log(conn, world_id, entry, key.as_deref(), to, "withdraw", by)?;
+        diesel::insert_into(world_reveal_log::table)
+            .values((
+                world_reveal_log::id.eq(Uuid::now_v7()),
+                world_reveal_log::world_id.eq(world_id),
+                world_reveal_log::target_kind.eq(LORE_SECRET),
+                world_reveal_log::target_lore_entry_id.eq(entry),
+                world_reveal_log::target_secret_key.eq(key),
+                world_reveal_log::to_actor_id.eq(to),
+                world_reveal_log::action.eq("withdraw"),
+                world_reveal_log::by_user_id.eq(by),
+            ))
+            .execute(conn)?;
     }
     Ok(())
 }
 
-fn log(
-    conn: &mut PgConnection,
+/// [`log_secret_withdrawal`] through sqlx (spec 109).
+pub async fn log_secret_withdrawal_pg(
+    conn: &mut sqlx::PgConnection,
+    by: Uuid,
+    reveal_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let row = sqlx::query!(
+        "SELECT world_id, target_lore_entry_id, target_secret_key, to_actor_id
+         FROM world_reveals WHERE id = $1 AND target_kind = $2",
+        reveal_id,
+        LORE_SECRET,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(row) = row {
+        log(
+            conn,
+            row.world_id,
+            row.target_lore_entry_id,
+            row.target_secret_key.as_deref(),
+            row.to_actor_id,
+            "withdraw",
+            by,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+async fn log(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     entry: Option<Uuid>,
     key: Option<&str>,
     to: Option<Uuid>,
     action: &str,
     by: Uuid,
-) -> QueryResult<()> {
-    diesel::insert_into(world_reveal_log::table)
-        .values((
-            world_reveal_log::id.eq(Uuid::now_v7()),
-            world_reveal_log::world_id.eq(world_id),
-            world_reveal_log::target_kind.eq(LORE_SECRET),
-            world_reveal_log::target_lore_entry_id.eq(entry),
-            world_reveal_log::target_secret_key.eq(key),
-            world_reveal_log::to_actor_id.eq(to),
-            world_reveal_log::action.eq(action),
-            world_reveal_log::by_user_id.eq(by),
-        ))
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO world_reveal_log
+             (id, world_id, target_kind, target_lore_entry_id, target_secret_key, to_actor_id,
+              action, by_user_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        Uuid::now_v7(),
+        world_id,
+        LORE_SECRET,
+        entry,
+        key,
+        to,
+        action,
+        by,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -163,30 +214,25 @@ fn excerpt(body: &str) -> String {
 }
 
 /// Testable core of `loreSecrets`.
-pub fn lore_secrets_sync(
-    conn: &mut PgConnection,
+pub async fn lore_secrets_pg(
+    conn: &mut sqlx::PgConnection,
     viewer: &Viewer,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<LoreSecrets> {
-    let (world_id, content) = entry_world(conn, lore_entry_id)?;
-    if !viewer.runs_world(conn, world_id) {
+    let (world_id, content) = entry_world(conn, lore_entry_id).await?;
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    let rows = world_reveals::table
-        .filter(world_reveals::target_kind.eq(LORE_SECRET))
-        .filter(world_reveals::target_lore_entry_id.eq(lore_entry_id))
-        .order((
-            world_reveals::to_actor_id.is_not_null(),
-            world_reveals::created_at,
-        ))
-        .select((
-            world_reveals::id,
-            world_reveals::target_secret_key,
-            world_reveals::to_actor_id,
-            world_reveals::created_at,
-        ))
-        .load::<(Uuid, Option<String>, Option<Uuid>, DateTime<Utc>)>(conn)
-        .map_err(database)?;
+    let rows = sqlx::query!(
+        "SELECT id, target_secret_key, to_actor_id, created_at FROM world_reveals
+         WHERE target_kind = $1 AND target_lore_entry_id = $2
+         ORDER BY to_actor_id IS NOT NULL, created_at",
+        LORE_SECRET,
+        lore_entry_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
     let mut secrets = Vec::new();
     for segment in segments(&content) {
         let Segment::Secret { key, body } = segment else {
@@ -196,13 +242,13 @@ pub fn lore_secrets_sync(
             continue;
         }
         let mut reveals = Vec::new();
-        for (id, row_key, to, at) in &rows {
-            if row_key.as_deref() == Some(key.as_str()) {
+        for row in &rows {
+            if row.target_secret_key.as_deref() == Some(key.as_str()) {
                 reveals.push(LoreSecretReveal {
-                    id: *id,
-                    to_actor_id: *to,
-                    to_actor_label: label_of(conn, *to).map_err(database)?,
-                    created_at: *at,
+                    id: row.id,
+                    to_actor_id: row.to_actor_id,
+                    to_actor_label: label_of(conn, row.to_actor_id).await.map_err(database)?,
+                    created_at: row.created_at,
                 });
             }
         }
@@ -212,25 +258,23 @@ pub fn lore_secrets_sync(
             reveals,
         });
     }
-    let lines = world_reveal_log::table
-        .filter(world_reveal_log::target_lore_entry_id.eq(lore_entry_id))
-        .order(world_reveal_log::at.desc())
-        .limit(50)
-        .select((
-            world_reveal_log::target_secret_key,
-            world_reveal_log::action,
-            world_reveal_log::to_actor_id,
-            world_reveal_log::at,
-        ))
-        .load::<(Option<String>, String, Option<Uuid>, DateTime<Utc>)>(conn)
-        .map_err(database)?;
+    let lines = sqlx::query!(
+        "SELECT target_secret_key, action, to_actor_id, at FROM world_reveal_log
+         WHERE target_lore_entry_id = $1
+         ORDER BY at DESC
+         LIMIT 50",
+        lore_entry_id,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
     let mut log = Vec::new();
-    for (key, action, to, at) in lines {
+    for line in lines {
         log.push(LoreSecretLogLine {
-            secret_key: key.unwrap_or_default(),
-            action,
-            to_actor_label: label_of(conn, to).map_err(database)?,
-            at,
+            secret_key: line.target_secret_key.unwrap_or_default(),
+            action: line.action,
+            to_actor_label: label_of(conn, line.to_actor_id).await.map_err(database)?,
+            at: line.at,
         });
     }
     Ok(LoreSecrets { secrets, log })
@@ -239,18 +283,20 @@ pub fn lore_secrets_sync(
 /// Testable core of `revealLoreSecret`: shows the secret `key` of the
 /// entry to the party (`to_actor_ids` empty) or to each character.
 /// Showing what was shown changes nothing and records nothing.
-pub fn reveal_lore_secret_sync(
-    conn: &mut PgConnection,
+pub async fn reveal_lore_secret_pg(
+    conn: &mut sqlx::PgConnection,
     viewer: &Viewer,
     lore_entry_id: Uuid,
     key: &str,
     to_actor_ids: &[Uuid],
 ) -> GraphQLResult<LoreSecrets> {
-    let (world_id, content) = entry_world(conn, lore_entry_id)?;
-    if !viewer.runs_world(conn, world_id) {
+    let (world_id, content) = entry_world(conn, lore_entry_id).await?;
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     if !crate::markdown::blocks::secret_keys(&content)
         .iter()
         .any(|k| k == key)
@@ -259,13 +305,16 @@ pub fn reveal_lore_secret_sync(
     }
     let recipients: HashSet<Uuid> = to_actor_ids.iter().copied().collect();
     if !recipients.is_empty() {
-        let characters: i64 = world_actors::table
-            .filter(world_actors::id.eq_any(recipients.iter().copied().collect::<Vec<_>>()))
-            .filter(world_actors::world_id.eq(world_id))
-            .filter(world_actors::is_npc.eq(false))
-            .count()
-            .get_result(conn)
-            .map_err(database)?;
+        let ids: Vec<Uuid> = recipients.iter().copied().collect();
+        let characters = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_actors
+               WHERE id = ANY($1) AND world_id = $2 AND is_npc = false"#,
+            &ids,
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(database)?;
         if characters != recipients.len() as i64 {
             return Err(Error::new("Show it to characters of this world's players"));
         }
@@ -275,65 +324,72 @@ pub fn reveal_lore_secret_sync(
     } else {
         recipients.into_iter().map(Some).collect()
     };
-    conn.transaction(|conn| -> QueryResult<()> {
-        for to_actor in to {
-            let added = diesel::insert_into(world_reveals::table)
-                .values((
-                    world_reveals::id.eq(Uuid::now_v7()),
-                    world_reveals::world_id.eq(world_id),
-                    world_reveals::target_kind.eq(LORE_SECRET),
-                    world_reveals::target_lore_entry_id.eq(lore_entry_id),
-                    world_reveals::target_secret_key.eq(key),
-                    world_reveals::to_actor_id.eq(to_actor),
-                    world_reveals::created_by.eq(viewer.user_id),
-                ))
-                .on_conflict_do_nothing()
-                .execute(conn)?;
-            if added > 0 {
-                log(
-                    conn,
-                    world_id,
-                    Some(lore_entry_id),
-                    Some(key),
-                    to_actor,
-                    "reveal",
-                    viewer.user_id,
-                )?;
-            }
+    let mut tx = conn.begin().await.map_err(database)?;
+    for to_actor in to {
+        let added = sqlx::query!(
+            "INSERT INTO world_reveals
+                 (id, world_id, target_kind, target_lore_entry_id, target_secret_key,
+                  to_actor_id, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT DO NOTHING",
+            Uuid::now_v7(),
+            world_id,
+            LORE_SECRET,
+            lore_entry_id,
+            key,
+            to_actor,
+            viewer.user_id,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(database)?
+        .rows_affected();
+        if added > 0 {
+            log(
+                &mut tx,
+                world_id,
+                Some(lore_entry_id),
+                Some(key),
+                to_actor,
+                "reveal",
+                viewer.user_id,
+            )
+            .await
+            .map_err(database)?;
         }
-        Ok(())
-    })
-    .map_err(database)?;
-    lore_secrets_sync(conn, viewer, lore_entry_id)
+    }
+    tx.commit().await.map_err(database)?;
+    lore_secrets_pg(conn, viewer, lore_entry_id).await
 }
 
 /// Testable core of `myLoreNote`: the caller's own note, if they may see
 /// the entry.
-pub fn my_lore_note_sync(
-    conn: &mut PgConnection,
+pub async fn my_lore_note_pg(
+    conn: &mut sqlx::PgConnection,
     viewer: Viewer,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Option<LoreNote>> {
-    if !crate::auth::lore_visibility::is_lore_visible_sync(conn, viewer, lore_entry_id)
+    if !crate::auth::lore_visibility::is_lore_visible_pg(conn, viewer, lore_entry_id)
+        .await
         .map_err(database)?
     {
         return Ok(None);
     }
-    world_lore_player_notes::table
-        .find((lore_entry_id, viewer.user_id))
-        .select((
-            world_lore_player_notes::body,
-            world_lore_player_notes::updated_at,
-        ))
-        .first::<(String, DateTime<Utc>)>(conn)
-        .optional()
-        .map(|row| row.map(|(body, updated_at)| LoreNote { body, updated_at }))
-        .map_err(database)
+    sqlx::query_as!(
+        LoreNote,
+        "SELECT body, updated_at FROM world_lore_player_notes
+         WHERE lore_entry_id = $1 AND user_id = $2",
+        lore_entry_id,
+        viewer.user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(database)
 }
 
 /// Testable core of `setMyLoreNote`. An empty body removes the note.
-pub fn set_my_lore_note_sync(
-    conn: &mut PgConnection,
+pub async fn set_my_lore_note_pg(
+    conn: &mut sqlx::PgConnection,
     viewer: Viewer,
     lore_entry_id: Uuid,
     body: &str,
@@ -343,52 +399,49 @@ pub fn set_my_lore_note_sync(
             "A note holds at most {MAX_NOTE_CHARS} characters"
         )));
     }
-    if !crate::auth::lore_visibility::is_lore_visible_sync(conn, viewer, lore_entry_id)
+    if !crate::auth::lore_visibility::is_lore_visible_pg(conn, viewer, lore_entry_id)
+        .await
         .map_err(database)?
     {
         return Err(Error::new("lore entry not found"));
     }
-    let (world_id, _) = entry_world(conn, lore_entry_id)?;
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    let (world_id, _) = entry_world(conn, lore_entry_id).await?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     if body.trim().is_empty() {
-        diesel::delete(world_lore_player_notes::table.find((lore_entry_id, viewer.user_id)))
-            .execute(conn)
-            .map_err(database)?;
+        sqlx::query!(
+            "DELETE FROM world_lore_player_notes WHERE lore_entry_id = $1 AND user_id = $2",
+            lore_entry_id,
+            viewer.user_id,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
         return Ok(None);
     }
     let now = Utc::now();
-    diesel::insert_into(world_lore_player_notes::table)
-        .values((
-            world_lore_player_notes::lore_entry_id.eq(lore_entry_id),
-            world_lore_player_notes::user_id.eq(viewer.user_id),
-            world_lore_player_notes::body.eq(body),
-            world_lore_player_notes::updated_at.eq(now),
-        ))
-        .on_conflict((
-            world_lore_player_notes::lore_entry_id,
-            world_lore_player_notes::user_id,
-        ))
-        .do_update()
-        .set((
-            world_lore_player_notes::body.eq(body),
-            world_lore_player_notes::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(database)?;
+    sqlx::query!(
+        "INSERT INTO world_lore_player_notes (lore_entry_id, user_id, body, updated_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (lore_entry_id, user_id)
+         DO UPDATE SET body = EXCLUDED.body, updated_at = EXCLUDED.updated_at",
+        lore_entry_id,
+        viewer.user_id,
+        body,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
     Ok(Some(LoreNote {
         body: body.to_owned(),
         updated_at: now,
     }))
 }
 
-async fn blocking<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg).await.map_err(database)
 }
 
 async fn viewer_for_entry(ctx: &Context<'_>, lore_entry_id: Uuid) -> GraphQLResult<Viewer> {
@@ -411,10 +464,8 @@ impl LoreSecretsQuery {
         lore_entry_id: Uuid,
     ) -> GraphQLResult<LoreSecrets> {
         let viewer = viewer_for_entry(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            lore_secrets_sync(conn, &viewer, lore_entry_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        lore_secrets_pg(&mut conn, &viewer, lore_entry_id).await
     }
 
     /// The caller's own private note on an entry; nobody else's.
@@ -425,10 +476,8 @@ impl LoreSecretsQuery {
         lore_entry_id: Uuid,
     ) -> GraphQLResult<Option<LoreNote>> {
         let viewer = viewer_for_entry(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            my_lore_note_sync(conn, viewer, lore_entry_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        my_lore_note_pg(&mut conn, viewer, lore_entry_id).await
     }
 }
 
@@ -450,10 +499,8 @@ impl LoreSecretsMutation {
         authenticated_user(ctx)?;
         let viewer = viewer_for_entry(ctx, lore_entry_id).await?;
         let to = to_actor_ids.unwrap_or_default();
-        blocking(app_state(ctx)?, move |conn| {
-            reveal_lore_secret_sync(conn, &viewer, lore_entry_id, &secret_key, &to)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        reveal_lore_secret_pg(&mut conn, &viewer, lore_entry_id, &secret_key, &to).await
     }
 
     /// Keep, replace or (with an empty body) remove the caller's own
@@ -467,9 +514,7 @@ impl LoreSecretsMutation {
     ) -> GraphQLResult<Option<LoreNote>> {
         authenticated_user(ctx)?;
         let viewer = viewer_for_entry(ctx, lore_entry_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            set_my_lore_note_sync(conn, viewer, lore_entry_id, &body)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        set_my_lore_note_pg(&mut conn, viewer, lore_entry_id, &body).await
     }
 }

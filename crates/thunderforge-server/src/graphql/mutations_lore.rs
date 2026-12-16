@@ -5,7 +5,7 @@
 
 use async_graphql::{Context, Error, ErrorExtensions, InputObject, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
@@ -14,8 +14,7 @@ use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
 use crate::models::{LoreEntry, NewLoreRevision};
-use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
-use crate::schema::{world_lore_entries, world_lore_revisions};
+use crate::play_pause::gate::{GateError, carried_pg, refuse_if_paused_pg};
 use crate::state::AppState;
 
 /// FR-010a: fixed default for this pass — see spec.md's Clarifications
@@ -59,9 +58,9 @@ pub enum LoreWriteError {
     Paused(GateError),
 }
 
-impl From<diesel::result::Error> for LoreWriteError {
-    fn from(e: diesel::result::Error) -> Self {
-        match carried(&e) {
+impl From<sqlx::Error> for LoreWriteError {
+    fn from(e: sqlx::Error) -> Self {
+        match carried_pg(&e) {
             Some(refused) => LoreWriteError::Paused(refused),
             None => LoreWriteError::Database(e.to_string()),
         }
@@ -80,6 +79,47 @@ fn to_graphql_error(e: LoreWriteError) -> Error {
         }
         _ => Error::new(msg),
     }
+}
+
+/// One lore entry, every column, through sqlx. `None` when it is not there.
+pub(crate) async fn load_lore_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    entry_id: Uuid,
+) -> Result<Option<LoreEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Appends one revision row.
+async fn insert_revision(
+    conn: &mut sqlx::PgConnection,
+    revision: NewLoreRevision,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO world_lore_revisions
+             (id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,
+              created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        revision.id,
+        revision.lore_entry_id,
+        revision.content_markdown,
+        revision.author_id,
+        revision.restored_from_revision_id,
+        revision.created_at,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Testable core of `LoreMutation::create_lore_entry`. DM-only (FR-002).
@@ -107,71 +147,75 @@ pub async fn create_lore_entry_impl(
     let world_id = input.world_id;
     let title = input.title.clone();
     let hidden = input.hidden.unwrap_or(false);
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreWriteError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, LoreWriteError, _>(|conn| {
-            refuse_if_paused(conn, world_id).map_err(LoreWriteError::Paused)?;
-            let slug = crate::markdown::slug::unique_slug_for_world(conn, world_id, &title, None)?;
-            let entry_id = Uuid::now_v7();
-            let now = Utc::now().naive_utc();
+    let mut tx = conn.begin().await?;
+    refuse_if_paused_pg(&mut tx, world_id)
+        .await
+        .map_err(LoreWriteError::Paused)?;
+    let slug =
+        crate::markdown::slug::unique_slug_for_world_pg(&mut tx, world_id, &title, None).await?;
+    let entry_id = Uuid::now_v7();
+    let now = Utc::now().naive_utc();
 
-            diesel::insert_into(world_lore_entries::table)
-                .values((
-                    world_lore_entries::id.eq(entry_id),
-                    world_lore_entries::world_id.eq(world_id),
-                    world_lore_entries::title.eq(&title),
-                    world_lore_entries::slug.eq(&slug),
-                    world_lore_entries::content.eq(&content),
-                    world_lore_entries::hidden.eq(hidden),
-                    world_lore_entries::created_by.eq(user_id),
-                    world_lore_entries::created_at.eq(now),
-                    world_lore_entries::updated_at.eq(now),
-                ))
-                .execute(conn)?;
+    sqlx::query!(
+        "INSERT INTO world_lore_entries
+             (id, world_id, title, slug, content, hidden, created_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        entry_id,
+        world_id,
+        title,
+        slug,
+        content,
+        hidden,
+        user_id,
+        now,
+        now,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-            if !content.is_empty() {
-                let revision_id = Uuid::now_v7();
-                diesel::insert_into(world_lore_revisions::table)
-                    .values(NewLoreRevision {
-                        id: revision_id,
-                        lore_entry_id: entry_id,
-                        content_markdown: content.clone(),
-                        author_id: user_id,
-                        restored_from_revision_id: None,
-                        created_at: now,
-                    })
-                    .execute(conn)?;
+    if !content.is_empty() {
+        let revision_id = Uuid::now_v7();
+        insert_revision(
+            &mut tx,
+            NewLoreRevision {
+                id: revision_id,
+                lore_entry_id: entry_id,
+                content_markdown: content.clone(),
+                author_id: user_id,
+                restored_from_revision_id: None,
+                created_at: now,
+            },
+        )
+        .await?;
 
-                diesel::update(
-                    world_lore_entries::table.filter(world_lore_entries::id.eq(entry_id)),
-                )
-                .set(world_lore_entries::current_revision_id.eq(revision_id))
-                .execute(conn)?;
+        sqlx::query!(
+            "UPDATE world_lore_entries SET current_revision_id = $1 WHERE id = $2",
+            revision_id,
+            entry_id,
+        )
+        .execute(&mut *tx)
+        .await?;
 
-                // Spec 105 (FR-023a): resolved in the writer's view.
-                let writer = crate::markdown::links::LinkReader::for_viewer(
-                    conn,
-                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
-                    world_id,
-                )?;
-                crate::markdown::links::reindex_lore_entry(
-                    conn, world_id, entry_id, &content, &writer,
-                )?;
-            }
+        // Spec 105 (FR-023a): resolved in the writer's view.
+        let writer = crate::markdown::links::LinkReader::for_viewer_pg(
+            &mut tx,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            world_id,
+        )
+        .await?;
+        crate::markdown::links::reindex_lore_entry_pg(
+            &mut tx, world_id, entry_id, &content, &writer,
+        )
+        .await?;
+    }
 
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .map_err(LoreWriteError::from)
-        })
-    })
-    .await
-    .map_err(|_| LoreWriteError::Database("Failed to spawn blocking task".to_string()))?
+    let entry = load_lore_entry_pg(&mut tx, entry_id)
+        .await?
+        .ok_or(LoreWriteError::NotFound)?;
+    tx.commit().await?;
+    Ok(entry)
 }
 
 /// Testable core of `LoreMutation::update_lore_entry`. Editor/Owner
@@ -201,107 +245,108 @@ pub async fn update_lore_entry_impl(
     }
 
     let entry_id = input.lore_entry_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreWriteError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, LoreWriteError, _>(|conn| {
-            let existing = world_lore_entries::table
-                .filter(world_lore_entries::id.eq(entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .optional()?
-                .ok_or(LoreWriteError::NotFound)?;
-            refuse_if_paused(conn, existing.world_id).map_err(LoreWriteError::Paused)?;
+    let mut tx = conn.begin().await?;
+    let existing = load_lore_entry_pg(&mut tx, entry_id)
+        .await?
+        .ok_or(LoreWriteError::NotFound)?;
+    refuse_if_paused_pg(&mut tx, existing.world_id)
+        .await
+        .map_err(LoreWriteError::Paused)?;
 
-            let now = Utc::now().naive_utc();
-            let new_title = input
-                .title
-                .clone()
-                .unwrap_or_else(|| existing.title.clone());
-            let new_slug = if let Some(title) = &input.title
-                && title != &existing.title
-            {
-                crate::markdown::slug::unique_slug_for_world(
-                    conn,
-                    existing.world_id,
-                    title,
-                    Some(entry_id),
-                )?
-            } else {
-                existing.slug.clone()
-            };
+    let now = Utc::now().naive_utc();
+    let new_title = input
+        .title
+        .clone()
+        .unwrap_or_else(|| existing.title.clone());
+    let new_slug = if let Some(title) = &input.title
+        && title != &existing.title
+    {
+        crate::markdown::slug::unique_slug_for_world_pg(
+            &mut tx,
+            existing.world_id,
+            title,
+            Some(entry_id),
+        )
+        .await?
+    } else {
+        existing.slug.clone()
+    };
 
-            let mut current_revision_id = existing.current_revision_id;
-            let mut new_content = existing.content.clone();
+    let mut current_revision_id = existing.current_revision_id;
+    let mut new_content = existing.content.clone();
 
-            if let Some(content) = &input.content {
-                if existing.current_revision_id != input.expected_current_revision_id {
-                    return Err(LoreWriteError::Conflict);
-                }
-                // Spec 108 (R2): secrets get their keys, and a writer who
-                // could not see a secret cannot delete it by saving.
-                let sight = crate::graphql::lore_reader::SecretSight::for_viewer(
-                    conn,
-                    &crate::auth::viewer::Viewer::caller(user_id, is_admin),
-                    existing.world_id,
-                );
-                let content = &crate::markdown::blocks::keep_unseen_secrets(
-                    &existing.content,
-                    &crate::markdown::blocks::assign_secret_keys(content),
-                    |key| sight.sees(entry_id, key),
-                );
+    if let Some(content) = &input.content {
+        if existing.current_revision_id != input.expected_current_revision_id {
+            return Err(LoreWriteError::Conflict);
+        }
+        // Spec 108 (R2): secrets get their keys, and a writer who
+        // could not see a secret cannot delete it by saving.
+        let sight = crate::graphql::lore_reader::SecretSight::for_viewer_pg(
+            &mut tx,
+            &crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            existing.world_id,
+        )
+        .await;
+        let content = &crate::markdown::blocks::keep_unseen_secrets(
+            &existing.content,
+            &crate::markdown::blocks::assign_secret_keys(content),
+            |key| sight.sees(entry_id, key),
+        );
 
-                let revision_id = Uuid::now_v7();
-                diesel::insert_into(world_lore_revisions::table)
-                    .values(NewLoreRevision {
-                        id: revision_id,
-                        lore_entry_id: entry_id,
-                        content_markdown: content.clone(),
-                        author_id: user_id,
-                        restored_from_revision_id: None,
-                        created_at: now,
-                    })
-                    .execute(conn)?;
+        let revision_id = Uuid::now_v7();
+        insert_revision(
+            &mut tx,
+            NewLoreRevision {
+                id: revision_id,
+                lore_entry_id: entry_id,
+                content_markdown: content.clone(),
+                author_id: user_id,
+                restored_from_revision_id: None,
+                created_at: now,
+            },
+        )
+        .await?;
 
-                let writer = crate::markdown::links::LinkReader::for_viewer(
-                    conn,
-                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
-                    existing.world_id,
-                )?;
-                crate::markdown::links::reindex_lore_entry(
-                    conn,
-                    existing.world_id,
-                    entry_id,
-                    content,
-                    &writer,
-                )?;
+        let writer = crate::markdown::links::LinkReader::for_viewer_pg(
+            &mut tx,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+            existing.world_id,
+        )
+        .await?;
+        crate::markdown::links::reindex_lore_entry_pg(
+            &mut tx,
+            existing.world_id,
+            entry_id,
+            content,
+            &writer,
+        )
+        .await?;
 
-                current_revision_id = Some(revision_id);
-                new_content = content.clone();
-            }
+        current_revision_id = Some(revision_id);
+        new_content = content.clone();
+    }
 
-            diesel::update(world_lore_entries::table.filter(world_lore_entries::id.eq(entry_id)))
-                .set((
-                    world_lore_entries::title.eq(&new_title),
-                    world_lore_entries::slug.eq(&new_slug),
-                    world_lore_entries::content.eq(&new_content),
-                    world_lore_entries::current_revision_id.eq(current_revision_id),
-                    world_lore_entries::updated_at.eq(now),
-                ))
-                .execute(conn)?;
+    sqlx::query!(
+        "UPDATE world_lore_entries
+         SET title = $1, slug = $2, content = $3, current_revision_id = $4, updated_at = $5
+         WHERE id = $6",
+        new_title,
+        new_slug,
+        new_content,
+        current_revision_id,
+        now,
+        entry_id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .map_err(LoreWriteError::from)
-        })
-    })
-    .await
-    .map_err(|_| LoreWriteError::Database("Failed to spawn blocking task".to_string()))?
+    let entry = load_lore_entry_pg(&mut tx, entry_id)
+        .await?
+        .ok_or(LoreWriteError::NotFound)?;
+    tx.commit().await?;
+    Ok(entry)
 }
 
 /// Testable core of `LoreMutation::delete_lore_entry`. Owner-level
@@ -336,46 +381,46 @@ pub async fn delete_lore_entry_impl(
     .await
     .map_err(|e| LoreWriteError::Database(e.message))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreWriteError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    let deleted = tokio::task::spawn_blocking(move || {
-        conn.transaction::<usize, diesel::result::Error, _>(|conn| {
-            let existing: Option<(Uuid, Option<Uuid>)> = world_lore_entries::table
-                .filter(world_lore_entries::id.eq(lore_entry_id))
-                .select((world_lore_entries::world_id, world_lore_entries::parent_id))
-                .first(conn)
-                .optional()?;
-            let Some((world_id, grandparent_id)) = existing else {
-                return Ok(0);
-            };
-            refuse_if_paused(conn, world_id)?;
+    let mut tx = conn.begin().await?;
+    let existing = sqlx::query!(
+        "SELECT world_id, parent_id FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(existing) = existing else {
+        return Ok(false);
+    };
+    refuse_if_paused_pg(&mut tx, existing.world_id)
+        .await
+        .map_err(LoreWriteError::Paused)?;
 
-            // The same lock a move takes, so a move that would have parented
-            // something under this entry either lands before the children are
-            // gathered or finds the entry already gone. Without it a child
-            // could arrive between the re-parent and the delete, and only the
-            // database's SET NULL backstop would catch it — correct, but it
-            // would flatten a subtree the tree still had a home for.
-            crate::graphql::mutations_lore_tree::lock_world_tree(conn, world_id)?;
+    // The same lock a move takes, so a move that would have parented
+    // something under this entry either lands before the children are
+    // gathered or finds the entry already gone. Without it a child
+    // could arrive between the re-parent and the delete, and only the
+    // database's SET NULL backstop would catch it — correct, but it
+    // would flatten a subtree the tree still had a home for.
+    crate::graphql::mutations_lore_tree::lock_world_tree(&mut tx, existing.world_id).await?;
 
-            diesel::update(
-                world_lore_entries::table.filter(world_lore_entries::parent_id.eq(lore_entry_id)),
-            )
-            .set(world_lore_entries::parent_id.eq(grandparent_id))
-            .execute(conn)?;
+    sqlx::query!(
+        "UPDATE world_lore_entries SET parent_id = $1 WHERE parent_id = $2",
+        existing.parent_id,
+        lore_entry_id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-            diesel::delete(
-                world_lore_entries::table.filter(world_lore_entries::id.eq(lore_entry_id)),
-            )
-            .execute(conn)
-        })
-    })
-    .await
-    .map_err(|_| LoreWriteError::Database("Failed to spawn blocking task".to_string()))?
-    .map_err(LoreWriteError::from)?;
+    let deleted = sqlx::query!(
+        "DELETE FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    tx.commit().await?;
 
     Ok(deleted > 0)
 }
@@ -389,21 +434,12 @@ pub async fn restore_lore_revision_impl(
     is_admin: bool,
     revision_id: Uuid,
 ) -> Result<LoreEntry, LoreWriteError> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreWriteError::Database(e.to_string()))?;
-
-    let lore_entry_id = tokio::task::spawn_blocking(move || {
-        world_lore_revisions::table
-            .filter(world_lore_revisions::id.eq(revision_id))
-            .select(world_lore_revisions::lore_entry_id)
-            .first::<Uuid>(&mut lookup_conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| LoreWriteError::Database("Failed to spawn blocking task".to_string()))?
-    .map_err(LoreWriteError::from)?
+    let lore_entry_id = sqlx::query_scalar!(
+        "SELECT lore_entry_id FROM world_lore_revisions WHERE id = $1",
+        revision_id
+    )
+    .fetch_optional(&state.pg)
+    .await?
     .ok_or(LoreWriteError::NotFound)?;
 
     require_lore_permission(
@@ -416,69 +452,73 @@ pub async fn restore_lore_revision_impl(
     .await
     .map_err(|e| LoreWriteError::Database(e.message))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| LoreWriteError::Database(e.to_string()))?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, LoreWriteError, _>(|conn| {
-            let target = world_lore_revisions::table
-                .filter(world_lore_revisions::id.eq(revision_id))
-                .select(crate::models::LoreRevision::as_select())
-                .first::<crate::models::LoreRevision>(conn)?;
+    let mut tx = conn.begin().await?;
+    let target = sqlx::query_as!(
+        crate::models::LoreRevision,
+        "SELECT id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,
+                created_at
+         FROM world_lore_revisions WHERE id = $1",
+        revision_id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
 
-            let entry = world_lore_entries::table
-                .filter(world_lore_entries::id.eq(lore_entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)?;
-            refuse_if_paused(conn, entry.world_id).map_err(LoreWriteError::Paused)?;
+    let entry = load_lore_entry_pg(&mut tx, lore_entry_id)
+        .await?
+        .ok_or_else(|| LoreWriteError::from(sqlx::Error::RowNotFound))?;
+    refuse_if_paused_pg(&mut tx, entry.world_id)
+        .await
+        .map_err(LoreWriteError::Paused)?;
 
-            let now = Utc::now().naive_utc();
-            let new_revision_id = Uuid::now_v7();
-            diesel::insert_into(world_lore_revisions::table)
-                .values(NewLoreRevision {
-                    id: new_revision_id,
-                    lore_entry_id,
-                    content_markdown: target.content_markdown.clone(),
-                    author_id: user_id,
-                    restored_from_revision_id: Some(target.id),
-                    created_at: now,
-                })
-                .execute(conn)?;
+    let now = Utc::now().naive_utc();
+    let new_revision_id = Uuid::now_v7();
+    insert_revision(
+        &mut tx,
+        NewLoreRevision {
+            id: new_revision_id,
+            lore_entry_id,
+            content_markdown: target.content_markdown.clone(),
+            author_id: user_id,
+            restored_from_revision_id: Some(target.id),
+            created_at: now,
+        },
+    )
+    .await?;
 
-            let writer = crate::markdown::links::LinkReader::for_viewer(
-                conn,
-                crate::auth::viewer::Viewer::caller(user_id, is_admin),
-                entry.world_id,
-            )?;
-            crate::markdown::links::reindex_lore_entry(
-                conn,
-                entry.world_id,
-                lore_entry_id,
-                &target.content_markdown,
-                &writer,
-            )?;
+    let writer = crate::markdown::links::LinkReader::for_viewer_pg(
+        &mut tx,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        entry.world_id,
+    )
+    .await?;
+    crate::markdown::links::reindex_lore_entry_pg(
+        &mut tx,
+        entry.world_id,
+        lore_entry_id,
+        &target.content_markdown,
+        &writer,
+    )
+    .await?;
 
-            diesel::update(
-                world_lore_entries::table.filter(world_lore_entries::id.eq(lore_entry_id)),
-            )
-            .set((
-                world_lore_entries::content.eq(&target.content_markdown),
-                world_lore_entries::current_revision_id.eq(new_revision_id),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(conn)?;
+    sqlx::query!(
+        "UPDATE world_lore_entries
+         SET content = $1, current_revision_id = $2, updated_at = $3
+         WHERE id = $4",
+        target.content_markdown,
+        new_revision_id,
+        now,
+        lore_entry_id,
+    )
+    .execute(&mut *tx)
+    .await?;
 
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(lore_entry_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .map_err(LoreWriteError::from)
-        })
-    })
-    .await
-    .map_err(|_| LoreWriteError::Database("Failed to spawn blocking task".to_string()))?
+    let entry = load_lore_entry_pg(&mut tx, lore_entry_id)
+        .await?
+        .ok_or_else(|| LoreWriteError::from(sqlx::Error::RowNotFound))?;
+    tx.commit().await?;
+    Ok(entry)
 }
 
 #[derive(Default)]
@@ -566,19 +606,19 @@ impl LoreMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// FR-002: only the DM may create a lore entry; FR-012/FR-013: slug
     /// is derived from the title.
     #[tokio::test]
     async fn dm_can_create_lore_entry_with_derived_slug() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -606,12 +646,11 @@ mod tests {
     #[tokio::test]
     async fn non_dm_cannot_create_lore_entry() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let result = create_lore_entry_impl(
             &state,
@@ -636,10 +675,9 @@ mod tests {
     #[tokio::test]
     async fn update_with_content_appends_revision() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -679,10 +717,9 @@ mod tests {
     #[tokio::test]
     async fn concurrent_conflicting_save_is_rejected() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -731,12 +768,11 @@ mod tests {
         assert!(matches!(conflict, Err(LoreWriteError::Conflict)));
 
         // The rejected save must not have overwritten anything.
-        let mut conn = state.db_pool.get().unwrap();
-        let reloaded = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entry.id))
-            .select(LoreEntry::as_select())
-            .first::<LoreEntry>(&mut conn)
-            .unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let reloaded = load_lore_entry_pg(&mut conn, entry.id)
+            .await
+            .unwrap()
+            .expect("entry");
         assert_eq!(
             reloaded.content, "v2",
             "the rejected conflicting save must not appear"
@@ -747,10 +783,9 @@ mod tests {
     #[tokio::test]
     async fn owner_level_can_delete_but_editor_cannot() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -766,19 +801,20 @@ mod tests {
         .await
         .unwrap();
 
-        let mut conn = state.db_pool.get().unwrap();
-        let editor_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, editor_id, "Player");
-        diesel::insert_into(crate::schema::world_lore_permissions::table)
-            .values((
-                crate::schema::world_lore_permissions::id.eq(Uuid::now_v7()),
-                crate::schema::world_lore_permissions::lore_entry_id.eq(entry.id),
-                crate::schema::world_lore_permissions::world_member_user_id.eq(editor_id),
-                crate::schema::world_lore_permissions::level.eq("Editor"),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        drop(conn);
+        let mut db = test_db();
+        let editor_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, editor_id, "Player");
+        sqlx::query!(
+            "INSERT INTO world_lore_permissions (id, lore_entry_id, world_member_user_id, level)
+             VALUES ($1, $2, $3, $4)",
+            Uuid::now_v7(),
+            entry.id,
+            editor_id,
+            "Editor",
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         let denied = delete_lore_entry_impl(&state, editor_id, false, entry.id).await;
         assert!(
@@ -798,10 +834,9 @@ mod tests {
     #[tokio::test]
     async fn restore_appends_new_revision_without_deleting_history() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let entry = create_lore_entry_impl(
             &state,
@@ -838,12 +873,13 @@ mod tests {
             .expect("restoring an earlier revision should succeed");
         assert_eq!(restored.content, "v1");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let revision_count: i64 = world_lore_revisions::table
-            .filter(world_lore_revisions::lore_entry_id.eq(entry.id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let revision_count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_lore_revisions WHERE lore_entry_id = $1"#,
+            entry.id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(
             revision_count, 3,
             "v1, v2, and the restore-as-v3 must all remain in history"

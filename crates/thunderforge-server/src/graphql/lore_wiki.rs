@@ -14,7 +14,7 @@ use async_graphql::{
     Context, Error, ErrorExtensions, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::{Duration, Utc};
-use diesel::prelude::*;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
@@ -23,11 +23,10 @@ use crate::graphql::lore_imagery::LoreImage;
 use crate::graphql::lore_reader::SecretSight;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
-use crate::markdown::links::{LinkReader, resolve_title};
+use crate::markdown::links::{LinkReader, resolve_title_pg};
 use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_lore_aliases, world_lore_entries, world_lore_links};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// Longest alias, in characters.
@@ -240,32 +239,46 @@ pub fn link_mention(text: &str, names: &[String], occurrence: usize) -> Option<S
 // ---------------------------------------------------------------------------
 // Reads.
 
-fn entry_names(conn: &mut PgConnection, entry: &LoreEntry) -> QueryResult<Vec<String>> {
+async fn entry_names(
+    conn: &mut sqlx::PgConnection,
+    entry: &LoreEntry,
+) -> Result<Vec<String>, sqlx::Error> {
     let mut names = vec![entry.title.clone()];
     names.extend(
-        world_lore_aliases::table
-            .filter(world_lore_aliases::lore_entry_id.eq(entry.id))
-            .select(world_lore_aliases::alias)
-            .load::<String>(conn)?,
+        sqlx::query_scalar!(
+            "SELECT alias FROM world_lore_aliases WHERE lore_entry_id = $1",
+            entry.id
+        )
+        .fetch_all(&mut *conn)
+        .await?,
     );
     Ok(names)
 }
 
 /// The aliases of `lore_entry_id`, alphabetical.
-pub fn aliases_of(
-    conn: &mut PgConnection,
+pub async fn aliases_of(
+    conn: &mut sqlx::PgConnection,
     lore_entry_id: Uuid,
-) -> QueryResult<Vec<GraphQLLoreAlias>> {
-    world_lore_aliases::table
-        .filter(world_lore_aliases::lore_entry_id.eq(lore_entry_id))
-        .order(world_lore_aliases::alias.asc())
-        .select((world_lore_aliases::id, world_lore_aliases::alias))
-        .load::<(Uuid, String)>(conn)
-        .map(|rows| {
-            rows.into_iter()
-                .map(|(id, alias)| GraphQLLoreAlias { id, alias })
-                .collect()
-        })
+) -> Result<Vec<GraphQLLoreAlias>, sqlx::Error> {
+    sqlx::query_as!(
+        GraphQLLoreAlias,
+        "SELECT id, alias FROM world_lore_aliases WHERE lore_entry_id = $1 ORDER BY alias ASC",
+        lore_entry_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// The lore entry with this id, if any.
+async fn entry_by_id(
+    conn: &mut sqlx::PgConnection,
+    lore_entry_id: Uuid,
+) -> Result<Option<LoreEntry>, sqlx::Error> {
+    Ok(
+        crate::graphql::queries::lore::lore_entries_by_ids(conn, &[lore_entry_id])
+            .await?
+            .pop(),
+    )
 }
 
 /// Testable core of `loreLinkPreview`: `None` when the reader may not see
@@ -282,47 +295,43 @@ pub async fn lore_link_preview_impl(
     if moderated {
         return Ok(None);
     }
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || -> QueryResult<Option<LoreLinkPreview>> {
-        let Some(entry) = world_lore_entries::table
-            .find(lore_entry_id)
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .select(LoreEntry::as_select())
-            .first::<LoreEntry>(&mut conn)
-            .optional()?
-        else {
-            return Ok(None);
-        };
-        if !crate::auth::lore_visibility::is_lore_visible_sync(&mut conn, viewer, entry.id)? {
-            return Ok(None);
-        }
-        let sight = SecretSight::for_viewer(&mut conn, &viewer, world_id);
-        let words =
-            crate::graphql::lore_destination::plain_text(&sight.content(entry.id, &entry.content));
-        let mut excerpt: String = words.chars().take(PREVIEW_CHARS).collect();
-        if words.chars().count() > PREVIEW_CHARS {
-            excerpt = excerpt.trim_end().to_string();
-            excerpt.push('…');
-        }
-        let cover = GraphQLLoreEntry::from(entry.clone()).imagery.cover();
-        Ok(Some(LoreLinkPreview {
-            lore_entry_id: entry.id,
-            title: entry.title,
-            excerpt,
-            cover,
-        }))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(database)
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+    let Some(entry) = entry_by_id(&mut conn, lore_entry_id)
+        .await
+        .map_err(database)?
+        .filter(|entry| entry.world_id == world_id)
+    else {
+        return Ok(None);
+    };
+    if !crate::auth::lore_visibility::is_lore_visible_pg(&mut conn, viewer, entry.id)
+        .await
+        .map_err(database)?
+    {
+        return Ok(None);
+    }
+    let sight = SecretSight::for_viewer_pg(&mut conn, &viewer, world_id).await;
+    let words =
+        crate::graphql::lore_destination::plain_text(&sight.content(entry.id, &entry.content));
+    let mut excerpt: String = words.chars().take(PREVIEW_CHARS).collect();
+    if words.chars().count() > PREVIEW_CHARS {
+        excerpt = excerpt.trim_end().to_string();
+        excerpt.push('…');
+    }
+    let cover = GraphQLLoreEntry::from(entry.clone()).imagery.cover();
+    Ok(Some(LoreLinkPreview {
+        lore_entry_id: entry.id,
+        title: entry.title,
+        excerpt,
+        cover,
+    }))
 }
 
-fn require_runs_world(
-    conn: &mut PgConnection,
+async fn require_runs_world(
+    conn: &mut sqlx::PgConnection,
     viewer: &Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<()> {
-    if viewer.runs_world(conn, world_id) {
+    if viewer.runs_world_pg(conn, world_id).await {
         Ok(())
     } else {
         Err(Error::new("Only whoever runs the world sees this")
@@ -336,112 +345,120 @@ pub async fn lore_upkeep_impl(
     viewer: Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<LoreUpkeep> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<LoreUpkeep> {
-        require_runs_world(&mut conn, &viewer, world_id)?;
-        let entries = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .order(world_lore_entries::title.asc())
-            .select(LoreEntry::as_select())
-            .load::<LoreEntry>(&mut conn)
-            .map_err(database)?;
-        let ids: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
-        let by_id: BTreeMap<Uuid, &LoreEntry> = entries.iter().map(|e| (e.id, e)).collect();
-
-        // Links whose source is one of the world's entries.
-        let links = world_lore_links::table
-            .filter(world_lore_links::source_lore_entry_id.eq_any(&ids))
-            .select((
-                world_lore_links::source_lore_entry_id,
-                world_lore_links::raw_title,
-                world_lore_links::target_kind,
-                world_lore_links::target_lore_entry_id,
-            ))
-            .load::<(Option<Uuid>, String, String, Option<Uuid>)>(&mut conn)
-            .map_err(database)?;
-        let incoming: HashSet<Uuid> = world_lore_links::table
-            .filter(world_lore_links::target_lore_entry_id.eq_any(&ids))
-            .select(world_lore_links::target_lore_entry_id)
-            .load::<Option<Uuid>>(&mut conn)
-            .map_err(database)?
-            .into_iter()
-            .flatten()
-            .collect();
-
-        // Wanted: unresolved when saved, and still nothing by that name.
-        let game_master = LinkReader::game_master();
-        let mut wanted: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
-        let mut linking_out: HashSet<Uuid> = HashSet::new();
-        for (source, title, kind, _) in &links {
-            let Some(source) = source else { continue };
-            if kind != "unresolved" {
-                linking_out.insert(*source);
-                continue;
-            }
-            let key = title.trim().to_lowercase();
-            let slot = wanted
-                .entry(key)
-                .or_insert_with(|| (title.trim().to_string(), Vec::new()));
-            if !slot.1.contains(source) {
-                slot.1.push(*source);
-            }
-        }
-        let mut wanted_titles = Vec::new();
-        for (_, (title, askers)) in wanted {
-            if resolve_title(&mut conn, world_id, &title, &game_master)
-                .map_err(database)?
-                .is_some()
-            {
-                continue;
-            }
-            wanted_titles.push(LoreWantedTitle {
-                title,
-                asked_by: askers
-                    .iter()
-                    .filter_map(|id| by_id.get(id))
-                    .map(|e| GraphQLLoreEntry::from((*e).clone()))
-                    .collect(),
-            });
-        }
-        wanted_titles.sort_by_key(|w| std::cmp::Reverse(w.asked_by.len()));
-
-        let orphans = entries
-            .iter()
-            .filter(|e| !incoming.contains(&e.id) && !linking_out.contains(&e.id))
-            .map(|e| GraphQLLoreEntry::from(e.clone()))
-            .collect();
-        let stale_before = Utc::now().naive_utc() - Duration::days(STALE_DRAFT_DAYS);
-        let stale_drafts = entries
-            .iter()
-            .filter(|e| e.hidden && e.updated_at < stale_before)
-            .map(|e| GraphQLLoreEntry::from(e.clone()))
-            .collect();
-        let mut same: BTreeMap<String, Vec<&LoreEntry>> = BTreeMap::new();
-        for entry in &entries {
-            same.entry(entry.title.trim().to_lowercase())
-                .or_default()
-                .push(entry);
-        }
-        let duplicate_titles = same
-            .into_values()
-            .filter(|group| group.len() > 1)
-            .map(|group| LoreDuplicateTitle {
-                title: group[0].title.clone(),
-                entries: group
-                    .into_iter()
-                    .map(|e| GraphQLLoreEntry::from(e.clone()))
-                    .collect(),
-            })
-            .collect();
-        Ok(LoreUpkeep {
-            wanted: wanted_titles,
-            orphans,
-            stale_drafts,
-            duplicate_titles,
-        })
-    })
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+    require_runs_world(&mut conn, &viewer, world_id).await?;
+    let entries = sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE world_id = $1
+         ORDER BY title ASC",
+        world_id
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(database)?;
+    let ids: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
+    let by_id: BTreeMap<Uuid, &LoreEntry> = entries.iter().map(|e| (e.id, e)).collect();
+
+    // Links whose source is one of the world's entries.
+    let links = sqlx::query!(
+        "SELECT source_lore_entry_id, raw_title, target_kind, target_lore_entry_id
+         FROM world_lore_links WHERE source_lore_entry_id = ANY($1)",
+        &ids
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
+    let incoming: HashSet<Uuid> = sqlx::query_scalar!(
+        "SELECT target_lore_entry_id FROM world_lore_links WHERE target_lore_entry_id = ANY($1)",
+        &ids
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?
+    .into_iter()
+    .flatten()
+    .collect();
+
+    // Wanted: unresolved when saved, and still nothing by that name.
+    let game_master = LinkReader::game_master();
+    let mut wanted: BTreeMap<String, (String, Vec<Uuid>)> = BTreeMap::new();
+    let mut linking_out: HashSet<Uuid> = HashSet::new();
+    for link in &links {
+        let Some(source) = link.source_lore_entry_id else {
+            continue;
+        };
+        if link.target_kind != "unresolved" {
+            linking_out.insert(source);
+            continue;
+        }
+        let title = &link.raw_title;
+        let key = title.trim().to_lowercase();
+        let slot = wanted
+            .entry(key)
+            .or_insert_with(|| (title.trim().to_string(), Vec::new()));
+        if !slot.1.contains(&source) {
+            slot.1.push(source);
+        }
+    }
+    let mut wanted_titles = Vec::new();
+    for (_, (title, askers)) in wanted {
+        if resolve_title_pg(&mut conn, world_id, &title, &game_master)
+            .await
+            .map_err(database)?
+            .is_some()
+        {
+            continue;
+        }
+        wanted_titles.push(LoreWantedTitle {
+            title,
+            asked_by: askers
+                .iter()
+                .filter_map(|id| by_id.get(id))
+                .map(|e| GraphQLLoreEntry::from((*e).clone()))
+                .collect(),
+        });
+    }
+    wanted_titles.sort_by_key(|w| std::cmp::Reverse(w.asked_by.len()));
+
+    let orphans = entries
+        .iter()
+        .filter(|e| !incoming.contains(&e.id) && !linking_out.contains(&e.id))
+        .map(|e| GraphQLLoreEntry::from(e.clone()))
+        .collect();
+    let stale_before = Utc::now().naive_utc() - Duration::days(STALE_DRAFT_DAYS);
+    let stale_drafts = entries
+        .iter()
+        .filter(|e| e.hidden && e.updated_at < stale_before)
+        .map(|e| GraphQLLoreEntry::from(e.clone()))
+        .collect();
+    let mut same: BTreeMap<String, Vec<&LoreEntry>> = BTreeMap::new();
+    for entry in &entries {
+        same.entry(entry.title.trim().to_lowercase())
+            .or_default()
+            .push(entry);
+    }
+    let duplicate_titles = same
+        .into_values()
+        .filter(|group| group.len() > 1)
+        .map(|group| LoreDuplicateTitle {
+            title: group[0].title.clone(),
+            entries: group
+                .into_iter()
+                .map(|e| GraphQLLoreEntry::from(e.clone()))
+                .collect(),
+        })
+        .collect();
+    Ok(LoreUpkeep {
+        wanted: wanted_titles,
+        orphans,
+        stale_drafts,
+        duplicate_titles,
+    })
 }
 
 /// Testable core of `loreUnlinkedMentions`, for whoever runs the world.
@@ -450,42 +467,43 @@ pub async fn lore_unlinked_mentions_impl(
     viewer: Viewer,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Vec<LoreMention>> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<Vec<LoreMention>> {
-        let target = world_lore_entries::table
-            .find(lore_entry_id)
-            .select(LoreEntry::as_select())
-            .first::<LoreEntry>(&mut conn)
-            .optional()
-            .map_err(database)?
-            .ok_or_else(not_found)?;
-        require_runs_world(&mut conn, &viewer, target.world_id)?;
-        let names = entry_names(&mut conn, &target).map_err(database)?;
-        let others = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(target.world_id))
-            .filter(world_lore_entries::id.ne(target.id))
-            .order(world_lore_entries::title.asc())
-            .select(LoreEntry::as_select())
-            .load::<LoreEntry>(&mut conn)
-            .map_err(database)?;
-        let mut mentions = Vec::new();
-        for source in others {
-            for (occurrence, range) in unlinked_mentions(&source.content, &names)
-                .into_iter()
-                .enumerate()
-            {
-                mentions.push(LoreMention {
-                    sentence: sentence_around(&source.content, range),
-                    occurrence: occurrence as i32,
-                    expected_revision_id: source.current_revision_id,
-                    source_entry: GraphQLLoreEntry::from(source.clone()),
-                });
-            }
-        }
-        Ok(mentions)
-    })
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+    let target = entry_by_id(&mut conn, lore_entry_id)
+        .await
+        .map_err(database)?
+        .ok_or_else(not_found)?;
+    require_runs_world(&mut conn, &viewer, target.world_id).await?;
+    let names = entry_names(&mut conn, &target).await.map_err(database)?;
+    let others = sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE world_id = $1 AND id <> $2
+         ORDER BY title ASC",
+        target.world_id,
+        target.id
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(database)?;
+    let mut mentions = Vec::new();
+    for source in others {
+        for (occurrence, range) in unlinked_mentions(&source.content, &names)
+            .into_iter()
+            .enumerate()
+        {
+            mentions.push(LoreMention {
+                sentence: sentence_around(&source.content, range),
+                occurrence: occurrence as i32,
+                expected_revision_id: source.current_revision_id,
+                source_entry: GraphQLLoreEntry::from(source.clone()),
+            });
+        }
+    }
+    Ok(mentions)
 }
 
 // ---------------------------------------------------------------------------
@@ -513,61 +531,66 @@ pub async fn add_lore_alias_impl(
             "an alias needs at least one character and at most {MAX_ALIAS_CHARS}"
         )));
     }
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<GraphQLLoreAlias> {
-        conn.transaction(|conn| {
-            let world_id = world_lore_entries::table
-                .find(lore_entry_id)
-                .select(world_lore_entries::world_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| not_found())?;
-            refuse_if_paused(conn, world_id).map_err(Error::from)?;
-            let lowered = alias.to_lowercase();
-            let titled = world_lore_entries::table
-                .filter(world_lore_entries::world_id.eq(world_id))
-                .select(world_lore_entries::title)
-                .load::<String>(conn)
-                .map_err(database)?
-                .into_iter()
-                .find(|title| title.trim().to_lowercase() == lowered);
-            if let Some(title) = titled {
-                return Err(Error::new(format!(
-                    "\"{title}\" is already an entry's title; an alias may not name another entry"
-                )));
-            }
-            let taken = world_lore_aliases::table
-                .inner_join(world_lore_entries::table)
-                .filter(world_lore_aliases::world_id.eq(world_id))
-                .select((world_lore_aliases::alias, world_lore_entries::title))
-                .load::<(String, String)>(conn)
-                .map_err(database)?
-                .into_iter()
-                .find(|(a, _)| a.to_lowercase() == lowered);
-            if let Some((_, title)) = taken {
-                return Err(Error::new(format!(
-                    "\"{alias}\" is already an alias of \"{title}\""
-                )));
-            }
-            let id = Uuid::now_v7();
-            diesel::insert_into(world_lore_aliases::table)
-                .values((
-                    world_lore_aliases::id.eq(id),
-                    world_lore_aliases::world_id.eq(world_id),
-                    world_lore_aliases::lore_entry_id.eq(lore_entry_id),
-                    world_lore_aliases::alias.eq(&alias),
-                    world_lore_aliases::created_by.eq(user_id),
-                    world_lore_aliases::created_at.eq(Utc::now().naive_utc()),
-                ))
-                .execute(conn)
-                .map_err(database)?;
-            Ok(GraphQLLoreAlias {
-                id,
-                alias: alias.clone(),
-            })
-        })
-    })
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+    let mut tx = conn.begin().await.map_err(database)?;
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_one(&mut *tx)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|_| not_found())?;
+    refuse_if_paused_pg(&mut tx, world_id)
+        .await
+        .map_err(Error::from)?;
+    let lowered = alias.to_lowercase();
+    let titled = sqlx::query_scalar!(
+        "SELECT title FROM world_lore_entries WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database)?
+    .into_iter()
+    .find(|title| title.trim().to_lowercase() == lowered);
+    if let Some(title) = titled {
+        return Err(Error::new(format!(
+            "\"{title}\" is already an entry's title; an alias may not name another entry"
+        )));
+    }
+    let taken = sqlx::query!(
+        "SELECT a.alias, e.title FROM world_lore_aliases a
+         INNER JOIN world_lore_entries e ON e.id = a.lore_entry_id
+         WHERE a.world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(database)?
+    .into_iter()
+    .find(|row| row.alias.to_lowercase() == lowered);
+    if let Some(row) = taken {
+        return Err(Error::new(format!(
+            "\"{alias}\" is already an alias of \"{}\"",
+            row.title
+        )));
+    }
+    let id = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO world_lore_aliases (id, world_id, lore_entry_id, alias, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        id,
+        world_id,
+        lore_entry_id,
+        alias,
+        user_id,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(database)?;
+    tx.commit().await.map_err(database)?;
+    Ok(GraphQLLoreAlias { id, alias })
 }
 
 /// Testable core of `removeLoreAlias`.
@@ -577,22 +600,18 @@ pub async fn remove_lore_alias_impl(
     is_admin: bool,
     alias_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state.db_pool.get().map_err(database)?;
     let owner = {
-        let found = tokio::task::spawn_blocking(move || {
-            world_lore_aliases::table
-                .find(alias_id)
-                .select((
-                    world_lore_aliases::lore_entry_id,
-                    world_lore_aliases::world_id,
-                ))
-                .first::<(Uuid, Uuid)>(&mut conn)
-                .optional()
-        })
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+        let found = sqlx::query!(
+            "SELECT lore_entry_id, world_id FROM world_lore_aliases WHERE id = $1",
+            alias_id
+        )
+        .fetch_optional(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(database)?;
-        found.ok_or_else(|| Error::new("alias not found"))?
+        found
+            .map(|row| (row.lore_entry_id, row.world_id))
+            .ok_or_else(|| Error::new("alias not found"))?
     };
     require_lore_permission(
         state,
@@ -602,16 +621,16 @@ pub async fn remove_lore_alias_impl(
         ActorPermissionLevel::Editor,
     )
     .await?;
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<bool> {
-        refuse_if_paused(&mut conn, owner.1).map_err(Error::from)?;
-        let gone = diesel::delete(world_lore_aliases::table.find(alias_id))
-            .execute(&mut conn)
-            .map_err(database)?;
-        Ok(gone > 0)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+    refuse_if_paused_pg(&mut conn, owner.1)
+        .await
+        .map_err(Error::from)?;
+    let gone = sqlx::query!("DELETE FROM world_lore_aliases WHERE id = $1", alias_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?
+        .rows_affected();
+    Ok(gone > 0)
 }
 
 /// Testable core of `linkLoreMention`: the mention becomes a link, saved
@@ -622,31 +641,31 @@ pub async fn link_lore_mention_impl(
     is_admin: bool,
     input: LinkLoreMentionInput,
 ) -> GraphQLResult<LoreEntry> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    let (source, names) =
-        tokio::task::spawn_blocking(move || -> GraphQLResult<(LoreEntry, Vec<String>)> {
-            let source = world_lore_entries::table
-                .find(input.source_entry_id)
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(&mut conn)
-                .map_err(|_| not_found())?;
-            let target = world_lore_entries::table
-                .find(input.target_entry_id)
-                .filter(world_lore_entries::world_id.eq(source.world_id))
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(&mut conn)
-                .map_err(|_| not_found())?;
-            require_runs_world(
-                &mut conn,
-                &Viewer::caller(user_id, is_admin),
-                source.world_id,
-            )?;
-            refuse_if_paused(&mut conn, source.world_id).map_err(Error::from)?;
-            let names = entry_names(&mut conn, &target).map_err(database)?;
-            Ok((source, names))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    let (source, names) = {
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+        let source = entry_by_id(&mut conn, input.source_entry_id)
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(not_found)?;
+        let target = entry_by_id(&mut conn, input.target_entry_id)
+            .await
+            .ok()
+            .flatten()
+            .filter(|target| target.world_id == source.world_id)
+            .ok_or_else(not_found)?;
+        require_runs_world(
+            &mut conn,
+            &Viewer::caller(user_id, is_admin),
+            source.world_id,
+        )
+        .await?;
+        refuse_if_paused_pg(&mut conn, source.world_id)
+            .await
+            .map_err(Error::from)?;
+        let names = entry_names(&mut conn, &target).await.map_err(database)?;
+        (source, names)
+    };
     if source.current_revision_id != input.expected_current_revision_id {
         return Err(Error::new(
             "someone else saved this entry first; reload the mentions and try again",

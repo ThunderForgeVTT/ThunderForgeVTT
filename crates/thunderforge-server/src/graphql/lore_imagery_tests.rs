@@ -1,24 +1,32 @@
 //! Spec 108 US1 (T005): setting an entry's cover, lead image and drop cap.
 
 use super::*;
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+    test_db,
 };
+use crate::test_support::test_app_state;
 
-fn asset(conn: &mut PgConnection, entry: Uuid, by: Uuid) -> Uuid {
+fn asset(db: &mut TestDb, entry: Uuid, by: Uuid) -> Uuid {
     let id = Uuid::now_v7();
-    diesel::insert_into(world_lore_image_assets::table)
-        .values((
-            world_lore_image_assets::id.eq(id),
-            world_lore_image_assets::lore_entry_id.eq(entry),
-            world_lore_image_assets::uploaded_by.eq(by),
-            world_lore_image_assets::content_type.eq("image/webp"),
-            world_lore_image_assets::byte_size.eq(10_i64),
-            world_lore_image_assets::created_at.eq(Utc::now().naive_utc()),
-        ))
-        .execute(conn)
-        .expect("asset");
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_lore_image_assets
+                     (id, lore_entry_id, uploaded_by, content_type, byte_size, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6)",
+                id,
+                entry,
+                by,
+                "image/webp",
+                10_i64,
+                Utc::now().naive_utc(),
+            )
+            .execute(&mut *c)
+            .await
+            .expect("asset");
+        })
+    });
     id
 }
 
@@ -34,19 +42,16 @@ fn input(entry: Uuid) -> LoreEntryImageryInput {
     }
 }
 
-use diesel::PgConnection;
-
 #[tokio::test]
 async fn an_editor_sets_replaces_and_clears_the_look_of_an_entry() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, gm);
     insert_test_world_member(&mut conn, world, gm, "Owner");
     let entry = insert_test_lore_entry(&mut conn, world, gm);
     let first = asset(&mut conn, entry, gm);
     let second = asset(&mut conn, entry, gm);
-    drop(conn);
 
     let set = set_lore_entry_imagery_impl(
         &state,
@@ -103,7 +108,7 @@ async fn an_editor_sets_replaces_and_clears_the_look_of_an_entry() {
 #[tokio::test]
 async fn an_image_from_another_entry_or_a_bad_focal_point_is_refused() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, gm);
@@ -113,7 +118,6 @@ async fn an_image_from_another_entry_or_a_bad_focal_point_is_refused() {
     let other = insert_test_lore_entry(&mut conn, world, gm);
     let elsewhere = asset(&mut conn, other, gm);
     let own = asset(&mut conn, entry, gm);
-    drop(conn);
 
     let refused = set_lore_entry_imagery_impl(
         &state,

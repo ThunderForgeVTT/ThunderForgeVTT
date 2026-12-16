@@ -6,7 +6,6 @@
 use std::collections::HashSet;
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
-use diesel::PgConnection;
 use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
@@ -22,21 +21,25 @@ pub struct SecretSight {
 }
 
 impl SecretSight {
-    /// The sight of `viewer` in `world_id`. A Game Master seeing the world
-    /// as a player sees as that player.
-    /// A failed read shows no secret: secrets are kept by default.
-    pub fn for_viewer(conn: &mut PgConnection, viewer: &Viewer, world_id: Uuid) -> Self {
-        if viewer.runs_world(conn, world_id) {
+    /// [`SecretSight::for_viewer`] through sqlx (spec 109).
+    pub async fn for_viewer_pg(
+        conn: &mut sqlx::PgConnection,
+        viewer: &Viewer,
+        world_id: Uuid,
+    ) -> Self {
+        if viewer.runs_world_pg(conn, world_id).await {
             return Self::everything();
         }
         let held = match viewer.as_character {
             Some(character) => HashSet::from([character]),
-            None => crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)
+            None => crate::auth::npc_visibility::held_in_world_pg(conn, viewer.user_id, world_id)
+                .await
                 .unwrap_or_default(),
         };
         Self {
             all: false,
-            shown: crate::auth::reveals::revealed_secrets(conn, world_id, &held)
+            shown: crate::auth::reveals::revealed_secrets_pg(conn, world_id, &held)
+                .await
                 .unwrap_or_default(),
         }
     }
@@ -84,13 +87,10 @@ impl SecretSight {
 pub async fn sight_for(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<SecretSight> {
     let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
     let state = crate::graphql::app_state(ctx)?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || SecretSight::for_viewer(&mut conn, &viewer, world_id))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    Ok(SecretSight::for_viewer_pg(&mut conn, &viewer, world_id).await)
 }
 
 /// `content` of `lore_entry_id` as the caller may see it.

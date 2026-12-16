@@ -1,50 +1,51 @@
 //! Spec 105 T055/T056: showing, keeping secrets, withdrawing.
 
 use super::*;
-use crate::auth::npc_visibility::held_in_world;
+use crate::auth::npc_visibility::held_in_world_pg;
 use crate::combat::fixtures::{FightTable, table};
-use crate::test_support::{insert_test_lore_entry, insert_test_user, insert_test_world_member};
+use crate::test_support::pg::{insert_test_lore_entry, insert_test_user, insert_test_world_member};
+use crate::test_support::{test_app_state, try_test_connection};
 
 /// A second player with a character of their own, claimed.
-fn second_player(conn: &mut PgConnection, t: &FightTable) -> (Uuid, Uuid) {
-    use crate::schema::{world_actor_claims, world_members};
-    let user = insert_test_user(conn);
-    insert_test_world_member(conn, t.world_id, user, "Player");
+async fn second_player(conn: &mut sqlx::PgConnection, t: &FightTable) -> (Uuid, Uuid) {
+    let mut db = crate::test_support::pg::test_db();
+    let user = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, t.world_id, user, "Player");
     let actor = Uuid::now_v7();
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(actor),
-            world_actors::world_id.eq(t.world_id),
-            world_actors::scene_id.eq(t.scene_id),
-            world_actors::actor_type.eq("character"),
-            world_actors::game_system_id.eq("dnd5e"),
-            world_actors::label.eq("Bram"),
-            world_actors::created_by.eq(user),
-            world_actors::owned_by.eq(user),
-            world_actors::is_public.eq(false),
-            world_actors::is_npc.eq(false),
-            world_actors::created_at.eq(now),
-            world_actors::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("character");
-    let member: Uuid = world_members::table
-        .filter(world_members::world_id.eq(t.world_id))
-        .filter(world_members::user_id.eq(user))
-        .select(world_members::id)
-        .first(conn)
-        .expect("member");
-    diesel::insert_into(world_actor_claims::table)
-        .values((
-            world_actor_claims::id.eq(Uuid::now_v7()),
-            world_actor_claims::actor_id.eq(actor),
-            world_actor_claims::world_member_id.eq(member),
-            world_actor_claims::claimed_at.eq(Utc::now()),
-        ))
-        .execute(conn)
-        .expect("claim");
+    sqlx::query!(
+        "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type, game_system_id,
+             label, created_by, owned_by, is_public, is_npc, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'character', 'dnd5e', 'Bram', $5, $5, false, false, $6, $6)",
+        crate::compendium::origin::ContentOrigin::Authored as _,
+        actor,
+        t.world_id,
+        t.scene_id,
+        user,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("character");
+    let member = sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2",
+        t.world_id,
+        user
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("member");
+    sqlx::query!(
+        "INSERT INTO world_actor_claims (id, actor_id, world_member_id, claimed_at)
+         VALUES ($1, $2, $3, $4)",
+        Uuid::now_v7(),
+        actor,
+        member,
+        Utc::now(),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("claim");
     (user, actor)
 }
 
@@ -55,16 +56,17 @@ fn labels(k: &Knowledge) -> (Vec<String>, Vec<String>) {
     )
 }
 
-#[test]
-fn the_party_sees_what_it_was_shown_and_a_secret_stays_with_its_character() {
-    let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let (_bram_player, bram) = second_player(&mut conn, &t);
-    let pact = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
+#[tokio::test]
+async fn the_party_sees_what_it_was_shown_and_a_secret_stays_with_its_character() {
+    let state = test_app_state();
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let (_bram_player, bram) = second_player(&mut conn, &t).await;
+    let pact = insert_test_lore_entry(&mut crate::test_support::pg::test_db(), t.world_id, t.gm);
 
     // The ogre to the party; the pact to Aria alone, twice (one reveal).
-    let ogre = reveal_sync(
+    let ogre = reveal(
         &mut conn,
         t.world_id,
         t.gm,
@@ -72,12 +74,13 @@ fn the_party_sees_what_it_was_shown_and_a_secret_stays_with_its_character() {
         t.ogre_actor,
         &[],
     )
+    .await
     .expect("query")
     .expect("allowed");
     assert_eq!(ogre.len(), 1);
     assert_eq!(ogre[0].to_actor_id, None);
     for _ in 0..2 {
-        reveal_sync(
+        reveal(
             &mut conn,
             t.world_id,
             t.gm,
@@ -85,36 +88,42 @@ fn the_party_sees_what_it_was_shown_and_a_secret_stays_with_its_character() {
             pact,
             &[t.aria_actor],
         )
+        .await
         .expect("query")
         .expect("allowed");
     }
     assert_eq!(
-        reveals_of_sync(&mut conn, RevealTarget::LoreEntry, pact)
+        reveals_of(&mut conn, RevealTarget::LoreEntry, pact)
+            .await
             .expect("query")
             .len(),
         1
     );
 
-    let aria = knowledge_sync(&mut conn, t.world_id, t.aria_actor).expect("query");
+    let aria = knowledge(&mut conn, t.world_id, t.aria_actor)
+        .await
+        .expect("query");
     assert_eq!(
         labels(&aria),
         (vec![OGRE.to_string()], vec!["Test Lore Entry".to_string()])
     );
     assert_eq!(aria.secret_ids, vec![pact]);
 
-    let bram_knows = knowledge_sync(&mut conn, t.world_id, bram).expect("query");
+    let bram_knows = knowledge(&mut conn, t.world_id, bram).await.expect("query");
     assert_eq!(labels(&bram_knows), (vec![OGRE.to_string()], vec![]));
     assert!(bram_knows.secret_ids.is_empty());
 
     // Withdrawing the ogre takes it from everyone.
-    diesel::delete(world_reveals::table.find(ogre[0].id))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM world_reveals WHERE id = $1", ogre[0].id)
+        .execute(&mut *conn)
+        .await
         .expect("withdraw");
-    let bram_after = knowledge_sync(&mut conn, t.world_id, bram).expect("query");
+    let bram_after = knowledge(&mut conn, t.world_id, bram).await.expect("query");
     assert!(bram_after.met.is_empty());
     // The player who holds Aria holds it for the reveal rules too.
     assert!(
-        held_in_world(&mut conn, t.player, t.world_id)
+        held_in_world_pg(&mut conn, t.player, t.world_id)
+            .await
             .expect("query")
             .contains(&t.aria_actor)
     );
@@ -122,45 +131,52 @@ fn the_party_sees_what_it_was_shown_and_a_secret_stays_with_its_character() {
 
 const OGRE: &str = crate::combat::fixtures::OGRE_NAME;
 
-#[test]
-fn a_reveal_is_refused_for_what_is_not_in_the_world_or_not_an_npc() {
-    let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let elsewhere = table(&mut conn);
-
-    let refuse = |conn: &mut PgConnection, target, id, to: &[Uuid]| {
-        reveal_sync(conn, t.world_id, t.gm, target, id, to)
-            .expect("query")
-            .expect_err("refused")
+#[tokio::test]
+async fn a_reveal_is_refused_for_what_is_not_in_the_world_or_not_an_npc() {
+    let state = test_app_state();
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let (t, elsewhere) = {
+        let mut d = try_test_connection().expect("connection");
+        (table(&mut d), table(&mut d))
     };
-    assert_eq!(
-        refuse(&mut conn, RevealTarget::Actor, elsewhere.ogre_actor, &[]),
-        RevealRefusal::NoSuchTarget
-    );
-    assert_eq!(
-        refuse(&mut conn, RevealTarget::Actor, t.aria_actor, &[]),
-        RevealRefusal::NotAnNpc
-    );
-    // Shown "to" an NPC, or to a character of another world: no.
-    assert_eq!(
-        refuse(
-            &mut conn,
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+
+    let cases = [
+        (
+            RevealTarget::Actor,
+            elsewhere.ogre_actor,
+            vec![],
+            RevealRefusal::NoSuchTarget,
+        ),
+        (
+            RevealTarget::Actor,
+            t.aria_actor,
+            vec![],
+            RevealRefusal::NotAnNpc,
+        ),
+        // Shown "to" an NPC, or to a character of another world: no.
+        (
             RevealTarget::Actor,
             t.ogre_actor,
-            &[t.goblin_actor]
+            vec![t.goblin_actor],
+            RevealRefusal::NoSuchCharacter,
         ),
-        RevealRefusal::NoSuchCharacter
-    );
-    assert_eq!(
-        refuse(
-            &mut conn,
+        (
             RevealTarget::Actor,
             t.ogre_actor,
-            &[elsewhere.aria_actor]
+            vec![elsewhere.aria_actor],
+            RevealRefusal::NoSuchCharacter,
         ),
-        RevealRefusal::NoSuchCharacter
-    );
+    ];
+    for (target, id, to, refusal) in cases {
+        assert_eq!(
+            reveal(&mut conn, t.world_id, t.gm, target, id, &to)
+                .await
+                .expect("query")
+                .expect_err("refused"),
+            refusal
+        );
+    }
 }
 
 /// What one run of reveals left behind, in terms both versions share.
@@ -173,7 +189,9 @@ struct RevealRun {
 }
 
 /// The same reveals, against one table, through `reveal_sync` or the sqlx
-/// twin.
+/// twin. `reveal_sync` stays on Diesel while the objectives area calls it,
+/// so this compares the two on Diesel fixtures (`combat::fixtures::table`
+/// and `objectives::store::create` are other areas').
 async fn reveal_run(state: &AppState, by_sqlx: bool) -> RevealRun {
     use crate::objectives::store::{self, ObjectiveDraft};
     use crate::schema::world_objective_log;
@@ -182,7 +200,7 @@ async fn reveal_run(state: &AppState, by_sqlx: bool) -> RevealRun {
         let mut conn = state.db_pool.get().expect("connection");
         let t = table(&mut conn);
         let elsewhere = table(&mut conn);
-        let pact = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
+        let pact = crate::test_support::insert_test_lore_entry(&mut conn, t.world_id, t.gm);
         let objective = store::create(
             &mut conn,
             t.world_id,

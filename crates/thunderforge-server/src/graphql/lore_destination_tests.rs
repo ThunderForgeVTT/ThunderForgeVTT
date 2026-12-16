@@ -3,17 +3,25 @@
 
 use super::*;
 use crate::combat::fixtures::table;
-use crate::test_support::{insert_test_lore_entry, test_app_state};
+use crate::test_support::pg::{TestDb, insert_test_lore_entry, test_db};
+use crate::test_support::{test_app_state, try_test_connection};
 
-fn write(conn: &mut PgConnection, entry: Uuid, title: &str, content: &str, hidden: bool) {
-    diesel::update(world_lore_entries::table.find(entry))
-        .set((
-            world_lore_entries::title.eq(title),
-            world_lore_entries::content.eq(content),
-            world_lore_entries::hidden.eq(hidden),
-        ))
-        .execute(conn)
-        .expect("write entry");
+fn write(db: &mut TestDb, entry: Uuid, title: &str, content: &str, hidden: bool) {
+    let (title, content) = (title.to_owned(), content.to_owned());
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_lore_entries SET title = $2, content = $3, hidden = $4 WHERE id = $1",
+                entry,
+                title,
+                content,
+                hidden,
+            )
+            .execute(c)
+            .await
+            .expect("write entry");
+        })
+    });
 }
 
 #[test]
@@ -46,8 +54,9 @@ fn a_query_cannot_widen_itself() {
 #[tokio::test]
 async fn a_player_never_finds_a_hidden_entry_or_its_words() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = test_db();
     let open = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
     let secret = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
     write(
@@ -64,7 +73,6 @@ async fn a_player_never_finds_a_hidden_entry_or_its_words() {
         "The lantern cult answers to the duke.",
         true,
     );
-    drop(conn);
 
     let player = search_lore_impl(
         &state,
@@ -98,10 +106,10 @@ async fn a_player_never_finds_a_hidden_entry_or_its_words() {
 #[tokio::test]
 async fn only_the_game_master_hides_an_entry() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = test_db();
     let entry = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
-    drop(conn);
 
     let refused = set_lore_entry_hidden_impl(&state, t.player, false, entry, true)
         .await

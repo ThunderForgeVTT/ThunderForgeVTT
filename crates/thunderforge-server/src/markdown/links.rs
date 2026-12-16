@@ -476,9 +476,7 @@ pub fn save_links(
     replace_links(conn, source, &links)
 }
 
-pub use super::lore_entry_links::{
-    GM_ONLY, lore_entry_links, lore_entry_links_pg, reindex_lore_entry, reindex_lore_entry_pg,
-};
+pub use super::lore_entry_links::{GM_ONLY, lore_entry_links_pg, reindex_lore_entry_pg};
 
 #[path = "links_pg.rs"]
 mod pg;
@@ -593,11 +591,13 @@ mod view_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, test_db,
     };
+    use crate::test_support::test_app_state;
+    use sqlx::PgConnection;
 
-    fn insert_lore_entry(
+    async fn insert_lore_entry(
         conn: &mut PgConnection,
         world_id: Uuid,
         created_by: Uuid,
@@ -606,23 +606,24 @@ mod tests {
     ) -> Uuid {
         let id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_lore_entries::table)
-            .values((
-                world_lore_entries::id.eq(id),
-                world_lore_entries::world_id.eq(world_id),
-                world_lore_entries::title.eq(title),
-                world_lore_entries::slug.eq(slug),
-                world_lore_entries::content.eq(""),
-                world_lore_entries::created_by.eq(created_by),
-                world_lore_entries::created_at.eq(now),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test lore entry");
+        sqlx::query!(
+            "INSERT INTO world_lore_entries
+                 (id, world_id, title, slug, content, created_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, '', $5, $6, $6)",
+            id,
+            world_id,
+            title,
+            slug,
+            created_by,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test lore entry");
         id
     }
 
-    fn insert_actor(
+    async fn insert_actor(
         conn: &mut PgConnection,
         world_id: Uuid,
         scene_id: Uuid,
@@ -631,24 +632,23 @@ mod tests {
     ) -> Uuid {
         let id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("npc"),
-                world_actors::game_system_id.eq("generic"),
-                world_actors::label.eq(label),
-                world_actors::created_by.eq(created_by),
-                world_actors::owned_by.eq(created_by),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(true),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test actor");
+        sqlx::query!(
+            "INSERT INTO world_actors
+                 (origin, id, world_id, scene_id, actor_type, game_system_id, label,
+                  created_by, owned_by, is_public, is_npc, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, 'npc', 'generic', $5, $6, $6, false, true, $7, $7)",
+            crate::compendium::origin::ContentOrigin::Authored
+                as crate::compendium::origin::ContentOrigin,
+            id,
+            world_id,
+            scene_id,
+            label,
+            created_by,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test actor");
         id
     }
 
@@ -657,17 +657,19 @@ mod tests {
     #[tokio::test]
     async fn resolves_link_to_existing_lore_entry() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let entry_id = insert_lore_entry(&mut conn, world_id, owner_id, "Entry B", "entry-b");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        let entry_id = insert_lore_entry(&mut conn, world_id, owner_id, "Entry B", "entry-b").await;
 
-        let (rewritten, links) = extract_and_resolve(
+        let (rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "See [[Entry B]] for details.",
             &LinkReader::game_master(),
         )
+        .await
         .expect("resolution should succeed");
 
         assert_eq!(links.len(), 1);
@@ -688,18 +690,20 @@ mod tests {
     #[tokio::test]
     async fn resolves_link_to_existing_actor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let actor_id = insert_actor(&mut conn, world_id, scene_id, owner_id, "Bo Jangles");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let actor_id = insert_actor(&mut conn, world_id, scene_id, owner_id, "Bo Jangles").await;
 
-        let (_rewritten, links) = extract_and_resolve(
+        let (_rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "Meet [[Bo Jangles]].",
             &LinkReader::game_master(),
         )
+        .await
         .expect("resolution should succeed");
 
         assert_eq!(links.len(), 1);
@@ -712,16 +716,18 @@ mod tests {
     #[tokio::test]
     async fn unresolved_link_renders_as_broken_span() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
 
-        let (rewritten, links) = extract_and_resolve(
+        let (rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Nonexistent Title]]",
             &LinkReader::game_master(),
         )
+        .await
         .expect("resolution should succeed even with no match");
 
         assert_eq!(links.len(), 1);
@@ -737,19 +743,22 @@ mod tests {
     #[tokio::test]
     async fn lore_entry_wins_over_actor_on_title_collision() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let entry_id = insert_lore_entry(&mut conn, world_id, owner_id, "Ambiguous", "ambiguous");
-        insert_actor(&mut conn, world_id, scene_id, owner_id, "Ambiguous");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let entry_id =
+            insert_lore_entry(&mut conn, world_id, owner_id, "Ambiguous", "ambiguous").await;
+        insert_actor(&mut conn, world_id, scene_id, owner_id, "Ambiguous").await;
 
-        let (_rewritten, links) = extract_and_resolve(
+        let (_rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Ambiguous]]",
             &LinkReader::game_master(),
         )
+        .await
         .expect("resolution should succeed");
 
         assert_eq!(links[0].target_kind, "lore_entry");
@@ -761,61 +770,66 @@ mod tests {
     #[tokio::test]
     async fn supports_display_text_syntax() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_lore_entry(&mut conn, world_id, owner_id, "Entry B", "entry-b");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_lore_entry(&mut conn, world_id, owner_id, "Entry B", "entry-b").await;
 
-        let (_rewritten, links) = extract_and_resolve(
+        let (_rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Entry B|the ruins]]",
             &LinkReader::game_master(),
         )
+        .await
         .expect("should resolve");
 
         assert_eq!(links[0].raw_title, "Entry B");
         assert_eq!(links[0].display, "the ruins");
     }
 
-    fn insert_ability(
+    async fn insert_ability(
         conn: &mut PgConnection,
         world_id: Uuid,
         owner_id: Uuid,
         name: &str,
         gm_only: bool,
     ) -> Uuid {
-        use crate::schema::world_abilities;
-        diesel::insert_into(world_abilities::table)
-            .values((
-                world_abilities::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_abilities::world_id.eq(world_id),
-                world_abilities::name.eq(name),
-                world_abilities::classification.eq("spell"),
-                world_abilities::gm_only.eq(gm_only),
-                world_abilities::created_by.eq(owner_id),
-                world_abilities::updated_by.eq(owner_id),
-            ))
-            .returning(world_abilities::id)
-            .get_result::<Uuid>(conn)
-            .expect("insert ability")
+        sqlx::query_scalar!(
+            "INSERT INTO world_abilities
+                 (origin, world_id, name, classification, gm_only, created_by, updated_by)
+             VALUES ($1, $2, $3, 'spell', $4, $5, $5)
+             RETURNING id",
+            crate::compendium::origin::ContentOrigin::Authored
+                as crate::compendium::origin::ContentOrigin,
+            world_id,
+            name,
+            gm_only,
+            owner_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("insert ability")
     }
 
     /// FR-028: a title matching only an ability resolves to it.
     #[tokio::test]
     async fn resolves_link_to_existing_ability() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let ability_id = insert_ability(&mut conn, world_id, owner_id, "Fireball", false);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        let ability_id = insert_ability(&mut conn, world_id, owner_id, "Fireball", false).await;
 
-        let (_rewritten, links) = extract_and_resolve(
+        let (_rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "Cast [[Fireball]] now.",
             &LinkReader::game_master(),
         )
+        .await
         .expect("should resolve");
 
         assert_eq!(links[0].target_kind, "ability");
@@ -835,29 +849,32 @@ mod tests {
     #[tokio::test]
     async fn item_wins_over_ability_on_title_collision() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
 
-        use crate::schema::world_items;
-        let item_id = diesel::insert_into(world_items::table)
-            .values((
-                world_items::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_items::world_id.eq(world_id),
-                world_items::name.eq("Overlap"),
-                world_items::created_by.eq(owner_id),
-            ))
-            .returning(world_items::id)
-            .get_result::<Uuid>(&mut conn)
-            .expect("insert item");
-        insert_ability(&mut conn, world_id, owner_id, "Overlap", false);
+        let item_id = sqlx::query_scalar!(
+            "INSERT INTO world_items (origin, world_id, name, created_by)
+             VALUES ($1, $2, 'Overlap', $3)
+             RETURNING id",
+            crate::compendium::origin::ContentOrigin::Authored
+                as crate::compendium::origin::ContentOrigin,
+            world_id,
+            owner_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("insert item");
+        insert_ability(&mut conn, world_id, owner_id, "Overlap", false).await;
 
-        let (_rewritten, links) = extract_and_resolve(
+        let (_rewritten, links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Overlap]]",
             &LinkReader::game_master(),
         )
+        .await
         .expect("should resolve");
 
         assert_eq!(links[0].target_kind, "item");
@@ -870,19 +887,21 @@ mod tests {
     #[tokio::test]
     async fn duplicate_ability_names_resolve_to_the_oldest() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
 
-        let first = insert_ability(&mut conn, world_id, owner_id, "Twin", false);
+        let first = insert_ability(&mut conn, world_id, owner_id, "Twin", false).await;
         // Ensure a distinct created_at ordering.
         std::thread::sleep(std::time::Duration::from_millis(5));
-        let second = insert_ability(&mut conn, world_id, owner_id, "Twin", false);
+        let second = insert_ability(&mut conn, world_id, owner_id, "Twin", false).await;
         assert_ne!(first, second);
 
         for _ in 0..5 {
             let (_r, links) =
-                extract_and_resolve(&mut conn, world_id, "[[Twin]]", &LinkReader::game_master())
+                extract_and_resolve_pg(&mut conn, world_id, "[[Twin]]", &LinkReader::game_master())
+                    .await
                     .expect("should resolve");
             assert_eq!(
                 links[0].target_ability_id,
@@ -897,27 +916,30 @@ mod tests {
     #[tokio::test]
     async fn gm_only_ability_is_unresolved_for_a_non_dm_reader() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let secret_id = insert_ability(&mut conn, world_id, owner_id, "Soul Harvest", true);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
+        let secret_id = insert_ability(&mut conn, world_id, owner_id, "Soul Harvest", true).await;
 
-        let (_r, dm_links) = extract_and_resolve(
+        let (_r, dm_links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Soul Harvest]]",
             &LinkReader::game_master(),
         )
+        .await
         .unwrap();
         assert_eq!(dm_links[0].target_kind, "ability");
         assert_eq!(dm_links[0].target_ability_id, Some(secret_id));
 
-        let (_r, player_links) = extract_and_resolve(
+        let (_r, player_links) = extract_and_resolve_pg(
             &mut conn,
             world_id,
             "[[Soul Harvest]]",
             &LinkReader::public(),
         )
+        .await
         .unwrap();
         assert_eq!(
             player_links[0].target_kind, "unresolved",
@@ -933,16 +955,18 @@ mod tests {
     #[tokio::test]
     async fn a_player_resolves_past_a_hidden_ability_to_the_visible_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let world_id = insert_test_world(&mut db, owner_id);
 
-        let hidden = insert_ability(&mut conn, world_id, owner_id, "Echo", true);
+        let hidden = insert_ability(&mut conn, world_id, owner_id, "Echo", true).await;
         std::thread::sleep(std::time::Duration::from_millis(5));
-        let visible = insert_ability(&mut conn, world_id, owner_id, "Echo", false);
+        let visible = insert_ability(&mut conn, world_id, owner_id, "Echo", false).await;
 
         let (_r, dm_links) =
-            extract_and_resolve(&mut conn, world_id, "[[Echo]]", &LinkReader::game_master())
+            extract_and_resolve_pg(&mut conn, world_id, "[[Echo]]", &LinkReader::game_master())
+                .await
                 .unwrap();
         assert_eq!(
             dm_links[0].target_ability_id,
@@ -951,7 +975,9 @@ mod tests {
         );
 
         let (_r, player_links) =
-            extract_and_resolve(&mut conn, world_id, "[[Echo]]", &LinkReader::public()).unwrap();
+            extract_and_resolve_pg(&mut conn, world_id, "[[Echo]]", &LinkReader::public())
+                .await
+                .unwrap();
         assert_eq!(
             player_links[0].target_ability_id,
             Some(visible),

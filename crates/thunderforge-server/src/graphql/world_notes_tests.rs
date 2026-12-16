@@ -3,15 +3,13 @@
 //! Master reading the world as a player. `playersRecap` is every member's.
 
 use async_graphql::{Request, Variables};
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth::viewer::ViewAsRequest;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::combat::fixtures::table;
-use crate::schema::worlds;
-use crate::test_support::test_app_state;
+use crate::test_support::{test_app_state, try_test_connection};
 
 fn caller(user_id: Uuid) -> AuthenticatedUser {
     AuthenticatedUser {
@@ -50,15 +48,18 @@ async fn read_notes(
 #[tokio::test]
 async fn only_whoever_runs_the_world_reads_its_notes() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    diesel::update(worlds::table.find(t.world_id))
-        .set((
-            worlds::session_notes.eq(Some("The duke is the cultist.")),
-            worlds::players_recap.eq(Some("You reached the crypt.")),
-        ))
-        .execute(&mut conn)
-        .expect("notes");
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    sqlx::query!(
+        "UPDATE worlds SET session_notes = $2, players_recap = $3 WHERE id = $1",
+        t.world_id,
+        "The duke is the cultist.",
+        "You reached the crypt.",
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("notes");
     drop(conn);
 
     let gm = read_notes(&state, t.world_id, t.gm, None).await;

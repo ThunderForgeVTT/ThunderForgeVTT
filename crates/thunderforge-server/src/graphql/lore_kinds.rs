@@ -7,7 +7,8 @@ use async_graphql::{
     Context, Error, ErrorExtensions, InputObject, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::pool::PoolConnection;
+use sqlx::{Connection as _, PgConnection, Postgres};
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
@@ -15,12 +16,11 @@ use crate::auth::viewer::Viewer;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::lore_kinds::{
-    Kind, KindField, MAX_VALUE_CHARS, kind_in_world, kinds_of_world, tidy_fields,
+    Kind, KindField, MAX_VALUE_CHARS, kind_in_world_pg, kinds_of_world_pg, tidy_fields,
 };
 use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_lore_entries, world_lore_kinds};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// One fact a kind asks for.
@@ -135,14 +135,8 @@ fn only_the_gm() -> Error {
         .extend_with(|_, ext| ext.set("code", "FORBIDDEN"))
 }
 
-async fn blocking<T: Send + 'static>(
-    state: &AppState,
-    f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
-) -> GraphQLResult<T> {
-    let mut conn = state.db_pool.get().map_err(database)?;
-    tokio::task::spawn_blocking(move || f(&mut conn))
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+async fn connection(state: &AppState) -> GraphQLResult<PoolConnection<Postgres>> {
+    crate::db::acquire(&state.pg).await.map_err(database)
 }
 
 fn tidy_name(name: &str) -> GraphQLResult<String> {
@@ -163,20 +157,22 @@ fn tidy_name(name: &str) -> GraphQLResult<String> {
     Ok(name)
 }
 
-fn name_taken(
+async fn name_taken(
     conn: &mut PgConnection,
     world_id: Uuid,
     name: &str,
     except: Option<Uuid>,
 ) -> GraphQLResult<()> {
     let lowered = name.to_lowercase();
-    let clash = world_lore_kinds::table
-        .filter(world_lore_kinds::world_id.eq(world_id))
-        .select((world_lore_kinds::id, world_lore_kinds::name))
-        .load::<(Uuid, String)>(conn)
-        .map_err(database)?
-        .into_iter()
-        .any(|(id, n)| Some(id) != except && n.to_lowercase() == lowered);
+    let clash = sqlx::query!(
+        "SELECT id, name FROM world_lore_kinds WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?
+    .into_iter()
+    .any(|row| Some(row.id) != except && row.name.to_lowercase() == lowered);
     if clash {
         return Err(Error::new(format!(
             "This world already has a kind called \"{name}\""
@@ -185,14 +181,31 @@ fn name_taken(
     Ok(())
 }
 
+/// One lore entry, whole.
+async fn load_entry(conn: &mut PgConnection, id: Uuid) -> Result<Option<LoreEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        LoreEntry,
+        "SELECT id, world_id, title, slug, content, current_revision_id, created_by,
+                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,
+                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
+                date_start_year, date_start_month, date_start_day, date_end_year,
+                date_end_month, date_end_day
+         FROM world_lore_entries WHERE id = $1",
+        id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
 /// Testable core of `worldLoreKinds`.
-pub fn world_lore_kinds_sync(
+pub async fn world_lore_kinds_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLLoreKind>> {
-    let runs = viewer.runs_world(conn, world_id);
-    Ok(kinds_of_world(conn, world_id)
+    let runs = viewer.runs_world_pg(conn, world_id).await;
+    Ok(kinds_of_world_pg(conn, world_id)
+        .await
         .map_err(database)?
         .into_iter()
         .map(|k| GraphQLLoreKind::seen(k, runs))
@@ -200,156 +213,184 @@ pub fn world_lore_kinds_sync(
 }
 
 /// Testable core of `createLoreKind`.
-pub fn create_lore_kind_sync(
+pub async fn create_lore_kind_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     world_id: Uuid,
     name: &str,
     fields: Vec<GraphQLLoreKindField>,
 ) -> GraphQLResult<GraphQLLoreKind> {
-    if !viewer.runs_world(conn, world_id) {
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     let name = tidy_name(name)?;
-    name_taken(conn, world_id, &name, None)?;
+    name_taken(conn, world_id, &name, None).await?;
     let fields =
         tidy_fields(fields.into_iter().map(KindField::from).collect()).map_err(Error::new)?;
     let id = Uuid::now_v7();
-    diesel::insert_into(world_lore_kinds::table)
-        .values((
-            world_lore_kinds::id.eq(id),
-            world_lore_kinds::world_id.eq(world_id),
-            world_lore_kinds::name.eq(&name),
-            world_lore_kinds::fields.eq(serde_json::to_value(&fields).map_err(database)?),
-            world_lore_kinds::created_by.eq(viewer.user_id),
-        ))
-        .execute(conn)
-        .map_err(database)?;
+    sqlx::query!(
+        "INSERT INTO world_lore_kinds (id, world_id, name, fields, created_by)
+         VALUES ($1, $2, $3, $4, $5)",
+        id,
+        world_id,
+        name,
+        serde_json::to_value(&fields).map_err(database)?,
+        viewer.user_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
     Ok(GraphQLLoreKind::seen(
         crate::lore_kinds::from_row(id, name, serde_json::to_value(&fields).map_err(database)?),
         true,
     ))
 }
 
-fn custom_kind_world(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<Uuid> {
-    world_lore_kinds::table
-        .find(id)
-        .select(world_lore_kinds::world_id)
-        .first::<Uuid>(conn)
-        .optional()
+async fn custom_kind_world(conn: &mut PgConnection, id: Uuid) -> GraphQLResult<Uuid> {
+    sqlx::query_scalar!("SELECT world_id FROM world_lore_kinds WHERE id = $1", id)
+        .fetch_optional(&mut *conn)
+        .await
         .map_err(database)?
         .ok_or_else(|| Error::new("No such kind; the built-in kinds cannot be changed"))
 }
 
 /// Testable core of `updateLoreKind`. Values of a field taken away are
 /// kept on their entries until cleared (FR-025).
-pub fn update_lore_kind_sync(
+pub async fn update_lore_kind_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     id: Uuid,
     name: Option<String>,
     fields: Option<Vec<GraphQLLoreKindField>>,
 ) -> GraphQLResult<GraphQLLoreKind> {
-    let world_id = custom_kind_world(conn, id)?;
-    if !viewer.runs_world(conn, world_id) {
+    let world_id = custom_kind_world(conn, id).await?;
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     if let Some(name) = name {
         let name = tidy_name(&name)?;
-        name_taken(conn, world_id, &name, Some(id))?;
-        diesel::update(world_lore_kinds::table.find(id))
-            .set(world_lore_kinds::name.eq(name))
-            .execute(conn)
-            .map_err(database)?;
+        name_taken(conn, world_id, &name, Some(id)).await?;
+        sqlx::query!(
+            "UPDATE world_lore_kinds SET name = $2 WHERE id = $1",
+            id,
+            name
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(database)?;
     }
     if let Some(fields) = fields {
         let fields =
             tidy_fields(fields.into_iter().map(KindField::from).collect()).map_err(Error::new)?;
-        diesel::update(world_lore_kinds::table.find(id))
-            .set(world_lore_kinds::fields.eq(serde_json::to_value(&fields).map_err(database)?))
-            .execute(conn)
-            .map_err(database)?;
-    }
-    diesel::update(world_lore_kinds::table.find(id))
-        .set(world_lore_kinds::updated_at.eq(Utc::now()))
-        .execute(conn)
+        sqlx::query!(
+            "UPDATE world_lore_kinds SET fields = $2 WHERE id = $1",
+            id,
+            serde_json::to_value(&fields).map_err(database)?
+        )
+        .execute(&mut *conn)
+        .await
         .map_err(database)?;
-    let kind = kind_in_world(conn, world_id, &id.to_string())
+    }
+    sqlx::query!(
+        "UPDATE world_lore_kinds SET updated_at = $2 WHERE id = $1",
+        id,
+        Utc::now()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
+    let kind = kind_in_world_pg(conn, world_id, &id.to_string())
+        .await
         .map_err(database)?
         .ok_or_else(|| Error::new("No such kind"))?;
     // Which fields are the Game Master's may have changed: links in them
     // are counted again.
-    reindex_entries_of_kind(conn, world_id, &kind.key)?;
+    reindex_entries_of_kind(conn, world_id, &kind.key).await?;
     Ok(GraphQLLoreKind::seen(kind, true))
 }
 
 /// Testable core of `deleteLoreKind`. Its entries keep their values and
 /// lose only the kind.
-pub fn delete_lore_kind_sync(
+pub async fn delete_lore_kind_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     id: Uuid,
 ) -> GraphQLResult<bool> {
-    let world_id = custom_kind_world(conn, id)?;
-    if !viewer.runs_world(conn, world_id) {
+    let world_id = custom_kind_world(conn, id).await?;
+    if !viewer.runs_world_pg(conn, world_id).await {
         return Err(only_the_gm());
     }
-    refuse_if_paused(conn, world_id).map_err(Error::from)?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(Error::from)?;
     let key = id.to_string();
-    conn.transaction(|conn| -> QueryResult<()> {
-        diesel::update(
-            world_lore_entries::table
-                .filter(world_lore_entries::world_id.eq(world_id))
-                .filter(world_lore_entries::kind.eq(&key)),
+    {
+        let mut tx = conn.begin().await.map_err(database)?;
+        sqlx::query!(
+            "UPDATE world_lore_entries SET kind = NULL WHERE world_id = $1 AND kind = $2",
+            world_id,
+            key
         )
-        .set(world_lore_entries::kind.eq(None::<String>))
-        .execute(conn)?;
-        diesel::delete(world_lore_kinds::table.find(id)).execute(conn)?;
-        Ok(())
-    })
-    .map_err(database)?;
-    // With no kind, every value counts as the Game Master's.
-    let entries = world_lore_entries::table
-        .filter(world_lore_entries::world_id.eq(world_id))
-        .filter(world_lore_entries::field_values.ne(serde_json::json!({})))
-        .filter(world_lore_entries::kind.is_null())
-        .select((world_lore_entries::id, world_lore_entries::content))
-        .load::<(Uuid, String)>(conn)
+        .execute(&mut *tx)
+        .await
         .map_err(database)?;
-    for (entry, content) in entries {
-        crate::markdown::links::reindex_lore_entry(
+        sqlx::query!("DELETE FROM world_lore_kinds WHERE id = $1", id)
+            .execute(&mut *tx)
+            .await
+            .map_err(database)?;
+        tx.commit().await.map_err(database)?;
+    }
+    // With no kind, every value counts as the Game Master's.
+    let entries = sqlx::query!(
+        "SELECT id, content FROM world_lore_entries
+         WHERE world_id = $1 AND field_values <> '{}'::jsonb AND kind IS NULL",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
+    for entry in entries {
+        crate::markdown::links::reindex_lore_entry_pg(
             conn,
             world_id,
-            entry,
-            &content,
+            entry.id,
+            &entry.content,
             &crate::markdown::links::LinkReader::game_master(),
         )
+        .await
         .map_err(database)?;
     }
     Ok(true)
 }
 
-fn reindex_entries_of_kind(
+async fn reindex_entries_of_kind(
     conn: &mut PgConnection,
     world_id: Uuid,
     key: &str,
 ) -> GraphQLResult<()> {
-    let entries = world_lore_entries::table
-        .filter(world_lore_entries::world_id.eq(world_id))
-        .filter(world_lore_entries::kind.eq(key))
-        .select((world_lore_entries::id, world_lore_entries::content))
-        .load::<(Uuid, String)>(conn)
-        .map_err(database)?;
-    for (entry, content) in entries {
-        crate::markdown::links::reindex_lore_entry(
+    let entries = sqlx::query!(
+        "SELECT id, content FROM world_lore_entries WHERE world_id = $1 AND kind = $2",
+        world_id,
+        key
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(database)?;
+    for entry in entries {
+        crate::markdown::links::reindex_lore_entry_pg(
             conn,
             world_id,
-            entry,
-            &content,
+            entry.id,
+            &entry.content,
             &crate::markdown::links::LinkReader::game_master(),
         )
+        .await
         .map_err(database)?;
     }
     Ok(())
@@ -358,23 +399,23 @@ fn reindex_entries_of_kind(
 /// Testable core of `setLoreEntryKind`, for an editor of the entry. A
 /// writer who does not run the world can neither see nor change a
 /// Game-Master-only value; theirs are merged around it.
-pub fn set_lore_entry_kind_sync(
+pub async fn set_lore_entry_kind_pg(
     conn: &mut PgConnection,
     viewer: &Viewer,
     input: SetLoreEntryKindInput,
 ) -> GraphQLResult<LoreEntry> {
-    let entry = world_lore_entries::table
-        .find(input.lore_entry_id)
-        .select(LoreEntry::as_select())
-        .first::<LoreEntry>(conn)
-        .optional()
+    let entry = load_entry(conn, input.lore_entry_id)
+        .await
         .map_err(database)?
         .ok_or_else(|| Error::new("lore entry not found"))?;
-    refuse_if_paused(conn, entry.world_id).map_err(Error::from)?;
-    let runs = viewer.runs_world(conn, entry.world_id);
+    refuse_if_paused_pg(conn, entry.world_id)
+        .await
+        .map_err(Error::from)?;
+    let runs = viewer.runs_world_pg(conn, entry.world_id).await;
     let kind = match &input.kind {
         Some(key) => Some(
-            kind_in_world(conn, entry.world_id, key)
+            kind_in_world_pg(conn, entry.world_id, key)
+                .await
                 .map_err(database)?
                 .ok_or_else(|| Error::new("No such kind in this world"))?,
         ),
@@ -411,29 +452,33 @@ pub fn set_lore_entry_kind_sync(
             values.insert(key, serde_json::Value::String(value.to_owned()));
         }
     }
-    diesel::update(world_lore_entries::table.find(entry.id))
-        .set((
-            world_lore_entries::kind.eq(input.kind.as_deref()),
-            world_lore_entries::field_values.eq(serde_json::Value::Object(values)),
-            world_lore_entries::updated_at.eq(Utc::now().naive_utc()),
-        ))
-        .execute(conn)
+    sqlx::query!(
+        "UPDATE world_lore_entries SET kind = $2, field_values = $3, updated_at = $4
+         WHERE id = $1",
+        entry.id,
+        input.kind.as_deref(),
+        serde_json::Value::Object(values),
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(database)?;
+    let writer = crate::markdown::links::LinkReader::for_viewer_pg(conn, *viewer, entry.world_id)
+        .await
         .map_err(database)?;
-    let writer = crate::markdown::links::LinkReader::for_viewer(conn, *viewer, entry.world_id)
-        .map_err(database)?;
-    crate::markdown::links::reindex_lore_entry(
+    crate::markdown::links::reindex_lore_entry_pg(
         conn,
         entry.world_id,
         entry.id,
         &entry.content,
         &writer,
     )
+    .await
     .map_err(database)?;
-    world_lore_entries::table
-        .find(entry.id)
-        .select(LoreEntry::as_select())
-        .first::<LoreEntry>(conn)
-        .map_err(database)
+    load_entry(conn, entry.id)
+        .await
+        .map_err(database)?
+        .ok_or_else(|| database(sqlx::Error::RowNotFound))
 }
 
 /// The entry's infobox as the caller sees it; `None` without a kind and
@@ -450,16 +495,16 @@ pub async fn infobox_for_caller(
     let world_id = entry.world_id;
     let kind_key = entry.kind.clone();
     let values = entry.field_values.clone();
-    let (kind, runs, rows) = blocking(state, move |conn| {
-        let runs = viewer.runs_world(conn, world_id);
-        let kind = match &kind_key {
-            Some(key) => kind_in_world(conn, world_id, key).map_err(database)?,
-            None => None,
-        };
-        let rows = crate::lore_kinds::values_with_sight(kind.as_ref(), &values);
-        Ok((kind, runs, rows))
-    })
-    .await?;
+    let mut conn = connection(state).await?;
+    let runs = viewer.runs_world_pg(&mut conn, world_id).await;
+    let kind = match &kind_key {
+        Some(key) => kind_in_world_pg(&mut conn, world_id, key)
+            .await
+            .map_err(database)?,
+        None => None,
+    };
+    let rows = crate::lore_kinds::values_with_sight(kind.as_ref(), &values);
+    drop(conn);
     let Some(kind) = kind.or_else(|| {
         runs.then(|| Kind {
             key: String::new(),
@@ -527,10 +572,8 @@ impl LoreKindsQuery {
             world_id,
         )
         .await?;
-        blocking(app_state(ctx)?, move |conn| {
-            world_lore_kinds_sync(conn, &viewer, world_id)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        world_lore_kinds_pg(&mut conn, &viewer, world_id).await
     }
 }
 
@@ -550,10 +593,8 @@ impl LoreKindsMutation {
     ) -> GraphQLResult<GraphQLLoreKind> {
         authenticated_user(ctx)?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            create_lore_kind_sync(conn, &viewer, world_id, &name, fields)
-        })
-        .await
+        let mut conn = connection(app_state(ctx)?).await?;
+        create_lore_kind_pg(&mut conn, &viewer, world_id, &name, fields).await
     }
 
     /// Rename a world's own kind or change its fields. A field taken away
@@ -567,24 +608,20 @@ impl LoreKindsMutation {
         fields: Option<Vec<GraphQLLoreKindField>>,
     ) -> GraphQLResult<GraphQLLoreKind> {
         authenticated_user(ctx)?;
-        let world_id = blocking(app_state(ctx)?, move |conn| custom_kind_world(conn, id)).await?;
+        let mut conn = connection(app_state(ctx)?).await?;
+        let world_id = custom_kind_world(&mut conn, id).await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            update_lore_kind_sync(conn, &viewer, id, name, fields)
-        })
-        .await
+        update_lore_kind_pg(&mut conn, &viewer, id, name, fields).await
     }
 
     /// Delete a world's own kind. Its entries keep their values.
     #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_lore_kind(&self, ctx: &Context<'_>, id: Uuid) -> GraphQLResult<bool> {
         authenticated_user(ctx)?;
-        let world_id = blocking(app_state(ctx)?, move |conn| custom_kind_world(conn, id)).await?;
+        let mut conn = connection(app_state(ctx)?).await?;
+        let world_id = custom_kind_world(&mut conn, id).await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(app_state(ctx)?, move |conn| {
-            delete_lore_kind_sync(conn, &viewer, id)
-        })
-        .await
+        delete_lore_kind_pg(&mut conn, &viewer, id).await
     }
 
     /// Give an entry a kind and fill in its facts. Values not named are
@@ -609,11 +646,10 @@ impl LoreKindsMutation {
             crate::graphql::queries::lore::world_id_for_lore_entry(ctx, input.lore_entry_id)
                 .await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
-        blocking(state, move |conn| {
-            set_lore_entry_kind_sync(conn, &viewer, input)
-        })
-        .await
-        .map(GraphQLLoreEntry::from)
+        let mut conn = connection(state).await?;
+        set_lore_entry_kind_pg(&mut conn, &viewer, input)
+            .await
+            .map(GraphQLLoreEntry::from)
     }
 }
 

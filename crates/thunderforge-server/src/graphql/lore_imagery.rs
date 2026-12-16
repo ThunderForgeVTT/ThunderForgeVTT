@@ -12,16 +12,16 @@ use async_graphql::{
     SimpleObject,
 };
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::Connection;
 use uuid::Uuid;
 
 use crate::auth::lore_permissions::require_lore_permission;
+use crate::graphql::mutations_lore::load_lore_entry_pg;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLLoreEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
 use crate::models::LoreEntry;
-use crate::play_pause::gate::{GateError, carried, refuse_if_paused};
-use crate::schema::{world_lore_entries, world_lore_image_assets};
+use crate::play_pause::gate::{GateError, carried_pg, refuse_if_paused_pg};
 use crate::state::AppState;
 
 /// Longest caption, in characters.
@@ -108,9 +108,9 @@ pub enum ImageryError {
     Paused(GateError),
 }
 
-impl From<diesel::result::Error> for ImageryError {
-    fn from(e: diesel::result::Error) -> Self {
-        match carried(&e) {
+impl From<sqlx::Error> for ImageryError {
+    fn from(e: sqlx::Error) -> Self {
+        match carried_pg(&e) {
             Some(refused) => ImageryError::Paused(refused),
             None => ImageryError::Database(e.to_string()),
         }
@@ -170,67 +170,69 @@ pub async fn set_lore_entry_imagery_impl(
     };
 
     let entry_id = input.lore_entry_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| ImageryError::Database(e.to_string()))?;
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<LoreEntry, ImageryError, _>(|conn| {
-            let existing = world_lore_entries::table
-                .find(entry_id)
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .optional()?
-                .ok_or(ImageryError::NotFound)?;
-            refuse_if_paused(conn, existing.world_id).map_err(ImageryError::Paused)?;
+    let mut conn = crate::db::acquire(&state.pg).await?;
+    let mut tx = conn.begin().await?;
+    let existing = load_lore_entry_pg(&mut tx, entry_id)
+        .await?
+        .ok_or(ImageryError::NotFound)?;
+    refuse_if_paused_pg(&mut tx, existing.world_id)
+        .await
+        .map_err(ImageryError::Paused)?;
 
-            let mut own_image = |asset: Option<Uuid>| -> Result<Option<Uuid>, ImageryError> {
-                let Some(asset) = asset else { return Ok(None) };
-                let owner = world_lore_image_assets::table
-                    .find(asset)
-                    .select(world_lore_image_assets::lore_entry_id)
-                    .first::<Uuid>(conn)
-                    .optional()?;
-                match owner {
-                    Some(owner) if owner == entry_id => Ok(Some(asset)),
-                    _ => Err(ImageryError::OtherEntry),
-                }
-            };
-            let cover = match input.cover_asset_id {
-                MaybeUndefined::Undefined => existing.cover_asset_id,
-                MaybeUndefined::Null => None,
-                MaybeUndefined::Value(id) => own_image(Some(id))?,
-            };
-            let lead = match input.lead_asset_id {
-                MaybeUndefined::Undefined => existing.lead_asset_id,
-                MaybeUndefined::Null => None,
-                MaybeUndefined::Value(id) => own_image(Some(id))?,
-            };
-            let caption = match caption {
-                MaybeUndefined::Value(text) => text,
-                _ => existing.lead_caption.clone(),
-            };
+    let cover = match input.cover_asset_id {
+        MaybeUndefined::Undefined => existing.cover_asset_id,
+        MaybeUndefined::Null => None,
+        MaybeUndefined::Value(id) => own_image(&mut tx, entry_id, id).await?,
+    };
+    let lead = match input.lead_asset_id {
+        MaybeUndefined::Undefined => existing.lead_asset_id,
+        MaybeUndefined::Null => None,
+        MaybeUndefined::Value(id) => own_image(&mut tx, entry_id, id).await?,
+    };
+    let caption = match caption {
+        MaybeUndefined::Value(text) => text,
+        _ => existing.lead_caption.clone(),
+    };
 
-            diesel::update(world_lore_entries::table.find(entry_id))
-                .set((
-                    world_lore_entries::cover_asset_id.eq(cover),
-                    world_lore_entries::cover_focal_x.eq(focal_x.unwrap_or(existing.cover_focal_x)),
-                    world_lore_entries::cover_focal_y.eq(focal_y.unwrap_or(existing.cover_focal_y)),
-                    world_lore_entries::lead_asset_id.eq(lead),
-                    world_lore_entries::lead_caption.eq(caption),
-                    world_lore_entries::drop_cap.eq(input.drop_cap.unwrap_or(existing.drop_cap)),
-                    world_lore_entries::updated_at.eq(Utc::now().naive_utc()),
-                ))
-                .execute(conn)?;
-            world_lore_entries::table
-                .find(entry_id)
-                .select(LoreEntry::as_select())
-                .first::<LoreEntry>(conn)
-                .map_err(ImageryError::from)
-        })
-    })
-    .await
-    .map_err(|_| ImageryError::Database("Failed to spawn blocking task".to_string()))?
+    sqlx::query!(
+        "UPDATE world_lore_entries
+         SET cover_asset_id = $1, cover_focal_x = $2, cover_focal_y = $3,
+             lead_asset_id = $4, lead_caption = $5, drop_cap = $6, updated_at = $7
+         WHERE id = $8",
+        cover,
+        focal_x.unwrap_or(existing.cover_focal_x),
+        focal_y.unwrap_or(existing.cover_focal_y),
+        lead,
+        caption,
+        input.drop_cap.unwrap_or(existing.drop_cap),
+        Utc::now().naive_utc(),
+        entry_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+    let entry = load_lore_entry_pg(&mut tx, entry_id)
+        .await?
+        .ok_or_else(|| ImageryError::from(sqlx::Error::RowNotFound))?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+/// `asset`, if it is one of `entry_id`'s own images.
+async fn own_image(
+    conn: &mut sqlx::PgConnection,
+    entry_id: Uuid,
+    asset: Uuid,
+) -> Result<Option<Uuid>, ImageryError> {
+    let owner = sqlx::query_scalar!(
+        "SELECT lore_entry_id FROM world_lore_image_assets WHERE id = $1",
+        asset
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match owner {
+        Some(owner) if owner == entry_id => Ok(Some(asset)),
+        _ => Err(ImageryError::OtherEntry),
+    }
 }
 
 #[derive(Default)]

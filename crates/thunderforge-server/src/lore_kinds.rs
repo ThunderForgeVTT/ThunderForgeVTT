@@ -8,11 +8,8 @@
 //! values outlive the field that asked for them until they are cleared
 //! (FR-025).
 
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-use crate::schema::world_lore_kinds;
 
 /// Longest field value, in characters.
 pub const MAX_VALUE_CHARS: usize = 2_000;
@@ -143,50 +140,6 @@ pub fn from_row(id: Uuid, name: String, fields: serde_json::Value) -> Kind {
 
 /// The kind `key` names in `world_id`: a built-in, or one of the world's
 /// own. `None` for a kind since deleted, or another world's.
-pub fn kind_in_world(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    key: &str,
-) -> QueryResult<Option<Kind>> {
-    if let Some(kind) = built_in(key) {
-        return Ok(Some(kind));
-    }
-    let Ok(id) = Uuid::parse_str(key) else {
-        return Ok(None);
-    };
-    Ok(world_lore_kinds::table
-        .find(id)
-        .filter(world_lore_kinds::world_id.eq(world_id))
-        .select((
-            world_lore_kinds::id,
-            world_lore_kinds::name,
-            world_lore_kinds::fields,
-        ))
-        .first::<(Uuid, String, serde_json::Value)>(conn)
-        .optional()?
-        .map(|(id, name, fields)| from_row(id, name, fields)))
-}
-
-/// Every kind a world may use: the built-ins, then its own by name.
-pub fn kinds_of_world(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Vec<Kind>> {
-    let mut kinds = built_ins();
-    kinds.extend(
-        world_lore_kinds::table
-            .filter(world_lore_kinds::world_id.eq(world_id))
-            .order(world_lore_kinds::name.asc())
-            .select((
-                world_lore_kinds::id,
-                world_lore_kinds::name,
-                world_lore_kinds::fields,
-            ))
-            .load::<(Uuid, String, serde_json::Value)>(conn)?
-            .into_iter()
-            .map(|(id, name, fields)| from_row(id, name, fields)),
-    );
-    Ok(kinds)
-}
-
-/// [`kind_in_world`] through sqlx (spec 109).
 pub async fn kind_in_world_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -208,7 +161,7 @@ pub async fn kind_in_world_pg(
     .map(|row| from_row(row.id, row.name, row.fields)))
 }
 
-/// [`kinds_of_world`] through sqlx (spec 109).
+/// Every kind a world may use: the built-ins, then its own by name.
 pub async fn kinds_of_world_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
