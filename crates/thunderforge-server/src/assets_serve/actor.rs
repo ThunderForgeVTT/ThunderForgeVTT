@@ -78,7 +78,6 @@ async fn load_asset_owner(state: &AppState, asset_id: Uuid) -> Option<(Uuid, Str
 /// A membership refusal or a database error on one world is a `false` for
 /// that world, not an error: the safe way to be wrong is to show a swatch.
 pub(crate) async fn token_art_visible_pg(
-    state: &AppState,
     conn: &mut PgConnection,
     user_id: Uuid,
     is_admin: bool,
@@ -103,7 +102,7 @@ pub(crate) async fn token_art_visible_pg(
             is_site_admin: is_admin,
         }
         .runs_the_world();
-        if super::canvas::asset_scene_visible_pg(state, conn, is_dm, Some(row.scene_id)).await? {
+        if super::canvas::asset_scene_visible_pg(conn, is_dm, Some(row.scene_id)).await? {
             return Ok(true);
         }
     }
@@ -119,7 +118,7 @@ async fn token_art_visible(
     let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return false;
     };
-    token_art_visible_pg(state, &mut conn, user_id, is_admin, actor_id)
+    token_art_visible_pg(&mut conn, user_id, is_admin, actor_id)
         .await
         .unwrap_or(false)
 }
@@ -270,8 +269,8 @@ mod tests {
         .expect("scene visibility set");
     }
 
-    async fn visible(state: &AppState, conn: &mut PgConnection, user: Uuid, actor: Uuid) -> bool {
-        token_art_visible_pg(state, conn, user, false, actor)
+    async fn visible(_state: &AppState, conn: &mut PgConnection, user: Uuid, actor: Uuid) -> bool {
+        token_art_visible_pg(conn, user, false, actor)
             .await
             .expect("answered")
     }

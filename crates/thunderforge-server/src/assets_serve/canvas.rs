@@ -116,7 +116,7 @@ async fn serve_canvas_asset(
             is_site_admin: is_admin,
         }
         .runs_the_world();
-        let visible = asset_scene_visible_pg(&state, &mut conn, is_dm, scene_id)
+        let visible = asset_scene_visible_pg(&mut conn, is_dm, scene_id)
             .await
             .map_err(|e| WorldMembershipError::Database(e.to_string()))?;
         // Scene levels: a floor's background is readable exactly when the
@@ -173,11 +173,10 @@ async fn serve_canvas_asset(
 /// `auth::scene_visibility::asset_scene_visible` through sqlx (area E's
 /// twin of another area's read, for this route and `actor.rs`).
 ///
-/// The takedown question goes through `moderation::effective_status`, the
-/// async form of the same rule (it may restore a forwarded case lazily, and
+/// The takedown question goes through `moderation::effective_status_pg`, the
+/// same rule `effective_status` wraps (it may restore a forwarded case lazily, and
 /// a copy of that here would be a second implementation of it).
 pub(crate) async fn asset_scene_visible_pg(
-    state: &AppState,
     conn: &mut PgConnection,
     is_dm: bool,
     scene_id: Option<Uuid>,
@@ -188,9 +187,11 @@ pub(crate) async fn asset_scene_visible_pg(
     // Before the DM short-circuit, deliberately: a takedown binds the owner
     // too.
     let entity = crate::graphql::types::ModerationEntityType::Scene.as_db_str();
-    if crate::moderation::effective_status(state, entity, scene_id)
+    // On the caller's connection: the route still holds it, and a second
+    // checkout here waits on itself under load (spec 109 T043).
+    if crate::moderation::effective_status_pg(&mut *conn, entity, scene_id)
         .await
-        .map_err(|e| sqlx::Error::Protocol(e.message))?
+        .map_err(|_| sqlx::Error::Protocol("Failed to load moderation status".into()))?
         .is_some()
     {
         return Ok(false);
@@ -310,6 +311,48 @@ pub(crate) mod tests {
             .await
             .expect("body should be readable");
         assert!(!body.is_empty(), "served asset bytes should not be empty");
+    }
+
+    /// Spec 109 T043: serving finishes on a pool of one connection. The
+    /// scene's takedown status is read on the connection the route already
+    /// holds; a second checkout would wait on itself under load, and the
+    /// route would answer 500 "authorization check failed" instead.
+    #[tokio::test]
+    async fn serve_canvas_asset_answers_on_a_pool_of_one_connection() {
+        let mut state = test_app_state();
+        let mut conn = test_db();
+        let owner_id = insert_test_user(&mut conn);
+        let world_id = insert_test_world(&mut conn, owner_id);
+        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let player_id = insert_test_user(&mut conn);
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
+
+        let asset = upload_canvas_image_impl(
+            &state,
+            owner_id,
+            world_id,
+            scene_id,
+            GraphQLCanvasImageAssetKind::Pasted,
+            tiny_png_bytes(),
+        )
+        .await
+        .expect("upload should succeed");
+
+        state.pg = crate::test_support::pool_of_one();
+        for (who, expected) in [
+            (owner_id, StatusCode::OK),
+            // The scene is not the one being played: hidden from a player.
+            (player_id, StatusCode::NOT_FOUND),
+        ] {
+            let response = serve_canvas_asset(
+                State(state.clone()),
+                Extension(fake_auth_user(who)),
+                HeaderMap::new(),
+                Path(asset.asset_id.to_string()),
+            )
+            .await;
+            assert_eq!(response.status(), expected);
+        }
     }
 
     /// A user who is not a member of the asset's world is rejected, even
