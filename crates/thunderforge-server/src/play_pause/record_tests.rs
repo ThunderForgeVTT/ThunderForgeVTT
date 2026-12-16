@@ -518,3 +518,56 @@ async fn the_record_pages_newest_first() {
         assert_eq!(seen, requests, "{filter}: decided requests, newest first");
     }
 }
+
+/// Spec 109 R3: `playPauseRequests` is built at run time. A cursor pushes
+/// its `id <` clause, with a state and without one (`state: null`), and the
+/// next page starts past the cursor.
+#[tokio::test]
+#[allow(clippy::await_holding_lock)]
+async fn a_request_page_after_a_cursor_starts_past_it() {
+    let _lock = super::test_lock();
+    let state = test_app_state();
+    let (operator, world) = {
+        let mut db = test_db();
+        let operator = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        (operator, insert_test_world(&mut db, owner))
+    };
+    let schema = schema(state.clone());
+    for _ in 0..2 {
+        declined_request(&state, operator, world, Uuid::now_v7()).await;
+    }
+
+    for filter in ["state: DECLINED", "state: null"] {
+        let page = |after: String| {
+            format!(
+                "{{ playPauseRequests({filter}, first: 1{after}) {{ nextCursor nodes {{ id }} }} }}"
+            )
+        };
+        let first = ask(&schema, caller(operator, true), page(String::new())).await;
+        let cursor = first["playPauseRequests"]["nextCursor"]
+            .as_str()
+            .expect("two requests make a second page")
+            .to_string();
+        let first_id = first["playPauseRequests"]["nodes"][0]["id"]
+            .as_str()
+            .unwrap()
+            .parse::<Uuid>()
+            .unwrap();
+        let second = ask(
+            &schema,
+            caller(operator, true),
+            page(format!(r#", after: "{cursor}""#)),
+        )
+        .await;
+        let second_id = second["playPauseRequests"]["nodes"][0]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{filter}: a second page"))
+            .parse::<Uuid>()
+            .unwrap();
+        assert!(
+            second_id < first_id,
+            "{filter}: newest first, past the cursor"
+        );
+    }
+}

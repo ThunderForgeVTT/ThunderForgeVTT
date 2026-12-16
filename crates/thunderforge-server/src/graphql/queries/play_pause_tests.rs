@@ -306,6 +306,48 @@ async fn play_pauses_lists_the_record_for_an_operator() {
     );
 }
 
+/// Spec 109 R3: `playPauses` is built at run time from its filters. With
+/// none, it reads every world's pauses; `active: false` keeps the lifted
+/// ones alone. (The test above runs the rest: `worldId`, `active: true`,
+/// `after`.)
+#[tokio::test]
+async fn play_pauses_reads_every_world_or_the_lifted_alone() {
+    let p = a_paused_world().await;
+    let schema = schema(p.state.clone());
+
+    let everywhere = data(
+        run(
+            &schema,
+            as_admin(p.operator),
+            "{ playPauses(first: 200) { nodes { worldId } } }".to_string(),
+        )
+        .await,
+    );
+    let ours = everywhere["playPauses"]["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|node| node["worldId"] == p.world.to_string())
+        .count();
+    assert_eq!(ours, 2, "both of this world's pauses, among every world's");
+
+    let lifted = data(
+        run(
+            &schema,
+            as_admin(p.operator),
+            format!(
+                r#"{{ playPauses(worldId: "{}", active: false) {{ nodes {{ liftedAt liftGrounds }} }} }}"#,
+                p.world
+            ),
+        )
+        .await,
+    );
+    let nodes = lifted["playPauses"]["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 1);
+    assert!(!nodes[0]["liftedAt"].is_null());
+    assert_eq!(nodes[0]["liftGrounds"], "Lift grounds, also private.");
+}
+
 /// `playPauseCandidates`: by name or by id, with its owner and whether it is
 /// paused.
 #[tokio::test]

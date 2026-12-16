@@ -174,3 +174,76 @@ async fn a_reveal_is_refused_for_what_is_not_in_the_world_or_not_an_npc() {
         );
     }
 }
+
+/// Spec 109 R3: `reveals_of` is built at run time, its column picked by the
+/// target's kind. Each of the four kinds lists the reveal made of it, under
+/// its own kind and id.
+#[tokio::test]
+async fn reveals_of_reads_each_kind_of_target_by_its_own_column() {
+    use crate::objectives::store::{ObjectiveDraft, TaskDraft, add_task_pg, create_pg};
+
+    let state = test_app_state();
+    let t = table(&mut crate::test_support::pg::test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let lore = insert_test_lore_entry(&mut crate::test_support::pg::test_db(), t.world_id, t.gm);
+    let objective = create_pg(
+        &mut conn,
+        t.world_id,
+        t.gm,
+        ObjectiveDraft {
+            title: "Clear the chapel of ghouls".into(),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("objective")
+    .id;
+    let task = add_task_pg(
+        &mut conn,
+        objective,
+        t.gm,
+        TaskDraft {
+            title: "Lift the curse".into(),
+            hidden: true,
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("task");
+
+    let targets = [
+        (
+            RevealTarget::Actor,
+            GraphQLRevealTarget::Actor,
+            t.ogre_actor,
+        ),
+        (
+            RevealTarget::LoreEntry,
+            GraphQLRevealTarget::LoreEntry,
+            lore,
+        ),
+        (
+            RevealTarget::Objective,
+            GraphQLRevealTarget::Objective,
+            objective,
+        ),
+        (
+            RevealTarget::ObjectiveTask,
+            GraphQLRevealTarget::ObjectiveTask,
+            task,
+        ),
+    ];
+    for (target, _, id) in targets {
+        reveal(&mut conn, t.world_id, t.gm, target, id, &[])
+            .await
+            .expect("query")
+            .expect("allowed");
+    }
+    for (target, kind, id) in targets {
+        let listed = reveals_of(&mut conn, target, id).await.expect("query");
+        assert_eq!(listed.len(), 1, "{target:?}");
+        assert_eq!(listed[0].target_kind, kind, "{target:?}");
+        assert_eq!(listed[0].target_id, id, "{target:?}");
+        assert_eq!(listed[0].to_actor_id, None, "{target:?}");
+    }
+}
