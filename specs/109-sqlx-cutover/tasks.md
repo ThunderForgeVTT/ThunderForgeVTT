@@ -106,7 +106,7 @@ the branch, merged back one at a time; after each merge, merge main
 - [ ] T029 [P] [US1] Area H, Game systems: `packs/systems/genie/server` (12 files, its own `table!`s become checked queries) and `packs/systems/roll_for_shoes/server` (9): prove with each pack's tests and the `game-systems` and `genie` slices
 - [ ] T030 [US1] Area I and stragglers: the 2 remaining test files, `A/` (4 files), and anything `make sqlx-areas` still lists after T021–T029
 - [ ] T031 [US1] Shared helpers: once every caller uses the twin, delete each Diesel version from T019
-- [ ] T032 [US1] Transactions audit: list all 80 by file and confirm each is one `pool.begin()` with the same statements inside, the `build_transaction` one keeping its isolation level (R7); record in `specs/109-sqlx-cutover/transactions.md`
+- [x] T032 [US1] Transactions audit: list all 80 by file and confirm each is one `pool.begin()` with the same statements inside, the `build_transaction` one keeping its isolation level (R7); record in `specs/109-sqlx-cutover/transactions.md`
 - [ ] T033 [P] [US1] Dynamic queries: each of the 39 `QueryBuilder` queries has a test running every filter branch once (R3)
 - [ ] T034 [US1] Merge main after each area (R13): run `scripts/sqlx-rename-migrations.mjs` on any migration main added, convert any query main added, rerun the area's slices
 
