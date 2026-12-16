@@ -132,6 +132,7 @@ This directory contains architecture decisions for ThunderForgeVTT, captured usi
 | [20261212-119](./20261212-119-hidden_lore_and_what_the_game_master_has_shown.md) | Accepted | Hidden Lore and What the Game Master Has Shown |
 | [20261213-120](./20261213-120-system_declared_rewards.md) | Accepted | System-Declared Rewards, Applied Where They Are Recorded |
 | [20261214-121](./20261214-121-mcp_from_graphql_and_oauth.md) | Accepted | Assistant Tools Generated From GraphQL, Run as the Person |
+| [20261215-122](./20261215-122-sqlx_cutover.md) | Accepted | The Server Moves From Diesel to sqlx in One Cutover |
 
 > **Note (2026-08-19):** ADRs 020–024 originally collided with an unrelated "pack system" batch that reused the same day-020 through day-024 numbers. The world-domain ADRs (020–024 above) were committed first and are documented here; the colliding pack-system ADRs were renumbered to 026–030. See `docs/SYSTEM_HOOKS_API_GUIDE.md` and ADR-036's "Related Decisions" for the corrected references.
 

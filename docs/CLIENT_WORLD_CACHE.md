@@ -44,7 +44,7 @@ here is not cosmetic: a client whose notion of "current" disagrees with the
 server's believes it is up to date when it is not, which presents as missing
 map art and silently lost edits.
 
-So `cache-core` depends on no platform: no `web-sys`, no Diesel, no network,
+So `cache-core` depends on no platform: no `web-sys`, no database driver, no network,
 no clock. That is what lets every rule in it be exercised by plain
 `cargo test` rather than only inside a browser — the same reasoning ADR-038
 used to split `thunderforge-canvas-core` out. **If something in `cache-core`

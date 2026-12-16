@@ -1,5 +1,21 @@
 <!--
 Sync Impact Report
+- Version change: 1.5.1 → 1.6.0 (MINOR: a technology constraint replaced)
+- Modified principles: n/a
+- Modified sections: Technology & Architecture Constraints. "Backend" names
+  sqlx in place of the previous ORM: queries are build-time-checked sqlx
+  macros with offline metadata committed in `.sqlx/`. "Migrations" are sqlx
+  migrations, one pair of `<version>_<name>.up.sql`/`.down.sql` files per
+  change, embedded in the server binary and applied by it before it serves
+  (spec 109-sqlx-cutover, ADR-122). The SQL of the 173 existing migrations was
+  renamed, not rewritten, and an instance migrated by the old runner records
+  that history in `_sqlx_migrations` on first start. Decided by the project
+  owner on 2026-12-15, as one cutover rather than a staged migration.
+- Added sections: none
+- Removed sections: none
+- Deferred TODOs: none
+
+Prior report (v1.5.1):
 - Version change: 1.5.0 → 1.5.1 (PATCH: where a rule's subject lives)
 - Modified principles: n/a
 - Modified sections: Technology & Architecture Constraints, "Frontend
@@ -247,8 +263,9 @@ switches are one variable each, and nobody can miss being told.
   additional third-party canvas/whiteboard libraries may be introduced for
   simulation surfaces; tldraw is being removed as part of this transition
   and MUST NOT be reintroduced for token/wall/lighting/annotation authoring.
-- Backend: Rust (Axum + async-graphql + Diesel/PostgreSQL), with NOTIFY/LISTEN
-  for real-time fan-out.
+- Backend: Rust (Axum + async-graphql + sqlx/PostgreSQL), with NOTIFY/LISTEN
+  for real-time fan-out. Queries are build-time-checked sqlx macros whose
+  offline metadata is committed in `.sqlx/`, so the build needs no database.
 - Offline-capable sync is the client world cache (`thunderforge-cache-core`,
   `thunderforge-cache-browser`, `thunderforge-opfs`) plus the engine/GraphQL
   world-store bridge, together with the offline queue and its reconciliation on
@@ -267,9 +284,10 @@ switches are one variable each, and nobody can miss being told.
   and is proved alone there (spec 104); only what reads app state (the
   avatar components) stays in `apps/web/src/components/ui/`. New UI chrome around the Bevy canvas (toolbars, tool panels,
   property inspectors) belongs in this layer, not inside the engine crate.
-- Migrations: Diesel migrations under
-  `crates/thunderforge-server/migrations/`, one directory per change, with
-  paired `up.sql`/`down.sql`.
+- Migrations: sqlx migrations under
+  `crates/thunderforge-server/migrations/`, one pair of
+  `<version>_<name>.up.sql`/`.down.sql` files per change. The server binary
+  embeds them and applies them before it serves.
 - Repository layout (spec `065-a-place-for-everything`). Everything has one
   of four homes, and there is no `src/` at the repository root:
   - `apps/` holds entry points: the server binary (`apps/thunderforge`) and the web
@@ -354,4 +372,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.5.1 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-10
+**Version**: 1.6.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-16

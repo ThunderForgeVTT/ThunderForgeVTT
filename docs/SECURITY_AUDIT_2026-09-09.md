@@ -15,7 +15,7 @@ These were attacked deliberately and did not give.
 
 | Area | Why it holds |
 |---|---|
-| **SQL injection** | No interpolated SQL anywhere. Every `sql_query` passes `$1` parameters (`pg_notify`, `pg_advisory_xact_lock`); everything else is Diesel's typed builder. |
+| **SQL injection** | No interpolated SQL anywhere. At the audit every raw query passed `$1` parameters (`pg_notify`, `pg_advisory_xact_lock`) and everything else went through the ORM's typed builder. Since spec 109 (2026-12) every query is a checked `sqlx::query!` macro with `$n` binds or a `QueryBuilder` with `push_bind`; the one `AssertSqlSafe` formats a test database's own name (`test_support.rs`). |
 | **Zip-slip** | `systems.rs` uses `enclosed_name()` **and** re-checks `starts_with(extract_path)` after joining. Two independent defences; either alone would do. |
 | **XSS** | Two `dangerouslySetInnerHTML` sites, both sanitised. Lore: comrak → ammonia, server-side. Session notes: DOMPurify client-side, including the author's own live preview — with a comment naming the threat (a compromised GM stored-XSSing every player who opens the panel). |
 | **Cookies** | Session cookie `HttpOnly` + `SameSite=Strict`. CSRF cookie deliberately readable (double-submit) and still `Strict`. Both asserted in `session.rs`'s tests. |

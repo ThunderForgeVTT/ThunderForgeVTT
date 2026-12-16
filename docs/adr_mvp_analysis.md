@@ -67,7 +67,7 @@ graph TD
 The ADR makes several key decisions that will be critical for the success of the MVP:
 
 - **Core Models:** The use of a shared set of "core models" will ensure data consistency across the different tiers of the application.
-- **Adapter Layer:** The adapter layer between the Diesel models and the core models is a good design practice that will keep the database-specific implementation details isolated.
+- **Adapter Layer:** The adapter layer between the database models and the core models is a good design practice that will keep the database-specific implementation details isolated.
 - **Delta Versioning:** The `migrateData` pattern is a crucial feature for ensuring long-term data compatibility as the application's schema evolves.
 - **Network Optimization:** The `prepareDerivedData` pattern will help to minimize network traffic and improve the application's performance.
 - **Fallback Transports:** The plan for fallback transports will make the application more resilient and accessible to a wider range of users.

@@ -5,7 +5,7 @@
 ThunderForgeVTT is a robust multiplayer virtual tabletop system combining:
 
 - **Backend**: Rust/Axum (HTTP + WebSocket server)
-- **Database**: PostgreSQL + Diesel ORM (durable persistence + pub/sub via NOTIFY/LISTEN)
+- **Database**: PostgreSQL + sqlx (durable persistence through build-time-checked queries + pub/sub via NOTIFY/LISTEN)
 - **Game Engine**: Bevy (WebAssembly, ECS-based simulation and rendering)
 - **Frontend**: React + an in-memory world store (UI, real-time sync, optimistic updates)
 - **Graphics**: the Bevy engine draws the board; React draws everything around it
@@ -33,7 +33,7 @@ This architecture mirrors enterprise multiplayer systems like **Figma** and **Pl
 ┌─────────────────────────────────────────────────────────┐
 │ 3. ADJUDICATION (Server validates + persists)           │
 │    • Check permissions, bounds, turn order              │
-│    • Persist to PostgreSQL via Diesel                   │
+│    • Persist to PostgreSQL via sqlx                     │
 │    • Create WorldEvent delta record                     │
 │    • NOTIFY world_events_channel with event_id          │
 └──────────────┬──────────────────────────────────────────┘
@@ -336,87 +336,67 @@ Using PostgreSQL's native NOTIFY/LISTEN eliminates external dependencies and lev
 
 #### Key Implementation Guidelines
 
-##### 1. Multiplex Single LISTEN Connection
+##### What runs today
+
+The server holds **no** `LISTEN` connection yet. `spawn_listen_task` in
+`crates/thunderforge-server/src/network/listener.rs` polls `world_events`
+every 100 ms with a cursor (the last id it delivered) and hands each new row
+to the per-world router (`thunderforge-pg-sockets`), which fans it out to the
+sessions watching that world. `src/pubsub.rs` is unused scaffolding.
+Notifications are still sent, by the `world_events_notify_trigger` and by
+`record_world_event_inner_pg` in `src/world_events.rs`, with the event id
+as the payload; nothing reads them yet.
+
+Waking the poll on `NOTIFY` is spec 109's US5 (tasks T047–T049). Until it
+lands, keep using the poll; do not add a second listener beside it.
+
+##### 1. Multiplex Single LISTEN Connection (US5, not yet built)
+
+When the wake lands, it is one `sqlx::postgres::PgListener` per server
+process, and the poll stays as the net behind it:
 
 ```rust
-// crates/thunderforge-server/src/pubsub/mod.rs
+// One connection, one channel, per process.
+let mut listener = sqlx::postgres::PgListener::connect_with(&pool).await?;
+listener.listen("world_events_channel").await?;
 
-pub struct PubSubBackplane {
-    broadcast_tx: broadcast::Sender<WorldEvent>,
-}
-
-impl PubSubBackplane {
-    pub async fn spawn_listener(
-        pool: DbPool,
-    ) -> Result<broadcast::Receiver<WorldEvent>> {
-        let (tx, _rx) = broadcast::channel(1000);
-        let tx_clone = tx.clone();
-
-        // Single Tokio task, single PG connection
-        tokio::spawn(async move {
-            let mut conn = pool.get().await?;
-            conn.execute("LISTEN world_events_channel")?;
-
-            // Loop receives notifications
-            while let Some(notification) = conn.recv_notification().await {
-                if let Ok(event_id) = notification.payload.parse::<i64>() {
-                    // Query DB for full payload (indexed!)
-                    let event = query_world_event(pool.clone(), event_id).await?;
-                    let _ = tx_clone.send(event); // Fire and forget
-                }
-            }
-        });
-
-        Ok(tx.subscribe())
-    }
+loop {
+    // The payload is the event id; the row itself is read by the poll.
+    let _event_id: i64 = listener.recv().await?.payload().parse()?;
+    wake_poll.notify_one(); // wake the existing loop early; it reads the rows
 }
 ```
 
-**Why single connection?** PG connections are expensive. Multiplex via Tokio broadcast instead.
+**Why single connection?** PG connections are expensive. Multiplex in process
+instead. A notification only reaches a listener connected at that instant, so
+it is a wake, never a delivery guarantee: the cursor poll is what makes every
+event arrive.
 
 ##### 2. Respect 8KB Payload Limit
 
-PostgreSQL restricts NOTIFY payloads to 8,000 bytes. For large events, send only the ID:
+PostgreSQL restricts NOTIFY payloads to 8,000 bytes. Send only the ID:
 
 ```rust
-// ❌ Wrong: Sends entire JSON
-pub async fn create_world_event(
-    pool: &DbPool,
-    event: &WorldEvent,
-) -> Result<()> {
-    let mut conn = pool.get().await?;
+// ❌ Wrong: sends the whole event (may exceed 8KB)
+sqlx::query!("SELECT pg_notify('world_events_channel', $1)", payload_json)
+    .execute(&mut *conn)
+    .await?;
 
-    // Insert event
-    let event_id = diesel::insert_into(world_events::table)
-        .values(event)
-        .returning(world_events::id)
-        .get_result::<i64>(&mut conn)?;
+// ✅ Right: insert, then notify with the id (always <8KB)
+let event_id = sqlx::query_scalar!(
+    "INSERT INTO world_events (world_id, event_code, token_event, schema_version,
+         created_at, updated_at, created_by, updated_by)
+     VALUES ($1, $2, $3, 1, $4, $4, $5, $5)
+     RETURNING id",
+    world_id, event_code, payload, now, user_id,
+)
+.fetch_one(&mut *conn)
+.await?;
 
-    // Notify with full JSON (might exceed 8KB!)
-    let payload = serde_json::to_string(event)?;
-    conn.execute(&format!("NOTIFY world_events_channel, '{}'", payload))?;
-    Ok(())
-}
-
-// ✅ Right: Sends only event_id
-pub async fn create_world_event(
-    pool: &DbPool,
-    event: &WorldEvent,
-) -> Result<()> {
-    let mut conn = pool.get().await?;
-
-    // Insert event
-    let event_id = diesel::insert_into(world_events::table)
-        .values(event)
-        .returning(world_events::id)
-        .get_result::<i64>(&mut conn)?;
-
-    // Notify with only the ID (always <8KB)
-    conn.execute(&format!("NOTIFY world_events_channel, '{}'", event_id))?;
-
-    // Listener will SELECT event by ID when it receives the notification
-    Ok(())
-}
+sqlx::query!("SELECT pg_notify('world_events_channel', $1)", event_id.to_string())
+    .execute(&mut *conn)
+    .await?;
+// Readers SELECT the row by id (or by cursor) when they hear about it.
 ```
 
 ##### 3. Handle Dropped Connections
@@ -427,7 +407,7 @@ pg_notify is "fire and forget". If a server loses its PG connection, clients mis
 // On new WebSocket subscription, fetch missed events
 pub async fn setup_websocket_subscription(
     last_event_id: i64,
-    pool: &DbPool,
+    pool: &sqlx::PgPool,
     mut pubsub_rx: broadcast::Receiver<WorldEvent>,
 ) -> impl Stream<Item = WorldEvent> {
     // 1. Fetch all events since last_event_id
@@ -524,8 +504,8 @@ Locally, build for iteration speed, not for size:
 
 ## Implementation Checklist
 
-- [ ] Shared core models (no Diesel/network deps) in `crates/thunderforge-core/src/models/`
-- [ ] Adapter layer (Diesel ↔ Core conversion) in `crates/thunderforge-server/src/adapters.rs`
+- [ ] Shared core models (no sqlx/network deps) in `crates/thunderforge-core/src/models/`
+- [ ] Adapter layer (database row ↔ Core conversion) in `crates/thunderforge-server/src/adapters.rs`
 - [ ] PostgreSQL pub/sub backplane in `crates/thunderforge-server/src/pubsub/`
 - [ ] Axum load shedding middleware in `crates/thunderforge-server/src/middleware/`
 - [ ] GraphQL mutations for all game actions
@@ -563,7 +543,7 @@ send_backlog_to_client(backlog).await?;
 
 1. Check load shedding middleware is active
 2. Verify single LISTEN connection (not one per client)
-3. Profile Diesel queries for missing indexes
+3. Profile sqlx queries for missing indexes (`EXPLAIN ANALYZE` the query text)
 4. Add query tracing to identify bottlenecks
 
 ### State Conflicts Between Bevy and React

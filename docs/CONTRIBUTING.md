@@ -504,6 +504,24 @@ queries, let the macros check against a live schema instead:
 checkout and exports `SQLX_OFFLINE=false` and its `DATABASE_URL` (never the
 test database's: the tests refuse that).
 
+**A schema change, step by step:**
+
+1. Add the migration pair under `crates/thunderforge-server/migrations/`:
+   `<YYYYMMDDHHMMSS><NNNN>_<what>.up.sql` and `.down.sql`, the timestamp
+   now and `NNNN` a sequence for several on the same second (`0000` for
+   the first), e.g. `202612151000060000_session_recaps.up.sql`. The
+   version must sort after every existing one.
+2. Build a database with it applied: `make sqlx-dev-db`, or
+   `eval "$(node scripts/sqlx-dev-db.mjs)"` to also export its
+   `DATABASE_URL` and `SQLX_OFFLINE=false`, so the macros check against it
+   while you write. It rebuilds whenever the migrations change.
+3. Write or change the queries that use the new schema.
+4. Run `make sqlx-prepare` to write their metadata into `.sqlx/`
+   (it needs the checkout's stack, `make e2e-stacks`).
+5. Commit the migration, the code and `.sqlx/` together.
+6. CI runs `make check-sqlx` (inside `make ci`): an offline build plus the
+   stale-metadata check, no database needed.
+
 The shapes, all in `settings/` for a worked example:
 
 - **A function that touches the database** takes the connection, not the

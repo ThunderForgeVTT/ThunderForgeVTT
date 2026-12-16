@@ -683,8 +683,8 @@ player by name has only the server's surface table behind it
   `scene_permissions` exists; scene writes go through `is_dm_of_scene`.
 - No general policy system. `permission_grants` turns out never to have been
   a table at all — the name survives in `docs/SECURITY_RBAC.md` as history.
-  `policies` *is* still migrated (`2026-05-02-022200-0000_create_policies`)
-  and declared in `schema.rs`, and its only reader is the admin dashboard's
+  `policies` *is* still migrated (`202605020222000000_create_policies`),
+  and its only reader is the admin dashboard's
   row count (`admin.rs`); every other reference is commented out or stubbed.
 - `createWorld` still inserts no Owner row in `world_members`
   (`graphql/mutations_worlds.rs` says so in a comment); membership checks fall
