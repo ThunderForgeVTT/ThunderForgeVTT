@@ -141,16 +141,11 @@ async fn a_replayed_move_spends_movement_by_the_drag_rule() {
 async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_nothing() {
     use crate::combat::fixtures::pg::*;
     let state = crate::test_support::test_app_state();
-    let mut dconn = crate::test_support::pg::test_db();
-    let t = table(&mut dconn);
+    let mut db = crate::test_support::pg::test_db();
+    let t = table(&mut db);
     // The party has met these two, so sight is the only thing judged here.
-    show_npcs(&mut dconn, &t);
-    let combat = fight(
-        &mut dconn,
-        &t,
-        &[(t.aria, "Aria"), (t.ogre, "Ogre")],
-        t.ogre,
-    );
+    show_npcs(&mut db, &t);
+    let combat = fight(&mut db, &t, &[(t.aria, "Aria"), (t.ogre, "Ogre")], t.ogre);
     let mut conn = state.pg.acquire().await.unwrap();
 
     let queued = |local: &str| QueuedChangeInput {
@@ -186,8 +181,8 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     assert!(!refused.applied);
     assert_eq!(refused.reason, Some(GraphQLRejectionReason::NotYourTurn));
     assert_eq!(refused.refusal.as_deref(), Some("It is Ogre's turn"));
-    assert_eq!(attacks_in(&mut dconn, t.scene_id), 0, "nothing recorded");
-    assert_eq!(offers_in(&mut dconn, t.world_id), 0, "nothing offered");
+    assert_eq!(attacks_in(&mut db, t.scene_id), 0, "nothing recorded");
+    assert_eq!(offers_in(&mut db, t.world_id), 0, "nothing offered");
     let rolls = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM world_roll_records WHERE world_id = $1"#,
         t.world_id
@@ -206,7 +201,7 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     .fetch_one(&mut *conn)
     .await
     .unwrap();
-    crate::combat::turn::tests::pg::set_turn(&mut dconn, combat, aria_combatant);
+    crate::combat::turn::tests::pg::set_turn(&mut db, combat, aria_combatant);
     let made = apply_attack_intent(
         &mut conn,
         SYSTEMS_DIR,
@@ -218,6 +213,6 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     )
     .await;
     assert!(made.applied, "{:?}", made.reason);
-    assert_eq!(attacks_in(&mut dconn, t.scene_id), 1);
-    assert_eq!(offers_in(&mut dconn, t.world_id), 1);
+    assert_eq!(attacks_in(&mut db, t.scene_id), 1);
+    assert_eq!(offers_in(&mut db, t.world_id), 1);
 }

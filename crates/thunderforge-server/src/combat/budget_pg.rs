@@ -17,7 +17,7 @@ use crate::combat::manifest::turn_budget_for_system;
 use crate::combat::records::KIND_LAIR;
 use crate::models::{ActorSystemData, Combatant};
 
-/// [`super::create_for`] through sqlx.
+/// A budget for a new combatant, nothing spent. A second call is harmless.
 pub async fn create_for_pg(
     conn: &mut PgConnection,
     combatant_id: Uuid,
@@ -34,7 +34,8 @@ pub async fn create_for_pg(
     Ok(())
 }
 
-/// [`super::spend`] through sqlx.
+/// Record a spend. Never refused and never capped (C9): the row is created if
+/// it is missing, and the line goes as far past its allowance as it is taken.
 pub async fn spend_pg(
     conn: &mut PgConnection,
     combatant_id: Uuid,
@@ -126,7 +127,9 @@ pub async fn spend_pg(
     }
 }
 
-/// [`super::start_turn`] through sqlx.
+/// The start of `combatant_id`'s turn: its action, bonus action, reaction and
+/// movement come back, and its legendary actions refill to what it has each
+/// round (a creature with none keeps none). Nobody else's budget is touched.
 pub async fn start_turn_pg(
     conn: &mut PgConnection,
     combatant_id: Uuid,
@@ -282,7 +285,16 @@ pub async fn budgets_for_pg(
         .collect())
 }
 
-/// [`super::combatant_of_token`] through sqlx.
+/// The combatant a token acts as in the running combat in its scene: by
+/// token, else a token-less combatant for the token's actor (as the turn check
+/// finds it). `None` when no combat is running there, or the token is not in
+/// it.
+///
+/// The fallback is taken only when it is unambiguous: exactly one token-less
+/// creature combatant for that actor. Two of them (the same NPC added twice
+/// from the actor list) could be either, and a spend — a legendary action
+/// above all, whose pool is per creature — must not land on the wrong row, so
+/// neither is spent. A lair is never a token's combatant.
 pub async fn combatant_of_token_pg(
     conn: &mut PgConnection,
     scene_id: Uuid,
@@ -339,7 +351,14 @@ async fn budget_of_pg(
     )
 }
 
-/// [`super::spend_for_attack`] through sqlx.
+/// What an attack spends, spent against the attacker's combatant in the
+/// running combat in its scene. Returns the flags the spend puts on every
+/// part: `overspent` when the line it spent is now past its allowance, and
+/// `legendary_on_own_turn` for a legendary action taken on the creature's own
+/// turn. Never refuses (C9, FR-051).
+///
+/// Called once per `makeAttack`, however many parts a multiattack makes: one
+/// action (FR-044), one legendary cost.
 #[allow(clippy::too_many_arguments)]
 pub async fn spend_for_attack_pg(
     conn: &mut PgConnection,
@@ -367,7 +386,9 @@ pub async fn spend_for_attack_pg(
     Ok(flags_after_spend(&budget, what, own_turn))
 }
 
-/// [`super::attack_would_flag`] through sqlx.
+/// The flags an attack of this cost would be given, for the warning before it
+/// is rolled: `overspent` when one more would go past, and
+/// `legendary_on_own_turn`. Writes nothing.
 pub async fn attack_would_flag_pg(
     conn: &mut PgConnection,
     systems_dir: &str,
@@ -416,7 +437,9 @@ async fn touch_pg(
         .map_err(sqlx::Error::Protocol)
 }
 
-/// [`super::spend_for_move`] through sqlx.
+/// A committed move spends its cost against the token's combatant, when the
+/// token is a combatant in a running combat in its scene. Whoever moved it.
+/// Returns what was spent. Never refuses (C9).
 #[allow(clippy::too_many_arguments)]
 pub async fn spend_for_move_pg(
     conn: &mut PgConnection,
@@ -488,10 +511,9 @@ pub async fn spend_for_move_pg(
     Ok(Some(distance))
 }
 
-/// [`super::spend_for_move_logged`] through sqlx: in a transaction of its own
-/// (a savepoint when the caller is already in one), so a failure here cannot
-/// abort a caller's transaction; a budget that cannot be recorded is logged
-/// and the move stands.
+/// [`spend_for_move`] for a caller whose move has already been written: a
+/// budget that cannot be recorded is logged, and the move stands. The
+/// tracker is a record of the fight, never a reason a creature did not move.
 #[allow(clippy::too_many_arguments)]
 pub async fn spend_for_move_logged_pg(
     conn: &mut PgConnection,

@@ -21,9 +21,14 @@
 
 use async_graphql::{ComplexObject, Context, Error, InputObject, Result as GraphQLResult};
 use chrono::Utc;
+use uuid::Uuid;
+
+// Diesel stays only for `combat_world` and `load_combat`, which `auth/npc_visibility_tests.rs` (group 1
+// of spec 109 T030) still calls on a Diesel connection; pass 2 removes it.
 use diesel::PgConnection;
 use diesel::prelude::*;
-use uuid::Uuid;
+
+use crate::schema::{world_combatants, world_combats};
 
 use sqlx::PgConnection as SqlxConnection;
 
@@ -31,11 +36,72 @@ use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{Combat, Combatant};
 use crate::play_pause::gate::refuse_if_paused_pg;
-use crate::schema::{world_combatants, world_combats};
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, record_world_event, record_world_event_pg};
+use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, record_world_event_pg};
 
-/// Spec 109: the sqlx twins of the helpers below.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn combat_world(conn: &mut PgConnection, combat_id: Uuid) -> Result<Combat, String> {
+    world_combats::table
+        .filter(world_combats::id.eq(combat_id))
+        .select(Combat::as_select())
+        .first::<Combat>(conn)
+        .map_err(|_| "Combat not found".to_string())
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn load_combat(
+    conn: &mut PgConnection,
+    systems_dir: &str,
+    combat: Combat,
+    user_id: Uuid,
+    is_admin: bool,
+) -> Result<GraphQLCombat, String> {
+    let mut combatants = world_combatants::table
+        .filter(world_combatants::combat_id.eq(combat.id))
+        .select(Combatant::as_select())
+        .load::<Combatant>(conn)
+        .map_err(|e| format!("Failed to load combatants: {e}"))?;
+
+    sort_combatants(&mut combatants);
+    let mut budgets =
+        crate::combat::budget::budgets_for(conn, systems_dir, combat.world_id, &combatants)
+            .map_err(|e| format!("Failed to load budgets: {e}"))?;
+
+    let runs_the_world =
+        crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, combat.world_id)
+            .runs_the_world();
+    if !runs_the_world {
+        let token_ids: Vec<Uuid> = combatants.iter().filter_map(|c| c.token_id).collect();
+        let readable = crate::auth::npc_visibility::readable_token_names_sync(conn, &token_ids)
+            .map_err(|e| format!("Failed to load token names: {e}"))?;
+        for combatant in &mut combatants {
+            if combatant.token_id.is_some_and(|id| !readable.contains(&id)) {
+                combatant.label = UNKNOWN_COMBATANT.to_string();
+            }
+        }
+    }
+
+    Ok(GraphQLCombat {
+        id: combat.id,
+        world_id: combat.world_id,
+        scene_id: combat.scene_id,
+        round: combat.round,
+        active_combatant_id: combat.active_combatant_id,
+        ended_at: combat.ended_at,
+        combatants: combatants
+            .into_iter()
+            .map(|row| {
+                let budget = budgets.remove(&row.id);
+                GraphQLCombatant {
+                    budget,
+                    ..GraphQLCombatant::from(row)
+                }
+            })
+            .collect(),
+        auto_apply: combat.auto_apply,
+    })
+}
+
 #[path = "mutations_combat_pg.rs"]
 mod pg;
 pub(crate) use pg::*;
@@ -224,105 +290,6 @@ fn next_turn_index(ordered: &[Combatant], active_id: Option<Uuid>) -> Option<(us
 /// What a combatant is called in the tracker for someone not permitted to read
 /// its token's name.
 pub(crate) const UNKNOWN_COMBATANT: &str = "Unknown";
-
-/// Loads a combat plus its combatants, in turn order, as `user_id` may see it.
-///
-/// Playtest 2026-09-10 P7: a combatant's label is copied in when it joins, so
-/// a token whose name the Game Master hid from players would otherwise have
-/// that name printed in every player's tracker. For anyone who does not run
-/// the world, such a combatant is `UNKNOWN_COMBATANT` instead.
-///
-/// Hidden is the one rule in `auth::npc_visibility` (owner decision
-/// 2026-09-15): the token's own switch, and the creature it stands for being
-/// one players may see. So a hidden NPC rolls into the tracker as "Unknown".
-// Spec 109: the Diesel path, kept for `auth::npc_visibility_tests` until T035.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn load_combat(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    combat: Combat,
-    user_id: Uuid,
-    is_admin: bool,
-) -> Result<GraphQLCombat, String> {
-    let mut combatants = world_combatants::table
-        .filter(world_combatants::combat_id.eq(combat.id))
-        .select(Combatant::as_select())
-        .load::<Combatant>(conn)
-        .map_err(|e| format!("Failed to load combatants: {e}"))?;
-
-    sort_combatants(&mut combatants);
-    let mut budgets =
-        crate::combat::budget::budgets_for(conn, systems_dir, combat.world_id, &combatants)
-            .map_err(|e| format!("Failed to load budgets: {e}"))?;
-
-    let runs_the_world =
-        crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, combat.world_id)
-            .runs_the_world();
-    if !runs_the_world {
-        let token_ids: Vec<Uuid> = combatants.iter().filter_map(|c| c.token_id).collect();
-        let readable = crate::auth::npc_visibility::readable_token_names_sync(conn, &token_ids)
-            .map_err(|e| format!("Failed to load token names: {e}"))?;
-        for combatant in &mut combatants {
-            if combatant.token_id.is_some_and(|id| !readable.contains(&id)) {
-                combatant.label = UNKNOWN_COMBATANT.to_string();
-            }
-        }
-    }
-
-    Ok(GraphQLCombat {
-        id: combat.id,
-        world_id: combat.world_id,
-        scene_id: combat.scene_id,
-        round: combat.round,
-        active_combatant_id: combat.active_combatant_id,
-        ended_at: combat.ended_at,
-        combatants: combatants
-            .into_iter()
-            .map(|row| {
-                let budget = budgets.remove(&row.id);
-                GraphQLCombatant {
-                    budget,
-                    ..GraphQLCombatant::from(row)
-                }
-            })
-            .collect(),
-        auto_apply: combat.auto_apply,
-    })
-}
-
-/// Loads a combat by id and returns it with the world it belongs to, so
-/// callers can authorize against the world without trusting a
-/// client-supplied world id.
-// Spec 109: the Diesel path, kept for `auth::npc_visibility_tests` until T035.
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn combat_world(conn: &mut PgConnection, combat_id: Uuid) -> Result<Combat, String> {
-    world_combats::table
-        .filter(world_combats::id.eq(combat_id))
-        .select(Combat::as_select())
-        .first::<Combat>(conn)
-        .map_err(|_| "Combat not found".to_string())
-}
-
-pub(crate) fn touch_and_broadcast(
-    conn: &mut PgConnection,
-    combat_id: Uuid,
-    world_id: Uuid,
-    user_id: Uuid,
-) -> Result<(), String> {
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-        .set(world_combats::updated_at.eq(Utc::now().naive_utc()))
-        .execute(conn)
-        .map_err(|e| format!("Failed to touch combat: {e}"))?;
-
-    let _ = record_world_event(
-        conn,
-        world_id,
-        EVENT_CODE_COMBAT_CHANGED,
-        Some(serde_json::json!({ "combatId": combat_id })),
-        user_id,
-    );
-    Ok(())
-}
 
 // ============================================================================
 // Inputs

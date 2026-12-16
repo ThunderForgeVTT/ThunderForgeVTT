@@ -10,11 +10,9 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use super::models::{WorldAssistantCapabilitiesRow, strings};
-use crate::schema::world_assistant_capabilities;
+use super::models::strings;
 
 /// A connection unused this long is ended (FR-024).
 pub const IDLE_LIMIT: chrono::Duration = chrono::Duration::days(90);
@@ -200,30 +198,7 @@ pub async fn load_live_grant(
     }))
 }
 
-/// A world's capabilities, on a Diesel connection: kept for
-/// `graphql::types`'s `assistantCapabilities` until it moves to
-/// [`world_capabilities_pg`] (spec 109).
-pub fn world_capabilities(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-) -> QueryResult<WorldCapabilities> {
-    Ok(world_assistant_capabilities::table
-        .find(world_id)
-        .select(WorldAssistantCapabilitiesRow::as_select())
-        .first(conn)
-        .optional()?
-        .map(|row| {
-            WorldCapabilities::from_flags(
-                row.players_connect,
-                row.players_write,
-                row.game_masters_connect,
-                row.gm_character_write,
-            )
-        })
-        .unwrap_or_default())
-}
-
-/// [`world_capabilities`] through sqlx (spec 109).
+/// A world's capabilities; the defaults when it has never set any.
 pub async fn world_capabilities_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

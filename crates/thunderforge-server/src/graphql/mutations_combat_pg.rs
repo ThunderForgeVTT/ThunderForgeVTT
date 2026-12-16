@@ -125,7 +125,7 @@ pub(crate) async fn combat_world_pg(
     .map_err(|_| "Combat not found".to_string())
 }
 
-/// [`super::touch_and_broadcast`] through sqlx (spec 109).
+/// The sqlx form.
 pub(crate) async fn touch_and_broadcast_pg(
     conn: &mut PgConnection,
     combat_id: Uuid,

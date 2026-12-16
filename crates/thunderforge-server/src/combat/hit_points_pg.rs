@@ -21,7 +21,7 @@ impl From<sqlx::Error> for Refusal {
     }
 }
 
-/// [`super::write_slot_column`] through sqlx: one statement per column, so
+/// One statement per column, so
 /// every one is a checked query.
 pub(crate) async fn write_slot_column_pg(
     conn: &mut PgConnection,
@@ -303,8 +303,12 @@ async fn change_in_transaction(
     })
 }
 
-/// [`super::apply_hit_point_change`] through sqlx. In a transaction of its
-/// own (a savepoint when the caller is in one); the events after it.
+/// Change a creature's hit points.
+///
+/// Authorization is the caller's: this is the operation, and the Game
+/// Master's button, a taken offer and auto-apply each decide for themselves
+/// who may reach it. `amount` below zero is refused rather than read as the
+/// opposite kind — a negative damage that heals is a bug waiting in a form.
 pub async fn apply_hit_point_change_pg(
     conn: &mut PgConnection,
     systems_dir: &str,

@@ -33,8 +33,6 @@
 
 use std::collections::HashMap;
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use thunderforge_canvas_core::Vec2;
 use thunderforge_canvas_core::grid::{Footprint, GridSpec};
 use thunderforge_canvas_core::measure::GridUnits;
@@ -47,7 +45,6 @@ use crate::combat::records::{
     FLAG_BEYOND_RANGE, FLAG_LONG_RANGE, FLAG_NO_LINE_OF_SIGHT, FLAG_NO_REACH_DECLARED,
     FLAG_OUT_OF_REACH,
 };
-use crate::schema::{scenes, tokens, walls, worlds};
 use crate::vision_profiles::vision_declaration_for_system;
 
 /// What reaches what — an ability's reach and range, the flags a distance
@@ -65,65 +62,6 @@ pub struct SceneMeasure {
 }
 
 impl SceneMeasure {
-    /// The scene's grid, walls and units, and where and how big the named
-    /// tokens are. Walls are loaded only when something needs line of sight.
-    pub fn load(
-        conn: &mut PgConnection,
-        systems_dir: &str,
-        scene_id: Uuid,
-        token_ids: &[Uuid],
-        needs_walls: bool,
-    ) -> QueryResult<SceneMeasure> {
-        let (grid_type, grid_size, width, height, system_id) = scenes::table
-            .inner_join(worlds::table.on(worlds::id.eq(scenes::world_id)))
-            .filter(scenes::scene_id.eq(scene_id))
-            .select((
-                scenes::grid_type,
-                scenes::grid_size,
-                scenes::width,
-                scenes::height,
-                worlds::game_system_id,
-            ))
-            .first::<(String, i32, i32, i32, Option<String>)>(conn)?;
-        let units = system_id
-            .as_deref()
-            .map(|id| vision_declaration_for_system(systems_dir, id).grid_units())
-            .unwrap_or_default();
-
-        let sizes = crate::combat::size::footprints_of(conn, systems_dir, scene_id, token_ids)?;
-        let placed = tokens::table
-            .filter(tokens::scene_id.eq(scene_id))
-            .filter(tokens::token_id.eq_any(token_ids))
-            .select((tokens::token_id, tokens::x, tokens::y))
-            .load::<(Uuid, f64, f64)>(conn)?
-            .into_iter()
-            .map(|(id, x, y)| {
-                let footprint = sizes.get(&id).copied().unwrap_or(1.0);
-                (
-                    id,
-                    (Vec2::new(x as f32, y as f32), Footprint::new(footprint)),
-                )
-            })
-            .collect();
-
-        let walls = if needs_walls {
-            let rows = walls::table
-                .filter(walls::scene_id.eq(scene_id))
-                .select(crate::models::Wall::as_select())
-                .load::<crate::models::Wall>(conn)?;
-            crate::movement::wall_set_from_rows(&rows)
-        } else {
-            WallSet::default()
-        };
-
-        Ok(SceneMeasure {
-            grid: scene_grid(&grid_type, grid_size, width, height),
-            units,
-            walls,
-            placed,
-        })
-    }
-
     /// [`Self::load`] through sqlx (spec 109).
     pub async fn load_pg(
         conn: &mut sqlx::PgConnection,

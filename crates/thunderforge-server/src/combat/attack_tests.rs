@@ -9,6 +9,7 @@
 
 use super::*;
 use crate::combat::fixtures::pg::*;
+use crate::combat::records::*;
 use crate::test_support::pg::{TestDb, test_db};
 
 fn events(conn: &mut TestDb, world_id: Uuid, code: i32) -> Vec<serde_json::Value> {

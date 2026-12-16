@@ -28,8 +28,6 @@
 
 use std::collections::{HashMap, HashSet};
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use thunderforge_canvas_core::Vec2;
 use thunderforge_canvas_core::lighting::LightSource;
 use thunderforge_canvas_core::vision::{
@@ -38,10 +36,16 @@ use thunderforge_canvas_core::vision::{
 use thunderforge_canvas_core::wall::WallSet;
 use uuid::Uuid;
 
-use crate::declared_values::ActorSlots;
+// Diesel stays only for `SceneSight::for_viewer`, which `auth/npc_visibility_tests.rs` (group 1
+// of spec 109 T030) still calls on a Diesel connection; pass 2 removes it.
+use diesel::PgConnection;
+use diesel::prelude::*;
+
 use crate::schema::{
     light_sources, scenes, tokens, walls, world_actor_system_data, world_actors, worlds,
 };
+
+use crate::declared_values::ActorSlots;
 use crate::vision_profiles::{cells_to_world, resolve, vision_declaration_for_system};
 
 /// What a viewer is told a redacted party is called.
@@ -383,20 +387,6 @@ impl SceneSight {
             Party::unknown()
         }
     }
-}
-
-/// [`SceneSight::party`] for a single token, loading the scene for it.
-pub fn party_for_viewer(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    viewer: Uuid,
-    is_admin: bool,
-    token_id: Option<Uuid>,
-    label: &str,
-    scene_id: Uuid,
-) -> QueryResult<Party> {
-    let sight = SceneSight::for_viewer(conn, systems_dir, viewer, is_admin, scene_id)?;
-    Ok(sight.party(token_id, label))
 }
 
 /// Spec 109: the same, through sqlx.

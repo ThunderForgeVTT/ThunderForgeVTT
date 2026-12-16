@@ -64,57 +64,6 @@ impl Unadopted {
 
 /// The piece an attack names, if `id` is one of the attacker's staged links,
 /// or any staged piece in the world for someone who runs it.
-///
-/// Diesel, for `combat::weapon` (area D) until it converts; see
-/// [`named_by_attacker_pg`].
-pub fn named_by_attacker(
-    conn: &mut diesel::PgConnection,
-    world_id: Uuid,
-    actor_id: Option<Uuid>,
-    runs_the_world: bool,
-    id: Uuid,
-) -> diesel::QueryResult<Option<Unadopted>> {
-    use crate::schema::{world_actor_abilities, world_actor_inventory, world_staged_content};
-    use diesel::prelude::*;
-    let piece = world_staged_content::table
-        .filter(world_staged_content::id.eq(id))
-        .filter(world_staged_content::world_id.eq(world_id))
-        .filter(world_staged_content::state.ne(StagedState::Adopted))
-        .select(world_staged_content::name)
-        .first::<String>(conn)
-        .optional()?;
-    let Some(name) = piece else {
-        return Ok(None);
-    };
-    if !runs_the_world {
-        let Some(actor_id) = actor_id else {
-            return Ok(None);
-        };
-        let linked = diesel::select(diesel::dsl::exists(
-            world_actor_abilities::table
-                .filter(world_actor_abilities::actor_id.eq(actor_id))
-                .filter(world_actor_abilities::staged_id.eq(id)),
-        ))
-        .get_result::<bool>(conn)?
-            || diesel::select(diesel::dsl::exists(
-                world_actor_inventory::table
-                    .filter(world_actor_inventory::actor_id.eq(actor_id))
-                    .filter(world_actor_inventory::staged_id.eq(id)),
-            ))
-            .get_result::<bool>(conn)?;
-        if !linked {
-            return Ok(None);
-        }
-    }
-    Ok(Some(Unadopted {
-        staged_id: id,
-        world_id,
-        name,
-        actor_id,
-    }))
-}
-
-/// [`named_by_attacker`] through sqlx (spec 109): the same reads.
 pub async fn named_by_attacker_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -170,39 +119,6 @@ pub async fn named_by_attacker_pg(
 }
 
 /// The piece an inventory entry carries, if it is a staged one.
-///
-/// Diesel, for `graphql::mutations_inventory` (area B2) until it converts;
-/// see [`carried_by_entry_pg`].
-pub fn carried_by_entry(
-    conn: &mut diesel::PgConnection,
-    entry_id: Uuid,
-) -> diesel::QueryResult<Option<Unadopted>> {
-    use crate::schema::{world_actor_inventory, world_staged_content};
-    use diesel::prelude::*;
-    world_actor_inventory::table
-        .inner_join(world_staged_content::table)
-        .filter(world_actor_inventory::id.eq(entry_id))
-        .filter(world_actor_inventory::item_id.is_null())
-        .filter(world_staged_content::state.ne(StagedState::Adopted))
-        .select((
-            world_staged_content::id,
-            world_staged_content::world_id,
-            world_staged_content::name,
-            world_actor_inventory::actor_id,
-        ))
-        .first::<(Uuid, Uuid, String, Uuid)>(conn)
-        .optional()
-        .map(|found| {
-            found.map(|(staged_id, world_id, name, actor_id)| Unadopted {
-                staged_id,
-                world_id,
-                name,
-                actor_id: Some(actor_id),
-            })
-        })
-}
-
-/// [`carried_by_entry`] through sqlx (spec 109): the same read.
 pub async fn carried_by_entry_pg(
     conn: &mut sqlx::PgConnection,
     entry_id: Uuid,

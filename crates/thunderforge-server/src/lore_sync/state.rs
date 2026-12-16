@@ -5,7 +5,7 @@
 //! Because they were scattered, and scattered transitions are how a state
 //! machine stops being one. A pass set `working`, a failure set
 //! `needs_attention`, an enforcement action set `deactivated`, and each did it
-//! with its own `diesel::update` — so "which states can follow which" was not
+//! with its own `UPDATE` — so "which states can follow which" was not
 //! written anywhere and could only be reconstructed by reading every writer.
 //!
 //! The rule that matters is not obvious from any single call site, which is

@@ -28,32 +28,6 @@ pub struct ImportRecord {
     pub file_available: bool,
 }
 
-/// Diesel's [`person_pg`], for `graphql::assistants` (area G) until it
-/// converts.
-pub(crate) fn person(conn: &mut diesel::PgConnection, id: Uuid) -> diesel::QueryResult<Person> {
-    use crate::schema::users;
-    use diesel::prelude::*;
-    let (username, first, last) = users::table
-        .find(id)
-        .select((users::username, users::first_name, users::last_name))
-        .first::<(String, Option<String>, Option<String>)>(conn)?;
-    let full = [first, last]
-        .into_iter()
-        .flatten()
-        .filter(|part| !part.trim().is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    Ok(Person {
-        id,
-        display_name: if full.is_empty() {
-            username.clone()
-        } else {
-            full
-        },
-        username,
-    })
-}
-
 /// Who `id` is, as the history names them.
 pub(crate) async fn person_pg(
     conn: &mut sqlx::PgConnection,

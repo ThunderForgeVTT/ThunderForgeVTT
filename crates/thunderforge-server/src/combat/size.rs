@@ -15,12 +15,9 @@
 
 use std::collections::HashMap;
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::combat::manifest::{combat_for_system, slot_key};
-use crate::schema::{scenes, tokens, world_actor_system_data, world_actors, worlds};
 // The tests declare sizes by hand (`use super::*`).
 #[cfg(test)]
 use thunderforge_pack_system_spec::combat::SystemSizes;
@@ -30,117 +27,7 @@ use thunderforge_pack_system_spec::combat::SystemSizes;
 /// This module finds which record a token's size is read from.
 pub use thunderforge_combat::size::{DEFAULT_FOOTPRINT, footprint_from};
 
-type TokenRow = (Uuid, Option<Uuid>, bool, Option<serde_json::Value>);
-
-/// The footprint of every token in a scene, one query for the tokens and one
-/// for their actors' sheets however many there are.
-pub fn footprints_in_scene(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-) -> QueryResult<HashMap<Uuid, f32>> {
-    let rows: Vec<TokenRow> = tokens::table
-        .filter(tokens::scene_id.eq(scene_id))
-        .select((
-            tokens::token_id,
-            tokens::actor_id,
-            tokens::linked,
-            tokens::system_data,
-        ))
-        .load(conn)?;
-    resolve_rows(conn, systems_dir, scene_id, rows)
-}
-
-/// The footprint of the named tokens, all on one scene.
-pub fn footprints_of(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    token_ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, f32>> {
-    let rows: Vec<TokenRow> = tokens::table
-        .filter(tokens::scene_id.eq(scene_id))
-        .filter(tokens::token_id.eq_any(token_ids))
-        .select((
-            tokens::token_id,
-            tokens::actor_id,
-            tokens::linked,
-            tokens::system_data,
-        ))
-        .load(conn)?;
-    resolve_rows(conn, systems_dir, scene_id, rows)
-}
-
-fn resolve_rows(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    rows: Vec<TokenRow>,
-) -> QueryResult<HashMap<Uuid, f32>> {
-    let mut out: HashMap<Uuid, f32> = rows
-        .iter()
-        .map(|(token_id, ..)| (*token_id, DEFAULT_FOOTPRINT))
-        .collect();
-
-    let world_system: Option<String> = scenes::table
-        .inner_join(worlds::table.on(worlds::id.eq(scenes::world_id)))
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(worlds::game_system_id)
-        .first::<Option<String>>(conn)
-        .optional()?
-        .flatten();
-
-    let actor_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.1).collect();
-    if actor_ids.is_empty() {
-        return Ok(out);
-    }
-    let actor_systems: HashMap<Uuid, Option<String>> = world_actors::table
-        .filter(world_actors::id.eq_any(&actor_ids))
-        .select((world_actors::id, world_actors::game_system_id))
-        .load::<(Uuid, Option<String>)>(conn)?
-        .into_iter()
-        .collect();
-    let sheets: Vec<crate::models::ActorSystemData> = world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq_any(&actor_ids))
-        .select(crate::models::ActorSystemData::as_select())
-        .load(conn)?;
-
-    for (token_id, actor_id, linked, system_data) in rows {
-        let Some(actor_id) = actor_id else {
-            continue;
-        };
-        let Some(system_id) = actor_systems
-            .get(&actor_id)
-            .cloned()
-            .flatten()
-            .or_else(|| world_system.clone())
-        else {
-            continue;
-        };
-        let combat = combat_for_system(systems_dir, &system_id);
-        let Some(sizes) = combat.sizes.as_ref() else {
-            continue;
-        };
-        let key = slot_key(&sizes.source.slot);
-        let footprint = if key == "resource_data" && !linked {
-            footprint_from(sizes, system_data.as_ref())
-        } else {
-            // The sheet in this system, else whichever the actor has.
-            let sheet = sheets
-                .iter()
-                .filter(|row| row.actor_id == actor_id)
-                .max_by_key(|row| row.game_system_id == system_id);
-            let slot = sheet.and_then(|row| crate::combat::hit_points::slot_column(row, &key));
-            footprint_from(sizes, slot.as_ref())
-        };
-        out.insert(token_id, footprint);
-    }
-    Ok(out)
-}
-
 // ---------------------------------------------------------------------------
-// Spec 109: the same reads through sqlx, beside the Diesel ones until those go
-// (T035).
 // ---------------------------------------------------------------------------
 
 struct TokenRowPg {
@@ -150,7 +37,8 @@ struct TokenRowPg {
     system_data: Option<serde_json::Value>,
 }
 
-/// [`footprints_in_scene`] through sqlx (spec 109).
+/// The footprint of every token in a scene, one query for the tokens and one
+/// for their actors' sheets however many there are.
 pub async fn footprints_in_scene_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -166,7 +54,7 @@ pub async fn footprints_in_scene_pg(
     resolve_rows_pg(conn, systems_dir, scene_id, rows).await
 }
 
-/// [`footprints_of`] through sqlx (spec 109).
+/// The footprint of the named tokens, all on one scene.
 pub async fn footprints_of_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

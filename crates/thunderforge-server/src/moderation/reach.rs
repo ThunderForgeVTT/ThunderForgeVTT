@@ -47,30 +47,6 @@ use crate::schema::{content_adoptions, content_moderation_actions};
 ///
 /// `entity_type` is the moderation vocabulary (`world_item`, …) and names both
 /// ends: a copy is always the same kind of thing as its source.
-pub fn record_adoption_sync(
-    conn: &mut PgConnection,
-    entity_type: &str,
-    source_id: Uuid,
-    copy_id: Uuid,
-    destination_world_id: Uuid,
-    adopted_by: Uuid,
-) -> QueryResult<()> {
-    diesel::insert_into(content_adoptions::table)
-        .values((
-            content_adoptions::id.eq(Uuid::now_v7()),
-            content_adoptions::source_entity_type.eq(entity_type),
-            content_adoptions::source_entity_id.eq(source_id),
-            content_adoptions::copy_entity_type.eq(entity_type),
-            content_adoptions::copy_entity_id.eq(copy_id),
-            content_adoptions::destination_world_id.eq(destination_world_id),
-            content_adoptions::adopted_by.eq(adopted_by),
-        ))
-        .execute(conn)
-        .map(|_| ())
-}
-
-/// [`record_adoption_sync`] through sqlx (spec 109): the same row, inside
-/// the caller's transaction.
 pub async fn record_adoption(
     conn: &mut sqlx::PgConnection,
     entity_type: &str,

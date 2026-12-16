@@ -204,7 +204,7 @@ impl SceneSight {
     }
 }
 
-/// [`super::party_for_viewer`] through sqlx.
+/// [`SceneSight::party`] for a single token, loading the scene for it.
 pub async fn party_for_viewer_pg(
     conn: &mut PgConnection,
     systems_dir: &str,

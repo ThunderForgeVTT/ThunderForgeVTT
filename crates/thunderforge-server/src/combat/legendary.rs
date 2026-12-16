@@ -23,14 +23,11 @@
 //! the attack is flagged `overspent`; one taken on the creature's own turn is
 //! flagged `legendary_on_own_turn`.
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::combat::hit_points::slot_column;
 use crate::combat::manifest::{combat_for_system, slot_key};
 use crate::models::ActorSystemData;
-use crate::schema::{tokens, world_actor_system_data, world_combatant_budgets};
 
 /// The legendary actions a creature has each round, as its sheet records them
 /// through the world's system's `combat.legendary`. `None` when the system
@@ -38,76 +35,6 @@ use crate::schema::{tokens, world_actor_system_data, world_combatant_budgets};
 ///
 /// The creature is the token's actor (a copy reads its NPC's sheet), else the
 /// combatant's own actor.
-pub fn per_round_for(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    token_id: Option<Uuid>,
-    actor_id: Option<Uuid>,
-) -> QueryResult<Option<i32>> {
-    let Some(system_id) = crate::combat::budget::world_system(conn, world_id)? else {
-        return Ok(None);
-    };
-    let Some(declared) = combat_for_system(systems_dir, &system_id).legendary.clone() else {
-        return Ok(None);
-    };
-    let token_actor = match token_id {
-        Some(token_id) => tokens::table
-            .filter(tokens::token_id.eq(token_id))
-            .select(tokens::actor_id)
-            .first::<Option<Uuid>>(conn)
-            .optional()?
-            .flatten(),
-        None => None,
-    };
-    let Some(actor_id) = token_actor.or(actor_id) else {
-        return Ok(None);
-    };
-    let sheets = world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select(ActorSystemData::as_select())
-        .load::<ActorSystemData>(conn)?;
-    let Some(sheet) = sheets
-        .iter()
-        .max_by_key(|row| row.game_system_id == system_id)
-    else {
-        return Ok(None);
-    };
-    Ok(slot_column(sheet, &slot_key(&declared.slot))
-        .as_ref()
-        .and_then(|slot| slot.get(&declared.field))
-        .and_then(|value| value.as_i64())
-        .filter(|n| *n > 0)
-        .map(|n| n.min(i32::MAX as i64) as i32))
-}
-
-/// A new combatant's budget, nothing spent and its legendary pool full. A
-/// second call is harmless.
-pub fn create_budget_for(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    combatant_id: Uuid,
-    token_id: Option<Uuid>,
-    actor_id: Option<Uuid>,
-    user_id: Uuid,
-) -> QueryResult<()> {
-    let per_round = per_round_for(conn, systems_dir, world_id, token_id, actor_id)?;
-    diesel::insert_into(world_combatant_budgets::table)
-        .values((
-            world_combatant_budgets::combatant_id.eq(combatant_id),
-            world_combatant_budgets::legendary_per_round.eq(per_round),
-            world_combatant_budgets::legendary_remaining.eq(per_round),
-            world_combatant_budgets::created_by.eq(user_id),
-            world_combatant_budgets::updated_by.eq(user_id),
-        ))
-        .on_conflict(world_combatant_budgets::combatant_id)
-        .do_nothing()
-        .execute(conn)?;
-    Ok(())
-}
-
-/// [`per_round_for`] through sqlx (spec 109).
 pub async fn per_round_for_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -157,7 +84,8 @@ pub async fn per_round_for_pg(
         .map(|n| n.min(i32::MAX as i64) as i32))
 }
 
-/// [`create_budget_for`] through sqlx (spec 109).
+/// A new combatant's budget, nothing spent and its legendary pool full. A
+/// second call is harmless.
 pub async fn create_budget_for_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

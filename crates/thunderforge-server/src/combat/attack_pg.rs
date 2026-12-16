@@ -60,7 +60,12 @@ pub async fn token_label_pg(
         .unwrap_or_else(|| "Unnamed creature".to_string()))
 }
 
-/// [`super::defence_of`] through sqlx.
+/// The target's defence, as its pack declares it (research R3).
+///
+/// Read from the actor's sheet for a linked token, and for a copy too: a copy
+/// holds a `resource_data`-shaped record of its hit points and nothing else
+/// (ADR-102), so its armour is its NPC's. A copy of an NPC that is gone has no
+/// defence, and nor has a marker with no actor.
 pub async fn defence_of_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -156,7 +161,10 @@ async fn insert_roll_record_pg(
     .await
 }
 
-/// [`super::roll_and_record`] through sqlx.
+/// Roll a formula and keep it as a roll record, inside the caller's
+/// transaction. The same record `rollDice` writes (ADR-044): an attack's rolls
+/// are ordinary rolls, linked from the attack. Spec 081: and like every roll,
+/// the table hears of it — in the open, since attacks stay public.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn roll_and_record_pg<R: Rng + Send>(
     conn: &mut sqlx::PgConnection,
@@ -206,7 +214,9 @@ pub(crate) async fn roll_and_record_pg<R: Rng + Send>(
     Ok((id, resolution, value))
 }
 
-/// [`super::measure_parts`] through sqlx.
+/// Measure every part of an attack against its target, with the scene loaded
+/// once. The one measurement `make_attack` records and `preview_attack` warns
+/// with.
 async fn measure_parts_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -240,7 +250,7 @@ async fn scene_of_token_pg(
     .await
 }
 
-/// [`super::preview_attack`] through sqlx.
+/// The sqlx form.
 pub async fn preview_attack_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -346,7 +356,8 @@ pub async fn preview_attack_pg(
     Ok(preview)
 }
 
-/// [`super::make_attack`] through sqlx.
+/// Make an attack. See the module documentation for the order of its rules.
+/// A lair's action is `combat::lair`'s.
 pub async fn make_attack_pg<R: Rng + Send>(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -449,7 +460,7 @@ pub async fn make_attack_pg<R: Rng + Send>(
     .await
 }
 
-/// [`super::targets_on_scene`] through sqlx.
+/// Every target is on this scene, checked before anything is rolled.
 pub(crate) async fn targets_on_scene_pg(
     conn: &mut sqlx::PgConnection,
     request: &AttackRequest,
@@ -474,8 +485,8 @@ pub(crate) async fn targets_on_scene_pg(
     Ok(())
 }
 
-/// [`super::record_attack`] through sqlx: steps 4 to 9 in one transaction (a
-/// savepoint when the caller holds one).
+/// Roll, judge, record and offer, in one transaction: steps 4 to 9 of the
+/// module documentation, for a creature's attack and a lair's action alike.
 pub(crate) async fn record_attack_pg<R: Rng + Send>(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -682,7 +693,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
     Ok(made)
 }
 
-/// [`super::scene_of_attack`] through sqlx.
+/// The scene an attack belongs to, for a caller holding only its id.
 pub async fn scene_of_attack_pg(
     conn: &mut sqlx::PgConnection,
     attack_id: Uuid,

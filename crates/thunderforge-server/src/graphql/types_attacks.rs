@@ -9,8 +9,6 @@
 use std::collections::HashMap;
 
 use async_graphql::{Enum, InputObject, SimpleObject};
-use diesel::PgConnection;
-use diesel::prelude::*;
 use thunderforge_dice::{ResolutionKind, RollResolution};
 use uuid::Uuid;
 
@@ -21,7 +19,6 @@ use crate::combat::redaction::SceneSight;
 use crate::graphql::mutations_roll::PlaceholderBindingInput;
 use crate::graphql::types::GraphQLRollResolution;
 use crate::models::RollRecord;
-use crate::schema::{users, world_offers, world_roll_records};
 
 #[derive(Enum, Copy, Clone, Debug, PartialEq, Eq)]
 #[graphql(name = "AttackOutcome")]
@@ -369,20 +366,6 @@ impl<'a> Sights<'a> {
         }
     }
 
-    fn for_scene(&mut self, conn: &mut PgConnection, scene_id: Uuid) -> QueryResult<&SceneSight> {
-        if !self.by_scene.contains_key(&scene_id) {
-            let sight = SceneSight::for_viewer(
-                conn,
-                self.systems_dir,
-                self.viewer,
-                self.is_admin,
-                scene_id,
-            )?;
-            self.by_scene.insert(scene_id, sight);
-        }
-        Ok(&self.by_scene[&scene_id])
-    }
-
     /// [`Self::for_scene`] through sqlx (spec 109).
     async fn for_scene_pg(
         &mut self,
@@ -410,91 +393,6 @@ fn party(sight: &SceneSight, token_id: Option<Uuid>, label: &str) -> GraphQLAtta
         token_id: party.token_id,
         label: party.label,
     }
-}
-
-/// Offers, as `sights`' viewer may read them.
-pub fn build_offers(
-    conn: &mut PgConnection,
-    sights: &mut Sights<'_>,
-    offers: Vec<OfferRecord>,
-) -> QueryResult<Vec<GraphQLOffer>> {
-    let resolvers: Vec<Uuid> = offers.iter().filter_map(|o| o.resolved_by).collect();
-    let names: HashMap<Uuid, String> = users::table
-        .filter(users::id.eq_any(&resolvers))
-        .select((users::id, users::username))
-        .load::<(Uuid, String)>(conn)?
-        .into_iter()
-        .collect();
-    let mut out = Vec::with_capacity(offers.len());
-    for offer in offers {
-        let label = crate::combat::attack::token_label(conn, offer.target_token_id)
-            .unwrap_or_else(|_| crate::combat::redaction::UNKNOWN.to_string());
-        let may_resolve =
-            crate::combat::offers::may_resolve(conn, sights.viewer, sights.is_admin, &offer)?;
-        let sight = sights.for_scene(conn, offer.scene_id)?;
-        let target = party(sight, Some(offer.target_token_id), &label);
-        let resolved_by = if offer.resolved_on_behalf {
-            Some("Game Master".to_string())
-        } else {
-            offer.resolved_by.and_then(|id| names.get(&id).cloned())
-        };
-        out.push(GraphQLOffer {
-            id: offer.id,
-            scene_id: offer.scene_id,
-            attack_id: offer.attack_id,
-            kind: if offer.kind == OFFER_HEALING {
-                HitPointChangeKind::Healing
-            } else {
-                HitPointChangeKind::Damage
-            },
-            amount: offer.amount,
-            target,
-            status: OfferStatus::from_db_str(&offer.status),
-            resolved_by,
-            resolved_on_behalf: offer.resolved_on_behalf,
-            may_resolve: may_resolve && offer.status == OFFER_PENDING,
-            created_at: offer.created_at,
-        });
-    }
-    Ok(out)
-}
-
-/// Attacks, as `sights`' viewer may read them, in the order given.
-pub fn build_attacks(
-    conn: &mut PgConnection,
-    sights: &mut Sights<'_>,
-    records: Vec<AttackRecord>,
-) -> QueryResult<Vec<GraphQLAttack>> {
-    let roll_ids: Vec<Uuid> = records
-        .iter()
-        .flat_map(|r| [r.to_hit_roll_id, r.damage_roll_id])
-        .flatten()
-        .collect();
-    let rolls: HashMap<Uuid, RollRecord> = world_roll_records::table
-        .filter(world_roll_records::id.eq_any(&roll_ids))
-        .select(RollRecord::as_select())
-        .load::<RollRecord>(conn)?
-        .into_iter()
-        .map(|r| (r.id, r))
-        .collect();
-    let attack_ids: Vec<Uuid> = records.iter().map(|r| r.id).collect();
-    let offer_rows = world_offers::table
-        .filter(world_offers::attack_id.eq_any(&attack_ids))
-        .select(OfferRecord::as_select())
-        .load::<OfferRecord>(conn)?;
-    let mut offers: HashMap<Uuid, GraphQLOffer> = HashMap::new();
-    for offer in build_offers(conn, sights, offer_rows)? {
-        if let Some(attack_id) = offer.attack_id {
-            offers.insert(attack_id, offer);
-        }
-    }
-
-    let mut out = Vec::with_capacity(records.len());
-    for record in records {
-        let sight = sights.for_scene(conn, record.scene_id)?;
-        out.push(attack_for(sight, &rolls, &mut offers, record));
-    }
-    Ok(out)
 }
 
 /// One attack, as `sight`'s viewer may read it.
@@ -576,7 +474,7 @@ pub async fn attacks_by_ids_pg(
     .await
 }
 
-/// [`build_offers`] through sqlx (spec 109).
+/// Offers, as `sights`' viewer may read them.
 pub async fn build_offers_pg(
     conn: &mut sqlx::PgConnection,
     sights: &mut Sights<'_>,
@@ -632,8 +530,7 @@ pub async fn build_offers_pg(
     Ok(out)
 }
 
-/// [`build_attacks`] through sqlx (spec 109): attacks, as `sights`' viewer
-/// may read them, in the order given.
+/// Attacks, as `sights`' viewer may read them, in the order given.
 pub async fn build_attacks_pg(
     conn: &mut sqlx::PgConnection,
     sights: &mut Sights<'_>,

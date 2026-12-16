@@ -584,17 +584,35 @@ async fn a_calls_span_names_the_tool_and_outcome_and_nothing_more() {
     let capture = Capture::default();
     let _guard =
         tracing::subscriber::set_default(tracing_subscriber::registry().with(capture.clone()));
-    // Another test, running alongside without a subscriber, may have cached
-    // the span's callsite as never wanted.
-    tracing::callsite::rebuild_interest_cache();
-    call(
-        &executor(),
-        &t.grant,
-        "worldLoreEntries",
-        json!({ "worldId": t.world.to_string() }),
-    )
-    .await
-    .expect("the call runs");
+    // The callsite interest cache and the global level filter are shared by
+    // every test in the binary. Another test, running alongside without a
+    // subscriber or dropping its own, can leave the span's callsite cached as
+    // never wanted at the moment this call makes it, and then no span reaches
+    // this subscriber at all. That is a race between tests, not a property
+    // of the call, so a call that produced no span is made again (a few
+    // times, after rebuilding the cache); what the span carries is asserted
+    // only on a call that produced one.
+    for _ in 0..5 {
+        capture.0.lock().unwrap().clear();
+        tracing::callsite::rebuild_interest_cache();
+        call(
+            &executor(),
+            &t.grant,
+            "worldLoreEntries",
+            json!({ "worldId": t.world.to_string() }),
+        )
+        .await
+        .expect("the call runs");
+        if capture
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|(n, _)| *n == "mcp.tool_call")
+        {
+            break;
+        }
+    }
 
     let all = capture.0.lock().unwrap();
     let spans: Vec<_> = all.iter().filter(|(n, _)| *n == "mcp.tool_call").collect();

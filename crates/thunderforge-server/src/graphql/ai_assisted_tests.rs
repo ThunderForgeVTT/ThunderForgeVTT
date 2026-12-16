@@ -8,11 +8,13 @@ use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::queries::lore::LoreQuery;
-use crate::mcp::provenance::{AssistantWrite, Kind, record_assistant_write, record_human_edit};
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state, try_test_connection,
+use crate::mcp::provenance::{
+    AssistantWrite, Kind, record_assistant_write_pg, record_human_edit_pg,
 };
+use crate::test_support::pg::{
+    insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
+use crate::test_support::test_app_state;
 
 fn schema() -> Schema<LoreQuery, EmptyMutation, EmptySubscription> {
     Schema::build(LoreQuery, EmptyMutation, EmptySubscription)
@@ -57,16 +59,18 @@ fn tag_of(response: &async_graphql::Response, entry: Uuid) -> Value {
 
 #[tokio::test]
 async fn whoever_may_read_the_lore_reads_its_tag_and_nobody_else_does() {
-    let mut conn = try_test_connection().expect("the test database");
-    let gm = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world, gm, "Owner");
-    insert_test_world_member(&mut conn, world, player, "Player");
-    let tagged = insert_test_lore_entry(&mut conn, world, gm);
-    let plain = insert_test_lore_entry(&mut conn, world, gm);
-    record_assistant_write(
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "Owner");
+    insert_test_world_member(&mut db, world, player, "Player");
+    let tagged = insert_test_lore_entry(&mut db, world, gm);
+    let plain = insert_test_lore_entry(&mut db, world, gm);
+    let state = test_app_state();
+    let mut conn = state.pg.acquire().await.unwrap();
+    record_assistant_write_pg(
         &mut conn,
         &AssistantWrite {
             kind: Kind::LoreEntry,
@@ -80,8 +84,12 @@ async fn whoever_may_read_the_lore_reads_its_tag_and_nobody_else_does() {
             since: Utc::now().naive_utc(),
         },
     )
+    .await
     .unwrap();
-    record_human_edit(&mut conn, Kind::LoreEntry, tagged, player).unwrap();
+    record_human_edit_pg(&mut conn, Kind::LoreEntry, tagged, player)
+        .await
+        .unwrap();
+    drop(conn);
 
     let as_gm = list(world, gm).await;
     assert!(as_gm.errors.is_empty(), "{:?}", as_gm.errors);

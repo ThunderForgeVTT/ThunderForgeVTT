@@ -28,12 +28,16 @@
 //! (`load_combat`): a combatant whose token's name the Game Master hid reads
 //! "Unknown" to a player, so a refusal cannot be used to learn a hidden name.
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::models::Combatant;
+// Diesel stays only for `turn_check`, which `auth/npc_visibility_tests.rs` (group 1
+// of spec 109 T030) still calls on a Diesel connection; pass 2 removes it.
+use diesel::PgConnection;
+use diesel::prelude::*;
+
 use crate::schema::{scenes, tokens, world_combatants, world_combats};
+
+use crate::models::Combatant;
 
 /// What a player's attempt to act would meet.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -80,108 +84,6 @@ impl thunderforge_combat::turn::Party for Combatant {
     fn actor(&self) -> Option<Uuid> {
         self.actor_id
     }
-}
-
-/// The world's running combat in this scene (a combat with no scene is the
-/// world's, and holds every scene), and its auto-apply override.
-pub fn running_combat(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    scene_id: Uuid,
-) -> QueryResult<Option<(Uuid, Option<bool>)>> {
-    world_combats::table
-        .filter(world_combats::world_id.eq(world_id))
-        .filter(world_combats::ended_at.is_null())
-        .filter(
-            world_combats::scene_id
-                .is_null()
-                .or(world_combats::scene_id.eq(scene_id)),
-        )
-        .select((world_combats::id, world_combats::auto_apply))
-        .first::<(Uuid, Option<bool>)>(conn)
-        .optional()
-}
-
-/// Whether `user_id` may act with `acting_token_id` now.
-///
-/// `scene_id` is the scene the token is on. A token that does not exist is
-/// allowed here: whoever called has its own answer for a token that is not
-/// there, and it is not "it is somebody else's turn".
-pub fn turn_check(
-    conn: &mut PgConnection,
-    scene_id: Uuid,
-    acting_token_id: Uuid,
-    user_id: Uuid,
-    is_admin: bool,
-) -> QueryResult<TurnCheck> {
-    let Some(world_id) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .optional()?
-    else {
-        return Ok(TurnCheck::permitted());
-    };
-
-    let caller = crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id);
-    if caller.runs_the_world() {
-        return Ok(TurnCheck::permitted());
-    }
-
-    let combat = world_combats::table
-        .filter(world_combats::world_id.eq(world_id))
-        .filter(world_combats::ended_at.is_null())
-        .filter(
-            world_combats::scene_id
-                .is_null()
-                .or(world_combats::scene_id.eq(scene_id)),
-        )
-        .select((world_combats::id, world_combats::active_combatant_id))
-        .first::<(Uuid, Option<Uuid>)>(conn)
-        .optional()?;
-    let Some((combat_id, Some(active_id))) = combat else {
-        return Ok(TurnCheck::permitted());
-    };
-
-    let Some(actor_id) = tokens::table
-        .filter(tokens::token_id.eq(acting_token_id))
-        .select(tokens::actor_id)
-        .first::<Option<Uuid>>(conn)
-        .optional()?
-    else {
-        return Ok(TurnCheck::permitted());
-    };
-
-    let combatants = world_combatants::table
-        .filter(world_combatants::combat_id.eq(combat_id))
-        .select(Combatant::as_select())
-        .load::<Combatant>(conn)?;
-
-    // The acting token's own combatant rows are found by token, or by actor
-    // for a combatant added from the actor list with no token of its own; a
-    // pointer naming a combatant that is gone holds nobody to it.
-    let Some(active) =
-        thunderforge_combat::turn::held_by(&combatants, active_id, acting_token_id, actor_id)
-    else {
-        return Ok(TurnCheck::permitted());
-    };
-
-    // The one rule (owner decision 2026-09-15): the token's own switch, and
-    // the creature it stands for being one players may see.
-    let hidden = match active.token_id {
-        Some(token) => !crate::auth::npc_visibility::token_name_readable_sync(conn, token)?,
-        None => false,
-    };
-    let label = if hidden {
-        crate::graphql::mutations_combat::UNKNOWN_COMBATANT.to_string()
-    } else {
-        active.label.clone()
-    };
-
-    Ok(TurnCheck {
-        allowed: false,
-        active_label: Some(label),
-    })
 }
 
 /// The combatants of a combat, through sqlx (spec 109).
@@ -283,6 +185,108 @@ pub async fn turn_check_pg(
         Some(token) => {
             !crate::auth::npc_visibility::token_name_readable_sync_pg(conn, token).await?
         }
+        None => false,
+    };
+    let label = if hidden {
+        crate::graphql::mutations_combat::UNKNOWN_COMBATANT.to_string()
+    } else {
+        active.label.clone()
+    };
+
+    Ok(TurnCheck {
+        allowed: false,
+        active_label: Some(label),
+    })
+}
+
+/// The world's running combat in this scene (a combat with no scene is the
+/// world's, and holds every scene), and its auto-apply override.
+pub fn running_combat(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+    scene_id: Uuid,
+) -> QueryResult<Option<(Uuid, Option<bool>)>> {
+    world_combats::table
+        .filter(world_combats::world_id.eq(world_id))
+        .filter(world_combats::ended_at.is_null())
+        .filter(
+            world_combats::scene_id
+                .is_null()
+                .or(world_combats::scene_id.eq(scene_id)),
+        )
+        .select((world_combats::id, world_combats::auto_apply))
+        .first::<(Uuid, Option<bool>)>(conn)
+        .optional()
+}
+
+/// Whether `user_id` may act with `acting_token_id` now.
+///
+/// `scene_id` is the scene the token is on. A token that does not exist is
+/// allowed here: whoever called has its own answer for a token that is not
+/// there, and it is not "it is somebody else's turn".
+pub fn turn_check(
+    conn: &mut PgConnection,
+    scene_id: Uuid,
+    acting_token_id: Uuid,
+    user_id: Uuid,
+    is_admin: bool,
+) -> QueryResult<TurnCheck> {
+    let Some(world_id) = scenes::table
+        .filter(scenes::scene_id.eq(scene_id))
+        .select(scenes::world_id)
+        .first::<Uuid>(conn)
+        .optional()?
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let caller = crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id);
+    if caller.runs_the_world() {
+        return Ok(TurnCheck::permitted());
+    }
+
+    let combat = world_combats::table
+        .filter(world_combats::world_id.eq(world_id))
+        .filter(world_combats::ended_at.is_null())
+        .filter(
+            world_combats::scene_id
+                .is_null()
+                .or(world_combats::scene_id.eq(scene_id)),
+        )
+        .select((world_combats::id, world_combats::active_combatant_id))
+        .first::<(Uuid, Option<Uuid>)>(conn)
+        .optional()?;
+    let Some((combat_id, Some(active_id))) = combat else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let Some(actor_id) = tokens::table
+        .filter(tokens::token_id.eq(acting_token_id))
+        .select(tokens::actor_id)
+        .first::<Option<Uuid>>(conn)
+        .optional()?
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let combatants = world_combatants::table
+        .filter(world_combatants::combat_id.eq(combat_id))
+        .select(Combatant::as_select())
+        .load::<Combatant>(conn)?;
+
+    // The acting token's own combatant rows are found by token, or by actor
+    // for a combatant added from the actor list with no token of its own; a
+    // pointer naming a combatant that is gone holds nobody to it.
+    let Some(active) =
+        thunderforge_combat::turn::held_by(&combatants, active_id, acting_token_id, actor_id)
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    // The one rule (owner decision 2026-09-15): the token's own switch, and
+    // the creature it stands for being one players may see.
+    let hidden = match active.token_id {
+        Some(token) => !crate::auth::npc_visibility::token_name_readable_sync(conn, token)?,
         None => false,
     };
     let label = if hidden {

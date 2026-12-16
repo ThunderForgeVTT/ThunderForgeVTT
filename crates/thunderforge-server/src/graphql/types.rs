@@ -147,11 +147,12 @@ impl GraphQLWorld {
             self.id,
         )
         .await?;
-        let world_id = self.id;
-        crate::graphql::assistants::blocking(state, move |conn| {
-            crate::graphql::assistants::capabilities_for(conn, world_id, runs)
-        })
-        .await
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
+            .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
+        crate::graphql::assistants::capabilities_for_pg(&mut conn, self.id, runs)
+            .await
+            .map_err(|e| async_graphql::Error::new(e.to_string()))
     }
 
     /// The Game Master's own session notes (spec 105, FR-018): `null` for

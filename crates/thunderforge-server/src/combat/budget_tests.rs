@@ -9,6 +9,7 @@
 //! be reached.
 
 use super::*;
+use crate::combat::attack::ActionCost;
 use crate::combat::attack::{AttackRequest, FightRefusal, make_attack_pg, preview_attack_pg};
 use crate::combat::fixtures::pg::*;
 use crate::combat::records::{FLAG_NO_REACH_DECLARED, FLAG_OVERSPENT};
@@ -20,7 +21,9 @@ use crate::state::AppState;
 use crate::test_support::pg::{TestDb, test_db};
 use crate::test_support::test_app_state;
 use sqlx::PgConnection as SqlxConnection;
+use thunderforge_canvas_core::Vec2;
 use thunderforge_canvas_core::grid::Cell;
+use thunderforge_canvas_core::grid::Footprint;
 
 /// The test state, reading the real packs.
 fn state() -> AppState {

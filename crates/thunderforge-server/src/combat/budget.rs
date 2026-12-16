@@ -71,180 +71,21 @@
 
 use std::collections::HashMap;
 
-use diesel::PgConnection;
-use diesel::prelude::*;
-use thunderforge_canvas_core::Vec2;
-use thunderforge_canvas_core::grid::Footprint;
 use thunderforge_canvas_core::movement_budget::speeds_from;
-use thunderforge_combat::budget::{Spent, flags_after_spend, flags_before_spend};
+use thunderforge_combat::budget::Spent;
 use uuid::Uuid;
 
-use crate::combat::attack::ActionCost;
+// Diesel stays only for `budgets_for` (and what it reads through), which the
+// Diesel `load_combat` that `auth/npc_visibility_tests.rs` (group 1 of spec
+// 109 T030) still calls needs; pass 2 removes it.
+use diesel::PgConnection;
+use diesel::prelude::*;
+
 use crate::combat::manifest::{SystemTurnBudget, turn_budget_for_system};
 use crate::combat::records::KIND_LAIR;
 // The tests build grids and units by hand (`use super::*`).
 use crate::models::{ActorSystemData, Combatant};
-use crate::schema::{
-    scenes, tokens, world_actor_system_data, world_combatant_budgets, world_combatants,
-    world_combats, worlds,
-};
-#[cfg(test)]
-use thunderforge_canvas_core::{
-    grid::{GridKind, GridSpec},
-    measure::GridUnits,
-};
-
-/// One combatant's row: what it has spent this turn.
-#[derive(Queryable, Selectable, Insertable, Debug, Clone, PartialEq)]
-#[diesel(table_name = world_combatant_budgets)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
-pub struct BudgetRow {
-    pub combatant_id: Uuid,
-    pub action_spent: i32,
-    pub bonus_action_spent: i32,
-    pub reaction_spent: i32,
-    pub movement_spent: f64,
-    pub legendary_per_round: Option<i32>,
-    pub legendary_remaining: Option<i32>,
-}
-
-impl BudgetRow {
-    /// Nothing spent: a combatant whose row is not there yet reads as this.
-    pub fn fresh(combatant_id: Uuid) -> Self {
-        BudgetRow {
-            combatant_id,
-            action_spent: 0,
-            bonus_action_spent: 0,
-            reaction_spent: 0,
-            movement_spent: 0.0,
-            legendary_per_round: None,
-            legendary_remaining: None,
-        }
-    }
-}
-
-/// What a turn affords and has spent, and what a spend does to it, are the
-/// shared rules' (`thunderforge_combat::budget`, ADR-113): the browser demo
-/// keeps the same lines. This module keeps the row.
-pub use thunderforge_combat::budget::{BudgetLine, Spend, TurnBudget, move_cost, step_cells};
-
-/// A row resolved against the pack's allowances and the creature's speed
-/// (pure).
-pub fn resolve(declared: &SystemTurnBudget, speed: f64, row: &BudgetRow, unit: &str) -> TurnBudget {
-    thunderforge_combat::budget::resolve(declared, speed, &row.spent(), unit)
-}
-
-impl BudgetRow {
-    /// What the row says was spent, without its key.
-    pub fn spent(&self) -> Spent {
-        Spent {
-            action_spent: self.action_spent,
-            bonus_action_spent: self.bonus_action_spent,
-            reaction_spent: self.reaction_spent,
-            movement_spent: self.movement_spent,
-            legendary_per_round: self.legendary_per_round,
-            legendary_remaining: self.legendary_remaining,
-        }
-    }
-}
-
-/// A budget for a new combatant, nothing spent. A second call is harmless.
-pub fn create_for(conn: &mut PgConnection, combatant_id: Uuid, user_id: Uuid) -> QueryResult<()> {
-    diesel::insert_into(world_combatant_budgets::table)
-        .values((
-            world_combatant_budgets::combatant_id.eq(combatant_id),
-            world_combatant_budgets::created_by.eq(user_id),
-            world_combatant_budgets::updated_by.eq(user_id),
-        ))
-        .on_conflict(world_combatant_budgets::combatant_id)
-        .do_nothing()
-        .execute(conn)?;
-    Ok(())
-}
-
-/// Record a spend. Never refused and never capped (C9): the row is created if
-/// it is missing, and the line goes as far past its allowance as it is taken.
-pub fn spend(
-    conn: &mut PgConnection,
-    combatant_id: Uuid,
-    what: Spend,
-    user_id: Uuid,
-) -> QueryResult<BudgetRow> {
-    create_for(conn, combatant_id, user_id)?;
-    let row = world_combatant_budgets::table
-        .filter(world_combatant_budgets::combatant_id.eq(combatant_id));
-    let now = chrono::Utc::now().naive_utc();
-    let stamp = (
-        world_combatant_budgets::updated_by.eq(user_id),
-        world_combatant_budgets::updated_at.eq(now),
-    );
-    let query = diesel::update(row);
-    match what {
-        Spend::Action => query
-            .set((
-                world_combatant_budgets::action_spent.eq(world_combatant_budgets::action_spent + 1),
-                stamp,
-            ))
-            .returning(BudgetRow::as_returning())
-            .get_result(conn),
-        Spend::BonusAction => query
-            .set((
-                world_combatant_budgets::bonus_action_spent
-                    .eq(world_combatant_budgets::bonus_action_spent + 1),
-                stamp,
-            ))
-            .returning(BudgetRow::as_returning())
-            .get_result(conn),
-        Spend::Reaction => query
-            .set((
-                world_combatant_budgets::reaction_spent
-                    .eq(world_combatant_budgets::reaction_spent + 1),
-                stamp,
-            ))
-            .returning(BudgetRow::as_returning())
-            .get_result(conn),
-        Spend::Movement(distance) => query
-            .set((
-                world_combatant_budgets::movement_spent
-                    .eq(world_combatant_budgets::movement_spent + distance.max(0.0)),
-                stamp,
-            ))
-            .returning(BudgetRow::as_returning())
-            .get_result(conn),
-        // A creature with no pool (NULL) keeps none: NULL - n is NULL.
-        Spend::Legendary(cost) => query
-            .set((
-                world_combatant_budgets::legendary_remaining
-                    .eq(world_combatant_budgets::legendary_remaining - cost),
-                stamp,
-            ))
-            .returning(BudgetRow::as_returning())
-            .get_result(conn),
-    }
-}
-
-/// The start of `combatant_id`'s turn: its action, bonus action, reaction and
-/// movement come back, and its legendary actions refill to what it has each
-/// round (a creature with none keeps none). Nobody else's budget is touched.
-pub fn start_turn(conn: &mut PgConnection, combatant_id: Uuid, user_id: Uuid) -> QueryResult<()> {
-    create_for(conn, combatant_id, user_id)?;
-    diesel::update(
-        world_combatant_budgets::table
-            .filter(world_combatant_budgets::combatant_id.eq(combatant_id)),
-    )
-    .set((
-        world_combatant_budgets::action_spent.eq(0),
-        world_combatant_budgets::bonus_action_spent.eq(0),
-        world_combatant_budgets::reaction_spent.eq(0),
-        world_combatant_budgets::movement_spent.eq(0.0),
-        world_combatant_budgets::legendary_remaining
-            .eq(world_combatant_budgets::legendary_per_round),
-        world_combatant_budgets::updated_by.eq(user_id),
-        world_combatant_budgets::updated_at.eq(chrono::Utc::now().naive_utc()),
-    ))
-    .execute(conn)?;
-    Ok(())
-}
+use crate::schema::{tokens, world_actor_system_data, world_combatant_budgets, worlds};
 
 /// The world's system, if it has one.
 pub(crate) fn world_system(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<String>> {
@@ -366,249 +207,64 @@ pub fn budgets_for(
         .collect())
 }
 
-/// The combatant a token acts as in the running combat in its scene: by
-/// token, else a token-less combatant for the token's actor (as the turn check
-/// finds it). `None` when no combat is running there, or the token is not in
-/// it.
-///
-/// The fallback is taken only when it is unambiguous: exactly one token-less
-/// creature combatant for that actor. Two of them (the same NPC added twice
-/// from the actor list) could be either, and a spend — a legendary action
-/// above all, whose pool is per creature — must not land on the wrong row, so
-/// neither is spent. A lair is never a token's combatant.
-pub fn combatant_of_token(
-    conn: &mut PgConnection,
-    scene_id: Uuid,
-    token_id: Uuid,
-) -> QueryResult<Option<(Uuid, Combatant)>> {
-    let Some(world_id) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    let Some((combat_id, _)) = crate::combat::turn::running_combat(conn, world_id, scene_id)?
-    else {
-        return Ok(None);
-    };
-    let actor_id = tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select(tokens::actor_id)
-        .first::<Option<Uuid>>(conn)
-        .optional()?
-        .flatten();
-    let combatants = world_combatants::table
-        .filter(world_combatants::combat_id.eq(combat_id))
-        .select(Combatant::as_select())
-        .load::<Combatant>(conn)?;
-    let by_token = combatants.iter().find(|c| c.token_id == Some(token_id));
-    let by_actor = || {
-        let mut rows = combatants.iter().filter(|c| {
-            c.kind != KIND_LAIR
-                && c.token_id.is_none()
-                && actor_id.is_some()
-                && c.actor_id == actor_id
-        });
-        match (rows.next(), rows.next()) {
-            (Some(only), None) => Some(only),
-            _ => None,
+#[cfg(test)]
+use thunderforge_canvas_core::{
+    grid::{GridKind, GridSpec},
+    measure::GridUnits,
+};
+
+/// One combatant's row: what it has spent this turn. Diesel reads it only
+/// for `budgets_for` (see the note on the Diesel imports).
+#[derive(Queryable, Selectable, Debug, Clone, PartialEq)]
+#[diesel(table_name = world_combatant_budgets)]
+#[diesel(check_for_backend(diesel::pg::Pg))]
+pub struct BudgetRow {
+    pub combatant_id: Uuid,
+    pub action_spent: i32,
+    pub bonus_action_spent: i32,
+    pub reaction_spent: i32,
+    pub movement_spent: f64,
+    pub legendary_per_round: Option<i32>,
+    pub legendary_remaining: Option<i32>,
+}
+
+impl BudgetRow {
+    /// Nothing spent: a combatant whose row is not there yet reads as this.
+    pub fn fresh(combatant_id: Uuid) -> Self {
+        BudgetRow {
+            combatant_id,
+            action_spent: 0,
+            bonus_action_spent: 0,
+            reaction_spent: 0,
+            movement_spent: 0.0,
+            legendary_per_round: None,
+            legendary_remaining: None,
         }
-    };
-    Ok(by_token.or_else(by_actor).cloned().map(|c| (world_id, c)))
-}
-
-/// One combatant's budget, resolved; `None` when its system declares none.
-fn budget_of(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    combatant: &Combatant,
-) -> QueryResult<Option<TurnBudget>> {
-    Ok(
-        budgets_for(conn, systems_dir, world_id, std::slice::from_ref(combatant))?
-            .remove(&combatant.id),
-    )
-}
-
-/// What an attack spends, spent against the attacker's combatant in the
-/// running combat in its scene. Returns the flags the spend puts on every
-/// part: `overspent` when the line it spent is now past its allowance, and
-/// `legendary_on_own_turn` for a legendary action taken on the creature's own
-/// turn. Never refuses (C9, FR-051).
-///
-/// Called once per `makeAttack`, however many parts a multiattack makes: one
-/// action (FR-044), one legendary cost.
-#[allow(clippy::too_many_arguments)]
-pub fn spend_for_attack(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    attacker_token_id: Uuid,
-    cost: ActionCost,
-    legendary_cost: i32,
-    user_id: Uuid,
-) -> QueryResult<Vec<&'static str>> {
-    let Some(what) = Spend::for_attack(cost, legendary_cost) else {
-        return Ok(Vec::new());
-    };
-    let Some((world_id, combatant)) = combatant_of_token(conn, scene_id, attacker_token_id)? else {
-        return Ok(Vec::new());
-    };
-    spend(conn, combatant.id, what, user_id)?;
-    touch(conn, world_id, combatant.combat_id, user_id)?;
-    let Some(budget) = budget_of(conn, systems_dir, world_id, &combatant)? else {
-        return Ok(Vec::new());
-    };
-    let own_turn = what.is_legendary() && is_own_turn(conn, &combatant)?;
-    Ok(flags_after_spend(&budget, what, own_turn))
-}
-
-/// The flags an attack of this cost would be given, for the warning before it
-/// is rolled: `overspent` when one more would go past, and
-/// `legendary_on_own_turn`. Writes nothing.
-pub fn attack_would_flag(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    attacker_token_id: Uuid,
-    cost: ActionCost,
-    legendary_cost: i32,
-) -> QueryResult<Vec<&'static str>> {
-    let Some(what) = Spend::for_attack(cost, legendary_cost) else {
-        return Ok(Vec::new());
-    };
-    let Some((world_id, combatant)) = combatant_of_token(conn, scene_id, attacker_token_id)? else {
-        return Ok(Vec::new());
-    };
-    let Some(budget) = budget_of(conn, systems_dir, world_id, &combatant)? else {
-        return Ok(Vec::new());
-    };
-    let own_turn = what.is_legendary() && is_own_turn(conn, &combatant)?;
-    Ok(flags_before_spend(&budget, what, own_turn))
-}
-
-/// Whether it is this combatant's own turn in its combat.
-fn is_own_turn(conn: &mut PgConnection, combatant: &Combatant) -> QueryResult<bool> {
-    let active = world_combats::table
-        .filter(world_combats::id.eq(combatant.combat_id))
-        .select(world_combats::active_combatant_id)
-        .first::<Option<Uuid>>(conn)?;
-    Ok(active == Some(combatant.id))
-}
-
-/// A budget changed: the tracker is re-read on every seat (event 18).
-fn touch(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    combat_id: Uuid,
-    user_id: Uuid,
-) -> QueryResult<()> {
-    crate::graphql::mutations_combat::touch_and_broadcast(conn, combat_id, world_id, user_id)
-        .map_err(|message| diesel::result::Error::QueryBuilderError(message.into()))
-}
-
-/// A committed move spends its cost against the token's combatant, when the
-/// token is a combatant in a running combat in its scene. Whoever moved it.
-/// Returns what was spent. Never refuses (C9).
-#[allow(clippy::too_many_arguments)]
-pub fn spend_for_move(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    token_id: Uuid,
-    from: (f64, f64),
-    route: Option<&[(f64, f64)]>,
-    to: (f64, f64),
-    user_id: Uuid,
-) -> QueryResult<Option<f64>> {
-    if from == to && route.is_none_or(|r| r.is_empty()) {
-        return Ok(None);
     }
-    let Some((world_id, combatant)) = combatant_of_token(conn, scene_id, token_id)? else {
-        return Ok(None);
-    };
-    let Some(system_id) = world_system(conn, world_id)? else {
-        return Ok(None);
-    };
-    let Some(declared) = turn_budget_for_system(systems_dir, &system_id) else {
-        return Ok(None);
-    };
-    let Some(movement) = declared.movement else {
-        return Ok(None);
-    };
-
-    let (grid_type, grid_size, width, height) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select((
-            scenes::grid_type,
-            scenes::grid_size,
-            scenes::width,
-            scenes::height,
-        ))
-        .first::<(String, i32, i32, i32)>(conn)?;
-    let grid = crate::combat::reach::scene_grid(&grid_type, grid_size, width, height);
-    let units =
-        crate::vision_profiles::vision_declaration_for_system(systems_dir, &system_id).grid_units();
-    let footprint = crate::combat::size::footprints_of(conn, systems_dir, scene_id, &[token_id])?
-        .get(&token_id)
-        .copied()
-        .unwrap_or(crate::combat::size::DEFAULT_FOOTPRINT);
-
-    let point = |(x, y): (f64, f64)| Vec2::new(x as f32, y as f32);
-    let route: Vec<Vec2> = route
-        .unwrap_or_default()
-        .iter()
-        .copied()
-        .map(point)
-        .collect();
-    let distance = move_cost(
-        &grid,
-        &units,
-        Footprint::new(footprint),
-        &movement.speed,
-        point(from),
-        &route,
-        point(to),
-    );
-    if distance <= 0.0 {
-        return Ok(None);
-    }
-    spend(conn, combatant.id, Spend::Movement(distance), user_id)?;
-    touch(conn, world_id, combatant.combat_id, user_id)?;
-    Ok(Some(distance))
 }
 
-/// [`spend_for_move`] for a caller whose move has already been written: a
-/// budget that cannot be recorded is logged, and the move stands. The
-/// tracker is a record of the fight, never a reason a creature did not move.
-#[allow(clippy::too_many_arguments)]
-pub fn spend_for_move_logged(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    scene_id: Uuid,
-    token_id: Uuid,
-    from: (f64, f64),
-    route: Option<&[(f64, f64)]>,
-    to: (f64, f64),
-    user_id: Uuid,
-) {
-    // Its own savepoint, so a failure here cannot abort a caller's transaction.
-    let spent = conn.transaction(|conn| {
-        spend_for_move(
-            conn,
-            systems_dir,
-            scene_id,
-            token_id,
-            from,
-            route,
-            to,
-            user_id,
-        )
-    });
-    if let Err(error) = spent {
-        tracing::warn!(%token_id, %error, "a move's movement was not recorded");
+/// What a turn affords and has spent, and what a spend does to it, are the
+/// shared rules' (`thunderforge_combat::budget`, ADR-113): the browser demo
+/// keeps the same lines. This module keeps the row.
+pub use thunderforge_combat::budget::{BudgetLine, Spend, TurnBudget, move_cost, step_cells};
+
+/// A row resolved against the pack's allowances and the creature's speed
+/// (pure).
+pub fn resolve(declared: &SystemTurnBudget, speed: f64, row: &BudgetRow, unit: &str) -> TurnBudget {
+    thunderforge_combat::budget::resolve(declared, speed, &row.spent(), unit)
+}
+
+impl BudgetRow {
+    /// What the row says was spent, without its key.
+    pub fn spent(&self) -> Spent {
+        Spent {
+            action_spent: self.action_spent,
+            bonus_action_spent: self.bonus_action_spent,
+            reaction_spent: self.reaction_spent,
+            movement_spent: self.movement_spent,
+            legendary_per_round: self.legendary_per_round,
+            legendary_remaining: self.legendary_remaining,
+        }
     }
 }
 

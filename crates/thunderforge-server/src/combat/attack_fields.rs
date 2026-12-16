@@ -18,12 +18,16 @@
 
 use std::collections::HashMap;
 
-use diesel::PgConnection;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::models::{WorldAbility, WorldItem};
+// Diesel stays only for `carry_copied_attack_fields`, which the Diesel
+// copy behind account deletion's rescue still calls (spec 109 T035).
+use diesel::PgConnection;
+use diesel::prelude::*;
+
 use crate::schema::{world_abilities, world_items};
+
+use crate::models::{WorldAbility, WorldItem};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttackFields {
@@ -84,42 +88,6 @@ impl AttackFields {
         self.multiattack.iter().copied().map(Some).collect()
     }
 
-    pub fn write_to_ability(&self, conn: &mut PgConnection, ability_id: Uuid) -> QueryResult<()> {
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set((
-                world_abilities::reach.eq(self.reach),
-                world_abilities::range_normal.eq(self.range_normal),
-                world_abilities::range_long.eq(self.range_long),
-                world_abilities::needs_line_of_sight.eq(self.needs_line_of_sight),
-                world_abilities::action_cost.eq(&self.action_cost),
-                world_abilities::legendary_cost.eq(self.legendary_cost),
-                world_abilities::multiattack.eq(self.multiattack_column()),
-            ))
-            .execute(conn)
-            .map(|_| ())
-    }
-
-    pub fn write_to_item(&self, conn: &mut PgConnection, item_id: Uuid) -> QueryResult<()> {
-        diesel::update(world_items::table.filter(world_items::id.eq(item_id)))
-            .set((
-                world_items::reach.eq(self.reach),
-                world_items::range_normal.eq(self.range_normal),
-                world_items::range_long.eq(self.range_long),
-                world_items::needs_line_of_sight.eq(self.needs_line_of_sight),
-                world_items::action_cost.eq(&self.action_cost),
-                world_items::legendary_cost.eq(self.legendary_cost),
-                world_items::multiattack.eq(self.multiattack_column()),
-                world_items::properties.eq(self
-                    .properties
-                    .iter()
-                    .cloned()
-                    .map(Some)
-                    .collect::<Vec<_>>()),
-            ))
-            .execute(conn)
-            .map(|_| ())
-    }
-
     /// [`Self::write_to_ability`] through sqlx (spec 109).
     pub async fn write_to_ability_pg(
         &self,
@@ -170,40 +138,6 @@ impl AttackFields {
         .await
         .map(|_| ())
     }
-}
-
-/// After a copy: give every copied ability and item its source's attack
-/// fields, with multiattack parts pointing at the copies made alongside.
-pub fn carry_copied_attack_fields(
-    conn: &mut PgConnection,
-    abilities: &HashMap<Uuid, Uuid>,
-    items: &HashMap<Uuid, Uuid>,
-) -> QueryResult<()> {
-    if !abilities.is_empty() {
-        let sources: Vec<Uuid> = abilities.keys().copied().collect();
-        let rows = world_abilities::table
-            .filter(world_abilities::id.eq_any(&sources))
-            .select(WorldAbility::as_select())
-            .load::<WorldAbility>(conn)?;
-        for source in &rows {
-            AttackFields::from(source)
-                .in_destination(abilities)
-                .write_to_ability(conn, abilities[&source.id])?;
-        }
-    }
-    if !items.is_empty() {
-        let sources: Vec<Uuid> = items.keys().copied().collect();
-        let rows = world_items::table
-            .filter(world_items::id.eq_any(&sources))
-            .select(WorldItem::as_select())
-            .load::<WorldItem>(conn)?;
-        for source in &rows {
-            AttackFields::from(source)
-                .in_destination(abilities)
-                .write_to_item(conn, items[&source.id])?;
-        }
-    }
-    Ok(())
 }
 
 /// [`carry_copied_attack_fields`] through sqlx (spec 109): the same updates,
@@ -264,6 +198,78 @@ pub async fn carry_copied_attack_fields_pg(
             .in_destination(abilities)
             .write_to_item_pg(&mut *conn, items[&source.id])
             .await?;
+        }
+    }
+    Ok(())
+}
+
+impl AttackFields {
+    pub fn write_to_ability(&self, conn: &mut PgConnection, ability_id: Uuid) -> QueryResult<()> {
+        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
+            .set((
+                world_abilities::reach.eq(self.reach),
+                world_abilities::range_normal.eq(self.range_normal),
+                world_abilities::range_long.eq(self.range_long),
+                world_abilities::needs_line_of_sight.eq(self.needs_line_of_sight),
+                world_abilities::action_cost.eq(&self.action_cost),
+                world_abilities::legendary_cost.eq(self.legendary_cost),
+                world_abilities::multiattack.eq(self.multiattack_column()),
+            ))
+            .execute(conn)
+            .map(|_| ())
+    }
+
+    pub fn write_to_item(&self, conn: &mut PgConnection, item_id: Uuid) -> QueryResult<()> {
+        diesel::update(world_items::table.filter(world_items::id.eq(item_id)))
+            .set((
+                world_items::reach.eq(self.reach),
+                world_items::range_normal.eq(self.range_normal),
+                world_items::range_long.eq(self.range_long),
+                world_items::needs_line_of_sight.eq(self.needs_line_of_sight),
+                world_items::action_cost.eq(&self.action_cost),
+                world_items::legendary_cost.eq(self.legendary_cost),
+                world_items::multiattack.eq(self.multiattack_column()),
+                world_items::properties.eq(self
+                    .properties
+                    .iter()
+                    .cloned()
+                    .map(Some)
+                    .collect::<Vec<_>>()),
+            ))
+            .execute(conn)
+            .map(|_| ())
+    }
+}
+
+/// After a copy: give every copied ability and item its source's attack
+/// fields, with multiattack parts pointing at the copies made alongside.
+pub fn carry_copied_attack_fields(
+    conn: &mut PgConnection,
+    abilities: &HashMap<Uuid, Uuid>,
+    items: &HashMap<Uuid, Uuid>,
+) -> QueryResult<()> {
+    if !abilities.is_empty() {
+        let sources: Vec<Uuid> = abilities.keys().copied().collect();
+        let rows = world_abilities::table
+            .filter(world_abilities::id.eq_any(&sources))
+            .select(WorldAbility::as_select())
+            .load::<WorldAbility>(conn)?;
+        for source in &rows {
+            AttackFields::from(source)
+                .in_destination(abilities)
+                .write_to_ability(conn, abilities[&source.id])?;
+        }
+    }
+    if !items.is_empty() {
+        let sources: Vec<Uuid> = items.keys().copied().collect();
+        let rows = world_items::table
+            .filter(world_items::id.eq_any(&sources))
+            .select(WorldItem::as_select())
+            .load::<WorldItem>(conn)?;
+        for source in &rows {
+            AttackFields::from(source)
+                .in_destination(abilities)
+                .write_to_item(conn, items[&source.id])?;
         }
     }
     Ok(())

@@ -9,14 +9,11 @@
 use std::collections::HashMap;
 
 use chrono::{NaiveDateTime, Utc};
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::models::{ContentAiProvenance, NewContentAiProvenance, NewContentAiWrite};
-use crate::schema::{content_ai_provenance, content_ai_writes, world_lore_revisions};
-use crate::world_events::{EVENT_CODE_ASSISTANT_WROTE, record_world_event, record_world_event_pg};
+use super::models::ContentAiProvenance;
+use crate::world_events::{EVENT_CODE_ASSISTANT_WROTE, record_world_event_pg};
 
 /// What kind of content a tag sits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -77,89 +74,8 @@ pub struct AssistantWrite<'a> {
     pub since: NaiveDateTime,
 }
 
-fn graphql_failure(e: async_graphql::Error) -> DieselError {
-    DieselError::QueryBuilderError(e.message.into())
-}
-
-/// Records `write`: the tag, the write and (in a world) event 45. Returns the
-/// write's id. On Diesel for `graphql/ai_assisted_tests.rs` until it moves to
-/// [`record_assistant_write_pg`] (spec 109).
-pub fn record_assistant_write(
-    conn: &mut PgConnection,
-    write: &AssistantWrite<'_>,
-) -> QueryResult<i64> {
-    conn.transaction(|conn| {
-        let event_id = match write.world_id {
-            Some(world_id) => Some(
-                record_world_event(
-                    conn,
-                    world_id,
-                    EVENT_CODE_ASSISTANT_WROTE,
-                    Some(json!({
-                        "kind": write.kind.as_str(),
-                        "contentId": write.content_id,
-                        "client": write.client_name,
-                    })),
-                    write.user_id,
-                )
-                .map_err(graphql_failure)?,
-            ),
-            None => None,
-        };
-        let write_id: i64 = diesel::insert_into(content_ai_writes::table)
-            .values(NewContentAiWrite {
-                kind: write.kind.as_str(),
-                content_id: write.content_id,
-                world_id: write.world_id,
-                connection_id: write.connection_id,
-                user_id: write.user_id,
-                client_name: write.client_name,
-                tool: write.tool,
-                bytes: i32::try_from(write.bytes).unwrap_or(i32::MAX),
-                world_event_id: event_id,
-            })
-            .returning(content_ai_writes::id)
-            .get_result(conn)?;
-        diesel::insert_into(content_ai_provenance::table)
-            .values(NewContentAiProvenance {
-                kind: write.kind.as_str(),
-                content_id: write.content_id,
-                world_id: write.world_id,
-                client_name: write.client_name,
-                assisted_for: Some(write.user_id),
-                last_client_name: write.client_name,
-            })
-            .on_conflict((
-                content_ai_provenance::kind,
-                content_ai_provenance::content_id,
-            ))
-            .do_update()
-            .set((
-                content_ai_provenance::last_client_name.eq(write.client_name),
-                content_ai_provenance::last_assisted_at.eq(Utc::now()),
-            ))
-            .execute(conn)?;
-        if write.kind == Kind::LoreEntry {
-            let newest: Option<Uuid> = world_lore_revisions::table
-                .filter(world_lore_revisions::lore_entry_id.eq(write.content_id))
-                .filter(world_lore_revisions::author_id.eq(write.user_id))
-                .filter(world_lore_revisions::created_at.ge(write.since))
-                .order(world_lore_revisions::created_at.desc())
-                .select(world_lore_revisions::id)
-                .first(conn)
-                .optional()?;
-            if let Some(revision) = newest {
-                diesel::update(world_lore_revisions::table.find(revision))
-                    .set(world_lore_revisions::via_assistant_write_id.eq(write_id))
-                    .execute(conn)?;
-            }
-        }
-        Ok(write_id)
-    })
-}
-
-/// [`record_assistant_write`] through sqlx (spec 109): the same three
-/// records in one transaction.
+/// Records `write`: the tag, the write and (in a world) event 45, in one
+/// transaction. Returns the write's id.
 pub async fn record_assistant_write_pg(
     conn: &mut sqlx::PgConnection,
     write: &AssistantWrite<'_>,
@@ -244,29 +160,6 @@ pub async fn record_assistant_write_pg(
 
 /// A person edited content outside an assistant. Where the content carries
 /// the tag, they join its editors (once, in order). Returns whether it did.
-/// On Diesel for `graphql/ai_assisted_tests.rs` until it moves to
-/// [`record_human_edit_pg`] (spec 109).
-pub fn record_human_edit(
-    conn: &mut PgConnection,
-    kind: Kind,
-    content_id: Uuid,
-    editor: Uuid,
-) -> QueryResult<bool> {
-    let changed = diesel::sql_query(
-        "UPDATE content_ai_provenance \
-         SET edited_by = CASE WHEN $3 = ANY(edited_by) THEN edited_by \
-                              ELSE array_append(edited_by, $3) END, \
-             last_human_edit_at = now() \
-         WHERE kind = $1 AND content_id = $2",
-    )
-    .bind::<diesel::sql_types::Text, _>(kind.as_str())
-    .bind::<diesel::sql_types::Uuid, _>(content_id)
-    .bind::<diesel::sql_types::Uuid, _>(editor)
-    .execute(conn)?;
-    Ok(changed > 0)
-}
-
-/// [`record_human_edit`] through sqlx (spec 109).
 pub async fn record_human_edit_pg(
     conn: &mut sqlx::PgConnection,
     kind: Kind,

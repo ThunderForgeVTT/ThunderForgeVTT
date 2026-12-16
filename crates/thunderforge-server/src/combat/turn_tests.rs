@@ -7,10 +7,7 @@
 
 use super::*;
 use crate::test_support::pg::test_db;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
-};
+use crate::test_support::test_app_state;
 
 pub(crate) struct Fight {
     pub world_id: Uuid,
@@ -25,97 +22,8 @@ pub(crate) struct Fight {
     pub ogre_combatant: Uuid,
 }
 
-fn token(conn: &mut PgConnection, scene_id: Uuid, owner: Option<Uuid>) -> Uuid {
-    let id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(tokens::table)
-        .values((
-            tokens::token_id.eq(id),
-            tokens::scene_id.eq(scene_id),
-            tokens::x.eq(0.0),
-            tokens::y.eq(0.0),
-            tokens::owner_user_id.eq(owner),
-            tokens::created_at.eq(now),
-            tokens::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("insert token");
-    id
-}
-
-fn combatant(
-    conn: &mut PgConnection,
-    combat_id: Uuid,
-    token_id: Uuid,
-    label: &str,
-    initiative: i32,
-) -> Uuid {
-    let id = Uuid::now_v7();
-    diesel::insert_into(world_combatants::table)
-        .values(&crate::models::NewCombatant {
-            id,
-            combat_id,
-            actor_id: None,
-            token_id: Some(token_id),
-            label: label.into(),
-            initiative,
-            tiebreak: 0,
-            is_npc: false,
-        })
-        .execute(conn)
-        .expect("insert combatant");
-    id
-}
-
-/// A Game Master, a player with a hero, an ogre, and a bystander token the
-/// player also owns that is not in the fight. The ogre's turn.
-pub(crate) fn fight(conn: &mut PgConnection) -> Fight {
-    let gm = insert_test_user(conn);
-    let player = insert_test_user(conn);
-    let world_id = insert_test_world(conn, gm);
-    insert_test_world_member(conn, world_id, player, "Player");
-    let scene_id = insert_test_scene(conn, world_id, gm);
-    let hero = token(conn, scene_id, Some(player));
-    let ogre = token(conn, scene_id, None);
-    let bystander = token(conn, scene_id, Some(player));
-
-    let combat_id = Uuid::now_v7();
-    diesel::insert_into(world_combats::table)
-        .values(&crate::models::NewCombat {
-            id: combat_id,
-            world_id,
-            scene_id: Some(scene_id),
-            created_by: gm,
-        })
-        .execute(conn)
-        .expect("start combat");
-    let hero_combatant = combatant(conn, combat_id, hero, "Aria", 10);
-    let ogre_combatant = combatant(conn, combat_id, ogre, "Ogre", 15);
-    set_turn(conn, combat_id, ogre_combatant);
-
-    Fight {
-        world_id,
-        scene_id,
-        gm,
-        player,
-        hero,
-        ogre,
-        bystander,
-        combat_id,
-        hero_combatant,
-        ogre_combatant,
-    }
-}
-
-pub(crate) fn set_turn(conn: &mut PgConnection, combat_id: Uuid, combatant: Uuid) {
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-        .set(world_combats::active_combatant_id.eq(Some(combatant)))
-        .execute(conn)
-        .expect("set turn");
-}
-
-/// The same fight through sqlx (spec 109), on a [`TestDb`]: what tests on
-/// the sqlx path, here and in other areas, set up with.
+/// The fight, on a [`TestDb`]: what tests here and in other areas set up
+/// with.
 ///
 /// [`TestDb`]: crate::test_support::pg::TestDb
 pub(crate) mod pg {
@@ -176,7 +84,8 @@ pub(crate) mod pg {
         })
     }
 
-    /// [`super::fight`] on a [`TestDb`].
+    /// A Game Master, a player with a hero, an ogre, and a bystander token the
+    /// player also owns that is not in the fight. The ogre's turn.
     pub(crate) fn fight(db: &mut TestDb) -> Fight {
         let gm = insert_test_user(db);
         let player = insert_test_user(db);
@@ -221,7 +130,7 @@ pub(crate) mod pg {
         }
     }
 
-    /// [`super::set_turn`] on a [`TestDb`].
+    /// Makes `combatant`'s the turn in `combat_id`.
     pub(crate) fn set_turn(db: &mut TestDb, combat_id: Uuid, combatant: Uuid) {
         db.run(move |c| {
             Box::pin(async move {

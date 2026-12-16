@@ -10,6 +10,7 @@ use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_db,
 };
 use crate::test_support::test_app_state;
+use crate::world_events::EVENT_CODE_ACTOR_SHEET_CHANGED;
 use serde_json::json;
 use sqlx::PgConnection as SqlxConnection;
 

@@ -18,8 +18,7 @@ use uuid::Uuid;
 use crate::models::LoreRepositoryConnection;
 use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
 
-/// Insert a connection row as it stands, for the lore sync tests. Spec 109:
-/// what `diesel::insert_into(..).values(row)` did, through sqlx.
+/// Insert a connection row as it stands, for the lore sync tests.
 pub(crate) async fn insert_connection(
     conn: &mut sqlx::PgConnection,
     row: &LoreRepositoryConnection,

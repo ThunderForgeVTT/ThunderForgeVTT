@@ -157,7 +157,7 @@ struct NewStoredEntry {
 /// Refuses a second import of the same file by the same account, by the
 /// unique constraint on (owner, hash) rather than by a check here: FR-047's
 /// "you already have this book" is only answerable if the answer cannot be
-/// two rows. Overwriting an existing one is [`replace_entries`].
+/// two rows. Overwriting an existing one is [`replace_entries_pg`].
 pub fn import_book(
     conn: &mut PgConnection,
     owner: Uuid,
@@ -194,78 +194,6 @@ pub fn import_book(
     })
 }
 
-/// Replace everything one compendium holds with a fresh read of the same book
-/// (FR-047's overwrite).
-///
-/// The base changes; the shelf entry does not. Note what this does **not**
-/// touch: `origin` and `owner_user_id`. Neither is nameable here, and the
-/// database refuses the first of them outright.
-///
-/// One transaction, so a failed re-read leaves the previous contents intact
-/// rather than an emptied bucket (FR-032) — and the previous version number
-/// with them, so a version is never claimed by a reading that did not land.
-///
-/// A new version, not an edit (050 FR-006): every entry is a new row with a
-/// new id, and `base_version` moves on by one. Worlds' deltas are not touched
-/// here at all. They attach by kind and name (FR-025), so they survive the
-/// replacement by construction (FR-026), and any that no longer find their
-/// entry are reported by [`crate::library::deltas::unattached_after_reimport`]
-/// rather than removed (FR-027).
-pub fn replace_entries(
-    conn: &mut PgConnection,
-    caller: Uuid,
-    compendium_id: Uuid,
-    parser_version: &str,
-    entries: &[Entry],
-) -> Result<(), ImportError> {
-    require_account_owner(conn, caller, AccountOwned::Compendium(compendium_id))?;
-
-    let rows = encode_entries(compendium_id, entries)?;
-    let counts = count_by_kind(entries);
-
-    conn.transaction(|conn| {
-        diesel::delete(
-            compendium_entries::table.filter(compendium_entries::compendium_id.eq(compendium_id)),
-        )
-        .execute(conn)?;
-
-        insert_entries(conn, rows)?;
-
-        // Columns named one at a time, deliberately. There is no changeset
-        // struct over this table for a later edit to add an `origin` field to.
-        diesel::update(compendiums::table.filter(compendiums::id.eq(compendium_id)))
-            .set((
-                compendiums::entry_counts.eq(&counts),
-                compendiums::parser_version.eq(parser_version),
-                compendiums::base_version.eq(compendiums::base_version + 1),
-                compendiums::updated_by.eq(caller),
-                compendiums::updated_at.eq(diesel::dsl::now),
-            ))
-            .execute(conn)?;
-        Ok(())
-    })
-}
-
-/// Rename a book on the shelf — the one thing about a compendium a person may
-/// change, because the title is what *they* call it.
-pub fn rename(
-    conn: &mut PgConnection,
-    caller: Uuid,
-    compendium_id: Uuid,
-    book_title: &str,
-) -> Result<(), AccountOwnershipError> {
-    require_account_owner(conn, caller, AccountOwned::Compendium(compendium_id))?;
-
-    diesel::update(compendiums::table.filter(compendiums::id.eq(compendium_id)))
-        .set((
-            compendiums::book_title.eq(book_title),
-            compendiums::updated_by.eq(caller),
-            compendiums::updated_at.eq(diesel::dsl::now),
-        ))
-        .execute(conn)?;
-    Ok(())
-}
-
 /// One account's shelf, newest first (050 FR-002).
 ///
 /// Scoped to one owner by construction. There is deliberately no listing that
@@ -278,45 +206,6 @@ pub fn library_for(conn: &mut PgConnection, owner: Uuid) -> QueryResult<Vec<Comp
         .order(compendiums::created_at.desc())
         .select(Compendium::as_select())
         .load(conn)
-}
-
-/// One compendium, if it is the caller's.
-pub fn load(
-    conn: &mut PgConnection,
-    caller: Uuid,
-    compendium_id: Uuid,
-) -> Result<Compendium, AccountOwnershipError> {
-    require_account_owner(conn, caller, AccountOwned::Compendium(compendium_id))?;
-
-    compendiums::table
-        .filter(compendiums::id.eq(compendium_id))
-        .select(Compendium::as_select())
-        .first(conn)
-        .map_err(Into::into)
-}
-
-/// Whether this account has already read this file in (FR-047).
-///
-/// Against **the account's library**, never against a world and never across
-/// accounts: importing a book a second time for a second world is the
-/// duplication this arc exists to prevent, and matching across accounts is
-/// the cross-account store decision 1 rejected.
-///
-/// A near-identical file — the same work re-saved — hashes differently and is
-/// correctly not a match (spec 047 FR-075). That is a property of SHA-256,
-/// and it is the behaviour that is wanted: claiming a false match would
-/// overwrite a book with a different one.
-pub fn find_by_source_hash(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    source_hash: &str,
-) -> QueryResult<Option<Compendium>> {
-    compendiums::table
-        .filter(compendiums::owner_user_id.eq(owner))
-        .filter(compendiums::source_hash.eq(source_hash))
-        .select(Compendium::as_select())
-        .first(conn)
-        .optional()
 }
 
 /// What came out of one book, optionally of one kind (FR-042).
@@ -343,27 +232,6 @@ pub fn entries_for(
         .select(StoredEntry::as_select())
         .load(conn)
         .map_err(Into::into)
-}
-
-/// Take a compendium off the shelf, and everything it contributed with it
-/// (FR-044).
-///
-/// The entries go by the cascade on their foreign key, so removal takes that
-/// import's contribution and nothing else — an entry from another book is not
-/// reachable from here to delete by accident.
-///
-/// Naming what is in use **before** this runs (FR-045) is the caller's, and it
-/// cannot be folded in: a removal that reports what would break and then does
-/// it anyway is not a confirmation.
-pub fn remove(
-    conn: &mut PgConnection,
-    caller: Uuid,
-    compendium_id: Uuid,
-) -> Result<(), AccountOwnershipError> {
-    require_account_owner(conn, caller, AccountOwned::Compendium(compendium_id))?;
-
-    diesel::delete(compendiums::table.filter(compendiums::id.eq(compendium_id))).execute(conn)?;
-    Ok(())
 }
 
 /// How many of each kind this read produced (FR-041).
@@ -520,7 +388,23 @@ pub async fn import_book_pg(
     Ok(compendium)
 }
 
-/// [`replace_entries`] through sqlx.
+/// Replace everything one compendium holds with a fresh read of the same book
+/// (FR-047's overwrite).
+///
+/// The base changes; the shelf entry does not. Note what this does **not**
+/// touch: `origin` and `owner_user_id`. Neither is nameable here, and the
+/// database refuses the first of them outright.
+///
+/// One transaction, so a failed re-read leaves the previous contents intact
+/// rather than an emptied bucket (FR-032) — and the previous version number
+/// with them, so a version is never claimed by a reading that did not land.
+///
+/// A new version, not an edit (050 FR-006): every entry is a new row with a
+/// new id, and `base_version` moves on by one. Worlds' deltas are not touched
+/// here at all. They attach by kind and name (FR-025), so they survive the
+/// replacement by construction (FR-026), and any that no longer find their
+/// entry are reported by [`crate::library::deltas::unattached_after_reimport`]
+/// rather than removed (FR-027).
 pub async fn replace_entries_pg(
     conn: &mut sqlx::PgConnection,
     caller: Uuid,
@@ -561,7 +445,8 @@ pub async fn replace_entries_pg(
     Ok(())
 }
 
-/// [`rename`] through sqlx.
+/// Rename a book on the shelf — the one thing about a compendium a person may
+/// change, because the title is what *they* call it.
 pub async fn rename_pg(
     conn: &mut sqlx::PgConnection,
     caller: Uuid,
@@ -600,7 +485,7 @@ pub async fn library_for_pg(
     .await
 }
 
-/// [`load`] through sqlx.
+/// One compendium, if it is the caller's.
 pub async fn load_pg(
     conn: &mut sqlx::PgConnection,
     caller: Uuid,
@@ -612,7 +497,17 @@ pub async fn load_pg(
         .map_err(|e| AccountOwnershipError::Database(e.to_string()))
 }
 
-/// [`find_by_source_hash`] through sqlx.
+/// Whether this account has already read this file in (FR-047).
+///
+/// Against **the account's library**, never against a world and never across
+/// accounts: importing a book a second time for a second world is the
+/// duplication this arc exists to prevent, and matching across accounts is
+/// the cross-account store decision 1 rejected.
+///
+/// A near-identical file — the same work re-saved — hashes differently and is
+/// correctly not a match (spec 047 FR-075). That is a property of SHA-256,
+/// and it is the behaviour that is wanted: claiming a false match would
+/// overwrite a book with a different one.
 pub async fn find_by_source_hash_pg(
     conn: &mut sqlx::PgConnection,
     owner: Uuid,
@@ -656,7 +551,16 @@ pub async fn entries_for_pg(
     .map_err(|e| AccountOwnershipError::Database(e.to_string()))
 }
 
-/// [`remove`] through sqlx.
+/// Take a compendium off the shelf, and everything it contributed with it
+/// (FR-044).
+///
+/// The entries go by the cascade on their foreign key, so removal takes that
+/// import's contribution and nothing else — an entry from another book is not
+/// reachable from here to delete by accident.
+///
+/// Naming what is in use **before** this runs (FR-045) is the caller's, and it
+/// cannot be folded in: a removal that reports what would break and then does
+/// it anyway is not a confirmation.
 pub async fn remove_pg(
     conn: &mut sqlx::PgConnection,
     caller: Uuid,

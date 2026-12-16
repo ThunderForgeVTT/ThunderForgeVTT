@@ -6,14 +6,14 @@
 //! it may show it but not use it; each attempt to use it is recorded for the
 //! GM (FR-034).
 
-use diesel::prelude::*;
+// The enum keeps its Diesel mapping while `schema.rs` names it (spec 109
+// T035 removes both).
 use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::compendium::origin::ContentOrigin;
-use crate::schema::{world_staged_content, world_unadopted_use_attempts};
 
 pub mod attack;
 pub mod decide;
@@ -54,9 +54,7 @@ pub enum StagedState {
     Declined,
 }
 
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_staged_content)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct StagedContent {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -82,8 +80,7 @@ pub struct StagedContent {
 
 /// A new staged piece. Its origin is not a field: staged content is uploaded
 /// by definition, and the table refuses anything else.
-#[derive(Insertable, Debug, Clone)]
-#[diesel(table_name = world_staged_content)]
+#[derive(Debug, Clone)]
 pub struct NewStagedContent<'a> {
     pub world_id: Uuid,
     pub player_user_id: Uuid,
@@ -100,9 +97,7 @@ pub struct NewStagedContent<'a> {
 }
 
 /// Attempts to use one staged piece through one actor, within a window.
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = world_unadopted_use_attempts)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct UnadoptedUseAttempt {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -119,8 +114,7 @@ pub struct UnadoptedUseAttempt {
     pub updated_by: Uuid,
 }
 
-#[derive(Insertable, Debug, Clone)]
-#[diesel(table_name = world_unadopted_use_attempts)]
+#[derive(Debug, Clone)]
 pub struct NewUnadoptedUseAttempt<'a> {
     pub world_id: Uuid,
     pub actor_id: Uuid,

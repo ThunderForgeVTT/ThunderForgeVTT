@@ -1,7 +1,5 @@
-//! Spec 109: [`copy_scene`](super::copy_scene) through sqlx, beside the Diesel
-//! one until that goes (T035). The same rows, in the same order, with the same
-//! declared losses; the module documentation of `scene_copy` says what a scene
-//! is and why.
+//! Copying a scene: the rows, in order, with their declared losses. The
+//! module documentation of `scene_copy` says what a scene is and why.
 
 use std::collections::HashMap;
 
@@ -10,7 +8,8 @@ use uuid::Uuid;
 use super::super::copy::{CopyContext, CopyError};
 use crate::db_types::CanvasImageAssetKindEnum;
 
-/// [`copy_scene`](super::copy_scene) through sqlx, on the copy's transaction.
+/// Copies the scene `source_id` into the destination world, on the copy's
+/// transaction.
 pub async fn copy_scene_pg(
     conn: &mut sqlx::PgConnection,
     ctx: &mut CopyContext,

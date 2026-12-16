@@ -301,7 +301,7 @@ pub async fn set_capabilities(
     tx.commit().await
 }
 
-/// `capabilities_changed` (in `assistants_diesel.rs`) through sqlx (spec 109).
+/// Who changed a world's capabilities last, and when.
 pub async fn capabilities_changed_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -620,7 +620,8 @@ pub struct WorldAssistantCapabilitiesInput {
     pub gm_character_write: bool,
 }
 
-/// [`capabilities_for`] through sqlx (spec 109).
+/// A world's capabilities as the viewer may see them: who changed them last
+/// only for those who run the world (`runs`).
 pub async fn capabilities_for_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -959,10 +960,6 @@ impl AssistantMutation {
             .map_err(message)
     }
 }
-
-#[path = "assistants_diesel.rs"]
-mod diesel_kept;
-pub(crate) use diesel_kept::{blocking, capabilities_for};
 
 #[cfg(test)]
 #[path = "assistants_tests.rs"]

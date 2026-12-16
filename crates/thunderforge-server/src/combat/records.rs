@@ -4,19 +4,14 @@
 //! its GraphQL resolvers reads them, and none of them may be sent to a client
 //! as it stands — every read goes through `combat::redaction` first.
 
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::{world_attacks, world_offers};
 
 /// The words the rows are written in — outcomes, flags, kinds, an offer's
 /// status and kind — are the shared rules' (`thunderforge_combat::records`),
 /// so the server and the browser demo cannot spell one differently.
 pub use thunderforge_combat::records::*;
 
-#[derive(Queryable, Selectable, Insertable, Debug, Clone)]
-#[diesel(table_name = world_attacks)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct AttackRecord {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -47,9 +42,7 @@ pub struct AttackRecord {
     pub reroll_of: Option<Uuid>,
 }
 
-#[derive(Queryable, Selectable, Insertable, Debug, Clone)]
-#[diesel(table_name = world_offers)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct OfferRecord {
     pub id: Uuid,
     pub world_id: Uuid,

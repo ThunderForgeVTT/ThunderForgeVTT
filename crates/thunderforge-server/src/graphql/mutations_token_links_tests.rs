@@ -6,7 +6,7 @@
 //! tested through `combat::hit_points`, the one path hit points take.
 
 use super::*;
-use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change};
+use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change_pg};
 use crate::graphql::GraphQLCreateTokenInput;
 use crate::graphql::mutations_tokens::create_token_impl;
 use crate::test_support::pg::{
@@ -223,21 +223,26 @@ fn actor_data(db: &mut TestDb, actor_id: Uuid) -> serde_json::Value {
     })
 }
 
-/// `combat::hit_points` is another area's, still on Diesel: it is driven on
-/// a Diesel connection of its own until that area converts (spec 109).
+/// Damages `token_id` by `amount` as the Game Master, on a connection of its
+/// own, and answers the hit points left.
 fn damage(t: &Table, token_id: Uuid, amount: i32) -> i32 {
-    let mut conn = crate::test_support::try_test_connection().expect("a test database");
-    apply_hit_point_change(
-        &mut conn,
-        SYSTEMS_DIR,
-        token_id,
-        HitPointChangeKind::Damage,
-        amount,
-        t.gm,
-    )
-    .expect("applied")
-    .after
-    .current
+    let gm = t.gm;
+    crate::test_support::db_sync(move |conn| {
+        Box::pin(async move {
+            apply_hit_point_change_pg(
+                conn,
+                SYSTEMS_DIR,
+                token_id,
+                HitPointChangeKind::Damage,
+                amount,
+                gm,
+            )
+            .await
+            .expect("applied")
+            .after
+            .current
+        })
+    })
 }
 
 fn count_events(db: &mut TestDb, world_id: Uuid, code: i32) -> i64 {

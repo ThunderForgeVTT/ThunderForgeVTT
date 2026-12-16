@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::schema::{
     tokens, world_abilities, world_ability_effects, world_actor_abilities, world_actor_system_data,
-    world_actors, world_attacks, world_combatants, world_combats, world_offers, worlds,
+    world_actors, world_combatants, world_combats, worlds,
 };
 use crate::test_support::{
     insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
@@ -326,20 +326,4 @@ pub fn fight(
         .execute(conn)
         .expect("set turn");
     combat_id
-}
-
-pub fn attacks_in(conn: &mut PgConnection, scene_id: Uuid) -> i64 {
-    world_attacks::table
-        .filter(world_attacks::scene_id.eq(scene_id))
-        .count()
-        .get_result(conn)
-        .expect("count attacks")
-}
-
-pub fn offers_in(conn: &mut PgConnection, world_id: Uuid) -> i64 {
-    world_offers::table
-        .filter(world_offers::world_id.eq(world_id))
-        .count()
-        .get_result(conn)
-        .expect("count offers")
 }
