@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_map_pins (lore_entry_id, world_id, x, y, updated_by, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $6)\n         ON CONFLICT (lore_entry_id) DO UPDATE\n         SET x = EXCLUDED.x, y = EXCLUDED.y, updated_by = EXCLUDED.updated_by,\n             updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float4",
+        "Float4",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c4e57519b6c2e4c242da50fb448519606046543cf781f4c01342bb3dff413175"
+}

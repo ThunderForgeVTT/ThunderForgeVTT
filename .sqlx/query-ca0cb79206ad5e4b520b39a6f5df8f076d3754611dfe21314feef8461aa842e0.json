@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT target_lore_entry_id, target_secret_key\n         FROM world_reveals\n         WHERE world_id = $1 AND target_kind = $2\n           AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "target_lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "target_lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target_secret_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_reveals",
+            "name": "target_secret_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "ca0cb79206ad5e4b520b39a6f5df8f076d3754611dfe21314feef8461aa842e0"
+}

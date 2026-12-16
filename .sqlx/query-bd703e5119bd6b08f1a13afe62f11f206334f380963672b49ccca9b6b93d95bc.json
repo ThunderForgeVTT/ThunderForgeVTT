@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_lore_permissions\n             WHERE world_member_user_id = $1\n               AND lore_entry_id IN (SELECT id FROM world_lore_entries WHERE world_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bd703e5119bd6b08f1a13afe62f11f206334f380963672b49ccca9b6b93d95bc"
+}

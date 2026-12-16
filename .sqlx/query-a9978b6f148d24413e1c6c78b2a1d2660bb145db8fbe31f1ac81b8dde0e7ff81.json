@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET session_notes = $2, players_recap = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a9978b6f148d24413e1c6c78b2a1d2660bb145db8fbe31f1ac81b8dde0e7ff81"
+}

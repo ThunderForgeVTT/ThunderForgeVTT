@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_sync_grant_sessions SET expires_at = $1 WHERE state = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3b31fb1578cc101dde7285039e30bd26ceca81c282d71f38fb7005c7e167a75f"
+}

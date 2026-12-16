@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM world_reveals\n                 WHERE target_actor_id = $1\n                   AND (to_actor_id IS NULL OR to_actor_id = ANY($2))\n               ) AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "660350992f841839484c7640d5212d366cde9945aae78906ec941f9efb8e7e9e"
+}

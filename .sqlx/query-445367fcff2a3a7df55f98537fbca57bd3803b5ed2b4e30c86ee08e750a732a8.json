@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM lore_repository_connections WHERE world_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "445367fcff2a3a7df55f98537fbca57bd3803b5ed2b4e30c86ee08e750a732a8"
+}

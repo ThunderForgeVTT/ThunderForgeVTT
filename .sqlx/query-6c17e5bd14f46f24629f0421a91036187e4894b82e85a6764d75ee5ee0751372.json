@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT created_entry_id FROM lore_pending_incoming_changes WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "created_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "created_entry_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6c17e5bd14f46f24629f0421a91036187e4894b82e85a6764d75ee5ee0751372"
+}

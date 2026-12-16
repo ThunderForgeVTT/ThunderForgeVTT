@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, is_npc, visible_to_players FROM world_actors\n         WHERE world_id = $1 AND label ILIKE $2\n         ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "is_npc",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_npc"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "visible_to_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d2fe52e7fd986fe3c45f0a239f98ad6bacc234a18d932ee087d6f8fb7b8150b0"
+}

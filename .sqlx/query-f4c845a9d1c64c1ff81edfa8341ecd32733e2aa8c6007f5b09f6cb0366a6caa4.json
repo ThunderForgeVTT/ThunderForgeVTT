@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,\n                created_at\n         FROM world_lore_revisions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "content_markdown",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "content_markdown"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "author_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "author_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "restored_from_revision_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "restored_from_revision_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "f4c845a9d1c64c1ff81edfa8341ecd32733e2aa8c6007f5b09f6cb0366a6caa4"
+}

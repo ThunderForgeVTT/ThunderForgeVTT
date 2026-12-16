@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_repository_connections\n         SET state = $1, state_reason = $2, updated_at = $3\n         WHERE world_id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "14dddda9782923f954924acf1abc69c3868a4ff1f71c62326013875ada394c1c"
+}

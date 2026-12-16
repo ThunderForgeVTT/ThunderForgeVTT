@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_revisions\n             (id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,\n              created_at)\n         VALUES ($1, $2, $3, $4, NULL, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "286fd31783b4b491a230426c4a5402cae6625c34b475b0d82b825f2c48184ad0"
+}

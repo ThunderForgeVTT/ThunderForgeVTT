@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_repository_connections SET state = 'deactivated' WHERE world_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2a57177bcd12b34a1e9d909a75c129c9f96fbc0dd3061bb58964edbb5993ca4a"
+}

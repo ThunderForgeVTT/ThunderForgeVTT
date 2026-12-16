@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_pending_incoming_changes\n                     SET kind = $2, repository_path = $3, proposed_title = $4,\n                         incoming_body = $5, base_revision_id = $6, app_revision_id = $7,\n                         also_changed_in_app = $8, detected_at = $9\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "02374a66c5bef5e59382d8edf239a47f65fa5f04f0a358a50da0c18bb5b6c9ce"
+}

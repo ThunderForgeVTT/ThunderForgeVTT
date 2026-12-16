@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT months, eras FROM world_calendars WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "months",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_calendars",
+            "name": "months"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "eras",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_calendars",
+            "name": "eras"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "3b509b14540b9281632dc8aaaf9d259cbbbdde951ab4f80295de3bad0d59fdaa"
+}

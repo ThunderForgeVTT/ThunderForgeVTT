@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_lore_links\n         WHERE source_lore_entry_id = $1 OR source_actor_id = $2 OR source_item_id = $3\n            OR source_scene_id = $4 OR source_objective_id = $5\n            OR source_objective_task_id = $6 OR source_session_recap_id = $7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4b4db9caaaed81c2037d35b2311ee269dc0b0d27fd047fd8b70594470dd34b01"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_reveal_log\n             (id, world_id, target_kind, target_lore_entry_id, target_secret_key, to_actor_id,\n              action, by_user_id)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72ef848a3d0d5b23452d52d02e95a6eb67842c064b2dfe5674b6fe7d5da743b3"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_lore_map_pins WHERE lore_entry_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "60b357305d35ac8d3d7aea9712e88ef97496793cad37b8cb7cdd20dd670b5da4"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, gm_only FROM world_abilities\n         WHERE world_id = $1 AND name ILIKE $2\n         ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "gm_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "gm_only"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "45364755936a920c5c6370c303bf76c8a79dfb3823c1b2bd897fe4ad6e5a9e67"
+}

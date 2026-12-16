@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_moderation_actions\n                     (id, case_id, action_type, entity_type, entity_id, world_id,\n                      claimant_name, claimant_contact, copyrighted_work_description,\n                      infringing_material_location, good_faith_statement,\n                      accuracy_statement, signature)\n                 VALUES ($1, $2, 'content_disabled', $3, $4, $5, 'A Claimant',\n                         'claimant@example.test', 'A work', 'somewhere', true, true,\n                         'A Claimant')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c25da3363ce5c5b12edd0800e2e4c87ac0ca38825e3c99d6100b7c4609c6ec90"
+}

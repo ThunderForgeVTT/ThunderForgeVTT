@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, connection_id, moderation_action_id, attempted_at, outcome,\n                        issue_ref, failure_reason\n                 FROM lore_disassociation_notices\n                 WHERE connection_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "moderation_action_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "moderation_action_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "attempted_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "attempted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "issue_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "issue_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "failure_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_disassociation_notices",
+            "name": "failure_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "8866387ae852dc930e7c5911361496425bdd7e674febab3b055824362acc4ae6"
+}

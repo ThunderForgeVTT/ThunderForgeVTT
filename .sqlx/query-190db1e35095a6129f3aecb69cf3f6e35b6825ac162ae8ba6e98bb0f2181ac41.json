@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lore_disassociation_notices\n             (id, connection_id, moderation_action_id, attempted_at, outcome, issue_ref,\n              failure_reason)\n         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "190db1e35095a6129f3aecb69cf3f6e35b6825ac162ae8ba6e98bb0f2181ac41"
+}

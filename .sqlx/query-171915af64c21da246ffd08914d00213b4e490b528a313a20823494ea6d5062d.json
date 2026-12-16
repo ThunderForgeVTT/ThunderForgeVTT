@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_links (\n             id, source_lore_entry_id, source_actor_id, source_item_id, source_scene_id,\n             source_objective_id, source_objective_task_id, source_session_recap_id,\n             raw_title, target_kind, target_lore_entry_id, target_actor_id, target_item_id,\n             target_ability_id, target_scene_id, target_objective_id, secret_key)\n         SELECT link.id, $2, $3, $4, $5, $6, $7, $8,\n                link.raw_title, link.target_kind, link.target_lore_entry_id,\n                link.target_actor_id, link.target_item_id, link.target_ability_id,\n                link.target_scene_id, link.target_objective_id, link.secret_key\n         FROM UNNEST($1::uuid[], $9::text[], $10::text[], $11::uuid[], $12::uuid[],\n                     $13::uuid[], $14::uuid[], $15::uuid[], $16::uuid[], $17::text[])\n              AS link(id, raw_title, target_kind, target_lore_entry_id, target_actor_id,\n                      target_item_id, target_ability_id, target_scene_id,\n                      target_objective_id, secret_key)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "TextArray",
+        "TextArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "171915af64c21da246ffd08914d00213b4e490b528a313a20823494ea6d5062d"
+}

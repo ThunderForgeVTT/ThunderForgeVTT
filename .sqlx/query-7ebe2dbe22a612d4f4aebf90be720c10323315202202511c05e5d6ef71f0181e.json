@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lore_pending_incoming_changes (\n             id, connection_id, lore_entry_id, kind, repository_path,\n             proposed_title, incoming_body, base_revision_id, app_revision_id,\n             also_changed_in_app, status, detected_at, decided_at, decided_by,\n             applied_revision_id, created_entry_id)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Text",
+        "Timestamp",
+        "Timestamp",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ebe2dbe22a612d4f4aebf90be720c10323315202202511c05e5d6ef71f0181e"
+}

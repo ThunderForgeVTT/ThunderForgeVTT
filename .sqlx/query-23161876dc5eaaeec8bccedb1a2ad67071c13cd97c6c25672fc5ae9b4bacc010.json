@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_pending_incoming_changes\n         SET status = $4, decided_at = $5, decided_by = $6\n         WHERE id = $1 AND connection_id = $2 AND status = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23161876dc5eaaeec8bccedb1a2ad67071c13cd97c6c25672fc5ae9b4bacc010"
+}

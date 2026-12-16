@@ -1,0 +1,268 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, host_kind, installation_ref, repository_ref, branch, directory,\n                incoming_enabled, notice_acknowledged_at, state, state_reason,\n                repository_is_public, visibility_checked_at, deactivated_at,\n                deactivated_reason, last_synced_at, last_written_commit, created_by,\n                updated_by, created_at, updated_at\n         FROM lore_repository_connections\n         WHERE world_id = $1\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "host_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "host_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "installation_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "installation_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "repository_ref",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "repository_ref"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "branch",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "branch"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "directory",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "directory"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "incoming_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "incoming_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "notice_acknowledged_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "notice_acknowledged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "state_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "state_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "repository_is_public",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "repository_is_public"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "visibility_checked_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "visibility_checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "deactivated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "deactivated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "deactivated_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "deactivated_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "last_synced_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "last_synced_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "last_written_commit",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "last_written_commit"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_repository_connections",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e750faeda8f5ad015495dc120e90a429c7d2e79b29ddea1d367f96d0916984fe"
+}

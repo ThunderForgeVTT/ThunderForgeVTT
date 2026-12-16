@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_sync_grant_sessions SET consumed_at = $1\n         WHERE id = $2 AND consumed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "23a381b84f795e479b6d4a4f08be9c72411c12348dc782f88d1ff9ffe5eadce3"
+}

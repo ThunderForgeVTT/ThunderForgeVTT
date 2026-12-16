@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT via_assistant_write_id FROM world_lore_revisions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "via_assistant_write_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "world_lore_revisions",
+            "name": "via_assistant_write_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6531320418c79c0e9ba6b91f1f6f352e94033aa137ec756f733553d37ac989dc"
+}

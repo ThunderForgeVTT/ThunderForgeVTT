@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_tags (id, lore_entry_id, tag, created_by, created_at)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (lore_entry_id, tag) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37aeab8500a145c752392e3cdcb63ab028971a7b1017c6de6c1df5660f9308d4"
+}

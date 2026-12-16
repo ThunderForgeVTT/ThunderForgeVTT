@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_repository_connections\n         SET last_written_commit = 'deadbeef', state = 'needs_attention'\n         WHERE world_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2dba0c09c1789fe22263f49323c1debda170d5e3d4754cc41e3e1aaf9e6fac8"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries\n         SET date_start_year = $2, date_start_month = $3, date_start_day = $4,\n             date_end_year = $5, date_end_month = $6, date_end_day = $7, updated_at = $8\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df4f08c7b91d4fa91fbfbf2e12104e76140699820d6fde9cfa44b167ebb79e18"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries\n         SET cover_asset_id = $1, cover_focal_x = $2, cover_focal_y = $3,\n             lead_asset_id = $4, lead_caption = $5, drop_cap = $6, updated_at = $7\n         WHERE id = $8",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float4",
+        "Float4",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d432aa6a01804e7983dbf955f23e23ac3b69c235bcccebdf42b5574e7a5f136a"
+}

@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source_lore_entry_id, source_actor_id, source_item_id, source_scene_id,\n                source_objective_id, source_objective_task_id, secret_key\n         FROM world_lore_links\n         WHERE target_lore_entry_id = $1 OR target_actor_id = $2 OR target_item_id = $3\n            OR target_ability_id = $4 OR target_scene_id = $5 OR target_objective_id = $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source_item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source_scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "source_objective_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_objective_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "source_objective_task_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "source_objective_task_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "secret_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_links",
+            "name": "secret_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "0835ebd0b6bca16118cf47a8f55e0ec54adb68b7b059b485aef209bdb0943ccf"
+}

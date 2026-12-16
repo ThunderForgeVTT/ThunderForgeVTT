@@ -1,0 +1,210 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, connection_id, lore_entry_id, kind, repository_path, proposed_title,\n                incoming_body, base_revision_id, app_revision_id, also_changed_in_app, status,\n                detected_at, decided_at, decided_by, applied_revision_id, created_entry_id\n         FROM lore_pending_incoming_changes\n         WHERE id = $1 AND connection_id = $2 AND status = $3\n         LIMIT 1\n         FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "repository_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "repository_path"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "proposed_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "proposed_title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "incoming_body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "incoming_body"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "base_revision_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "base_revision_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "app_revision_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "app_revision_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "also_changed_in_app",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "also_changed_in_app"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "detected_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "detected_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "decided_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "decided_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "decided_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "applied_revision_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "applied_revision_id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "created_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "lore_pending_incoming_changes",
+            "name": "created_entry_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "815ab472c49d2f9f92947616b271496c9d6d0c6a5373de110dc67bfe456a228d"
+}

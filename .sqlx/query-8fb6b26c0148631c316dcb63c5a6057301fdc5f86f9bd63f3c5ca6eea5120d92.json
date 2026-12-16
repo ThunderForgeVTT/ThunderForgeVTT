@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_abilities\n                         (origin, world_id, name, classification, gm_only, created_by,\n                          updated_by)\n                     VALUES ($1, $2, $3, 'spell', $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Text",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8fb6b26c0148631c316dcb63c5a6057301fdc5f86f9bd63f3c5ca6eea5120d92"
+}
