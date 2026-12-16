@@ -1,7 +1,8 @@
 //! The gate's refusals, and the two properties they must have.
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 async fn current_version(state: &AppState) -> String {
     crate::legal::ensure_terms_versions_recorded(state)
@@ -21,9 +22,7 @@ fn offered(version: &str) -> AttestationInput {
 async fn the_current_version_is_accepted_and_recorded_as_offered() {
     let state = test_app_state();
     let version = current_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     let target = uuid::Uuid::now_v7();
     let world = uuid::Uuid::now_v7();
@@ -58,9 +57,7 @@ async fn the_current_version_is_accepted_and_recorded_as_offered() {
 async fn an_unknown_version_is_refused_without_naming_a_valid_one() {
     let state = test_app_state();
     let version = current_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     for candidate in [
         "",
@@ -102,28 +99,25 @@ async fn an_unknown_version_is_refused_without_naming_a_valid_one() {
 /// archive is append-only.
 #[tokio::test]
 async fn a_superseded_version_still_in_the_archive_is_accepted() {
-    use crate::schema::terms_versions;
-
     let state = test_app_state();
     current_version(&state).await;
 
     // An older version, as `ensure_terms_versions_recorded` would have left it
     // on a build whose prose has since changed.
     let older = "sharing-terms@aaaabbbbccccdddd";
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::insert_into(terms_versions::table)
-        .values(&crate::models::TermsVersion {
-            version_id: older.to_string(),
-            document_slug: crate::legal::SHARING_TERMS_SLUG.to_string(),
-            body: "## An older wording\n\nWhat it used to say.".to_string(),
-            first_seen_at: chrono::Utc::now().naive_utc() - chrono::Duration::days(30),
-        })
-        .on_conflict(terms_versions::version_id)
-        .do_nothing()
-        .execute(&mut conn)
-        .expect("archive an older version");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO terms_versions (version_id, document_slug, body, first_seen_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (version_id) DO NOTHING",
+        older,
+        crate::legal::SHARING_TERMS_SLUG,
+        "## An older wording\n\nWhat it used to say.",
+        chrono::Utc::now().naive_utc() - chrono::Duration::days(30),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("archive an older version");
+    let user_id = insert_test_user(&mut test_db());
 
     let approved = require_attestation(
         &state,
@@ -150,13 +144,9 @@ async fn a_superseded_version_still_in_the_archive_is_accepted() {
 /// something that was never published.
 #[tokio::test]
 async fn approving_a_publish_records_nothing_on_its_own() {
-    use crate::schema::attestations;
-
     let state = test_app_state();
     let version = current_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let user_id = insert_test_user(&mut test_db());
 
     require_attestation(
         &state,
@@ -169,12 +159,13 @@ async fn approving_a_publish_records_nothing_on_its_own() {
     .await
     .expect("approved");
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let written: i64 = attestations::table
-        .filter(attestations::subject_user_id.eq(user_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let written: i64 = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM attestations WHERE subject_user_id = $1"#,
+        user_id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count");
     assert_eq!(
         written, 0,
         "the gate approves; the caller records, inside the transaction that \

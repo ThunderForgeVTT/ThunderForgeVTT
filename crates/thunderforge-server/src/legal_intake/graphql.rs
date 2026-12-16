@@ -22,13 +22,11 @@
 
 use async_graphql::{Context, Enum, Object, Result as GraphQLResult, SimpleObject};
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::{EnquiryKind, EnquiryStatus, validate};
 use crate::graphql::{admin_user, anonymous::caller_id, app_state, share_rate_limit};
-use crate::models::{LegalEnquiry, NewLegalEnquiry};
-use crate::schema::legal_enquiries;
+use crate::models::LegalEnquiry;
 
 #[derive(Enum, Copy, Clone, Eq, PartialEq, Debug)]
 #[graphql(name = "LegalEnquiryKind")]
@@ -130,28 +128,31 @@ impl LegalEnquiryQuery {
     ) -> GraphQLResult<Vec<GraphQLLegalEnquiry>> {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        let mut query = legal_enquiries::table.into_boxed();
-        if let Some(kind) = kind {
-            query = query.filter(legal_enquiries::kind.eq(EnquiryKind::from(kind).as_db_str()));
-        }
-        if let Some(status) = status {
-            query =
-                query.filter(legal_enquiries::status.eq(EnquiryStatus::from(status).as_db_str()));
-        }
+        let kind = kind.map(|kind| EnquiryKind::from(kind).as_db_str());
+        let status = status.map(|status| EnquiryStatus::from(status).as_db_str());
 
         // Oldest first: this is a queue worked front to back, not an audit
         // trail read newest first. The person waiting longest is the one to
         // answer next.
-        let rows = query
-            .order(legal_enquiries::created_at.asc())
-            .limit(limit.unwrap_or(100).into())
-            .select(LegalEnquiry::as_select())
-            .load::<LegalEnquiry>(&mut conn)?;
+        let rows = sqlx::query_as!(
+            LegalEnquiry,
+            "SELECT id, kind, submitter_name, submitter_contact, subject, body, status,
+                    submitted_by, created_at, handled_by, handled_at, resolution_note
+             FROM legal_enquiries
+             WHERE ($1::text IS NULL OR kind = $1)
+               AND ($2::text IS NULL OR status = $2)
+             ORDER BY created_at ASC
+             LIMIT $3",
+            kind,
+            status,
+            i64::from(limit.unwrap_or(100)),
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
         Ok(rows.into_iter().map(GraphQLLegalEnquiry::from).collect())
     }
@@ -164,20 +165,25 @@ impl LegalEnquiryQuery {
     ) -> GraphQLResult<Vec<GraphQLEnquiryCount>> {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        let rows: Vec<(String, i64)> = legal_enquiries::table
-            .filter(legal_enquiries::status.eq(EnquiryStatus::Open.as_db_str()))
-            .group_by(legal_enquiries::kind)
-            .select((legal_enquiries::kind, diesel::dsl::count_star()))
-            .load(&mut conn)?;
+        let rows = sqlx::query!(
+            r#"SELECT kind, COUNT(*) AS "open!" FROM legal_enquiries
+               WHERE status = $1
+               GROUP BY kind"#,
+            EnquiryStatus::Open.as_db_str(),
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
         Ok(rows
             .into_iter()
-            .map(|(kind, open)| GraphQLEnquiryCount { kind, open })
+            .map(|row| GraphQLEnquiryCount {
+                kind: row.kind,
+                open: row.open,
+            })
             .collect())
     }
 }
@@ -227,22 +233,24 @@ impl LegalEnquiryMutation {
             .data_opt::<crate::auth_middleware::AuthenticatedUser>()
             .map(|user| user.user_id);
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        diesel::insert_into(legal_enquiries::table)
-            .values(NewLegalEnquiry {
-                id: Uuid::now_v7(),
-                kind: EnquiryKind::from(kind).as_db_str().to_string(),
-                submitter_name: submitter_name.trim().to_string(),
-                submitter_contact: submitter_contact.trim().to_string(),
-                subject: subject.trim().to_string(),
-                body: body.trim().to_string(),
-                submitted_by,
-            })
-            .execute(&mut conn)?;
+        sqlx::query!(
+            "INSERT INTO legal_enquiries
+                 (id, kind, submitter_name, submitter_contact, subject, body, submitted_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            Uuid::now_v7(),
+            EnquiryKind::from(kind).as_db_str(),
+            submitter_name.trim(),
+            submitter_contact.trim(),
+            subject.trim(),
+            body.trim(),
+            submitted_by,
+        )
+        .execute(&mut *conn)
+        .await?;
 
         Ok(GraphQLEnquiryReceipt {
             accepted: true,
@@ -267,9 +275,8 @@ impl LegalEnquiryMutation {
     ) -> GraphQLResult<GraphQLLegalEnquiry> {
         let state = app_state(ctx)?;
         let admin = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
         let status = EnquiryStatus::from(status);
@@ -281,17 +288,22 @@ impl LegalEnquiryMutation {
             _ => (Some(admin.user_id), Some(Utc::now().naive_utc())),
         };
 
-        let row = diesel::update(legal_enquiries::table.find(id))
-            .set((
-                legal_enquiries::status.eq(status.as_db_str()),
-                legal_enquiries::handled_by.eq(handled_by),
-                legal_enquiries::handled_at.eq(handled_at),
-                legal_enquiries::resolution_note.eq(resolution_note),
-            ))
-            .returning(LegalEnquiry::as_returning())
-            .get_result::<LegalEnquiry>(&mut conn)
-            .optional()?
-            .ok_or_else(|| async_graphql::Error::new("There is no such enquiry."))?;
+        let row = sqlx::query_as!(
+            LegalEnquiry,
+            "UPDATE legal_enquiries
+             SET status = $2, handled_by = $3, handled_at = $4, resolution_note = $5
+             WHERE id = $1
+             RETURNING id, kind, submitter_name, submitter_contact, subject, body, status,
+                       submitted_by, created_at, handled_by, handled_at, resolution_note",
+            id,
+            status.as_db_str(),
+            handled_by,
+            handled_at,
+            resolution_note,
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| async_graphql::Error::new("There is no such enquiry."))?;
 
         Ok(GraphQLLegalEnquiry::from(row))
     }

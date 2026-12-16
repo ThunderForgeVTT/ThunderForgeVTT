@@ -158,22 +158,19 @@ fn a_preamble_before_the_first_heading_is_its_own_section() {
 /// that silently did nothing.
 #[tokio::test]
 async fn every_servable_version_is_in_the_archive_after_the_startup_write() {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
     let state = crate::test_support::test_app_state();
     ensure_terms_versions_recorded(&state)
         .await
         .expect("the archive write must succeed");
 
-    let mut conn = state.db_pool.get().expect("conn");
     for document in documents() {
-        let archived: Option<String> = terms_versions::table
-            .filter(terms_versions::version_id.eq(&document.version_id))
-            .select(terms_versions::version_id)
-            .first(&mut conn)
-            .optional()
-            .expect("read");
+        let archived: Option<String> = sqlx::query_scalar!(
+            "SELECT version_id FROM terms_versions WHERE version_id = $1 LIMIT 1",
+            document.version_id,
+        )
+        .fetch_optional(&state.pg)
+        .await
+        .expect("read");
         assert_eq!(
             archived.as_deref(),
             Some(document.version_id.as_str()),
@@ -191,33 +188,29 @@ async fn every_servable_version_is_in_the_archive_after_the_startup_write() {
 /// only history this table carries.
 #[tokio::test]
 async fn archiving_twice_leaves_the_first_row_exactly_as_it_was() {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
     let state = crate::test_support::test_app_state();
     ensure_terms_versions_recorded(&state).await.expect("first");
 
-    let mut conn = state.db_pool.get().expect("conn");
     let slug = SHARING_TERMS_SLUG;
-    let before: (String, chrono::NaiveDateTime) = terms_versions::table
-        .filter(terms_versions::document_slug.eq(slug))
-        .select((terms_versions::body, terms_versions::first_seen_at))
-        .order(terms_versions::first_seen_at.asc())
-        .first(&mut conn)
-        .expect("archived once");
-    drop(conn);
+    let read = || async {
+        let row = sqlx::query!(
+            "SELECT body, first_seen_at FROM terms_versions
+             WHERE document_slug = $1
+             ORDER BY first_seen_at ASC
+             LIMIT 1",
+            slug,
+        )
+        .fetch_one(&state.pg)
+        .await?;
+        Ok::<(String, chrono::NaiveDateTime), sqlx::Error>((row.body, row.first_seen_at))
+    };
+    let before = read().await.expect("archived once");
 
     ensure_terms_versions_recorded(&state)
         .await
         .expect("second");
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let after: (String, chrono::NaiveDateTime) = terms_versions::table
-        .filter(terms_versions::document_slug.eq(slug))
-        .select((terms_versions::body, terms_versions::first_seen_at))
-        .order(terms_versions::first_seen_at.asc())
-        .first(&mut conn)
-        .expect("still archived");
+    let after = read().await.expect("still archived");
 
     assert_eq!(
         before, after,
@@ -233,21 +226,19 @@ async fn archiving_twice_leaves_the_first_row_exactly_as_it_was() {
 /// id, which is the failure in the shape hardest to notice.
 #[tokio::test]
 async fn the_archived_body_hashes_back_to_its_own_version_id() {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
     let state = crate::test_support::test_app_state();
     ensure_terms_versions_recorded(&state)
         .await
         .expect("archive");
 
-    let mut conn = state.db_pool.get().expect("conn");
     for document in documents() {
-        let body: String = terms_versions::table
-            .filter(terms_versions::version_id.eq(&document.version_id))
-            .select(terms_versions::body)
-            .first(&mut conn)
-            .expect("archived");
+        let body: String = sqlx::query_scalar!(
+            "SELECT body FROM terms_versions WHERE version_id = $1 LIMIT 1",
+            document.version_id,
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("archived");
         assert!(
             !body.contains("<!--"),
             "`{}` was archived with its comments, so its stored body is not what \

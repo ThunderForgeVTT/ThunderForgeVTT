@@ -35,7 +35,6 @@
 //! evidence.
 
 use async_graphql::{Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 
 use crate::attestation::{PendingAttestation, PublishableKind};
 use crate::state::AppState;
@@ -136,45 +135,29 @@ pub async fn require_attestation(
 /// Equality against `terms_versions`, and nothing else. The identity is opaque:
 /// nothing here parses it, orders it, or derives a document from it.
 async fn version_is_known(state: &AppState, version_id: &str) -> GraphQLResult<bool> {
-    use crate::schema::terms_versions;
-
-    let version_id = version_id.to_string();
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        terms_versions::table
-            .filter(terms_versions::version_id.eq(&version_id))
-            .select(terms_versions::version_id)
-            .first::<String>(&mut conn)
-            .optional()
-    })
+    sqlx::query_scalar!(
+        "SELECT version_id FROM terms_versions WHERE version_id = $1 LIMIT 1",
+        version_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map(|found| found.is_some())
     .map_err(|_| Error::new("Failed to read the terms archive"))
 }
 
 async fn username_of(state: &AppState, user_id: uuid::Uuid) -> GraphQLResult<Option<String>> {
-    use crate::schema::users;
-
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(users::username)
-            .first::<String>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to read the account"))
+    sqlx::query_scalar!("SELECT username FROM users WHERE id = $1 LIMIT 1", user_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to read the account"))
 }
 
 /// The one thing every share test now needs: a valid agreement.

@@ -195,17 +195,15 @@ pub fn sections_of(normalised_body: &str) -> Vec<LegalSection> {
 /// worth designing out is a document the queries can serve and the archive
 /// never recorded — see `everything_servable_is_archivable`.
 pub async fn ensure_terms_versions_recorded(state: &crate::state::AppState) -> Result<(), String> {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
-    let rows: Vec<crate::models::TermsVersion> = documents()
-        .into_iter()
-        .map(|document| crate::models::TermsVersion {
-            version_id: document.version_id,
-            document_slug: document.slug,
-            // The normalised body, which is what the identity was computed
-            // from and therefore what an old attestation must resolve to.
-            body: document
+    let mut version_ids = Vec::new();
+    let mut slugs = Vec::new();
+    let mut bodies = Vec::new();
+    let mut first_seen = Vec::new();
+    for document in documents() {
+        // The normalised body, which is what the identity was computed
+        // from and therefore what an old attestation must resolve to.
+        bodies.push(
+            document
                 .sections
                 .iter()
                 .map(|section| match &section.heading {
@@ -214,26 +212,27 @@ pub async fn ensure_terms_versions_recorded(state: &crate::state::AppState) -> R
                 })
                 .collect::<Vec<_>>()
                 .join("\n\n"),
-            // Overwritten by the column default; present because the struct is
-            // one shape for reading and writing.
-            first_seen_at: chrono::Utc::now().naive_utc(),
-        })
-        .collect();
+        );
+        version_ids.push(document.version_id);
+        slugs.push(document.slug);
+        first_seen.push(chrono::Utc::now().naive_utc());
+    }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(terms_versions::table)
-            .values(&rows)
-            .on_conflict(terms_versions::version_id)
-            .do_nothing()
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "INSERT INTO terms_versions (version_id, document_slug, body, first_seen_at)
+         SELECT * FROM UNNEST($1::text[], $2::text[], $3::text[], $4::timestamp[])
+         ON CONFLICT (version_id) DO NOTHING",
+        &version_ids,
+        &slugs,
+        &bodies,
+        &first_seen,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|e| format!("Failed to archive the legal document versions: {e}"))?;
 
     Ok(())

@@ -88,38 +88,30 @@ async fn archived_versions(
     state: &AppState,
     version_ids: Vec<String>,
 ) -> GraphQLResult<HashMap<String, VersionedLegalDocument>> {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
     if version_ids.is_empty() {
         return Ok(HashMap::new());
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let rows: Vec<(String, String, String)> = tokio::task::spawn_blocking(move || {
-        terms_versions::table
-            .filter(terms_versions::version_id.eq_any(&version_ids))
-            .select((
-                terms_versions::version_id,
-                terms_versions::document_slug,
-                terms_versions::body,
-            ))
-            .load(&mut conn)
-    })
+    let rows = sqlx::query!(
+        "SELECT version_id, document_slug, body FROM terms_versions
+         WHERE version_id = ANY($1)",
+        &version_ids,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to read the terms archive"))?;
 
     Ok(rows
         .into_iter()
-        .map(|(version_id, slug, body)| {
+        .map(|row| {
+            let (version_id, body) = (row.version_id, row.body);
             let document = VersionedLegalDocument {
                 version_id: version_id.clone(),
-                slug,
+                slug: row.document_slug,
                 // The archived body, split the same way the live one is. This
                 // is the whole point of the archive: the words as they were,
                 // not the words as they are.

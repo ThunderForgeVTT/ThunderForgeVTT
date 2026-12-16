@@ -13,24 +13,21 @@ use crate::test_support::test_app_state;
 /// yesterday's id and nobody would notice until a notice arrived.
 #[tokio::test]
 async fn an_archived_version_resolves_to_its_own_words() {
-    use crate::schema::terms_versions;
-    use diesel::prelude::*;
-
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
     let version_id = "sharing-terms@abcdef0123456789";
     let body = "## What it used to say\n\nSomething this build no longer ships.";
-    diesel::insert_into(terms_versions::table)
-        .values(&crate::models::TermsVersion {
-            version_id: version_id.to_string(),
-            document_slug: crate::legal::SHARING_TERMS_SLUG.to_string(),
-            body: body.to_string(),
-            first_seen_at: chrono::Utc::now().naive_utc(),
-        })
-        .on_conflict(terms_versions::version_id)
-        .do_nothing()
-        .execute(&mut conn)
-        .expect("archive");
+    sqlx::query!(
+        "INSERT INTO terms_versions (version_id, document_slug, body, first_seen_at)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (version_id) DO NOTHING",
+        version_id,
+        crate::legal::SHARING_TERMS_SLUG,
+        body,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("archive");
 
     let sections = crate::legal::sections_of(body);
     assert_eq!(sections.len(), 1);
@@ -103,43 +100,45 @@ fn caller(user_id: uuid::Uuid, is_admin: bool) -> AuthenticatedUser {
 ///
 /// Unique per call, because the archive is append-only and shared by every test
 /// in the crate.
-fn an_agreement_to_superseded_words(
+async fn an_agreement_to_superseded_words(
     state: &crate::state::AppState,
 ) -> (String, String, uuid::Uuid, uuid::Uuid) {
-    use crate::schema::{attestations, terms_versions};
-    use diesel::prelude::*;
-
-    let mut conn = state.db_pool.get().expect("conn");
-    let subject = crate::test_support::insert_test_user(&mut conn);
+    let subject =
+        crate::test_support::pg::insert_test_user(&mut crate::test_support::pg::test_db());
     let publishable_id = uuid::Uuid::now_v7();
     let marker = format!("superseded-{}", publishable_id.simple());
     let body = format!("## What it said then\n\nWords this build no longer ships: {marker}.");
     let version_id = crate::legal::version_id(crate::legal::SHARING_TERMS_SLUG, &body);
 
-    diesel::insert_into(terms_versions::table)
-        .values(&crate::models::TermsVersion {
-            version_id: version_id.clone(),
-            document_slug: crate::legal::SHARING_TERMS_SLUG.to_string(),
-            body,
-            first_seen_at: chrono::Utc::now().naive_utc(),
-        })
-        .execute(&mut conn)
-        .expect("archive the old words");
+    sqlx::query!(
+        "INSERT INTO terms_versions (version_id, document_slug, body, first_seen_at)
+         VALUES ($1, $2, $3, $4)",
+        version_id,
+        crate::legal::SHARING_TERMS_SLUG,
+        body,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("archive the old words");
 
-    diesel::insert_into(attestations::table)
-        .values(&crate::models::NewAttestation {
-            id: uuid::Uuid::now_v7(),
-            purpose: crate::attestation::purpose::SHARE.to_string(),
-            subject_user_id: subject,
-            subject_username: Some("then".to_string()),
-            terms_version_id: version_id.clone(),
-            publishable_kind: Some("item".to_string()),
-            publishable_id: Some(publishable_id),
-            share_id: Some(uuid::Uuid::now_v7()),
-            world_id: None,
-        })
-        .execute(&mut conn)
-        .expect("record the old agreement");
+    sqlx::query!(
+        "INSERT INTO attestations
+             (id, purpose, subject_user_id, subject_username, terms_version_id,
+              publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)",
+        uuid::Uuid::now_v7(),
+        crate::attestation::purpose::SHARE,
+        subject,
+        "then",
+        version_id,
+        "item",
+        publishable_id,
+        uuid::Uuid::now_v7(),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("record the old agreement");
 
     (version_id, marker, subject, publishable_id)
 }
@@ -162,7 +161,7 @@ async fn an_old_agreement_resolves_to_the_words_it_agreed_to() {
     crate::legal::ensure_terms_versions_recorded(&state)
         .await
         .expect("archive");
-    let (version_id, marker, _, publishable_id) = an_agreement_to_superseded_words(&state);
+    let (version_id, marker, _, publishable_id) = an_agreement_to_superseded_words(&state).await;
 
     let response = schema(state)
         .execute(
@@ -225,9 +224,9 @@ async fn a_person_reads_their_own_agreements_in_the_words_they_agreed_to() {
     crate::legal::ensure_terms_versions_recorded(&state)
         .await
         .expect("archive");
-    let (version_id, marker, subject, _) = an_agreement_to_superseded_words(&state);
+    let (version_id, marker, subject, _) = an_agreement_to_superseded_words(&state).await;
     // Somebody else's, which must not appear.
-    let (other_version, _, _, _) = an_agreement_to_superseded_words(&state);
+    let (other_version, _, _, _) = an_agreement_to_superseded_words(&state).await;
 
     let response = schema(state)
         .execute(
