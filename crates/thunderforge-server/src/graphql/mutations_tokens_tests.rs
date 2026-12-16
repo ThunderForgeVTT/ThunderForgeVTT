@@ -745,3 +745,110 @@ async fn token_mutations_finish_on_a_pool_of_one_connection() {
         );
     }
 }
+
+/// Spec 109 T043: the authority storm, in miniature. Players move their own
+/// tokens while the Game Master drags them, all at once, on a pool far
+/// smaller than the number of requests: each waits its turn for a
+/// connection, and none is refused for want of one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_storm_of_moves_on_a_small_pool_refuses_none() {
+    use crate::auth_middleware::AuthenticatedUser;
+    use crate::test_support::pg::*;
+    use crate::test_support::{test_app_state, test_database_url};
+    use async_graphql::Request;
+
+    let mut state = test_app_state();
+    state.pg = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(2)
+        .min_connections(0)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .acquire_timeout(std::time::Duration::from_secs(10))
+        .connect_lazy(&test_database_url())
+        .expect("a small pool");
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    let scene_id = insert_test_scene(&mut db, world_id, gm);
+    let mut seats = Vec::new();
+    for _ in 0..5 {
+        let player = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player, "Player");
+        let token_id = uuid::Uuid::now_v7();
+        db.run(move |c| {
+            Box::pin(async move {
+                let now = Utc::now().naive_utc();
+                sqlx::query!(
+                    "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, metadata,
+                                         created_at, updated_at, owner_user_id, is_primary)
+                     VALUES ($1, $2, 0.0, 0.0, 0.0, 1.0, $3, $4, $4, $5, true)",
+                    token_id,
+                    scene_id,
+                    serde_json::json!({ "label": "Aria" }),
+                    now,
+                    player,
+                )
+                .execute(c)
+                .await
+            })
+        })
+        .expect("a player's token");
+        seats.push((player, token_id));
+    }
+
+    let schema = async_graphql::Schema::build(
+        crate::graphql::QueryRoot::default(),
+        crate::graphql::MutationRoot::default(),
+        crate::graphql::SubscriptionRoot,
+    )
+    .data(state.clone())
+    .finish();
+    let mut asks = tokio::task::JoinSet::new();
+    for n in 0..4 {
+        for (player, token_id) in &seats {
+            let (schema, player, token_id) = (schema.clone(), *player, *token_id);
+            let x = 10.0 * f64::from(n + 1);
+            for (user, document) in [
+                (
+                    player,
+                    format!(
+                        "mutation {{ moveOwnToken(tokenId: \"{token_id}\", x: {x:.1}, y: 0.0) {{ tokenId }} }}"
+                    ),
+                ),
+                (
+                    gm,
+                    format!(
+                        "mutation {{ updateToken(tokenId: \"{token_id}\", input: {{ y: {x:.1} }}) {{ tokenId }} }}"
+                    ),
+                ),
+            ] {
+                let schema = schema.clone();
+                asks.spawn(async move {
+                    let response = schema
+                        .execute(Request::new(document.clone()).data(AuthenticatedUser {
+                            user_id: user,
+                            session_id: uuid::Uuid::now_v7(),
+                            expires_at: Utc::now().naive_utc() + chrono::Duration::hours(1),
+                            is_admin: false,
+                            role: "Player".to_string(),
+                            disabled: false,
+                        }))
+                        .await;
+                    (document, response.errors)
+                });
+            }
+        }
+    }
+    let mut refused = Vec::new();
+    while let Some(done) = asks.join_next().await {
+        let (document, errors) = done.expect("the request ran");
+        if !errors.is_empty() {
+            refused.push(format!("{document}: {errors:?}"));
+        }
+    }
+    assert!(
+        refused.is_empty(),
+        "{} refused: {refused:#?}",
+        refused.len()
+    );
+}
