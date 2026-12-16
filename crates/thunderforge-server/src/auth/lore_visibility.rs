@@ -29,8 +29,10 @@ use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::npc_visibility::held_in_world;
-use crate::auth::reveals::{RevealTarget, is_revealed, revealed_in_world};
+use crate::auth::npc_visibility::{held_in_world, held_in_world_pg};
+use crate::auth::reveals::{
+    RevealTarget, is_revealed, is_revealed_pg, revealed_in_world, revealed_in_world_pg,
+};
 use crate::auth::viewer::Viewer;
 use crate::models::LoreEntry;
 use crate::schema::{world_lore_entries, world_lore_permissions};
@@ -92,24 +94,20 @@ pub fn retain_visible_sync<T>(
         .collect())
 }
 
-/// [`retain_visible_sync`] for loaded entries, off the async runtime.
+/// [`retain_visible_pg`] for loaded entries, on a connection of its own.
 pub async fn retain_visible_lore(
     state: &AppState,
     viewer: Viewer,
     world_id: Uuid,
     rows: Vec<LoreEntry>,
 ) -> GraphQLResult<Vec<LoreEntry>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        retain_visible_sync(&mut conn, viewer, world_id, rows, |entry| {
-            LoreVisibility::from(entry)
-        })
+    retain_visible_pg(&mut conn, viewer, world_id, rows, |entry| {
+        LoreVisibility::from(entry)
     })
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load lore entries"))
 }
 
@@ -155,20 +153,99 @@ pub async fn require_lore_visible(
     viewer: Viewer,
     entry_id: Uuid,
 ) -> GraphQLResult<()> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let visible =
-        tokio::task::spawn_blocking(move || is_lore_visible_sync(&mut conn, viewer, entry_id))
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(|_| Error::new("Failed to load lore entry"))?;
+    let visible = is_lore_visible_pg(&mut conn, viewer, entry_id)
+        .await
+        .map_err(|_| Error::new("Failed to load lore entry"))?;
     if visible {
         Ok(())
     } else {
         Err(lore_not_found())
     }
+}
+
+// ============================================================================
+// Spec 109: the same rule through sqlx.
+// ============================================================================
+
+/// [`granted_in_world`] through sqlx.
+async fn granted_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT p.lore_entry_id FROM world_lore_permissions p
+         INNER JOIN world_lore_entries e ON e.id = p.lore_entry_id
+         WHERE p.world_member_user_id = $1 AND e.world_id = $2",
+        user_id,
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
+/// [`retain_visible_sync`] through sqlx.
+pub async fn retain_visible_pg<T>(
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    world_id: Uuid,
+    rows: Vec<T>,
+    visibility: impl Fn(&T) -> LoreVisibility,
+) -> Result<Vec<T>, sqlx::Error> {
+    if rows.iter().all(|row| !visibility(row).hidden) || viewer.runs_world_pg(conn, world_id).await
+    {
+        return Ok(rows);
+    }
+    let held = held_in_world_pg(conn, viewer.user_id, world_id).await?;
+    let shown = revealed_in_world_pg(conn, world_id, RevealTarget::LoreEntry, &held).await?;
+    let granted = granted_in_world_pg(conn, viewer.user_id, world_id).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            let v = visibility(row);
+            !v.hidden || shown.contains(&v.id) || granted.contains(&v.id)
+        })
+        .collect())
+}
+
+/// [`is_lore_visible_sync`] through sqlx.
+pub async fn is_lore_visible_pg(
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    entry_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let Some(row) = sqlx::query!(
+        "SELECT world_id, hidden FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(false);
+    };
+    if !row.hidden || viewer.runs_world_pg(conn, row.world_id).await {
+        return Ok(true);
+    }
+    let granted = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+             SELECT 1 FROM world_lore_permissions
+             WHERE lore_entry_id = $1 AND world_member_user_id = $2
+           ) AS "granted!""#,
+        entry_id,
+        viewer.user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if granted {
+        return Ok(true);
+    }
+    let held = held_in_world_pg(conn, viewer.user_id, row.world_id).await?;
+    is_revealed_pg(conn, RevealTarget::LoreEntry, entry_id, &held).await
 }
 
 #[cfg(test)]

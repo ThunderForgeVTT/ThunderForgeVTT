@@ -186,6 +186,47 @@ pub fn kinds_of_world(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Ve
     Ok(kinds)
 }
 
+/// [`kind_in_world`] through sqlx (spec 109).
+pub async fn kind_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    key: &str,
+) -> Result<Option<Kind>, sqlx::Error> {
+    if let Some(kind) = built_in(key) {
+        return Ok(Some(kind));
+    }
+    let Ok(id) = Uuid::parse_str(key) else {
+        return Ok(None);
+    };
+    Ok(sqlx::query!(
+        "SELECT id, name, fields FROM world_lore_kinds WHERE id = $1 AND world_id = $2",
+        id,
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| from_row(row.id, row.name, row.fields)))
+}
+
+/// [`kinds_of_world`] through sqlx (spec 109).
+pub async fn kinds_of_world_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Vec<Kind>, sqlx::Error> {
+    let mut kinds = built_ins();
+    kinds.extend(
+        sqlx::query!(
+            "SELECT id, name, fields FROM world_lore_kinds WHERE world_id = $1 ORDER BY name ASC",
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| from_row(row.id, row.name, row.fields)),
+    );
+    Ok(kinds)
+}
+
 /// The text of every field value, with whether its field is the Game
 /// Master's alone, in the kind's order and then any values the kind no
 /// longer asks for (kept, and treated as the Game Master's: nobody chose

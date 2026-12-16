@@ -146,3 +146,129 @@ pub fn is_revealed(
         .get_result(conn),
     }
 }
+
+// ============================================================================
+// Spec 109: the same answers through sqlx. The Diesel forms above stay while
+// `npc_visibility`'s Diesel callers still need them.
+// ============================================================================
+
+/// [`revealed_in_world`] through sqlx.
+pub async fn revealed_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    target: RevealTarget,
+    held: &HashSet<Uuid>,
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    let rows = sqlx::query!(
+        "SELECT target_actor_id, target_lore_entry_id, target_objective_id,
+                target_objective_task_id
+         FROM world_reveals
+         WHERE world_id = $1 AND target_kind = $2
+           AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
+        world_id,
+        target.as_db_str(),
+        &held,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| match target {
+            RevealTarget::Actor => row.target_actor_id,
+            RevealTarget::LoreEntry => row.target_lore_entry_id,
+            RevealTarget::Objective => row.target_objective_id,
+            RevealTarget::ObjectiveTask => row.target_objective_task_id,
+        })
+        .collect())
+}
+
+/// [`revealed_secrets`] through sqlx.
+pub async fn revealed_secrets_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    held: &HashSet<Uuid>,
+) -> Result<HashSet<(Uuid, String)>, sqlx::Error> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    Ok(sqlx::query!(
+        "SELECT target_lore_entry_id, target_secret_key
+         FROM world_reveals
+         WHERE world_id = $1 AND target_kind = $2
+           AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
+        world_id,
+        LORE_SECRET,
+        &held,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter_map(|row| Some((row.target_lore_entry_id?, row.target_secret_key?)))
+    .collect())
+}
+
+/// [`is_revealed`] through sqlx.
+pub async fn is_revealed_pg(
+    conn: &mut sqlx::PgConnection,
+    target: RevealTarget,
+    target_id: Uuid,
+    held: &HashSet<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    let found = match target {
+        RevealTarget::Actor => {
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                 SELECT 1 FROM world_reveals
+                 WHERE target_actor_id = $1
+                   AND (to_actor_id IS NULL OR to_actor_id = ANY($2))
+               ) AS "found!""#,
+                target_id,
+                &held,
+            )
+            .fetch_one(&mut *conn)
+            .await?
+        }
+        RevealTarget::LoreEntry => {
+            sqlx::query_scalar!(
+                // Spec 108: a secret shown is not its entry shown.
+                r#"SELECT EXISTS (
+                 SELECT 1 FROM world_reveals
+                 WHERE target_lore_entry_id = $1 AND target_kind = $2
+                   AND (to_actor_id IS NULL OR to_actor_id = ANY($3))
+               ) AS "found!""#,
+                target_id,
+                RevealTarget::LoreEntry.as_db_str(),
+                &held,
+            )
+            .fetch_one(&mut *conn)
+            .await?
+        }
+        RevealTarget::Objective => {
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                 SELECT 1 FROM world_reveals
+                 WHERE target_objective_id = $1
+                   AND (to_actor_id IS NULL OR to_actor_id = ANY($2))
+               ) AS "found!""#,
+                target_id,
+                &held,
+            )
+            .fetch_one(&mut *conn)
+            .await?
+        }
+        RevealTarget::ObjectiveTask => {
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                 SELECT 1 FROM world_reveals
+                 WHERE target_objective_task_id = $1
+                   AND (to_actor_id IS NULL OR to_actor_id = ANY($2))
+               ) AS "found!""#,
+                target_id,
+                &held,
+            )
+            .fetch_one(&mut *conn)
+            .await?
+        }
+    };
+    Ok(found)
+}

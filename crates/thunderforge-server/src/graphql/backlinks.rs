@@ -265,6 +265,8 @@ fn visible_actors(
 }
 
 /// Runs `f` with the reader's view of `world_id`, off the async runtime.
+/// Diesel; for callers outside the lore area until they convert (spec 109:
+/// [`reader_view_pg`] and the `_pg` twins are the sqlx forms).
 pub async fn in_reader_view<T: Send + 'static>(
     ctx: &Context<'_>,
     world_id: Uuid,
@@ -285,16 +287,37 @@ pub async fn in_reader_view<T: Send + 'static>(
     .map_err(|e| Error::new(format!("Failed to load links: {e}")))
 }
 
+/// The reader's view of `world_id`, with the connection it was read on.
+pub async fn reader_view_pg(
+    ctx: &Context<'_>,
+    world_id: Uuid,
+) -> GraphQLResult<(sqlx::pool::PoolConnection<sqlx::Postgres>, LinkReader)> {
+    let state = app_state(ctx)?;
+    let viewer = viewer_for(ctx, world_id).await?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let reader = LinkReader::for_viewer_pg(&mut conn, viewer, world_id)
+        .await
+        .map_err(links_failed)?;
+    Ok((conn, reader))
+}
+
+/// The message every failed links read gets.
+fn links_failed(e: sqlx::Error) -> Error {
+    Error::new(format!("Failed to load links: {e}"))
+}
+
 /// `backlinks` for any kind.
 pub async fn backlinks(
     ctx: &Context<'_>,
     world_id: Uuid,
     target: LinkTarget,
 ) -> GraphQLResult<Vec<GraphQLBacklink>> {
-    in_reader_view(ctx, world_id, move |conn, reader| {
-        backlinks_sync(conn, world_id, target, reader)
-    })
-    .await
+    let (mut conn, reader) = reader_view_pg(ctx, world_id).await?;
+    backlinks_pg(&mut conn, world_id, target, &reader)
+        .await
+        .map_err(links_failed)
 }
 
 #[derive(Default)]
@@ -319,60 +342,29 @@ impl BacklinksQuery {
             LinkKind::Scene => LinkTarget::Scene(id),
             LinkKind::Objective => LinkTarget::Objective(id),
         };
-        in_reader_view(ctx, world_id, move |conn, reader| {
-            // `sees` also answers "not in this world" as not seen.
-            if !in_world(conn, world_id, target)? || reader.sees(conn, target)? != Some(true) {
-                return Ok(Vec::new());
-            }
-            backlinks_sync(conn, world_id, target, reader)
-        })
-        .await
+        let (mut conn, reader) = reader_view_pg(ctx, world_id).await?;
+        // `sees` also answers "not in this world" as not seen.
+        if !in_world_pg(&mut conn, world_id, target)
+            .await
+            .map_err(links_failed)?
+            || reader
+                .sees_pg(&mut conn, target)
+                .await
+                .map_err(links_failed)?
+                != Some(true)
+        {
+            return Ok(Vec::new());
+        }
+        backlinks_pg(&mut conn, world_id, target, &reader)
+            .await
+            .map_err(links_failed)
     }
 }
 
-/// Whether `target` belongs to `world_id`.
-fn in_world(conn: &mut PgConnection, world_id: Uuid, target: LinkTarget) -> QueryResult<bool> {
-    use crate::schema::world_abilities;
-    use diesel::dsl::{exists, select};
-    match target {
-        LinkTarget::LoreEntry(id) => select(exists(
-            world_lore_entries::table
-                .filter(world_lore_entries::id.eq(id))
-                .filter(world_lore_entries::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-        LinkTarget::Actor(id) => select(exists(
-            world_actors::table
-                .filter(world_actors::id.eq(id))
-                .filter(world_actors::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-        LinkTarget::Item(id) => select(exists(
-            world_items::table
-                .filter(world_items::id.eq(id))
-                .filter(world_items::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-        LinkTarget::Ability(id) => select(exists(
-            world_abilities::table
-                .filter(world_abilities::id.eq(id))
-                .filter(world_abilities::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-        LinkTarget::Scene(id) => select(exists(
-            scenes::table
-                .filter(scenes::scene_id.eq(id))
-                .filter(scenes::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-        LinkTarget::Objective(id) => select(exists(
-            world_objectives::table
-                .filter(world_objectives::id.eq(id))
-                .filter(world_objectives::world_id.eq(world_id)),
-        ))
-        .get_result(conn),
-    }
-}
+#[path = "backlinks_pg.rs"]
+mod pg;
+use pg::in_world_pg;
+pub use pg::{appearing_pg, backlinks_pg, carried_by_pg, carries_pg};
 
 #[cfg(test)]
 #[path = "backlinks_tests.rs"]

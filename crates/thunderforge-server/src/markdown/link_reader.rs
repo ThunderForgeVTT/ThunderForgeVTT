@@ -93,6 +93,52 @@ impl LinkReader {
         Ok(reader)
     }
 
+    /// [`LinkReader::for_viewer`] through sqlx (spec 109).
+    pub async fn for_viewer_pg(
+        conn: &mut sqlx::PgConnection,
+        viewer: Viewer,
+        world_id: Uuid,
+    ) -> Result<Self, sqlx::Error> {
+        if viewer.runs_world_pg(conn, world_id).await {
+            return Ok(LinkReader::game_master());
+        }
+        let held =
+            crate::auth::npc_visibility::held_in_world_pg(conn, viewer.user_id, world_id).await?;
+        let held_ids: Vec<Uuid> = held.iter().copied().collect();
+        let shown = sqlx::query!(
+            "SELECT target_actor_id, target_lore_entry_id, target_objective_id
+             FROM world_reveals
+             WHERE world_id = $1
+               AND target_kind <> $2
+               AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
+            world_id,
+            // Spec 108: a secret shown is not its entry shown.
+            crate::auth::reveals::LORE_SECRET,
+            &held_ids,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut reader = LinkReader::public();
+        reader.secrets = crate::auth::reveals::revealed_secrets_pg(conn, world_id, &held).await?;
+        for row in shown {
+            reader.actors.extend(row.target_actor_id);
+            reader.lore.extend(row.target_lore_entry_id);
+            reader.objectives.extend(row.target_objective_id);
+        }
+        reader.lore.extend(
+            sqlx::query_scalar!(
+                "SELECT p.lore_entry_id FROM world_lore_permissions p
+                 INNER JOIN world_lore_entries e ON e.id = p.lore_entry_id
+                 WHERE p.world_member_user_id = $1 AND e.world_id = $2",
+                viewer.user_id,
+                world_id,
+            )
+            .fetch_all(&mut *conn)
+            .await?,
+        );
+        Ok(reader)
+    }
+
     pub fn runs_world(&self) -> bool {
         self.runs_world
     }
@@ -172,6 +218,55 @@ impl LinkReader {
                     .get_result::<bool>(conn)?
                     .then(|| self.sees_objective(id))
             }
+        })
+    }
+
+    /// [`LinkReader::sees`] through sqlx (spec 109).
+    pub async fn sees_pg(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        target: LinkTarget,
+    ) -> Result<Option<bool>, sqlx::Error> {
+        Ok(match target {
+            LinkTarget::LoreEntry(id) => {
+                sqlx::query_scalar!("SELECT hidden FROM world_lore_entries WHERE id = $1", id)
+                    .fetch_optional(&mut *conn)
+                    .await?
+                    .map(|hidden| self.sees_lore(id, hidden))
+            }
+            LinkTarget::Actor(id) => sqlx::query!(
+                "SELECT is_npc, visible_to_players FROM world_actors WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .map(|row| self.sees_actor(id, row.is_npc, row.visible_to_players)),
+            LinkTarget::Item(id) => sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM world_items WHERE id = $1) AS "found!""#,
+                id
+            )
+            .fetch_one(&mut *conn)
+            .await?
+            .then_some(true),
+            LinkTarget::Ability(id) => {
+                sqlx::query_scalar!("SELECT gm_only FROM world_abilities WHERE id = $1", id)
+                    .fetch_optional(&mut *conn)
+                    .await?
+                    .map(|gm_only| self.sees_ability(gm_only))
+            }
+            LinkTarget::Scene(id) => {
+                sqlx::query_scalar!("SELECT hidden FROM scenes WHERE scene_id = $1", id)
+                    .fetch_optional(&mut *conn)
+                    .await?
+                    .map(|hidden| self.sees_scene(hidden))
+            }
+            LinkTarget::Objective(id) => sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM world_objectives WHERE id = $1) AS "found!""#,
+                id
+            )
+            .fetch_one(&mut *conn)
+            .await?
+            .then(|| self.sees_objective(id)),
         })
     }
 }

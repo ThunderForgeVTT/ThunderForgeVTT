@@ -59,6 +59,40 @@ pub fn unique_slug_for_world(
     }
 }
 
+/// [`unique_slug_for_world`] through sqlx (spec 109).
+pub async fn unique_slug_for_world_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    title: &str,
+    exclude_entry_id: Option<Uuid>,
+) -> Result<String, sqlx::Error> {
+    let base = slugify_title(title);
+    let mut candidate = base.clone();
+    let mut suffix = 2;
+
+    loop {
+        // `id IS DISTINCT FROM NULL` holds for every row: no exclusion when
+        // there is no entry to exclude.
+        let exists = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                 SELECT 1 FROM world_lore_entries
+                 WHERE world_id = $1 AND slug = $2 AND id IS DISTINCT FROM $3
+               ) AS "exists!""#,
+            world_id,
+            candidate,
+            exclude_entry_id,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if !exists {
+            return Ok(candidate);
+        }
+
+        candidate = format!("{base}-{suffix}");
+        suffix += 1;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

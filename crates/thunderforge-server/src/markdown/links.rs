@@ -476,7 +476,16 @@ pub fn save_links(
     replace_links(conn, source, &links)
 }
 
-pub use super::lore_entry_links::{GM_ONLY, lore_entry_links, reindex_lore_entry};
+pub use super::lore_entry_links::{
+    GM_ONLY, lore_entry_links, lore_entry_links_pg, reindex_lore_entry, reindex_lore_entry_pg,
+};
+
+#[path = "links_pg.rs"]
+mod pg;
+pub use pg::{
+    extract_and_resolve_pg, render_links_pg, replace_links_pg, resolve_title_pg, save_links_pg,
+    stored_links_pg,
+};
 
 /// How the writer's links are known when the text is read.
 pub enum Written<'a> {
