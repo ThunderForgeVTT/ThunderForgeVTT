@@ -167,13 +167,16 @@ gc-target:
 	@GC_DAYS=$(GC_DAYS) scripts/gc-build-dir.sh
 
 # The self-hosted CI runner's cache volume, after every job (ci.yaml): the
-# same passes as `gc` on the target/ the pod's CARGO_TARGET_DIR names, plus
-# the pnpm store. No Docker there. Never fails the job: the cache is only a
-# cache, and a trim that errors costs disk, not correctness.
+# same passes as `gc` on the target/ the pod's CARGO_TARGET_DIR names. No
+# Docker there. Never fails the job: the cache is only a cache, and a trim
+# that errors costs disk, not correctness.
+#
+# Not `pnpm store prune`: the checkout and the store are on different
+# filesystems in the pod, so pnpm copies rather than hard-links, every
+# package looks unreferenced, and a prune empties the store after each job.
 gc-cache:
 	-cargo sweep --time $(GC_DAYS)
 	-@$(MAKE) --no-print-directory gc-target
-	-pnpm store prune
 
 # The maps a new world can open on (spec 088), written where .env.example's
 # THUNDERFORGE_BASE_MAPS_DIR points: each example map as the server serves it,
