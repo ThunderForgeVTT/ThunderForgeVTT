@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO interactives\n                     (interactive_id, scene_id, subject_kind, subject_ref, effect_id,\n                      effect_config, trigger, activation, fire_mode, created_by, updated_by,\n                      created_at, updated_at)\n                 VALUES ($1, $2, 'door', $3, $4, $5, 'click', 'anyone', 'always', $6, $6, $7, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b041a181bd8e7efca22be3b3d35f9ad9ac9f03099bced2cdd18b16c796241f6"
+}

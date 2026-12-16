@@ -1,0 +1,143 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO fog_masks (fog_id, scene_id, level_id, bitmap_data, version, width,\n                     height, updated_by, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $8)\n                 ON CONFLICT (scene_id, level_id) DO UPDATE SET\n                     bitmap_data = EXCLUDED.bitmap_data,\n                     version = fog_masks.version + 1,\n                     width = EXCLUDED.width,\n                     height = EXCLUDED.height,\n                     updated_by = EXCLUDED.updated_by,\n                     updated_at = EXCLUDED.updated_at\n                 RETURNING fog_id, scene_id, bitmap_data, version, width, height, updated_by,\n                           created_at, updated_at, level_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fog_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "fog_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bitmap_data",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "bitmap_data"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "fog_masks",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Int4",
+        "Int4",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "549c4f7c9206ff3f671b76ad5d774a1f2135f3e87fa9ddaef2c7a54c308be5e8"
+}

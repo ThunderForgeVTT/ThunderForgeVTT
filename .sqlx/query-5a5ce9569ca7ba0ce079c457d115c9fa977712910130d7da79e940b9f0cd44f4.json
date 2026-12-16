@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE light_sources SET level_id = $2, x = $3, y = $4 WHERE attached_token_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a5ce9569ca7ba0ce079c457d115c9fa977712910130d7da79e940b9f0cd44f4"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tokens SET is_primary = true WHERE token_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "39d33bb8f6ca8d5e57e464ad5faeb73b50ce5baa8eb536ab3765a7b60b728907"
+}

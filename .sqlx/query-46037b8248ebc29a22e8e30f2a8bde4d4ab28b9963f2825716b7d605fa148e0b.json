@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT last_beat_at FROM world_live_play WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "last_beat_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_live_play",
+            "name": "last_beat_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "46037b8248ebc29a22e8e30f2a8bde4d4ab28b9963f2825716b7d605fa148e0b"
+}

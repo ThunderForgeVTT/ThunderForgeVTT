@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_system_settings (world_id, system_id, key, value, updated_by)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (world_id, system_id, key)\n         DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a8cbabb26ac7772febea561773921f3b203dba810c5f6de2355e6f57df7d25f"
+}

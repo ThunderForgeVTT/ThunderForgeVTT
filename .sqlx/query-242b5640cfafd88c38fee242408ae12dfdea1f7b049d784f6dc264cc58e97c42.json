@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT paused_at, lifted_at FROM world_play_pauses\n         WHERE world_id = $1 ORDER BY paused_at DESC, id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paused_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "paused_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lifted_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "lifted_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "242b5640cfafd88c38fee242408ae12dfdea1f7b049d784f6dc264cc58e97c42"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT classification FROM world_abilities WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "classification",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "classification"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c76253bc6bfd1dd12585083775aebd4f6bf5fc1b113e21c7f5f798aff69b2c2e"
+}

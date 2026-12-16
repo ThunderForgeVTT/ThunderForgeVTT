@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id FROM world_play_pause_requests WHERE world_id = $1 AND state = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"PauseRequestState\"",
+            "kind": {
+              "Enum": [
+                "Pending",
+                "Approved",
+                "Declined"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8428d40654734fcde2bfd3f051e1fb695e3772ddf663262915363b7b72307969"
+}

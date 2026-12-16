@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT geometry, visible_to_players, updated_by FROM shapes\n             WHERE shape_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "geometry",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "geometry"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c807560512a6f93007f75a59da29e421e2e9fe264e1824ef77fe29cf824fadc1"
+}

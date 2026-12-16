@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM pg_proc WHERE proname IN\n             ('world_play_pauses_only_lift', 'world_play_pause_requests_decided_is_final',\n              'world_play_pause_triggers_append_only')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e249530bfe2ee8a3c07da8077f0068aca05f3570153cca15c16ffdf39493281e"
+}

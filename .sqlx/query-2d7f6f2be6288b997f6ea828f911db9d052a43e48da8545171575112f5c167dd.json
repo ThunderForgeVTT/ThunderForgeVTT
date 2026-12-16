@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO light_sources\n             (scene_id, x, y, radius, bright_radius, intensity, attached_token_id,\n              created_by, updated_by)\n         VALUES ($1, 100.0, 100.0, 40.0, 20.0, 1.0, $2, $3, $3)\n         RETURNING light_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "light_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "light_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2d7f6f2be6288b997f6ea828f911db9d052a43e48da8545171575112f5c167dd"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO walls (scene_id, level_id, x1, y1, x2, y2, created_by, updated_by)\n         VALUES ($1, $2, 0.0, 0.0, 10.0, 0.0, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb4ac1bbe4d13e06d7432644654a464ce7c7647a351170b77a7f6567c189580e"
+}

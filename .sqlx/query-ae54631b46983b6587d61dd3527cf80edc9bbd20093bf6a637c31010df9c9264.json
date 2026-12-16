@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO worlds (id, name, created_by, updated_by, created_at, updated_at)\n         VALUES ($1, 'Shape Query Test World', $2, $2, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae54631b46983b6587d61dd3527cf80edc9bbd20093bf6a637c31010df9c9264"
+}

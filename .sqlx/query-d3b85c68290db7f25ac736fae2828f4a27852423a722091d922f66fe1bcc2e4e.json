@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET exploration_epoch = $1 WHERE scene_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d3b85c68290db7f25ac736fae2828f4a27852423a722091d922f66fe1bcc2e4e"
+}

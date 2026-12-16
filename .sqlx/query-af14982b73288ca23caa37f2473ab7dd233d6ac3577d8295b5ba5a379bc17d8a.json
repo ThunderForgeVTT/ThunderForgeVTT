@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT shape_id, geometry, visible_to_players, created_by, updated_by\n         FROM shapes WHERE scene_id = $1 ORDER BY shape_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shape_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "shape_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "geometry",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "geometry"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "af14982b73288ca23caa37f2473ab7dd233d6ac3577d8295b5ba5a379bc17d8a"
+}

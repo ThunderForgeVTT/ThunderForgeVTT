@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene_id, radius, bright_radius FROM light_sources\n         WHERE light_id = $1 LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "radius",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "radius"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bright_radius",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "bright_radius"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7974206f764f8df2ee8acdd08d3c85ebc0daaad71acb43240bafd4f7a7cde8ec"
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT old_value, new_value, changed_by FROM world_system_setting_changes\n         WHERE world_id = $1 ORDER BY id ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "old_value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_system_setting_changes",
+            "name": "old_value"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "new_value",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_system_setting_changes",
+            "name": "new_value"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "changed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_system_setting_changes",
+            "name": "changed_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "91ecde933f0a94260e0febb878779719e12b1b4b8b484c9a173016fdd580f30d"
+}

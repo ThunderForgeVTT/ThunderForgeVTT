@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pause_triggers SET note = 'rewritten'\n                         WHERE pause_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "584cd1977decbad0e81fe56da4565fcf7e550dda5a56434d368cebce38bf336b"
+}

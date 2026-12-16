@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT active_scene_id FROM worlds WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "active_scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "active_scene_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3db73cfb24abe6e23c313830bb2111a01795493d6f03880f283c08a97c5a9e1f"
+}

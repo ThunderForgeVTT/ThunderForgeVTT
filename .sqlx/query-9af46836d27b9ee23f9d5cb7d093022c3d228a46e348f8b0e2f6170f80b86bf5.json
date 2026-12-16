@@ -1,0 +1,171 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, world_name, raised_at, state AS \"state: PauseRequestState\",\n                  decided_by, decided_by_name, decided_at, decision_note,\n                  created_by, updated_by, updated_at\n           FROM world_play_pause_requests WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "world_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "raised_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "raised_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state: PauseRequestState",
+        "type_info": {
+          "Custom": {
+            "name": "\"PauseRequestState\"",
+            "kind": {
+              "Enum": [
+                "Pending",
+                "Approved",
+                "Declined"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "decided_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "decided_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "decided_by_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "decided_by_name"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "decided_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "decision_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "decision_note"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pause_requests",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "9af46836d27b9ee23f9d5cb7d093022c3d228a46e348f8b0e2f6170f80b86bf5"
+}

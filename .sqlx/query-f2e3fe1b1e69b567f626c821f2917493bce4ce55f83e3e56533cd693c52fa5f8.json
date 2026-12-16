@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT max(id) FROM world_events\n         WHERE world_id = $1\n           AND ($2::timestamp IS NULL OR event_code <> ALL($4) OR created_at > $2)\n           AND (NOT $3 OR (NOT (event_code = $5 AND token_event->>'visibility' = 'gm_only')\n                           AND event_code <> $6))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp",
+        "Bool",
+        "Int4Array",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f2e3fe1b1e69b567f626c821f2917493bce4ce55f83e3e56533cd693c52fa5f8"
+}

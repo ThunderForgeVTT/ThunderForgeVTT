@@ -1,0 +1,182 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shapes (shape_id, scene_id, level_id, kind, geometry, text, style,\n                     visible_to_players, metadata, created_by, updated_by, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $11)\n                 RETURNING shape_id, scene_id, kind, geometry, text, style, visible_to_players, metadata,\n                       created_by, updated_by, created_at, updated_at, level_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shape_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "shape_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "geometry",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "geometry"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "style",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "style"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "345732bfa678132ba7d0935efa43133d161d5df61bb9e997c971b9d538ddbb4b"
+}

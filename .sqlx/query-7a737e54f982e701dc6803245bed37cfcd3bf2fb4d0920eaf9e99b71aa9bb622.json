@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM interactives WHERE subject_ref = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a737e54f982e701dc6803245bed37cfcd3bf2fb4d0920eaf9e99b71aa9bb622"
+}

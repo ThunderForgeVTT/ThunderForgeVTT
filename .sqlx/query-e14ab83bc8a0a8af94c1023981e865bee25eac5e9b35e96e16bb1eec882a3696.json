@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET rolls_cleared_at = now() WHERE id = $1 RETURNING rolls_cleared_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rolls_cleared_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "rolls_cleared_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e14ab83bc8a0a8af94c1023981e865bee25eac5e9b35e96e16bb1eec882a3696"
+}

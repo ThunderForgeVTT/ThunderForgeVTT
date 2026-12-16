@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tool, revoked_by FROM world_authoring_tool_revocations\n             WHERE world_member_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tool",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_authoring_tool_revocations",
+            "name": "tool"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revoked_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_authoring_tool_revocations",
+            "name": "revoked_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "68c7c070b6d9c6144fa3b7f808076ddd55c3fa529436aad44a109cb8b3dd4eb1"
+}

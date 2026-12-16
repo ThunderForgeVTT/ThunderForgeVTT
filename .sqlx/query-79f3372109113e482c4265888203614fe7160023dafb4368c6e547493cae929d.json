@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT door_state, locked, secret FROM walls\n         WHERE wall_id = $1 AND scene_id = $2 LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "door_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "door_state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "locked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "locked"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "secret",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "secret"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "79f3372109113e482c4265888203614fe7160023dafb4368c6e547493cae929d"
+}

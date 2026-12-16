@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactives SET fired_at = $2, updated_by = $3, updated_at = $2\n         WHERE interactive_id = $1 AND fired_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c8317986a8fb14a46b3dcf561f5c2ecbc375e4f5936003a84b7b4aab95e04a2"
+}

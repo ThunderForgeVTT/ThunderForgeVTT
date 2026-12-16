@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scene_levels SET is_entry = true WHERE level_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d3a9b5d81c3fff16574f9f8a5f064ce4f55664af1f34fad43327c0bab7e06c6"
+}

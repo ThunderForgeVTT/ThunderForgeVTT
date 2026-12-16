@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM scenes WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "df65cf11b260ec7e993bf1b3370f3f2fe3b34ee39d2f4bf63502a23943d7c84b"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pause_requests SET state = 'Approved',\n                           decision_note = 'changed my mind' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7a8c28d4761238e0fe42be2733b6ed828d6761e4c2100bc0e7f99267d8b3c65"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT x1, level_id FROM walls WHERE scene_id = $1 ORDER BY x1 ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "x1",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "x1"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c499506d3874758b5ebf5556fffc8ecc5e57c4ddcb9b3af284bb277ce2b0ea48"
+}

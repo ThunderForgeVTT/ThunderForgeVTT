@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT revealed_by FROM world_roll_records WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "revealed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "revealed_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "514c692c003ea128482ac02fef042942240b747ee4cc7b37f4faf773b997b91e"
+}

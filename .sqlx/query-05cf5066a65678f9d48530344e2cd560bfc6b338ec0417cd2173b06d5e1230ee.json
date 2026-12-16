@@ -1,0 +1,269 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET ambient_light = $1 WHERE scene_id = $2\n               RETURNING scene_id, world_id, name, description, type AS type_, grid_size,\n                         grid_type, width, height, metadata, owner_id, created_at, updated_at,\n                         background_image_path, background_asset_id, summary_markdown,\n                         summary_rendered_html, hidden, preview_asset_id, ambient_light,\n                         time_of_day",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "type_",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "grid_size",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "grid_size"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "grid_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "grid_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "owner_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "background_image_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "background_image_path"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "background_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "background_asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "summary_markdown",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "summary_markdown"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "summary_rendered_html",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "summary_rendered_html"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "hidden",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "hidden"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "preview_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "preview_asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "ambient_light",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "ambient_light"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "time_of_day",
+        "type_info": "Float4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "time_of_day"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "05cf5066a65678f9d48530344e2cd560bfc6b338ec0417cd2173b06d5e1230ee"
+}

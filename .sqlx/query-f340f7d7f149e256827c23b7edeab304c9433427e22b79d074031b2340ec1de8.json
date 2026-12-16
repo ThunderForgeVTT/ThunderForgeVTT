@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE walls SET secret = $2, updated_by = $3, updated_at = $4\n                 WHERE wall_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f340f7d7f149e256827c23b7edeab304c9433427e22b79d074031b2340ec1de8"
+}

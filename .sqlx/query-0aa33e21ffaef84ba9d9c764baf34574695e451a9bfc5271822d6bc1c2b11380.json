@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_play_pause_triggers (id, request_id, kind)\n                         VALUES ($1, $2, 'Takedown')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0aa33e21ffaef84ba9d9c764baf34574695e451a9bfc5271822d6bc1c2b11380"
+}

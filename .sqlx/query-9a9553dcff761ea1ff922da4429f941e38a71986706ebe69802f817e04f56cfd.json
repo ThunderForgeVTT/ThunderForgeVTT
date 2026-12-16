@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT wall_id FROM walls WHERE scene_id = $1 AND locked = true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wall_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "wall_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9a9553dcff761ea1ff922da4429f941e38a71986706ebe69802f817e04f56cfd"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO walls\n                     (wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,\n                      door_state, created_by, updated_by, created_at, updated_at)\n                 VALUES ($1, $2, 0.0, 0.0, 100.0, 0.0, true, true, 'closed', $3, $3, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e30a2bff16689270614634057b934908a8f843fd0feabf55980686a46714c85e"
+}

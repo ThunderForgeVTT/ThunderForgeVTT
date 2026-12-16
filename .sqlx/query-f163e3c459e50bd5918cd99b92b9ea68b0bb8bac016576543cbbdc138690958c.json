@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT effect_config FROM interactives\n         WHERE subject_ref = $1 AND effect_id = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "effect_config",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "interactives",
+            "name": "effect_config"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "f163e3c459e50bd5918cd99b92b9ea68b0bb8bac016576543cbbdc138690958c"
+}

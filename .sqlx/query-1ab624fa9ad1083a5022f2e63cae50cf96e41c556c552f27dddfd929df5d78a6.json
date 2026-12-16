@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ability_data, resource_data, proficiency_data, trait_data, spell_data\n         FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ability_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "ability_data"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "resource_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "resource_data"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "proficiency_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "proficiency_data"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "trait_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "trait_data"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "spell_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "spell_data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "1ab624fa9ad1083a5022f2e63cae50cf96e41c556c552f27dddfd929df5d78a6"
+}

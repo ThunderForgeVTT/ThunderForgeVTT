@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT rolls_cleared_at FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "rolls_cleared_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "rolls_cleared_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "198bcdf187a6fee19d6f23b8665212f026c16245f3954f148997d5a2cc6ef1d7"
+}

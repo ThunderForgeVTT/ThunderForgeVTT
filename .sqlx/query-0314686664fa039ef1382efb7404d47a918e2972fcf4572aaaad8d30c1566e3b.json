@@ -1,0 +1,218 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE light_sources SET\n             x = COALESCE($2, x),\n             y = COALESCE($3, y),\n             radius = COALESCE($4, radius),\n             intensity = COALESCE($5, intensity),\n             color = COALESCE($6, color),\n             attached_token_id = COALESCE($7, attached_token_id),\n             casts_shadows = COALESCE($8, casts_shadows),\n             metadata = COALESCE($9, metadata),\n             updated_by = $10,\n             bright_radius = COALESCE($11, bright_radius)\n         WHERE light_id = $1\n         RETURNING light_id, scene_id, x, y, radius, intensity, color, attached_token_id,\n                       casts_shadows, metadata, created_by, updated_by, created_at, updated_at,\n                       bright_radius, level_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "light_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "light_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "x",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "x"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "y",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "y"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "radius",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "radius"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "intensity",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "intensity"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "color",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "color"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "attached_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "attached_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "casts_shadows",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "casts_shadows"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "bright_radius",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "bright_radius"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Jsonb",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0314686664fa039ef1382efb7404d47a918e2972fcf4572aaaad8d30c1566e3b"
+}

@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM pg_tables\n           WHERE schemaname = 'public' AND tablename IN\n             ('world_play_pauses', 'world_play_pause_requests',\n              'world_play_pause_triggers', 'world_live_play')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "84da2cdee76fa569797edf73f05c7f53fa00bf048aef1c9b58f1f9b07352f4e4"
+}

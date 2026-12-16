@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shapes (shape_id, scene_id, kind, geometry, visible_to_players,\n             created_by, updated_by)\n         SELECT id, $2, 'rect', $3, true, $4, $4 FROM UNNEST($1::uuid[]) AS id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f91aa3509559e443c62369e06af8e9083dd98c2b05d1f9d291e8f2045185dcb"
+}

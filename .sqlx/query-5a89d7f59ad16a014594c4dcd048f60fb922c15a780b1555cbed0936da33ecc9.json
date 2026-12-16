@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,\n                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,\n                created_by, updated_by, updated_at\n         FROM world_play_pauses WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "world_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "paused_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "paused_by"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "paused_by_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "paused_by_name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "paused_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "paused_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "grounds",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "grounds"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "request_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "request_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "lifted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "lifted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "lifted_by_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "lifted_by_name"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "lifted_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "lifted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "lift_grounds",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "lift_grounds"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_play_pauses",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5a89d7f59ad16a014594c4dcd048f60fb922c15a780b1555cbed0936da33ecc9"
+}

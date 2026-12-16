@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT tool FROM world_authoring_tool_grants\n                     WHERE world_member_id = $1 ORDER BY tool ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tool",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_authoring_tool_grants",
+            "name": "tool"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7753f51642be04b54f1423f30b9e280838437f86bc1afa267daabf6ff5121196"
+}

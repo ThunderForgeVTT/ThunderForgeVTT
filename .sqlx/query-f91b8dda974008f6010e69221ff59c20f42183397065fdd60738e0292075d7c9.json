@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pauses SET grounds = 'rewritten' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f91b8dda974008f6010e69221ff59c20f42183397065fdd60738e0292075d7c9"
+}

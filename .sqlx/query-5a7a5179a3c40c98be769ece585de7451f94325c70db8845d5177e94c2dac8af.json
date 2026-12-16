@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scene_exploration_resets (scene_id, user_id, epoch)\n                 VALUES ($1, $2, $3)\n                 ON CONFLICT (scene_id, user_id) DO UPDATE SET epoch = EXCLUDED.epoch",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a7a5179a3c40c98be769ece585de7451f94325c70db8845d5177e94c2dac8af"
+}

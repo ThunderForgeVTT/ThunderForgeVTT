@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"n!\" FROM tokens\n                   INNER JOIN scenes ON scenes.scene_id = tokens.scene_id\n                   WHERE scenes.world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "06c01bd864fdcf6b9763b24d2872961ace9290ff5d6eca0f95fea452f4da089c"
+}

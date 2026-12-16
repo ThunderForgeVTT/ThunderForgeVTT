@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, owner_user_id,\n                             created_at, updated_at)\n         VALUES ($1, $2, $3, $3, 0.0, 1.0, $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "448501b2830251c272c3594a681b5fe107060d5c5d3aa680222dec74fa3cb615"
+}

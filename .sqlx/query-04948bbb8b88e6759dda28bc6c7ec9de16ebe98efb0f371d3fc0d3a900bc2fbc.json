@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT linked, system_data, token_type FROM tokens WHERE token_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "linked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "linked"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "system_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "system_data"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "token_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "token_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "04948bbb8b88e6759dda28bc6c7ec9de16ebe98efb0f371d3fc0d3a900bc2fbc"
+}

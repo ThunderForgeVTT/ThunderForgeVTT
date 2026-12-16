@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_live_play (world_id, last_beat_at) VALUES ($1, now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11255ac9f43ee1e0296d6c5819f8f6d38d670a31144bf11e3a7d9ed6488fadc6"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_roll_records SET reroll_of = $2, reroll_spent = 'inspiration'\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd470aa3bae290d3c2b1965e33847b8a379962c4ed74857a00c50629ad1f4b4e"
+}

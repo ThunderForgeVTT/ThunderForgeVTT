@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT interactive_id FROM interactives WHERE subject_ref = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "interactive_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "interactives",
+            "name": "interactive_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4feb6bb1188d1315b00e13eb0c7b2c93a9e3637726178e99db6fbf05e6c4f9c9"
+}

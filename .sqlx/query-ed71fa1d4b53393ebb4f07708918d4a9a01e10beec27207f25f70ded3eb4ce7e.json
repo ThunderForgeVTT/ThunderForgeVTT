@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT exploration_enabled, exploration_epoch FROM scenes WHERE scene_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exploration_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "exploration_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "exploration_epoch",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "exploration_epoch"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ed71fa1d4b53393ebb4f07708918d4a9a01e10beec27207f25f70ded3eb4ce7e"
+}

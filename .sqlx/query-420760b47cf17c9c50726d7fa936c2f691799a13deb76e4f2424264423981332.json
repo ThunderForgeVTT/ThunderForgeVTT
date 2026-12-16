@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_play_pause_triggers\n             (id, request_id, pause_id, kind, moderation_action_id, entity_type,\n              entity_id, note, created_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"PauseTriggerKind\"",
+            "kind": {
+              "Enum": [
+                "Takedown",
+                "Operator",
+                "AbuseReport"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "420760b47cf17c9c50726d7fa936c2f691799a13deb76e4f2424264423981332"
+}

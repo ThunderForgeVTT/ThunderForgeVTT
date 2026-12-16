@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM shapes WHERE scene_id = $1 RETURNING shape_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shape_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "shape_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e6f64955436c2f17c03496fb1e3ad9229eeedb243a4044edf6bb238ccd6b71e0"
+}

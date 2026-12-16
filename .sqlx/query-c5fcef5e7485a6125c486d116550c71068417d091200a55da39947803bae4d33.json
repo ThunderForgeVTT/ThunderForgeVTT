@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT default_scene_grid_type FROM worlds WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "default_scene_grid_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "default_scene_grid_type"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c5fcef5e7485a6125c486d116550c71068417d091200a55da39947803bae4d33"
+}

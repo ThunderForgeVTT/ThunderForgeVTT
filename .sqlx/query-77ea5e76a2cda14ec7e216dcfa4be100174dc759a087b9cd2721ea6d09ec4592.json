@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scene_levels SET sort_order = $2, updated_by = $3 WHERE level_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77ea5e76a2cda14ec7e216dcfa4be100174dc759a087b9cd2721ea6d09ec4592"
+}

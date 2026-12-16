@@ -1,0 +1,280 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,\n                  result_value, created_at, outcome, visibility, label, revealed_at,\n                  revealed_by, actor_id, roll_kind, check_id,\n                  facets AS \"facets: Vec<Option<String>>\", reroll_of, reroll_spent,\n                  speaker_token_id, speaker_label\n           FROM world_roll_records WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "triggered_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "triggered_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "formula"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "bindings",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "bindings"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "detail",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "result_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "result_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "result_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "result_value"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "outcome",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "revealed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "revealed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "revealed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "revealed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "roll_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "roll_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "check_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "check_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "facets: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "facets"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "reroll_of",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "reroll_of"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "reroll_spent",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "reroll_spent"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "speaker_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "speaker_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "speaker_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "speaker_label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "5c434c75058e7c9fe461cf0a8f50ff7007e0c24c26fce537fbe6b69a6cab6e3d"
+}

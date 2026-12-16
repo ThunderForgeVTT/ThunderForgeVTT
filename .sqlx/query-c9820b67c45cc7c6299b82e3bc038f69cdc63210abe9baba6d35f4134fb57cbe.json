@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT shape_id FROM shapes WHERE scene_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "shape_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "shapes",
+            "name": "shape_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c9820b67c45cc7c6299b82e3bc038f69cdc63210abe9baba6d35f4134fb57cbe"
+}

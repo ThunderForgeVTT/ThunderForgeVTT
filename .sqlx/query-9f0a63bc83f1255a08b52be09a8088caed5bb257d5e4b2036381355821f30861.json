@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tokens SET is_primary = false\n                         WHERE scene_id = $1 AND owner_user_id = $2 AND is_primary = true\n                           AND token_id <> $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9f0a63bc83f1255a08b52be09a8088caed5bb257d5e4b2036381355821f30861"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pause_requests SET decision_note = 'reworded'\n                         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b1ed9a751f6bf9b6671b84757cf58bcd98cfb20c0a9d6f335242f6af7382e6e"
+}

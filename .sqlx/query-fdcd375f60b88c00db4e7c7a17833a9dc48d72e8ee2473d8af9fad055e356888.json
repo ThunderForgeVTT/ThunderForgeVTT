@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO compendiums\n           (id, owner_user_id, book_title, source_hash, system_id, origin, parser_version,\n            page_count, silent_page_count, entry_counts, created_by, updated_by)\n         VALUES ($1, $2, 'Paused Manual', $3, 'test-system', $4, 'surface-test', 1, 0, $5, $2, $2)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fdcd375f60b88c00db4e7c7a17833a9dc48d72e8ee2473d8af9fad055e356888"
+}

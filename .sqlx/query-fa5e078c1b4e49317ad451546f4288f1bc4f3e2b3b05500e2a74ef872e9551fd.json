@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interactives SET effect_id = $2, effect_config = $3\n                 WHERE interactive_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa5e078c1b4e49317ad451546f4288f1bc4f3e2b3b05500e2a74ef872e9551fd"
+}

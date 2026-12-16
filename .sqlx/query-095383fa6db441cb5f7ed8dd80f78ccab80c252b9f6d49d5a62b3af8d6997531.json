@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET name = $1, updated_by = $2, updated_at = $3\n                 WHERE id = $4 AND created_by = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "095383fa6db441cb5f7ed8dd80f78ccab80c252b9f6d49d5a62b3af8d6997531"
+}

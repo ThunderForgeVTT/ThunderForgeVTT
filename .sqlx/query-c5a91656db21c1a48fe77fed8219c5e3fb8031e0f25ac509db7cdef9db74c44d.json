@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_play_pause_requests SET state = 'Declined', decided_by = $2,\n                   decided_by_name = 'operator', decided_at = now(), decision_note = 'not needed'\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c5a91656db21c1a48fe77fed8219c5e3fb8031e0f25ac509db7cdef9db74c44d"
+}

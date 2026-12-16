@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE walls SET door_state = $2, updated_by = $3, updated_at = $4 WHERE wall_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8ea69ff98fca13547ca49a6205f9d54536f31a5a9a798db58c072e9cd2e72a2"
+}

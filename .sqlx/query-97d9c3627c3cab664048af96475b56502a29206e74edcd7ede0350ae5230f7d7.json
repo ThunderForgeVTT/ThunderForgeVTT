@@ -1,0 +1,236 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tokens SET level_id = $3, x = $4, y = $5\n         WHERE token_id = $1 AND scene_id = $2\n         RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,\n                   updated_at, owner_user_id, is_primary, photo_url, token_type,\n                   name_visible_to_players, linked, system_data, level_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "x",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "x"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "y",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "y"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "rotation",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "rotation"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "scale",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "scale"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "metadata"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "owner_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "owner_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "is_primary",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "is_primary"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "photo_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "photo_url"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "token_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "token_type"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "name_visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "name_visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "linked",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "linked"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "system_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "system_data"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "97d9c3627c3cab664048af96475b56502a29206e74edcd7ede0350ae5230f7d7"
+}

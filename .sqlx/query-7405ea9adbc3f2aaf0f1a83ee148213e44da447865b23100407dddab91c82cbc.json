@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_offers\n               (id, world_id, scene_id, target_token_id, target_linked, kind, amount,\n                created_by, updated_by, created_at, updated_at)\n             VALUES ($1, $2, $3, $4, true, 'damage', 1, $5, $5, $6, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7405ea9adbc3f2aaf0f1a83ee148213e44da447865b23100407dddab91c82cbc"
+}

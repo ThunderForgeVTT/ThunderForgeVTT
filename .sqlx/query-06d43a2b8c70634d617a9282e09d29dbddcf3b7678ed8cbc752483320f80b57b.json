@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\" FROM scenes s WHERE\n           (SELECT count(*) FROM scene_levels l WHERE l.scene_id = s.scene_id AND l.is_entry) <> 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "06d43a2b8c70634d617a9282e09d29dbddcf3b7678ed8cbc752483320f80b57b"
+}

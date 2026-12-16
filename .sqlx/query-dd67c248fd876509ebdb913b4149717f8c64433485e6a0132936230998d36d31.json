@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tokens SET x = 99.0, y = 99.0 WHERE token_id = $1 AND owner_user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dd67c248fd876509ebdb913b4149717f8c64433485e6a0132936230998d36d31"
+}

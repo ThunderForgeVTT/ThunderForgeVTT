@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO walls\n             (scene_id, x1, y1, x2, y2, door_state, locked, created_by, updated_by)\n         VALUES ($1, 200.0, 200.0, 300.0, 200.0, 'closed', true, $2, $2)\n         RETURNING wall_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wall_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "wall_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b233621241a8352426b61fec43fe42f2631b2193dba584daa31696ff72929edd"
+}

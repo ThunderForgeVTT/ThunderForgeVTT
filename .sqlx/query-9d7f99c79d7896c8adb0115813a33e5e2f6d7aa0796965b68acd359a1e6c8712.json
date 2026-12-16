@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scene_state_fingerprints\n             (scene_id, content_hash, canonical_version, computed_at, updated_by)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (scene_id) DO UPDATE SET\n             content_hash = EXCLUDED.content_hash,\n             canonical_version = EXCLUDED.canonical_version,\n             computed_at = EXCLUDED.computed_at,\n             updated_by = EXCLUDED.updated_by",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9d7f99c79d7896c8adb0115813a33e5e2f6d7aa0796965b68acd359a1e6c8712"
+}

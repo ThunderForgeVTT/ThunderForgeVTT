@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_combatant_budgets\n         SET movement_spent = movement_spent + $2, updated_by = $3, updated_at = $4\n         WHERE combatant_id = $1 RETURNING combatant_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "combatant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "combatant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3786872b42a883d70294de2d8a066716a0602de06094041e428f0e10606605d9"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO worlds (id, name, created_by, updated_by, created_at, updated_at)\n         VALUES ($1, $2, $3, $3, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5fff02a099bd18d2e6cde81372901263794b1dd4f6158f783f5868a5d8a4b7f7"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scenes (scene_id, world_id, name, type, grid_size, grid_type, width, height,\n             owner_id, created_at, updated_at)\n         VALUES ($1, $2, 'Shape Query Test Scene', 'battlemap', 32, 'square', 1000, 1000,\n             $3, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f3a90e0674e80ea76858d17605afbfad56602c1c5b1ab750194525a5c53b931"
+}

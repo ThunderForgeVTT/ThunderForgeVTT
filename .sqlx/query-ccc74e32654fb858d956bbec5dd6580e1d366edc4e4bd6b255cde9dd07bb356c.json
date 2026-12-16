@@ -1,0 +1,156 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_chat_messages\n             (id, world_id, scene_id, author_user_id, author_label, body, gm_only,\n              speaker_token_id, speaker_label)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n         RETURNING id, world_id, scene_id, author_user_id, author_label, body, gm_only,\n                   created_at, updated_at, speaker_token_id, speaker_label",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "author_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "author_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "author_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "author_label"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "gm_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "gm_only"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "speaker_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "speaker_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "speaker_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_chat_messages",
+            "name": "speaker_label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ccc74e32654fb858d956bbec5dd6580e1d366edc4e4bd6b255cde9dd07bb356c"
+}

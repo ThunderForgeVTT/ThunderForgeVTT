@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO token_resource_disclosure\n                     (token_id, resource_id, state, created_by, updated_by, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, $4, $5, $5)\n                 ON CONFLICT (token_id, resource_id) DO UPDATE SET\n                     state = EXCLUDED.state, updated_by = EXCLUDED.updated_by,\n                     updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0d79ec3e487cef56cceaa27284520fdc493eef2898705836686dc622b429ae04"
+}

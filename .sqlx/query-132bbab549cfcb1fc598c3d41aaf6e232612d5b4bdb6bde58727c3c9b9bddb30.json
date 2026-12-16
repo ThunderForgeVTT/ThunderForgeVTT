@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, active_combatant_id FROM world_combats\n         WHERE world_id = $1 AND ended_at IS NULL AND (scene_id IS NULL OR scene_id = $2)\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "active_combatant_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_combats",
+            "name": "active_combatant_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "132bbab549cfcb1fc598c3d41aaf6e232612d5b4bdb6bde58727c3c9b9bddb30"
+}

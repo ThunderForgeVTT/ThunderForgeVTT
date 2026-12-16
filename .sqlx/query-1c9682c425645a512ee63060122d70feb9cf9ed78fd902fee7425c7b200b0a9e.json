@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE light_sources SET intensity = $2, updated_at = $3 WHERE light_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c9682c425645a512ee63060122d70feb9cf9ed78fd902fee7425c7b200b0a9e"
+}

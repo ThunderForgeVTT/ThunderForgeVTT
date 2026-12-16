@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT intensity, metadata FROM light_sources\n                 WHERE light_id = $1 AND scene_id = $2 LIMIT 1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "intensity",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "intensity"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "light_sources",
+            "name": "metadata"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "0a8f719811259365acb9649ad247d6800dfc6c2068b93b7ba869f6c19754ebc0"
+}

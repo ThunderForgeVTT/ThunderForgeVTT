@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_authoring_tool_grants\n                     (world_member_id, tool, created_by, updated_by)\n                 VALUES ($1, $2, $3, $3)\n                 ON CONFLICT (world_member_id, tool)\n                 DO UPDATE SET updated_by = EXCLUDED.updated_by, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e980653d1be165d2e8d6a0fade41e679fb9a87073ae8564f4fe7c6e89098273"
+}

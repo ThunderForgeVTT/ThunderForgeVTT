@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.token_id AS \"token_id!\", t.name_visible_to_players AS \"name_visible_to_players!\",\n                  a.is_npc AS \"is_npc?\", a.visible_to_players AS \"visible_to_players?\"\n           FROM tokens t LEFT JOIN world_actors a ON a.id = t.actor_id\n           WHERE t.token_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name_visible_to_players!",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "name_visible_to_players"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_npc?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_npc"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "visible_to_players?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "visible_to_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e276d54a5367a91805c1f11cbf39a87f0404184632d89be84b42a1b5bb630e33"
+}

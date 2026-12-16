@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_authoring_tool_grants WHERE world_member_id = $1 AND tool = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b27db1d6b689c29d5bc249a49f7d195143f22eb013c2612551f5ff45a552c9a6"
+}

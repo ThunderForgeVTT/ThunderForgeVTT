@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE interaction_requests\n         SET state = $4, updated_by = $3, updated_at = $5\n         WHERE scene_id = $1 AND requested_by = $3 AND state = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Varchar",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "519c3114c84578ce351732453312ca63ced4a22667d5485e30430d562211c28d"
+}

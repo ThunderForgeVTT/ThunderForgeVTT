@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_roll_records\n                 (world_id, triggered_by, formula, detail, result_kind, result_value,\n                  visibility, facets, reroll_of, reroll_spent)\n             VALUES ($1, $2, '1d20', $3, 'total', 4.0, 'everyone', '{}', $4, $5)\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "816178ef0b828fc38eed6f2306ff12091572c9cd8fa772baa8223ee7171ed559"
+}
