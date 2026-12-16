@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM attestations WHERE purpose = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0120ec3f7bca3e279f5af8060cb6e6d47c5bf10655d51cef99950605cf6c8b13"
+}

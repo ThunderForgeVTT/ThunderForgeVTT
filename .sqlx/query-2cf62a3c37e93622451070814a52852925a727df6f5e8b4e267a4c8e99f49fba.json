@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lore_repository_connections\n                 (id, world_id, host_kind, installation_ref, repository_ref, branch,\n                  directory, incoming_enabled, notice_acknowledged_at, state, state_reason,\n                  repository_is_public, visibility_checked_at, deactivated_at,\n                  deactivated_reason, last_synced_at, last_written_commit,\n                  created_by, updated_by, created_at, updated_at)\n             VALUES ($1, $2, 'test', 'not-an-installation', $3, 'main', 'lore', false, $4,\n                     'working', NULL, true, $4, NULL, NULL, NULL, NULL, $5, $5, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2cf62a3c37e93622451070814a52852925a727df6f5e8b4e267a4c8e99f49fba"
+}

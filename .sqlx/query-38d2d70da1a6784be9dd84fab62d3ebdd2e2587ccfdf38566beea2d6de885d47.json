@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actors\n                 (origin, id, world_id, scene_id, actor_type, game_system_id, label,\n                  created_by, owned_by, is_public, is_npc, created_at, updated_at)\n             VALUES ($1, $2, $3, $4, 'npc', 'dnd5e', 'Infringing NPC', $5, $5, false, true,\n                     $6, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "38d2d70da1a6784be9dd84fab62d3ebdd2e2587ccfdf38566beea2d6de885d47"
+}

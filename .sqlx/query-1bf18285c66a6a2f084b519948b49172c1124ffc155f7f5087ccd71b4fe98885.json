@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_combats (id, world_id, scene_id, round, created_by, created_at, updated_at)\n         VALUES ($1, $2, $3, 3, $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1bf18285c66a6a2f084b519948b49172c1124ffc155f7f5087ccd71b4fe98885"
+}

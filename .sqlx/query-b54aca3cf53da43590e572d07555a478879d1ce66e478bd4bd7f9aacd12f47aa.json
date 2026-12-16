@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_access_events\n                 (id, event_type, actor_user_id, previous_policy, new_policy,\n                  attempted_route, policy_at_attempt)\n             VALUES ($1, 'policy_changed', $2, $3, $4, NULL, NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b54aca3cf53da43590e572d07555a478879d1ce66e478bd4bd7f9aacd12f47aa"
+}

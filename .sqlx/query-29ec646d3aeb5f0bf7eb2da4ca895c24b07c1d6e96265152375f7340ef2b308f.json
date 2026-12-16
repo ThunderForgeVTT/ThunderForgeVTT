@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_ai_writes (kind, content_id, user_id, client_name, tool, bytes, at)\n         VALUES ('lore', $1, $2, 'Test Assistant', 'writeLoreEntry', $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "29ec646d3aeb5f0bf7eb2da4ca895c24b07c1d6e96265152375f7340ef2b308f"
+}

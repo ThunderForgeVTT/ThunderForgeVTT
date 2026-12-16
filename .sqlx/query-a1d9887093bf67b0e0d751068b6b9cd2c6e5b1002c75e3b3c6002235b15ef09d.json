@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT case_id FROM content_moderation_actions\n         WHERE account_id = $1\n         ORDER BY created_at ASC\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "case_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "case_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a1d9887093bf67b0e0d751068b6b9cd2c6e5b1002c75e3b3c6002235b15ef09d"
+}

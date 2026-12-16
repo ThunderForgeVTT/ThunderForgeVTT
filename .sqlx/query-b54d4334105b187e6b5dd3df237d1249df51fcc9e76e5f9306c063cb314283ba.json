@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene_id FROM scenes WHERE world_id = $1 AND ($2 OR hidden = false)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "scene_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b54d4334105b187e6b5dd3df237d1249df51fcc9e76e5f9306c063cb314283ba"
+}

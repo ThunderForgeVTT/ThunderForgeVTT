@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source_entity_type, source_entity_id, copy_entity_type, copy_entity_id,\n                destination_world_id, adopted_by\n         FROM content_adoptions WHERE source_entity_id = $1\n         ORDER BY adopted_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source_entity_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "source_entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "source_entity_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "source_entity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "copy_entity_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "copy_entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "copy_entity_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "copy_entity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "destination_world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "destination_world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "adopted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_adoptions",
+            "name": "adopted_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f6a6c7e977293df88495bb529d17d4a371a567ec99abea2637092294b6f78d91"
+}

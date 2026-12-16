@@ -1,0 +1,139 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,\n                publishable_kind, publishable_id, share_id, world_id, attested_at\n         FROM attestations\n         WHERE ($1::text IS NOT NULL AND publishable_kind = $1 AND publishable_id = $2)\n            OR ($3::text IS NOT NULL\n                AND publishable_kind = $4\n                AND publishable_id IN (\n                    SELECT collection_id FROM world_collection_members\n                    WHERE member_type = $3 AND member_id = $2))\n         ORDER BY attested_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "subject_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "subject_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subject_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "subject_username"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "terms_version_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "terms_version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "publishable_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "publishable_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "publishable_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "publishable_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "share_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "share_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "attested_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "attested_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8684c213e371c42fd664a3e7981ea1fc39f930e2151100ae8030cda81e1cdce9"
+}

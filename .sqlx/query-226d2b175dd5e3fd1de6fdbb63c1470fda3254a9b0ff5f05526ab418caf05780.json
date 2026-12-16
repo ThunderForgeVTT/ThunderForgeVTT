@@ -1,0 +1,257 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,\n                  claimant_name, claimant_contact, copyrighted_work_description,\n                  infringing_material_location, good_faith_statement, accuracy_statement,\n                  signature, validity_result,\n                  missing_elements AS \"missing_elements: Vec<Option<String>>\",\n                  counter_notice_id, restoration_due_at, created_at, created_by\n           FROM content_moderation_actions\n           WHERE created_at >= $1\n             AND account_id IS NOT NULL\n             AND ($2::uuid IS NULL OR account_id = $2)\n           ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "case_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "case_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "action_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "action_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "entity_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "entity_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "entity_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "entity_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "claimant_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "claimant_name"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "claimant_contact",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "claimant_contact"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "copyrighted_work_description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "copyrighted_work_description"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "infringing_material_location",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "infringing_material_location"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "good_faith_statement",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "good_faith_statement"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "accuracy_statement",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "accuracy_statement"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "signature",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "signature"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "validity_result",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "validity_result"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "missing_elements: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "missing_elements"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "counter_notice_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "counter_notice_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "restoration_due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "restoration_due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "created_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "226d2b175dd5e3fd1de6fdbb63c1470fda3254a9b0ff5f05526ab418caf05780"
+}

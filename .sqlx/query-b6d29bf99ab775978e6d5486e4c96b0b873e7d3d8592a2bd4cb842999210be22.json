@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feedback_attachments SET purged_at = $2\n             WHERE submission_id = $1 AND purged_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6d29bf99ab775978e6d5486e4c96b0b873e7d3d8592a2bd4cb842999210be22"
+}

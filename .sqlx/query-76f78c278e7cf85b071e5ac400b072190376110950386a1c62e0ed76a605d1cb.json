@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, submission_id, kind, storage_path, content_type, byte_size, entries_kept,\n                entries_dropped, redaction_count, purged_at, created_at\n         FROM feedback_attachments\n         WHERE submission_id = $1\n         ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "submission_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "submission_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "storage_path"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "content_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "byte_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "byte_size"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "entries_kept",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "entries_kept"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "entries_dropped",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "entries_dropped"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "redaction_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "redaction_count"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "purged_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "purged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "76f78c278e7cf85b071e5ac400b072190376110950386a1c62e0ed76a605d1cb"
+}

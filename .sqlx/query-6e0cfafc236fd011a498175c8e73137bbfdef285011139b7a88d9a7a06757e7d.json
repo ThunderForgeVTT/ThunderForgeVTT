@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, created_at, updated_at)\n             SELECT id, scene, 0.0, 0.0, 0.0, 1.0, $3, $3\n             FROM UNNEST($1::uuid[], $2::uuid[]) AS t(id, scene)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e0cfafc236fd011a498175c8e73137bbfdef285011139b7a88d9a7a06757e7d"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_identity (id, instance_id) VALUES (2, $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59c091fd64737714096b4d1de1073038e7c1aa9bbf5901fb11cf269d025a9c18"
+}

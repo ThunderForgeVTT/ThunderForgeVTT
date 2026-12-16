@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM content_moderation_actions\n               WHERE account_id = $1 AND action_type = $2 AND created_at >= $3\n           ) AS \"happened!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "happened!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0a2a0f6c2c042954ab9a1140925079ca2a2814ddbdee66b0f93892ff335a929d"
+}

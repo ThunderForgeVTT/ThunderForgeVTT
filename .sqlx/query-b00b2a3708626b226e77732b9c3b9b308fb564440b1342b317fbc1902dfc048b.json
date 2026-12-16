@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT closed_reason FROM account_terminations WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "closed_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "closed_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b00b2a3708626b226e77732b9c3b9b308fb564440b1342b317fbc1902dfc048b"
+}

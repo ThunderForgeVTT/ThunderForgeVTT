@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO account_terminations\n             (id, account_id, opened_at, deletion_due_at, strike_count_at_open,\n              requires_human, disables_account)\n         VALUES ($1, $2, $3, $4, 3, true, false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3ae6881b9a66e2f676af0b316cb12d4a4b466fc0ba11e69f170d9b818ec0c32c"
+}

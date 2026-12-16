@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO feedback_delivery_attempts (id, submission_id, attempt, started_at)\n         VALUES ($1, $2, $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0bc3e613aa271217c90d4cbb7d9e990583aeab0d8ab341b6ae703f46bd7eaea"
+}

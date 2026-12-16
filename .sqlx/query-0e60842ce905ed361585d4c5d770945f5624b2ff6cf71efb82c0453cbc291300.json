@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COUNT(DISTINCT world_members.user_id) AS \"n!\"\n           FROM world_actor_claims\n           INNER JOIN world_members ON world_actor_claims.world_member_id = world_members.id\n           WHERE world_members.world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0e60842ce905ed361585d4c5d770945f5624b2ff6cf71efb82c0453cbc291300"
+}

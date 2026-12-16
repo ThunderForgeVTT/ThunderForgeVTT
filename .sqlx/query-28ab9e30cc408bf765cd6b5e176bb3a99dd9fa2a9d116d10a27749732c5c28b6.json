@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feedback_submissions\n         SET delivery_state = $3, updated_by = $4, updated_at = $5\n         WHERE id = $1 AND delivery_state = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "28ab9e30cc408bf765cd6b5e176bb3a99dd9fa2a9d116d10a27749732c5c28b6"
+}

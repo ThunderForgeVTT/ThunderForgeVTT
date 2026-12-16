@@ -1,0 +1,257 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, user_id, kind, message, summary, screen_path, world_id, game_system_id,\n                client_version, server_version, browser, delivery_state, delivery_key,\n                issue_url, issue_number, issue_state, issue_state_checked_at,\n                attachments_expire_at, attachments_purged_at, created_at\n         FROM feedback_submissions\n         WHERE delivery_state = $1 OR delivery_state = $2\n         ORDER BY created_at ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "screen_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "screen_path"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "game_system_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "game_system_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "client_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "client_version"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "server_version",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "server_version"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "browser",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "browser"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "delivery_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "delivery_state"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "delivery_key",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "delivery_key"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "issue_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "issue_url"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "issue_number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "issue_number"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "issue_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "issue_state"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "issue_state_checked_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "issue_state_checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "attachments_expire_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "attachments_expire_at"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "attachments_purged_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "attachments_purged_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "107ec437cc49195f5d020b887cbe7dc5500276c491ff3321f1ade44cd9599e34"
+}

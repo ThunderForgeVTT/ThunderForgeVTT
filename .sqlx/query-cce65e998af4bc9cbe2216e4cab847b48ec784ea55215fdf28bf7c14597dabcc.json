@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO legal_enquiries\n                 (id, kind, submitter_name, submitter_contact, subject, body, submitted_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cce65e998af4bc9cbe2216e4cab847b48ec784ea55215fdf28bf7c14597dabcc"
+}

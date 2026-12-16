@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,\n                publishable_kind, publishable_id, share_id, world_id, attested_at\n         FROM attestations WHERE subject_user_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "subject_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "subject_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subject_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "subject_username"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "terms_version_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "terms_version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "publishable_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "publishable_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "publishable_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "publishable_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "share_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "share_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "attested_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "attestations",
+            "name": "attested_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "6b504c24971a9c4af66b6346459b796c0bcfa38c08149086fdc682feffe9f297"
+}

@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name, game_system_id, interface_pack_id, session_notes,\n                allow_player_created_actors, allow_player_actor_art,\n                genie_resource_carryover_enabled, default_scene_grid_type,\n                auto_apply_npc_damage, updated_at\n         FROM worlds WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "game_system_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "interface_pack_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "interface_pack_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "session_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "session_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "allow_player_created_actors",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_created_actors"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "allow_player_actor_art",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_actor_art"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "genie_resource_carryover_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "genie_resource_carryover_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "default_scene_grid_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "default_scene_grid_type"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "auto_apply_npc_damage",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "auto_apply_npc_damage"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "da55533f4c92e8dedb3c0e2d2592723fe5643ee75cfdfcdf1b10b69bcdb81a3d"
+}

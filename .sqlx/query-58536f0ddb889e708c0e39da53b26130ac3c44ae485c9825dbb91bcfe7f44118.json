@@ -1,0 +1,196 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, account_id, opened_at, deletion_due_at, strike_count_at_open,\n                requires_human, disables_account, appeal_state, appeal_statement,\n                appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,\n                closed_at, closed_reason\n         FROM account_terminations\n         WHERE closed_at IS NULL AND ($1::uuid IS NULL OR account_id = $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "account_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "deletion_due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "deletion_due_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "strike_count_at_open",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "strike_count_at_open"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "requires_human",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "requires_human"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "disables_account",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "disables_account"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "appeal_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_state"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "appeal_statement",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_statement"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "appeal_filed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_filed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "appeal_resolved_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_resolved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "appeal_resolved_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_resolved_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "appeal_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "appeal_note"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "closed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "closed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "closed_reason",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "account_terminations",
+            "name": "closed_reason"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "58536f0ddb889e708c0e39da53b26130ac3c44ae485c9825dbb91bcfe7f44118"
+}

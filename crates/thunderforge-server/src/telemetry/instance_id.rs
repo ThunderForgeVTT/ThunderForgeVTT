@@ -128,13 +128,13 @@ mod tests {
     async fn two_concurrent_calls_return_one_value() {
         let _lock = test_env::lock();
         let state = test_app_state();
-        clear(&mut *state.pg.acquire().await.expect("conn")).await;
+        clear(&mut state.pg.acquire().await.expect("conn")).await;
 
         let handles: Vec<_> = (0..2)
             .map(|_| {
                 let pool = state.pg.clone();
                 tokio::spawn(async move {
-                    ensure_instance_id_pg(&mut *pool.acquire().await.expect("conn"))
+                    ensure_instance_id_pg(&mut pool.acquire().await.expect("conn"))
                         .await
                         .expect("ensure")
                 })
@@ -154,7 +154,7 @@ mod tests {
     async fn the_row_is_not_reported_as_unrecognised() {
         let _lock = test_env::lock();
         let state = test_app_state();
-        ensure_instance_id_pg(&mut *state.pg.acquire().await.expect("conn"))
+        ensure_instance_id_pg(&mut state.pg.acquire().await.expect("conn"))
             .await
             .expect("ensure");
         let settings = crate::settings::resolve_all(&state).await.expect("resolve");

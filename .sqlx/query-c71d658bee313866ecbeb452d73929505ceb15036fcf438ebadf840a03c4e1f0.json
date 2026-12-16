@@ -1,0 +1,164 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE legal_enquiries\n             SET status = $2, handled_by = $3, handled_at = $4, resolution_note = $5\n             WHERE id = $1\n             RETURNING id, kind, submitter_name, submitter_contact, subject, body, status,\n                       submitted_by, created_at, handled_by, handled_at, resolution_note",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "submitter_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "submitter_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "submitter_contact",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "submitter_contact"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "subject",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "submitted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "submitted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "handled_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "handled_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "handled_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "handled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "resolution_note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "legal_enquiries",
+            "name": "resolution_note"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Timestamp",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c71d658bee313866ecbeb452d73929505ceb15036fcf438ebadf840a03c4e1f0"
+}

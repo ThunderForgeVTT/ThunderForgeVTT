@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT restoration_due_at FROM content_moderation_actions\n         WHERE (case_id = $1 OR parent_case_id = $1) AND action_type = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "restoration_due_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "restoration_due_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2b789db546b7d9a28396cbe461b8166162d5a7f066d26799039b2d7fe12e8f2c"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_access_settings (id, access_policy, updated_at)\n                 VALUES (1, 'closed', $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ce75e9fa080c6a276426bb59952caaa2fd9b70a898bd1200739b2b2fd6302411"
+}

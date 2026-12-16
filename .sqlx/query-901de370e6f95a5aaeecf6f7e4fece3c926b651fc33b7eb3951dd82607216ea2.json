@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feedback_destination\n         SET is_public = $2, visibility_checked_at = $3, updated_at = $3\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "901de370e6f95a5aaeecf6f7e4fece3c926b651fc33b7eb3951dd82607216ea2"
+}

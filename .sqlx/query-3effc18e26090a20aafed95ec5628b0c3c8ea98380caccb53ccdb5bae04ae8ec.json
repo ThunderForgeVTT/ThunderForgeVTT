@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, two_factor_required_for_all_users, updated_at\n         FROM auth_security_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "auth_security_settings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "two_factor_required_for_all_users",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "auth_security_settings",
+            "name": "two_factor_required_for_all_users"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "auth_security_settings",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3effc18e26090a20aafed95ec5628b0c3c8ea98380caccb53ccdb5bae04ae8ec"
+}

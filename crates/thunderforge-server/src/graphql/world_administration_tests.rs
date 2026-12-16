@@ -221,7 +221,7 @@ async fn table() -> Table {
     let player = insert_test_user(&mut db);
     insert_test_world_member(&mut db, world, player, "Player");
     let outsider = insert_test_user(&mut db);
-    let player_member = member_row_id(&mut *state.pg.acquire().await.unwrap(), world, player).await;
+    let player_member = member_row_id(&mut state.pg.acquire().await.unwrap(), world, player).await;
 
     // The owner mints the link the revoke and rotate attempts aim at, through
     // the same schema — so the link is a real one.
@@ -264,7 +264,7 @@ fn fill(template: &str, t: &Table) -> String {
 
 async fn assert_every_operation_refused(t: &Table, caller: Uuid, who: &str) {
     let schema = schema(t.state.clone());
-    let before = fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world).await;
+    let before = fingerprint(&mut t.state.pg.acquire().await.unwrap(), t.world).await;
 
     for (operation, template) in ADMINISTRATION {
         let response = schema
@@ -297,7 +297,7 @@ async fn assert_every_operation_refused(t: &Table, caller: Uuid, who: &str) {
             "`{operation}` refused a {who}, but not for lack of authority: {message}"
         );
         assert_eq!(
-            fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world).await,
+            fingerprint(&mut t.state.pg.acquire().await.unwrap(), t.world).await,
             before,
             "`{operation}` by a {who} changed the world"
         );
@@ -334,7 +334,7 @@ async fn only_the_owner_deletes_the_world() {
         .await;
     assert!(by_owner.errors.is_empty(), "{:?}", by_owner.errors);
     assert_eq!(
-        fingerprint(&mut *t.state.pg.acquire().await.unwrap(), t.world)
+        fingerprint(&mut t.state.pg.acquire().await.unwrap(), t.world)
             .await
             .split(' ')
             .next(),

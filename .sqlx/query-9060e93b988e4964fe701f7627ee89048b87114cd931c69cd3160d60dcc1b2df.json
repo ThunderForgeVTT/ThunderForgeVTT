@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_moderation_actions\n             (case_id, parent_case_id, action_type, entity_type, entity_id, world_id,\n              account_id, claimant_name, claimant_contact, copyrighted_work_description,\n              infringing_material_location, good_faith_statement, accuracy_statement,\n              signature, restoration_due_at)\n         VALUES ($1, $2, $3, $4, $5, $6, NULL, '', '', '', '', false, false, '', $7)\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_moderation_actions",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9060e93b988e4964fe701f7627ee89048b87114cd931c69cd3160d60dcc1b2df"
+}

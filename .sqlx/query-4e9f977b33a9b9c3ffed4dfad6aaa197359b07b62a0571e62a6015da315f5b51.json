@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feedback_delivery_attempts\n         SET finished_at = $2, outcome = $3, failure_reason = $4, http_status = $5\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4e9f977b33a9b9c3ffed4dfad6aaa197359b07b62a0571e62a6015da315f5b51"
+}
