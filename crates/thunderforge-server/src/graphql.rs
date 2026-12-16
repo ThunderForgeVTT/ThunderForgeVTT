@@ -2,7 +2,6 @@ use async_graphql::{Error, Json, MergedObject, Result as GraphQLResult, Schema};
 use base64::Engine;
 use chrono::Utc;
 use diesel::prelude::*;
-use diesel::result::Error as DieselError;
 
 use crate::admin::{
     load_admin_stats, recalculate_disk_usage as calculate_disk_usage,
@@ -15,7 +14,7 @@ use crate::models::{
     WorldActor,
     // Policy - disabled pending schema
 };
-use crate::schema::{world_actors, worlds}; // policies disabled
+use crate::schema::worlds; // policies disabled
 use crate::state::AppState;
 // Phase 4.8.1: thunderforge_system_dnd5e will be loaded at runtime via game system registry
 
