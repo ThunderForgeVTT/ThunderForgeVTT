@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::content::ReadValue;
 use crate::graphql::queries::compendium::GraphQLContentOrigin;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// A system that declares one anchored kind, written to disk the way a pack
 /// writes one.
@@ -114,7 +115,7 @@ fn an_import(
 async fn a_reviewed_book_becomes_a_compendium_the_caller_owns() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let book = create_compendium_from_import_impl(
         &state,
@@ -143,7 +144,7 @@ async fn a_reviewed_book_becomes_a_compendium_the_caller_owns() {
 async fn a_payload_that_lies_about_its_system_is_refused() {
     let state = test_app_state();
     let declared = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let mut lying = an_import(&declared, vec![an_entry("creature", "Goblin")]);
     lying.system_id = format!("not-a-system-{}", Uuid::now_v7().simple());
@@ -165,7 +166,7 @@ async fn a_payload_that_lies_about_its_system_is_refused() {
 async fn an_undeclared_kind_is_refused() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let refused = create_compendium_from_import_impl(
         &state,
@@ -194,7 +195,7 @@ async fn an_undeclared_kind_is_refused() {
 async fn a_payload_over_the_bound_is_refused_with_the_bound_named() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let too_many = (0..=MAX_ENTRIES_PER_IMPORT)
         .map(|n| an_entry("creature", &format!("Goblin {n}")))
@@ -224,8 +225,8 @@ async fn an_overwrite_from_the_wrong_account_is_refused() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
     let (owner, stranger) = {
-        let mut conn = state.db_pool.get().unwrap();
-        (insert_test_user(&mut conn), insert_test_user(&mut conn))
+        let mut db = test_db();
+        (insert_test_user(&mut db), insert_test_user(&mut db))
     };
 
     let theirs = create_compendium_from_import_impl(
@@ -264,8 +265,8 @@ async fn the_same_file_is_recognised_and_a_near_identical_one_is_not() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
     let (owner, somebody_else) = {
-        let mut conn = state.db_pool.get().unwrap();
-        (insert_test_user(&mut conn), insert_test_user(&mut conn))
+        let mut db = test_db();
+        (insert_test_user(&mut db), insert_test_user(&mut db))
     };
 
     let book = create_compendium_from_import_impl(
@@ -318,7 +319,7 @@ async fn the_same_file_is_recognised_and_a_near_identical_one_is_not() {
 async fn a_re_import_of_the_same_file_overwrites_in_place() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let first = create_compendium_from_import_impl(
         &state,
@@ -364,16 +365,15 @@ async fn a_re_import_of_the_same_file_overwrites_in_place() {
 /// and with why; a stranger asking about the same book is refused.
 #[tokio::test]
 async fn after_a_re_import_the_owner_is_told_which_changes_no_longer_attach() {
-    use crate::library::book_list::switch_on;
-    use crate::library::deltas::{Content, change_entry};
-    use crate::schema::worlds;
-    use crate::test_support::insert_test_world;
+    use crate::library::book_list::switch_on_pg;
+    use crate::library::deltas::{Content, change_entry_pg};
+    use crate::test_support::pg::insert_test_world;
 
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
     let (owner, stranger) = {
-        let mut conn = state.db_pool.get().unwrap();
-        (insert_test_user(&mut conn), insert_test_user(&mut conn))
+        let mut db = test_db();
+        (insert_test_user(&mut db), insert_test_user(&mut db))
     };
 
     let first = create_compendium_from_import_impl(
@@ -389,14 +389,20 @@ async fn after_a_re_import_the_owner_is_told_which_changes_no_longer_attach() {
     .expect("the first import stands");
 
     let world = {
-        let mut conn = state.db_pool.get().unwrap();
-        let world = insert_test_world(&mut conn, owner);
-        diesel::update(worlds::table.filter(worlds::id.eq(world)))
-            .set(worlds::game_system_id.eq(Some(system.id.clone())))
-            .execute(&mut conn)
+        let world = insert_test_world(&mut test_db(), owner);
+        let mut conn = state.pg.acquire().await.unwrap();
+        sqlx::query!(
+            "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+            world,
+            system.id
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        switch_on_pg(&mut conn, owner, world, first.id)
+            .await
             .unwrap();
-        switch_on(&mut conn, owner, world, first.id).unwrap();
-        change_entry(
+        change_entry_pg(
             &mut conn,
             owner,
             world,
@@ -412,6 +418,7 @@ async fn after_a_re_import_the_owner_is_told_which_changes_no_longer_attach() {
                 .collect(),
             ),
         )
+        .await
         .unwrap();
         world
     };
@@ -461,7 +468,7 @@ async fn after_a_re_import_the_owner_is_told_which_changes_no_longer_attach() {
 async fn importing_the_same_file_twice_is_refused_rather_than_duplicated() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let first = create_compendium_from_import_impl(
         &state,
@@ -491,7 +498,7 @@ async fn importing_the_same_file_twice_is_refused_rather_than_duplicated() {
 async fn an_overwrite_with_a_different_file_is_refused() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let first = create_compendium_from_import_impl(
         &state,
@@ -521,7 +528,7 @@ async fn an_overwrite_with_a_different_file_is_refused() {
 async fn asking_what_a_removal_would_take_changes_nothing() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let book = create_compendium_from_import_impl(
         &state,
@@ -558,7 +565,7 @@ async fn asking_what_a_removal_would_take_changes_nothing() {
 async fn confirming_removes_that_import_and_leaves_the_other_alone() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let going = create_compendium_from_import_impl(
         &state,
@@ -603,8 +610,8 @@ async fn a_stranger_cannot_remove_or_report_on_somebody_elses_book() {
     let state = test_app_state();
     let system = DeclaredSystem::with_kinds(&["creature"]);
     let (owner, stranger) = {
-        let mut conn = state.db_pool.get().unwrap();
-        (insert_test_user(&mut conn), insert_test_user(&mut conn))
+        let mut db = test_db();
+        (insert_test_user(&mut db), insert_test_user(&mut db))
     };
 
     let book = create_compendium_from_import_impl(

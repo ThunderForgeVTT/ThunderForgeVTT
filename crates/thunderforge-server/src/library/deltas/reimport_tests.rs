@@ -8,12 +8,13 @@
 use super::*;
 use crate::compendium::store::{self, ImportError};
 use crate::content::{Entry, NameState};
-use crate::library::book_list::switch_on;
+use crate::library::book_list::switch_on_pg;
 use crate::library::deltas::tests::{
     Table, a_creature, a_table, a_world_running, base_bytes, clear, fields, named, read,
 };
-use crate::library::deltas::{Content, DeltaForm, EntryState, add_entry, change_entry, hide_entry};
-use crate::schema::compendiums;
+use crate::library::deltas::{
+    Content, DeltaForm, EntryState, add_entry_pg, change_entry_pg, hide_entry,
+};
 use crate::test_support::test_app_state;
 
 fn a_feat(name: &str, text: &str) -> Entry {
@@ -29,29 +30,41 @@ fn a_feat(name: &str, text: &str) -> Entry {
     }
 }
 
-fn version_of(conn: &mut PgConnection, book: Uuid) -> i32 {
-    compendiums::table
-        .filter(compendiums::id.eq(book))
-        .select(compendiums::base_version)
-        .first(conn)
+async fn version_of(conn: &mut PgConnection, book: Uuid) -> i32 {
+    sqlx::query_scalar!("SELECT base_version FROM compendiums WHERE id = $1", book)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+}
+
+async fn counts_of(conn: &mut PgConnection, book: Uuid) -> serde_json::Value {
+    sqlx::query_scalar!("SELECT entry_counts FROM compendiums WHERE id = $1", book)
+        .fetch_one(&mut *conn)
+        .await
         .unwrap()
 }
 
 /// Every delta row over the book, whole, in a stable order.
-fn delta_rows(conn: &mut PgConnection, book: Uuid) -> Vec<String> {
-    world_entry_deltas::table
-        .filter(world_entry_deltas::compendium_id.eq(book))
-        .order(world_entry_deltas::id)
-        .select(Delta::as_select())
-        .load::<Delta>(conn)
-        .unwrap()
-        .into_iter()
-        .map(|delta| format!("{delta:?}"))
-        .collect()
+async fn delta_rows(conn: &mut PgConnection, book: Uuid) -> Vec<String> {
+    sqlx::query_as!(
+        Delta,
+        r#"SELECT id, world_id, compendium_id, kind, name,
+                  form AS "form: DeltaForm", origin AS "origin: crate::compendium::ContentOrigin",
+                  field_values, prose_text, changed_by, created_at, updated_at,
+                  written_beside_title
+           FROM world_entry_deltas WHERE compendium_id = $1 ORDER BY id"#,
+        book
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
+    .into_iter()
+    .map(|delta| format!("{delta:?}"))
+    .collect()
 }
 
-fn reread(conn: &mut PgConnection, t: &Table, entries: &[Entry]) -> Result<(), ImportError> {
-    store::replace_entries(conn, t.owner, t.book.id, "reader-test-2", entries)
+async fn reread(conn: &mut PgConnection, t: &Table, entries: &[Entry]) -> Result<(), ImportError> {
+    store::replace_entries_pg(conn, t.owner, t.book.id, "reader-test-2", entries).await
 }
 
 /// **T079, FR-006 and FR-026.** Two worlds each change the book differently;
@@ -60,15 +73,17 @@ fn reread(conn: &mut PgConnection, t: &Table, entries: &[Entry]) -> Result<(), I
 /// is the same row still applying: the goblin keeps its changed hits over the
 /// corrected armour, the orc stays hidden, the added hag and the rewritten
 /// feat are still there. Nothing is reported, because nothing was stranded.
-#[test]
-fn deltas_in_two_worlds_survive_a_reimport() {
+#[tokio::test]
+async fn deltas_in_two_worlds_survive_a_reimport() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let other = a_world_running(&mut conn, t.owner);
-    switch_on(&mut conn, t.owner, other, t.book.id).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let other = a_world_running(&mut conn, t.owner).await;
+    switch_on_pg(&mut conn, t.owner, other, t.book.id)
+        .await
+        .unwrap();
 
-    change_entry(
+    change_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -77,9 +92,12 @@ fn deltas_in_two_worlds_survive_a_reimport() {
         "Goblin",
         fields(&[("hits", clear("12"))]),
     )
+    .await
     .unwrap();
-    hide_entry(&mut conn, t.owner, t.world, t.book.id, "creature", "Orc").unwrap();
-    add_entry(
+    hide_entry(&mut conn, t.owner, t.world, t.book.id, "creature", "Orc")
+        .await
+        .unwrap();
+    add_entry_pg(
         &mut conn,
         t.owner,
         other,
@@ -88,8 +106,9 @@ fn deltas_in_two_worlds_survive_a_reimport() {
         "Mire Hag",
         Content::Prose("Lives in the fen.".to_string()),
     )
+    .await
     .unwrap();
-    change_entry(
+    change_entry_pg(
         &mut conn,
         t.owner,
         other,
@@ -98,14 +117,16 @@ fn deltas_in_two_worlds_survive_a_reimport() {
         "Alert",
         Content::Prose("You cannot be surprised.".to_string()),
     )
+    .await
     .unwrap();
 
-    assert_eq!(version_of(&mut conn, t.book.id), 1);
+    assert_eq!(version_of(&mut conn, t.book.id).await, 1);
     let entry_ids_before: Vec<String> = base_bytes(&mut conn, t.book.id)
+        .await
         .into_iter()
         .map(|(id, _, _)| id)
         .collect();
-    let deltas_before = delta_rows(&mut conn, t.book.id);
+    let deltas_before = delta_rows(&mut conn, t.book.id).await;
 
     reread(
         &mut conn,
@@ -117,14 +138,16 @@ fn deltas_in_two_worlds_survive_a_reimport() {
             a_feat("Alert", "You gain a +5 bonus to initiative."),
         ],
     )
+    .await
     .unwrap();
 
     assert_eq!(
-        version_of(&mut conn, t.book.id),
+        version_of(&mut conn, t.book.id).await,
         2,
         "a new version, not an edit"
     );
     let entry_ids_after: Vec<String> = base_bytes(&mut conn, t.book.id)
+        .await
         .into_iter()
         .map(|(id, _, _)| id)
         .collect();
@@ -135,12 +158,12 @@ fn deltas_in_two_worlds_survive_a_reimport() {
         "every entry of the new reading is a new row"
     );
     assert_eq!(
-        delta_rows(&mut conn, t.book.id),
+        delta_rows(&mut conn, t.book.id).await,
         deltas_before,
         "not one delta row was touched"
     );
 
-    let first = read(&mut conn, t.world, t.book.id);
+    let first = read(&mut conn, t.world, t.book.id).await;
     let goblin = named(&first, "Goblin").unwrap();
     assert_eq!(goblin.state, EntryState::Changed);
     assert_eq!(goblin.field_values["hits"], serde_json::json!(clear("12")));
@@ -156,7 +179,7 @@ fn deltas_in_two_worlds_survive_a_reimport() {
     );
     assert!(first.unattached.is_empty());
 
-    let second = read(&mut conn, other, t.book.id);
+    let second = read(&mut conn, other, t.book.id).await;
     assert_eq!(named(&second, "Mire Hag").unwrap().state, EntryState::Added);
     let alert = named(&second, "Alert").unwrap();
     assert_eq!(alert.state, EntryState::Changed);
@@ -167,7 +190,8 @@ fn deltas_in_two_worlds_survive_a_reimport() {
     assert!(second.unattached.is_empty());
 
     assert!(
-        unattached_after_reimport(&mut conn, t.book.id)
+        unattached_after_reimport_pg(&mut conn, t.book.id)
+            .await
             .unwrap()
             .is_empty()
     );
@@ -178,15 +202,17 @@ fn deltas_in_two_worlds_survive_a_reimport() {
 /// hobgoblin where one world had added its own. Each stranded delta is named,
 /// per world, with why; every one is still stored; and the worlds' own reads
 /// say the same.
-#[test]
-fn a_delta_that_cannot_attach_is_named_and_kept() {
+#[tokio::test]
+async fn a_delta_that_cannot_attach_is_named_and_kept() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let other = a_world_running(&mut conn, t.owner);
-    switch_on(&mut conn, t.owner, other, t.book.id).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let other = a_world_running(&mut conn, t.owner).await;
+    switch_on_pg(&mut conn, t.owner, other, t.book.id)
+        .await
+        .unwrap();
 
-    change_entry(
+    change_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -195,9 +221,12 @@ fn a_delta_that_cannot_attach_is_named_and_kept() {
         "Goblin",
         fields(&[("hits", clear("12"))]),
     )
+    .await
     .unwrap();
-    hide_entry(&mut conn, t.owner, t.world, t.book.id, "creature", "Orc").unwrap();
-    change_entry(
+    hide_entry(&mut conn, t.owner, t.world, t.book.id, "creature", "Orc")
+        .await
+        .unwrap();
+    change_entry_pg(
         &mut conn,
         t.owner,
         other,
@@ -206,8 +235,9 @@ fn a_delta_that_cannot_attach_is_named_and_kept() {
         "Orc",
         fields(&[("hits", clear("20"))]),
     )
+    .await
     .unwrap();
-    add_entry(
+    add_entry_pg(
         &mut conn,
         t.owner,
         other,
@@ -216,8 +246,9 @@ fn a_delta_that_cannot_attach_is_named_and_kept() {
         "Hobgoblin",
         fields(&[("armour", clear("17"))]),
     )
+    .await
     .unwrap();
-    let held_before = delta_rows(&mut conn, t.book.id);
+    let held_before = delta_rows(&mut conn, t.book.id).await;
     assert_eq!(held_before.len(), 4);
 
     reread(
@@ -231,9 +262,12 @@ fn a_delta_that_cannot_attach_is_named_and_kept() {
             a_feat("Alert", "You gain a +5 bonus to initiative."),
         ],
     )
+    .await
     .unwrap();
 
-    let report = unattached_after_reimport(&mut conn, t.book.id).unwrap();
+    let report = unattached_after_reimport_pg(&mut conn, t.book.id)
+        .await
+        .unwrap();
     let described: Vec<(Uuid, Vec<(String, DeltaForm, Unattached)>)> = report
         .iter()
         .map(|world| {
@@ -292,23 +326,26 @@ fn a_delta_that_cannot_attach_is_named_and_kept() {
     );
 
     assert_eq!(
-        delta_rows(&mut conn, t.book.id),
+        delta_rows(&mut conn, t.book.id).await,
         held_before,
         "reported, not discarded"
     );
-    assert_eq!(read(&mut conn, t.world, t.book.id).unattached.len(), 2);
-    assert_eq!(read(&mut conn, other, t.book.id).unattached.len(), 2);
+    assert_eq!(
+        read(&mut conn, t.world, t.book.id).await.unattached.len(),
+        2
+    );
+    assert_eq!(read(&mut conn, other, t.book.id).await.unattached.len(), 2);
 }
 
 /// **T081.** A re-read that fails partway — its second batch of rows breaks a
 /// constraint after the first batch is already written — leaves the previous
 /// base byte for byte, the previous version number, and every delta.
-#[test]
-fn a_reimport_that_fails_partway_changes_nothing() {
+#[tokio::test]
+async fn a_reimport_that_fails_partway_changes_nothing() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    change_entry(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    change_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -317,15 +354,12 @@ fn a_reimport_that_fails_partway_changes_nothing() {
         "Goblin",
         fields(&[("hits", clear("12"))]),
     )
+    .await
     .unwrap();
 
-    let base_before = base_bytes(&mut conn, t.book.id);
-    let deltas_before = delta_rows(&mut conn, t.book.id);
-    let counts_before: serde_json::Value = compendiums::table
-        .filter(compendiums::id.eq(t.book.id))
-        .select(compendiums::entry_counts)
-        .first(&mut conn)
-        .unwrap();
+    let base_before = base_bytes(&mut conn, t.book.id).await;
+    let deltas_before = delta_rows(&mut conn, t.book.id).await;
+    let counts_before = counts_of(&mut conn, t.book.id).await;
 
     // Six hundred good creatures fill the first batch of five hundred and
     // start the second; the last entry is prose that also carries fields,
@@ -337,27 +371,28 @@ fn a_reimport_that_fails_partway_changes_nothing() {
     both.values = [("hits".to_string(), clear("2"))].into_iter().collect();
     broken.push(both);
 
-    let failed = reread(&mut conn, &t, &broken);
+    let failed = reread(&mut conn, &t, &broken).await;
     assert!(
-        matches!(failed, Err(ImportError::Database(_))),
+        // Spec 109: the sqlx path reports the database's refusal as `Sql`.
+        matches!(failed, Err(ImportError::Sql(_))),
         "the database refused it, inside the write: {failed:?}"
     );
 
-    assert_eq!(base_bytes(&mut conn, t.book.id), base_before, "the base");
-    assert_eq!(version_of(&mut conn, t.book.id), 1, "the version");
     assert_eq!(
-        delta_rows(&mut conn, t.book.id),
+        base_bytes(&mut conn, t.book.id).await,
+        base_before,
+        "the base"
+    );
+    assert_eq!(version_of(&mut conn, t.book.id).await, 1, "the version");
+    assert_eq!(
+        delta_rows(&mut conn, t.book.id).await,
         deltas_before,
         "the deltas"
     );
-    let counts_after: serde_json::Value = compendiums::table
-        .filter(compendiums::id.eq(t.book.id))
-        .select(compendiums::entry_counts)
-        .first(&mut conn)
-        .unwrap();
+    let counts_after = counts_of(&mut conn, t.book.id).await;
     assert_eq!(counts_after, counts_before, "the shelf's counts");
     assert_eq!(
-        named(&read(&mut conn, t.world, t.book.id), "Goblin")
+        named(&read(&mut conn, t.world, t.book.id).await, "Goblin")
             .unwrap()
             .state,
         EntryState::Changed,

@@ -4,7 +4,7 @@
 //!
 //! # What is not here
 //!
-//! A copy. [`switch_on`] writes one row naming a book; it does not read the
+//! A copy. [`switch_on_pg`] writes one row naming a book; it does not read the
 //! book, does not duplicate an entry, and has no path that could. Everything
 //! a world shows from a compendium is read from `compendium_entries` at the
 //! moment it is asked for, through [`entries_served_by`]. That is the whole
@@ -14,15 +14,19 @@
 //! vanishes.
 
 use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use thunderforge_authz::Role;
 
-use crate::auth::account_ownership::{AccountOwned, AccountOwnershipError, require_account_owner};
-use crate::auth::world_membership::require_world_member;
-use crate::compendium::store::{self, Compendium, StoredEntry};
-use crate::play_pause::gate::{GateError, refuse_if_paused};
-use crate::schema::{compendium_entries, compendiums, world_books, worlds};
+use crate::compendium::ContentOrigin;
+use crate::compendium::store::{Compendium, StoredEntry};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
+use crate::schema::world_books;
+use crate::world::twins::require_world_member;
+
+/// Spec 109: the Diesel original, for callers outside area E (Phase 5).
+pub use super::deltas::diesel_originals::switch_on;
 
 /// One row of the list, as it is stored.
 #[derive(Debug, Clone, Queryable, Selectable)]
@@ -115,8 +119,16 @@ pub enum BookListError {
     Database(String),
 }
 
+/// Spec 109: for the Diesel originals in `deltas::diesel_originals`, kept
+/// until Phase 5 for callers outside area E.
 impl From<diesel::result::Error> for BookListError {
     fn from(e: diesel::result::Error) -> Self {
+        BookListError::Database(e.to_string())
+    }
+}
+
+impl From<sqlx::Error> for BookListError {
+    fn from(e: sqlx::Error) -> Self {
         BookListError::Database(e.to_string())
     }
 }
@@ -140,16 +152,14 @@ impl From<diesel::result::Error> for BookListError {
 /// Shared with [`super::deltas`] rather than restated there: changing what a
 /// world inherited is book material too (FR-020a), and two copies of "who is
 /// trusted with this table's books" are two answers waiting to differ.
-pub(crate) fn require_book_manager(
+pub(crate) async fn require_book_manager(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
 ) -> Result<Uuid, BookListError> {
-    let owner = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::created_by)
-        .first::<Uuid>(conn)
-        .optional()?
+    let owner = sqlx::query_scalar!("SELECT created_by FROM worlds WHERE id = $1", world_id)
+        .fetch_optional(&mut *conn)
+        .await?
         // No such world is refused exactly as somebody else's world is, for
         // the reason `require_account_owner` gives: a caller who can tell the
         // two apart can walk an id space.
@@ -158,6 +168,7 @@ pub(crate) fn require_book_manager(
     // An unreadable membership, or a role string this build does not
     // recognise, is nobody.
     let manages = require_world_member(conn, caller, world_id)
+        .await
         .ok()
         .and_then(|stored| Role::from_stored(&stored))
         .is_some_and(Role::manages_content);
@@ -170,32 +181,42 @@ pub(crate) fn require_book_manager(
 }
 
 /// The owner's book, or the refusal that says so.
-fn from_the_owners_shelf(
+///
+/// Spec 109: `require_account_owner` (area A) and `store::load` have no sqlx
+/// twins this module can lean on, so the account gate and the load are
+/// written here: the owner column compared to `owner` (a book that is not
+/// there refuses as somebody else's does), then the row itself.
+async fn from_the_owners_shelf(
     conn: &mut PgConnection,
     owner: Uuid,
     compendium_id: Uuid,
 ) -> Result<Compendium, BookListError> {
-    let own = |e| match e {
-        AccountOwnershipError::NotTheOwner => BookListError::NotOnTheOwnersShelf,
-        AccountOwnershipError::Database(message) => BookListError::Database(message),
-    };
-    // The account gate, through the one helper rather than by comparing the
-    // owner column here. The lookup is the part that gets written differently
-    // at each site, not the `==`.
-    require_account_owner(conn, owner, AccountOwned::Compendium(compendium_id)).map_err(own)?;
-    store::load(conn, owner, compendium_id).map_err(own)
+    let book = sqlx::query_as!(
+        Compendium,
+        r#"SELECT id, owner_user_id, book_title, source_hash, system_id,
+                  origin AS "origin: ContentOrigin", parser_version, page_count,
+                  silent_page_count, entry_counts, created_by, updated_by,
+                  created_at, updated_at, base_version
+           FROM compendiums WHERE id = $1"#,
+        compendium_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    match book {
+        Some(book) if book.owner_user_id == owner => Ok(book),
+        // Somebody else's, or nobody's: the same refusal, on purpose.
+        _ => Err(BookListError::NotOnTheOwnersShelf),
+    }
 }
 
 /// What system this world runs, if it has said (FR-041).
-fn system_of_world(
+async fn system_of_world(
     conn: &mut PgConnection,
     world_id: Uuid,
 ) -> Result<Option<String>, BookListError> {
-    worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::game_system_id)
-        .first::<Option<String>>(conn)
-        .optional()
+    sqlx::query_scalar!("SELECT game_system_id FROM worlds WHERE id = $1", world_id)
+        .fetch_optional(&mut *conn)
+        .await
         .map(Option::flatten)
         .map_err(Into::into)
 }
@@ -216,16 +237,21 @@ fn system_of_world(
 /// is deliberate: the caller asked for a state, the state holds, and a
 /// creation form that ticks three books should not fail because one of them
 /// was ticked a moment ago by a retried request.
-pub fn switch_on(
+///
+/// Spec 109: the sqlx version; the Diesel original, [`switch_on`], stays in
+/// `deltas::diesel_originals` until Phase 5 for callers outside area E.
+pub async fn switch_on_pg(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<BookOnList, BookListError> {
-    let owner = require_book_manager(conn, caller, world_id)?;
-    refuse_if_paused(conn, world_id).map_err(BookListError::Paused)?;
-    let book = from_the_owners_shelf(conn, owner, compendium_id)?;
-    let world_system = system_of_world(conn, world_id)?;
+    let owner = require_book_manager(conn, caller, world_id).await?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(BookListError::Paused)?;
+    let book = from_the_owners_shelf(conn, owner, compendium_id).await?;
+    let world_system = system_of_world(conn, world_id).await?;
     if world_system.as_deref() != Some(book.system_id.as_str()) {
         return Err(BookListError::SystemMismatch {
             book_system: book.system_id,
@@ -233,27 +259,34 @@ pub fn switch_on(
         });
     }
 
-    diesel::insert_into(world_books::table)
-        .values((
-            world_books::id.eq(Uuid::now_v7()),
-            world_books::world_id.eq(world_id),
-            world_books::compendium_id.eq(compendium_id),
-            // FR-015: the base in force, recorded rather than joined, so the
-            // answer survives the base being replaced underneath it.
-            world_books::base_source_hash.eq(&book.source_hash),
-            world_books::base_parser_version.eq(&book.parser_version),
-            world_books::switched_on_by.eq(caller),
-        ))
-        .on_conflict((world_books::world_id, world_books::compendium_id))
-        .do_nothing()
-        .execute(conn)?;
+    // FR-015: the base in force, recorded rather than joined, so the answer
+    // survives the base being replaced underneath it.
+    sqlx::query!(
+        "INSERT INTO world_books (id, world_id, compendium_id, base_source_hash,
+                                  base_parser_version, switched_on_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (world_id, compendium_id) DO NOTHING",
+        Uuid::now_v7(),
+        world_id,
+        compendium_id,
+        book.source_hash,
+        book.parser_version,
+        caller,
+    )
+    .execute(&mut *conn)
+    .await?;
 
-    world_books::table
-        .filter(world_books::world_id.eq(world_id))
-        .filter(world_books::compendium_id.eq(compendium_id))
-        .select(BookOnList::as_select())
-        .first(conn)
-        .map_err(Into::into)
+    sqlx::query_as!(
+        BookOnList,
+        "SELECT id, world_id, compendium_id, base_source_hash, base_parser_version,
+                switched_on_by, switched_on_at
+         FROM world_books WHERE world_id = $1 AND compendium_id = $2",
+        world_id,
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(Into::into)
 }
 
 /// What is on this world's list (FR-030, FR-035).
@@ -264,41 +297,44 @@ pub fn switch_on(
 /// stranger. Nothing in [`ListedBook`] is content, so the read-only half of
 /// FR-035 is the absence of a mutation a player can call rather than a
 /// narrower version of this function.
-pub fn books_on(conn: &mut PgConnection, world_id: Uuid) -> Result<Vec<ListedBook>, BookListError> {
-    let world_system = system_of_world(conn, world_id)?;
+pub async fn books_on(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+) -> Result<Vec<ListedBook>, BookListError> {
+    let world_system = system_of_world(conn, world_id).await?;
 
-    #[allow(clippy::type_complexity)]
-    let rows: Vec<(
-        BookOnList,
-        String,
-        String,
-        serde_json::Value,
-        crate::compendium::ContentOrigin,
-    )> = world_books::table
-        .inner_join(compendiums::table.on(compendiums::id.eq(world_books::compendium_id)))
-        .filter(world_books::world_id.eq(world_id))
-        .order(compendiums::book_title.asc())
-        .select((
-            BookOnList::as_select(),
-            compendiums::book_title,
-            compendiums::system_id,
-            compendiums::entry_counts,
-            compendiums::origin,
-        ))
-        .load(conn)?;
+    let rows = sqlx::query!(
+        r#"SELECT wb.id, wb.world_id, wb.compendium_id, wb.base_source_hash,
+                  wb.base_parser_version, wb.switched_on_by, wb.switched_on_at,
+                  c.book_title, c.system_id, c.entry_counts,
+                  c.origin AS "origin: ContentOrigin"
+           FROM world_books wb
+           INNER JOIN compendiums c ON c.id = wb.compendium_id
+           WHERE wb.world_id = $1
+           ORDER BY c.book_title ASC"#,
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     Ok(rows
         .into_iter()
-        .map(
-            |(row, book_title, system_id, entry_counts, origin)| ListedBook {
-                system_matches: world_system.as_deref() == Some(system_id.as_str()),
-                row,
-                book_title,
-                system_id,
-                entry_counts,
-                origin,
+        .map(|row| ListedBook {
+            system_matches: world_system.as_deref() == Some(row.system_id.as_str()),
+            row: BookOnList {
+                id: row.id,
+                world_id: row.world_id,
+                compendium_id: row.compendium_id,
+                base_source_hash: row.base_source_hash,
+                base_parser_version: row.base_parser_version,
+                switched_on_by: row.switched_on_by,
+                switched_on_at: row.switched_on_at,
             },
-        )
+            book_title: row.book_title,
+            system_id: row.system_id,
+            entry_counts: row.entry_counts,
+            origin: row.origin,
+        })
         .collect())
 }
 
@@ -308,23 +344,41 @@ pub fn books_on(conn: &mut PgConnection, world_id: Uuid) -> Result<Vec<ListedBoo
 /// are not already on. A world with no system chosen is offered nothing,
 /// because a book read as one system says nothing intelligible to a world
 /// that has not said what it is.
-pub fn offerable_to(
+///
+/// Spec 109: the shelf is read here as `store::library_for` reads it, newest
+/// first and scoped to the one owner.
+pub async fn offerable_to_pg(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
 ) -> Result<Vec<Compendium>, BookListError> {
-    let owner = require_book_manager(conn, caller, world_id)?;
+    let owner = require_book_manager(conn, caller, world_id).await?;
 
-    let Some(world_system) = system_of_world(conn, world_id)? else {
+    let Some(world_system) = system_of_world(conn, world_id).await? else {
         return Ok(Vec::new());
     };
 
-    let already_on: Vec<Uuid> = world_books::table
-        .filter(world_books::world_id.eq(world_id))
-        .select(world_books::compendium_id)
-        .load(conn)?;
+    let already_on: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT compendium_id FROM world_books WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    Ok(store::library_for(conn, owner)?
+    let shelf = sqlx::query_as!(
+        Compendium,
+        r#"SELECT id, owner_user_id, book_title, source_hash, system_id,
+                  origin AS "origin: ContentOrigin", parser_version, page_count,
+                  silent_page_count, entry_counts, created_by, updated_by,
+                  created_at, updated_at, base_version
+           FROM compendiums WHERE owner_user_id = $1
+           ORDER BY created_at DESC"#,
+        owner
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    Ok(shelf
         .into_iter()
         .filter(|book| book.system_id == world_system)
         .filter(|book| !already_on.contains(&book.id))
@@ -367,42 +421,49 @@ pub struct SwitchOffReport {
 const NAMES_IN_A_REPORT: i64 = 12;
 
 /// Say what switching this book off takes, and change nothing.
-pub fn switch_off_report(
+pub async fn switch_off_report(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<SwitchOffReport, BookListError> {
-    require_book_manager(conn, caller, world_id)?;
+    require_book_manager(conn, caller, world_id).await?;
 
-    let on_the_list = world_books::table
-        .filter(world_books::world_id.eq(world_id))
-        .filter(world_books::compendium_id.eq(compendium_id))
-        .select(world_books::id)
-        .first::<Uuid>(conn)
-        .optional()?;
+    let on_the_list = sqlx::query_scalar!(
+        "SELECT id FROM world_books WHERE world_id = $1 AND compendium_id = $2 LIMIT 1",
+        world_id,
+        compendium_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
     if on_the_list.is_none() {
         return Err(BookListError::NotOnTheList);
     }
 
-    let book_title = compendiums::table
-        .filter(compendiums::id.eq(compendium_id))
-        .select(compendiums::book_title)
-        .first::<String>(conn)?;
+    let book_title = sqlx::query_scalar!(
+        "SELECT book_title FROM compendiums WHERE id = $1",
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-    let entry_count = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .count()
-        .get_result::<i64>(conn)?;
+    let entry_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM compendium_entries WHERE compendium_id = $1"#,
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-    let entry_names = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .order(compendium_entries::name.asc())
-        .limit(NAMES_IN_A_REPORT)
-        .select(compendium_entries::name)
-        .load::<String>(conn)?;
+    let entry_names = sqlx::query_scalar!(
+        "SELECT name FROM compendium_entries WHERE compendium_id = $1
+         ORDER BY name ASC LIMIT $2",
+        compendium_id,
+        NAMES_IN_A_REPORT
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    let (lost, kept) = super::deltas::deltas_named(conn, world_id, compendium_id)?;
+    let (lost, kept) = super::deltas::deltas_named(conn, world_id, compendium_id).await?;
 
     Ok(SwitchOffReport {
         compendium_id,
@@ -421,21 +482,25 @@ pub fn switch_off_report(
 /// the reason the end-to-end test looks for the absence rather than trusting
 /// it: what a world showed came from the shelf every time it showed it, so
 /// removing the link removes the content.
-pub fn switch_off(
+pub async fn switch_off(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<(), BookListError> {
-    require_book_manager(conn, caller, world_id)?;
-    refuse_if_paused(conn, world_id).map_err(BookListError::Paused)?;
+    require_book_manager(conn, caller, world_id).await?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(BookListError::Paused)?;
 
-    let removed = diesel::delete(
-        world_books::table
-            .filter(world_books::world_id.eq(world_id))
-            .filter(world_books::compendium_id.eq(compendium_id)),
+    let removed = sqlx::query!(
+        "DELETE FROM world_books WHERE world_id = $1 AND compendium_id = $2",
+        world_id,
+        compendium_id
     )
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
 
     if removed == 0 {
         return Err(BookListError::NotOnTheList);
@@ -454,28 +519,27 @@ pub fn switch_off(
 /// A book the world's system no longer matches serves **nothing** (FR-042).
 /// It stays on the list and says so; continuing to hand out its entries is
 /// precisely the "quietly continuing to serve it" the requirement forbids.
-pub fn entries_served_by(
+pub async fn entries_served_by(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
     kind: Option<&str>,
 ) -> Result<(String, Vec<StoredEntry>), BookListError> {
-    let listed = require_served(conn, world_id, compendium_id)?;
+    let listed = require_served(conn, world_id, compendium_id).await?;
 
-    let mut query = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .into_boxed();
-    if let Some(kind) = kind {
-        query = query.filter(compendium_entries::kind.eq(kind.to_string()));
-    }
-
-    let entries = query
-        .order((
-            compendium_entries::kind.asc(),
-            compendium_entries::name.asc(),
-        ))
-        .select(StoredEntry::as_select())
-        .load(conn)?;
+    // An optional kind: `$2 IS NULL` stands for "every kind".
+    let entries = sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, compendium_id, kind, name, name_uncertain, page, field_values,
+                prose_text, suspect, extras, created_at
+         FROM compendium_entries
+         WHERE compendium_id = $1 AND ($2::text IS NULL OR kind = $2)
+         ORDER BY kind ASC, name ASC",
+        compendium_id,
+        kind
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     Ok((listed.book_title, entries))
 }
@@ -487,18 +551,19 @@ pub fn entries_served_by(
 /// A delta over a mismatched book is refused for the reason the book is not
 /// served: a world that has moved to another system is not reading this one,
 /// and an edit to something it is not reading would be invisible work.
-pub(crate) fn require_served(
+pub(crate) async fn require_served(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<ListedBook, BookListError> {
-    let listed = books_on(conn, world_id)?
+    let listed = books_on(conn, world_id)
+        .await?
         .into_iter()
         .find(|listed| listed.row.compendium_id == compendium_id)
         .ok_or(BookListError::NotOnTheList)?;
 
     if !listed.system_matches {
-        let world_system = system_of_world(conn, world_id)?;
+        let world_system = system_of_world(conn, world_id).await?;
         return Err(BookListError::SystemMismatch {
             book_system: listed.system_id,
             world_system,
@@ -514,17 +579,20 @@ pub(crate) fn require_served(
 /// world here loses the book's content the moment the compendium goes, and
 /// the cascade on `world_books.compendium_id` is what makes that true rather
 /// than dangling.
-pub fn worlds_with_book(
+pub async fn worlds_with_book_pg(
     conn: &mut PgConnection,
     compendium_id: Uuid,
 ) -> Result<Vec<(Uuid, String)>, BookListError> {
-    world_books::table
-        .inner_join(worlds::table.on(worlds::id.eq(world_books::world_id)))
-        .filter(world_books::compendium_id.eq(compendium_id))
-        .order(worlds::name.asc())
-        .select((worlds::id, worlds::name))
-        .load(conn)
-        .map_err(Into::into)
+    let rows = sqlx::query!(
+        "SELECT w.id, w.name FROM world_books wb
+         INNER JOIN worlds w ON w.id = wb.world_id
+         WHERE wb.compendium_id = $1
+         ORDER BY w.name ASC",
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.name)).collect())
 }
 
 #[cfg(test)]

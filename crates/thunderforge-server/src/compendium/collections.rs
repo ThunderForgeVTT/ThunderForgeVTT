@@ -36,7 +36,9 @@ use uuid::Uuid;
 
 use crate::auth::account_ownership::{AccountOwned, AccountOwnershipError, require_account_owner};
 use crate::compendium::origin::ContentOrigin;
-use crate::compendium::store::{Compendium, StoredEntry};
+use crate::compendium::store::{
+    Compendium, StoredEntry, compendium_by_id_pg, require_account_owner_pg,
+};
 use crate::compendium::versions;
 use crate::library::deltas::Content;
 use crate::schema::{compendium_entries, compendiums};
@@ -77,6 +79,12 @@ pub enum CollectionError {
 
 impl From<diesel::result::Error> for CollectionError {
     fn from(e: diesel::result::Error) -> Self {
+        CollectionError::Database(e.to_string())
+    }
+}
+
+impl From<sqlx::Error> for CollectionError {
+    fn from(e: sqlx::Error) -> Self {
         CollectionError::Database(e.to_string())
     }
 }
@@ -360,6 +368,246 @@ pub(crate) fn next_version(
             compendiums::updated_at.eq(diesel::dsl::now),
         ))
         .execute(conn)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same functions through sqlx. The Diesel originals above stay
+// while callers outside this module's area still use them (T035 removes them).
+// ---------------------------------------------------------------------------
+
+/// [`create_collection`] through sqlx.
+pub async fn create_collection_pg(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+    title: &str,
+    system_id: &str,
+) -> Result<Compendium, CollectionError> {
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(CollectionError::Untitled);
+    }
+    Ok(sqlx::query_as!(
+        Compendium,
+        r#"INSERT INTO compendiums (id, owner_user_id, book_title, source_hash, system_id,
+                                    origin, parser_version, page_count, silent_page_count,
+                                    created_by, updated_by)
+           VALUES ($1, $2, $3, NULL, $4, $5, '', 0, 0, $2, $2)
+           RETURNING id, owner_user_id, book_title, source_hash, system_id,
+                     origin AS "origin: ContentOrigin", parser_version, page_count,
+                     silent_page_count, entry_counts, created_by, updated_by,
+                     created_at, updated_at, base_version"#,
+        Uuid::now_v7(),
+        owner,
+        title,
+        system_id,
+        // Written here, for the reason `import_book` writes Uploaded.
+        ContentOrigin::Authored as ContentOrigin,
+    )
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+/// [`write_entry`] through sqlx.
+pub async fn write_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+    kind: &str,
+    name: &str,
+    content: Content,
+) -> Result<StoredEntry, CollectionError> {
+    use sqlx::Connection as _;
+    let collection = writable_pg(conn, caller, collection_id).await?;
+    let (kind, name) = (kind.trim(), name.trim());
+    if kind.is_empty() || name.is_empty() {
+        return Err(CollectionError::Unnamed);
+    }
+    let (field_values, prose_text) = match content {
+        Content::Fields(fields) => (
+            serde_json::to_value(&fields)
+                .map_err(|e| CollectionError::Unstorable(e.to_string()))?,
+            None,
+        ),
+        Content::Prose(text) => (serde_json::json!({}), Some(text)),
+    };
+
+    let mut tx = conn.begin().await?;
+    let held = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM compendium_entries
+           WHERE compendium_id = $1 AND kind = $2 AND name = $3"#,
+        collection.id,
+        kind,
+        name,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if held > 0 {
+        return Err(CollectionError::AlreadyHas {
+            kind: kind.to_string(),
+            name: name.to_string(),
+        });
+    }
+    versions::record_pg(&mut tx, collection.id, &format!("Wrote {kind} \"{name}\"")).await?;
+
+    let entry = sqlx::query_as!(
+        StoredEntry,
+        "INSERT INTO compendium_entries (id, compendium_id, kind, name, page, field_values,
+                                         prose_text)
+         VALUES ($1, $2, $3, $4, NULL, $5, $6)
+         RETURNING id, compendium_id, kind, name, name_uncertain, page, field_values,
+                   prose_text, suspect, extras, created_at",
+        Uuid::now_v7(),
+        collection.id,
+        kind,
+        name,
+        field_values,
+        prose_text,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    next_version_pg(&mut tx, caller, collection.id).await?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+/// [`remove_entry`] through sqlx.
+pub async fn remove_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+    entry_id: Uuid,
+) -> Result<(), CollectionError> {
+    use sqlx::Connection as _;
+    let collection = writable_pg(conn, caller, collection_id).await?;
+    let mut tx = conn.begin().await?;
+    let named = sqlx::query!(
+        "SELECT kind, name FROM compendium_entries
+         WHERE id = $1 AND compendium_id = $2 LIMIT 1",
+        entry_id,
+        collection.id,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(named) = named else {
+        return Err(CollectionError::NoSuchEntry);
+    };
+    let (kind, name) = (named.kind, named.name);
+    versions::record_pg(
+        &mut tx,
+        collection.id,
+        &format!("Took out {kind} \"{name}\""),
+    )
+    .await?;
+    let removed = sqlx::query!(
+        "DELETE FROM compendium_entries WHERE id = $1 AND compendium_id = $2",
+        entry_id,
+        collection.id,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if removed == 0 {
+        return Err(CollectionError::NoSuchEntry);
+    }
+    next_version_pg(&mut tx, caller, collection.id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`download`] through sqlx.
+pub async fn download_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+) -> Result<CollectionFile, CollectionError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(collection_id)).await?;
+    let collection = compendium_by_id_pg(conn, collection_id).await?;
+    if !collection.origin.may_be_shared() {
+        return Err(CollectionError::NotDownloadable {
+            title: collection.book_title,
+        });
+    }
+
+    // Each entry with its own origin, as the original asks.
+    let entries = sqlx::query!(
+        r#"SELECT e.id, e.compendium_id, e.kind, e.name, e.name_uncertain, e.page,
+                  e.field_values, e.prose_text, e.suspect, e.extras, e.created_at,
+                  c.origin AS "origin: ContentOrigin"
+           FROM compendium_entries e JOIN compendiums c ON c.id = e.compendium_id
+           WHERE e.compendium_id = $1
+           ORDER BY e.kind ASC, e.name ASC"#,
+        collection_id
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| {
+        (
+            StoredEntry {
+                id: row.id,
+                compendium_id: row.compendium_id,
+                kind: row.kind,
+                name: row.name,
+                name_uncertain: row.name_uncertain,
+                page: row.page,
+                field_values: row.field_values,
+                prose_text: row.prose_text,
+                suspect: row.suspect,
+                extras: row.extras,
+                created_at: row.created_at,
+            },
+            row.origin,
+        )
+    })
+    .collect();
+
+    Ok(compose_file(&collection, entries))
+}
+
+/// [`writable`] through sqlx.
+async fn writable_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+) -> Result<Compendium, CollectionError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(collection_id)).await?;
+    let collection = compendium_by_id_pg(conn, collection_id).await?;
+    if collection.origin != ContentOrigin::Authored {
+        return Err(CollectionError::ImportedBook {
+            title: collection.book_title,
+        });
+    }
+    Ok(collection)
+}
+
+/// [`next_version`] through sqlx.
+pub(crate) async fn next_version_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+) -> Result<(), CollectionError> {
+    let kinds = sqlx::query_scalar!(
+        "SELECT kind FROM compendium_entries WHERE compendium_id = $1",
+        collection_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+    for kind in kinds {
+        *counts.entry(kind).or_default() += 1;
+    }
+    sqlx::query!(
+        "UPDATE compendiums
+         SET entry_counts = $2, base_version = base_version + 1, updated_by = $3,
+             updated_at = now()
+         WHERE id = $1",
+        collection_id,
+        serde_json::json!(counts),
+        caller,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 

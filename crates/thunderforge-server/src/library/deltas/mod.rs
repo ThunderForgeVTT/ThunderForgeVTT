@@ -4,7 +4,7 @@
 //! # What a world reads
 //!
 //! The base with this world's delta applied (FR-022), and nothing copied to
-//! get there. [`world_reads`] fetches the book's entries from the owner's
+//! get there. [`world_reads_pg`] fetches the book's entries from the owner's
 //! shelf exactly as [`super::book_list::entries_served_by`] always has, fetches
 //! this world's deltas over that book, and lays one over the other in memory
 //! through [`resolve`]. The base is never written by anything in this module;
@@ -57,12 +57,13 @@ use std::collections::{BTreeMap, HashMap};
 use diesel::prelude::*;
 use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::compendium::ContentOrigin;
 use crate::compendium::store::StoredEntry;
 use crate::content::ReadValue;
-use crate::schema::{compendiums, world_entry_deltas};
+use crate::schema::world_entry_deltas;
 
 use super::book_list::{self, BookListError};
 
@@ -111,6 +112,8 @@ impl DeltaForm {
 }
 
 /// One delta, as it is stored.
+///
+/// Spec 109: the Diesel derives stay for `diesel_originals` until Phase 5.
 #[derive(Debug, Clone, Queryable, Selectable)]
 #[diesel(table_name = world_entry_deltas)]
 pub struct Delta {
@@ -302,10 +305,40 @@ pub enum DeltaError {
     Database(String),
 }
 
+/// Spec 109: for the Diesel originals in `diesel_originals` (Phase 5).
 impl From<diesel::result::Error> for DeltaError {
     fn from(e: diesel::result::Error) -> Self {
         DeltaError::Database(e.to_string())
     }
+}
+
+impl From<sqlx::Error> for DeltaError {
+    fn from(e: sqlx::Error) -> Self {
+        DeltaError::Database(e.to_string())
+    }
+}
+
+/// A [`Delta`] out of a row from a query that selected its columns beside
+/// others (a join), which `query_as!` cannot fill.
+macro_rules! delta_of {
+    ($row:expr) => {{
+        let row = $row;
+        $crate::library::deltas::Delta {
+            id: row.id,
+            world_id: row.world_id,
+            compendium_id: row.compendium_id,
+            kind: row.kind,
+            name: row.name,
+            form: row.form,
+            origin: row.origin,
+            field_values: row.field_values,
+            prose_text: row.prose_text,
+            changed_by: row.changed_by,
+            created_at: row.created_at,
+            updated_at: row.updated_at,
+            written_beside_title: row.written_beside_title,
+        }
+    }};
 }
 
 type Identity = (String, String);
@@ -458,26 +491,29 @@ pub fn resolve(
 }
 
 /// Every delta this world holds over one book, optionally of one kind.
-pub fn deltas_over(
+pub async fn deltas_over(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
     kind: Option<&str>,
-) -> QueryResult<Vec<Delta>> {
-    let mut query = world_entry_deltas::table
-        .filter(world_entry_deltas::world_id.eq(world_id))
-        .filter(world_entry_deltas::compendium_id.eq(compendium_id))
-        .into_boxed();
-    if let Some(kind) = kind {
-        query = query.filter(world_entry_deltas::kind.eq(kind.to_string()));
-    }
-    query
-        .order((
-            world_entry_deltas::kind.asc(),
-            world_entry_deltas::name.asc(),
-        ))
-        .select(Delta::as_select())
-        .load(conn)
+) -> Result<Vec<Delta>, sqlx::Error> {
+    // An optional kind: `$3 IS NULL` stands for "every kind".
+    sqlx::query_as!(
+        Delta,
+        r#"SELECT id, world_id, compendium_id, kind, name,
+                  form AS "form: DeltaForm", origin AS "origin: ContentOrigin",
+                  field_values, prose_text, changed_by, created_at, updated_at,
+                  written_beside_title
+           FROM world_entry_deltas
+           WHERE world_id = $1 AND compendium_id = $2
+             AND ($3::text IS NULL OR kind = $3)
+           ORDER BY kind ASC, name ASC"#,
+        world_id,
+        compendium_id,
+        kind
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// What this world reads from one book: the base with its delta applied
@@ -486,29 +522,30 @@ pub fn deltas_over(
 /// Authorised as [`book_list::entries_served_by`] is — by the world, not the
 /// account — and refused where that is refused: a book not on the list, or
 /// one the world's system no longer matches. The caller decides who may ask.
-pub fn world_reads(
+pub async fn world_reads_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
     kind: Option<&str>,
     show_hidden: bool,
 ) -> Result<(String, Resolution), DeltaError> {
-    let (book_title, base) = book_list::entries_served_by(conn, world_id, compendium_id, kind)?;
-    let book_origin = origin_of_book(conn, compendium_id)?;
-    let deltas = deltas_over(conn, world_id, compendium_id, kind)?;
+    let (book_title, base) =
+        book_list::entries_served_by(conn, world_id, compendium_id, kind).await?;
+    let book_origin = origin_of_book(conn, compendium_id).await?;
+    let deltas = deltas_over(conn, world_id, compendium_id, kind).await?;
     Ok((book_title, resolve(book_origin, base, deltas, show_hidden)))
 }
 
 /// The one entry this world reads under a kind and name, hidden included, if
 /// there is exactly one — what a mutation hands back after changing it.
-pub fn world_entry(
+pub async fn world_entry(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
     kind: &str,
     name: &str,
 ) -> Result<Option<WorldEntry>, DeltaError> {
-    let (_, resolution) = world_reads(conn, world_id, compendium_id, Some(kind), true)?;
+    let (_, resolution) = world_reads_pg(conn, world_id, compendium_id, Some(kind), true).await?;
     let mut matching = resolution
         .entries
         .into_iter()
@@ -530,26 +567,28 @@ pub fn world_entry(
 /// `None` means no such delta, which a sharing check must treat as a refusal
 /// rather than as permission: an id this function does not recognise is not
 /// evidence of authorship.
-pub fn origin_of_delta_entry(
+pub async fn origin_of_delta_entry(
     conn: &mut PgConnection,
     delta_id: Uuid,
-) -> QueryResult<Option<ContentOrigin>> {
-    world_entry_deltas::table
-        .filter(world_entry_deltas::id.eq(delta_id))
-        .select(world_entry_deltas::origin)
-        .first(conn)
-        .optional()
+) -> Result<Option<ContentOrigin>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT origin AS "origin: ContentOrigin" FROM world_entry_deltas WHERE id = $1"#,
+        delta_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
 }
 
 /// Each delta this world holds over a book, as a person would name it (050
 /// FR-013, 049 FR-046), split by what switching the book off does to it:
 /// changes and hides are lost, additions are kept (decision 5).
-pub fn deltas_named(
+pub async fn deltas_named(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<(Vec<String>, Vec<String>), BookListError> {
-    let (kept, lost): (Vec<Delta>, Vec<Delta>) = deltas_over(conn, world_id, compendium_id, None)?
+    let (kept, lost): (Vec<Delta>, Vec<Delta>) = deltas_over(conn, world_id, compendium_id, None)
+        .await?
         .into_iter()
         .partition(|delta| delta.form == DeltaForm::Added);
     let named = |deltas: Vec<Delta>| {
@@ -579,29 +618,38 @@ pub fn deltas_named(
 /// book the world is not running would suggest the book is partly on.
 ///
 /// Not gated here; the caller decides who may read a world's book material.
-pub fn additions_without_their_book(
+pub async fn additions_without_their_book(
     conn: &mut PgConnection,
     world_id: Uuid,
-) -> QueryResult<Vec<(String, WorldEntry)>> {
-    use crate::schema::world_books;
+) -> Result<Vec<(String, WorldEntry)>, sqlx::Error> {
+    let on_the_list: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT compendium_id FROM world_books WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
-    let on_the_list: Vec<Uuid> = world_books::table
-        .filter(world_books::world_id.eq(world_id))
-        .select(world_books::compendium_id)
-        .load(conn)?;
-
-    let additions: Vec<(Delta, Option<String>)> = world_entry_deltas::table
-        .left_join(
-            compendiums::table.on(world_entry_deltas::compendium_id.eq(compendiums::id.nullable())),
-        )
-        .filter(world_entry_deltas::world_id.eq(world_id))
-        .filter(world_entry_deltas::form.eq(DeltaForm::Added))
-        .order((
-            world_entry_deltas::kind.asc(),
-            world_entry_deltas::name.asc(),
-        ))
-        .select((Delta::as_select(), compendiums::book_title.nullable()))
-        .load(conn)?;
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.world_id, d.compendium_id, d.kind, d.name,
+                  d.form AS "form: DeltaForm", d.origin AS "origin: ContentOrigin",
+                  d.field_values, d.prose_text, d.changed_by, d.created_at, d.updated_at,
+                  d.written_beside_title, c.book_title AS "current_title?"
+           FROM world_entry_deltas d
+           LEFT JOIN compendiums c ON d.compendium_id = c.id
+           WHERE d.world_id = $1 AND d.form = $2
+           ORDER BY d.kind ASC, d.name ASC"#,
+        world_id,
+        DeltaForm::Added as DeltaForm
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let additions: Vec<(Delta, Option<String>)> = rows
+        .into_iter()
+        .map(|row| {
+            let title = row.current_title.clone();
+            (delta_of!(row), title)
+        })
+        .collect();
 
     Ok(additions
         .into_iter()
@@ -632,22 +680,30 @@ pub fn additions_without_their_book(
 /// world that has since switched the book off and kept an addition, which the
 /// book list alone would not name. The names are formatted as the switch-off
 /// report formats them, so a person reads one vocabulary in both places.
-pub fn removal_consequences(
+pub async fn removal_consequences_pg(
     conn: &mut PgConnection,
     compendium_id: Uuid,
-) -> QueryResult<Vec<RemovalConsequence>> {
-    use crate::schema::worlds;
-
-    let held: Vec<(Delta, String)> = world_entry_deltas::table
-        .inner_join(worlds::table.on(worlds::id.eq(world_entry_deltas::world_id)))
-        .filter(world_entry_deltas::compendium_id.eq(compendium_id))
-        .order((
-            worlds::name.asc(),
-            world_entry_deltas::kind.asc(),
-            world_entry_deltas::name.asc(),
-        ))
-        .select((Delta::as_select(), worlds::name))
-        .load(conn)?;
+) -> Result<Vec<RemovalConsequence>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.world_id, d.compendium_id, d.kind, d.name,
+                  d.form AS "form: DeltaForm", d.origin AS "origin: ContentOrigin",
+                  d.field_values, d.prose_text, d.changed_by, d.created_at, d.updated_at,
+                  d.written_beside_title, w.name AS world_name
+           FROM world_entry_deltas d
+           INNER JOIN worlds w ON w.id = d.world_id
+           WHERE d.compendium_id = $1
+           ORDER BY w.name ASC, d.kind ASC, d.name ASC"#,
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let held: Vec<(Delta, String)> = rows
+        .into_iter()
+        .map(|row| {
+            let world_name = row.world_name.clone();
+            (delta_of!(row), world_name)
+        })
+        .collect();
 
     let mut consequences: Vec<RemovalConsequence> = Vec::new();
     for (delta, world_name) in held {
@@ -687,15 +743,18 @@ pub struct RemovalConsequence {
     pub kept: Vec<String>,
 }
 
+pub(crate) mod diesel_originals;
 mod reimport;
 mod sync_back;
 mod write;
 
-pub use reimport::{WorldUnattached, unattached_after_reimport};
-pub use sync_back::{ShelfChange, SyncOutcome, SyncPlan, plan_sync_back, sync_back};
+pub use reimport::{WorldUnattached, unattached_after_reimport_pg};
+pub use sync_back::{ShelfChange, SyncOutcome, SyncPlan, plan_sync_back_pg, sync_back_pg};
 
+/// Spec 109: the Diesel originals, for callers outside area E (Phase 5).
+pub use diesel_originals::{add_entry, change_entry};
 use write::origin_of_book;
-pub use write::{add_entry, change_entry, hide_entry, remove_kept_addition, restore_entry};
+pub use write::{add_entry_pg, change_entry_pg, hide_entry, remove_kept_addition, restore_entry};
 
 #[cfg(test)]
 #[path = "rule_tests.rs"]

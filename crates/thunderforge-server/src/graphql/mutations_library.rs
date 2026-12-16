@@ -36,7 +36,6 @@ use std::collections::BTreeMap;
 use async_graphql::{Context, Enum, Json, Object, SimpleObject};
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
 use crate::content::ReadValue;
 use crate::graphql::queries::compendium::{
     GraphQLContentOrigin, GraphQLKindCount, decode_cursor, encode_cursor, entries_per_page,
@@ -49,6 +48,7 @@ use crate::library::deltas::{
 };
 use crate::mcp::directive::mcp;
 use crate::state::AppState;
+use crate::world::twins::require_world_member;
 
 /// One book this world is running (FR-030, FR-036).
 ///
@@ -373,14 +373,9 @@ fn refusal(e: BookListError) -> Error {
     }
 }
 
-fn connection(
-    state: &AppState,
-) -> GraphQLResult<
-    diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<diesel::PgConnection>>,
-> {
-    state
-        .db_pool
-        .get()
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
@@ -390,19 +385,19 @@ pub async fn world_book_list_impl(
     caller: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLWorldBook>> {
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
+    {
         // Membership, not ownership: FR-035 is that a player sees this.
         require_world_member(&mut conn, caller, world_id)
+            .await
             .map_err(|_| Error::new("You are not at this table."))?;
 
         book_list::books_on(&mut conn, world_id)
+            .await
             .map(|books| books.into_iter().map(GraphQLWorldBook::from).collect())
             .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// Testable core of `compendiumsOfferedToWorld`.
@@ -411,15 +406,14 @@ pub async fn compendiums_offered_impl(
     caller: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLOfferedBook>> {
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
-        book_list::offerable_to(&mut conn, caller, world_id)
+    {
+        book_list::offerable_to_pg(&mut conn, caller, world_id)
+            .await
             .map(|books| books.into_iter().map(GraphQLOfferedBook::from).collect())
             .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// Testable core of `worldCompendiumEntries` — the fetch (049 FR-042), with
@@ -437,24 +431,23 @@ pub async fn world_compendium_entries_impl(
 ) -> GraphQLResult<GraphQLWorldEntryPage> {
     let limit = entries_per_page(first);
     let after = after.map(|cursor| decode_cursor(&cursor)).transpose()?;
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
-        require_content_manager(&mut conn, caller, world_id)?;
+    {
+        require_content_manager(&mut conn, caller, world_id).await?;
 
-        let (book_title, resolution) = deltas::world_reads(
+        let (book_title, resolution) = deltas::world_reads_pg(
             &mut conn,
             world_id,
             compendium_id,
             kind.as_deref(),
             show_hidden,
         )
+        .await
         .map_err(delta_refusal)?;
 
         page_of_world(resolution, &book_title, after, limit)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// Testable core of `removeKeptAddition`.
@@ -464,14 +457,13 @@ pub async fn remove_kept_addition_impl(
     world_id: Uuid,
     addition_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
+    let mut conn = connection(state).await?;
+    {
         deltas::remove_kept_addition(&mut conn, caller, world_id, addition_id)
+            .await
             .map(|_| true)
             .map_err(delta_refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// Testable core of `worldAdditionsWithoutBook` (spec 050 decision 5).
@@ -483,12 +475,13 @@ pub async fn additions_without_book_impl(
     caller: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLWorldEntry>> {
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
+    {
         // The same readers as the book pages these additions were written on.
-        require_content_manager(&mut conn, caller, world_id)?;
+        require_content_manager(&mut conn, caller, world_id).await?;
         deltas::additions_without_their_book(&mut conn, world_id)
+            .await
             .map(|found| {
                 found
                     .into_iter()
@@ -496,9 +489,7 @@ pub async fn additions_without_book_impl(
                     .collect()
             })
             .map_err(|_| Error::new("This world's own additions could not be read."))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// 049 FR-042: browsing a world's books belongs to the people who manage its
@@ -507,12 +498,13 @@ pub async fn additions_without_book_impl(
 /// change entries they cannot read. A Player sees the list and what is handed
 /// to them in play, which is a different surface with a different rule
 /// (FR-035, FR-036).
-fn require_content_manager(
-    conn: &mut diesel::PgConnection,
+async fn require_content_manager(
+    conn: &mut sqlx::PgConnection,
     caller: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<()> {
     let role = require_world_member(conn, caller, world_id)
+        .await
         .map_err(|_| Error::new("You are not at this table."))?;
     // A role string this build does not recognise resolves to no role at
     // all rather than to a default one, so an unreadable membership row
@@ -552,7 +544,7 @@ pub(crate) fn content_from(
 }
 
 /// Which change to a world's entry a mutation makes. One enum, so the four
-/// resolvers share one gate, one blocking hop and one reply shape rather than
+/// resolvers share one gate, one connection and one reply shape rather than
 /// four copies of each that can drift.
 enum EntryChange {
     Change(Content),
@@ -589,44 +581,49 @@ pub async fn change_world_entry_impl(
         EntryChangeRequest::Restore => EntryChange::Restore,
     };
     let is_restore = matches!(change, EntryChange::Restore);
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
+    {
         // The rule for who may change a world's books lives in
         // `library::deltas`, which asks the book list's own gate. Nothing
         // here decides it.
-        let c = &mut conn;
+        let c = &mut *conn;
         match change {
             EntryChange::Change(content) => {
-                deltas::change_entry(c, caller, world_id, compendium_id, &kind, &name, content)
+                deltas::change_entry_pg(c, caller, world_id, compendium_id, &kind, &name, content)
+                    .await
                     .map(|_| ())
             }
             EntryChange::Hide => {
-                deltas::hide_entry(c, caller, world_id, compendium_id, &kind, &name).map(|_| ())
+                deltas::hide_entry(c, caller, world_id, compendium_id, &kind, &name)
+                    .await
+                    .map(|_| ())
             }
             EntryChange::Add(content) => {
-                deltas::add_entry(c, caller, world_id, compendium_id, &kind, &name, content)
+                deltas::add_entry_pg(c, caller, world_id, compendium_id, &kind, &name, content)
+                    .await
                     .map(|_| ())
             }
             EntryChange::Restore => {
-                deltas::restore_entry(c, caller, world_id, compendium_id, &kind, &name).map(|_| ())
+                deltas::restore_entry(c, caller, world_id, compendium_id, &kind, &name)
+                    .await
+                    .map(|_| ())
             }
         }
         .map_err(delta_refusal)?;
 
         // Removing an addition whose book is switched off leaves nothing to
         // read back (decision 5 kept it; the person has now let it go).
-        let book_title = match book_list::require_served(c, world_id, compendium_id) {
+        let book_title = match book_list::require_served(c, world_id, compendium_id).await {
             Ok(listed) => listed.book_title,
             Err(BookListError::NotOnTheList) if is_restore => return Ok(None),
             Err(e) => return Err(refusal(e)),
         };
         deltas::world_entry(c, world_id, compendium_id, &kind, &name)
+            .await
             .map(|entry| entry.map(|entry| GraphQLWorldEntry::from(entry, &book_title)))
             .map_err(delta_refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// The four changes as a caller names them, before their content is checked.
@@ -650,19 +647,20 @@ pub async fn switch_on_impl(
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLWorldBook>> {
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
-        book_list::switch_on(&mut conn, caller, world_id, compendium_id).map_err(refusal)?;
+    {
+        book_list::switch_on_pg(&mut conn, caller, world_id, compendium_id)
+            .await
+            .map_err(refusal)?;
         // The whole list comes back rather than the one row, because that is
         // what the caller is showing and because a client that patches its
         // own copy of a list is a client whose copy can be wrong.
         book_list::books_on(&mut conn, world_id)
+            .await
             .map(|books| books.into_iter().map(GraphQLWorldBook::from).collect())
             .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 /// Testable core of `switchOffCompendium`.
@@ -673,10 +671,11 @@ pub async fn switch_off_impl(
     compendium_id: Uuid,
     confirm: bool,
 ) -> GraphQLResult<GraphQLSwitchOffReport> {
-    let mut conn = connection(state)?;
+    let mut conn = connection(state).await?;
 
-    tokio::task::spawn_blocking(move || {
+    {
         let report = book_list::switch_off_report(&mut conn, caller, world_id, compendium_id)
+            .await
             .map_err(refusal)?;
 
         if !confirm {
@@ -688,11 +687,11 @@ pub async fn switch_off_impl(
             return Ok(GraphQLSwitchOffReport::from(report, false));
         }
 
-        book_list::switch_off(&mut conn, caller, world_id, compendium_id).map_err(refusal)?;
+        book_list::switch_off(&mut conn, caller, world_id, compendium_id)
+            .await
+            .map_err(refusal)?;
         Ok(GraphQLSwitchOffReport::from(report, true))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
 }
 
 #[derive(Default)]

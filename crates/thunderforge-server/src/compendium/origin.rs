@@ -139,6 +139,21 @@ pub fn origin_of(
     diesel::select(content_origin(content_type, content_id)).get_result(conn)
 }
 
+/// [`origin_of`] through sqlx (spec 109): the same database function asked.
+pub async fn origin_of_pg(
+    conn: &mut sqlx::PgConnection,
+    content_type: &str,
+    content_id: Uuid,
+) -> Result<Option<ContentOrigin>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT content_origin($1, $2) AS "origin?: ContentOrigin""#,
+        content_type,
+        content_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
 /// The marker the database's guard puts in every refusal it raises, so a
 /// refusal can be told apart from any other failed write.
 const GUARD_MARKER: &str = "(spec 049 FR-054a)";
@@ -173,6 +188,23 @@ impl LeaveRefusal {
 /// database error, by passing its error through here.
 pub fn refusal_from_database(error: &diesel::result::Error) -> Option<LeaveRefusal> {
     let diesel::result::Error::DatabaseError(_, info) = error else {
+        return None;
+    };
+    let message = info.message();
+    if !message.contains(GUARD_MARKER) {
+        return None;
+    }
+    if message.starts_with("uploaded content") {
+        Some(LeaveRefusal::Uploaded)
+    } else {
+        Some(LeaveRefusal::NotEstablished)
+    }
+}
+
+/// [`refusal_from_database`] for a sqlx error (spec 109): the same marker,
+/// read from the same message.
+pub fn refusal_from_database_pg(error: &sqlx::Error) -> Option<LeaveRefusal> {
+    let sqlx::Error::Database(info) = error else {
         return None;
     };
     let message = info.message();

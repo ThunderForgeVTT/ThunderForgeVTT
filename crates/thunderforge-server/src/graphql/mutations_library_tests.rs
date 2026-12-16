@@ -9,11 +9,11 @@
 use super::*;
 use crate::compendium::store::{self, NewBook};
 use crate::content::{Entry, NameState};
-use crate::schema::worlds;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
-use diesel::prelude::*;
+use crate::test_support::test_app_state;
+use sqlx::PgConnection;
 use std::collections::BTreeMap;
 
 use async_graphql::Json;
@@ -46,12 +46,16 @@ fn a_creature(name: &str) -> Entry {
     }
 }
 
-fn a_world_running(conn: &mut PgConnection, owner: Uuid, system: &str) -> Uuid {
-    let world_id = insert_test_world(conn, owner);
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::game_system_id.eq(Some(system.to_string())))
-        .execute(conn)
-        .expect("failed to set the world's system");
+async fn a_world_running(conn: &mut PgConnection, owner: Uuid, system: &str) -> Uuid {
+    let world_id = insert_test_world(&mut test_db(), owner);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+        world_id,
+        system
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("failed to set the world's system");
     world_id
 }
 
@@ -60,17 +64,18 @@ fn a_world_running(conn: &mut PgConnection, owner: Uuid, system: &str) -> Uuid {
 #[tokio::test]
 async fn a_player_reads_the_list_and_cannot_change_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    insert_test_world_member(&mut conn, world, player, "Player");
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let player = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    insert_test_world_member(&mut test_db(), world, player, "Player");
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -121,18 +126,19 @@ async fn a_player_reads_the_list_and_cannot_change_it() {
 #[tokio::test]
 async fn a_co_game_master_uses_here_and_inherits_nowhere() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let co_gm = insert_test_user(&mut conn);
-    let shared = a_world_running(&mut conn, owner, SYSTEM);
-    insert_test_world_member(&mut conn, shared, co_gm, "GM");
-    let theirs = a_world_running(&mut conn, co_gm, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let co_gm = insert_test_user(&mut test_db());
+    let shared = a_world_running(&mut conn, owner, SYSTEM).await;
+    insert_test_world_member(&mut test_db(), shared, co_gm, "GM");
+    let theirs = a_world_running(&mut conn, co_gm, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin"), a_creature("Orc")],
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -166,16 +172,17 @@ async fn a_co_game_master_uses_here_and_inherits_nowhere() {
 #[tokio::test]
 async fn a_stranger_reads_nothing() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let stranger = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -194,25 +201,29 @@ async fn a_stranger_reads_nothing() {
 #[tokio::test]
 async fn a_changed_system_is_reported_and_not_served() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
 
     switch_on_impl(&state, owner, world, book.id).await.unwrap();
 
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(worlds::table.filter(worlds::id.eq(world)))
-        .set(worlds::game_system_id.eq(Some("other-system".to_string())))
-        .execute(&mut conn)
-        .unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'other-system' WHERE id = $1",
+        world
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
     drop(conn);
 
     let listed = world_book_list_impl(&state, owner, world).await.unwrap();
@@ -232,15 +243,16 @@ async fn a_changed_system_is_reported_and_not_served() {
 #[tokio::test]
 async fn switching_off_reports_before_it_takes() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin"), a_creature("Orc")],
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -285,17 +297,18 @@ async fn switching_off_reports_before_it_takes() {
 #[tokio::test]
 async fn removing_a_book_from_the_shelf_names_the_worlds_running_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let first = a_world_running(&mut conn, owner, SYSTEM);
-    let second = a_world_running(&mut conn, owner, SYSTEM);
-    let untouched = a_world_running(&mut conn, owner, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let first = a_world_running(&mut conn, owner, SYSTEM).await;
+    let second = a_world_running(&mut conn, owner, SYSTEM).await;
+    let untouched = a_world_running(&mut conn, owner, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -341,26 +354,27 @@ async fn removing_a_book_from_the_shelf_names_the_worlds_running_it() {
 #[tokio::test]
 async fn the_book_list_answers_to_owner_game_master_and_trusted_player_alone() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    let owners_book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    let owners_book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin"), a_creature("Orc")],
     )
+    .await
     .unwrap();
 
-    let mut member = |role: &str| {
-        let user = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world, user, role);
+    let member = |role: &str| {
+        let user = insert_test_user(&mut test_db());
+        insert_test_world_member(&mut test_db(), world, user, role);
         user
     };
     let game_master = member("GM");
     let trusted = member("TrustedPlayer");
     let player = member("Player");
-    let stranger = insert_test_user(&mut conn);
+    let stranger = insert_test_user(&mut test_db());
 
     // (who, caller, arranges the list, browses a book, reads the list)
     let table = [
@@ -374,8 +388,10 @@ async fn the_book_list_answers_to_owner_game_master_and_trusted_player_alone() {
     let mut their_own = std::collections::HashMap::new();
     for (_, caller, ..) in table {
         if caller != owner {
-            let book = store::import_book(&mut conn, caller, a_book("Monster Manual", SYSTEM), &[])
-                .unwrap();
+            let book =
+                store::import_book_pg(&mut conn, caller, a_book("Monster Manual", SYSTEM), &[])
+                    .await
+                    .unwrap();
             their_own.insert(caller, book.id);
         }
     }
@@ -478,15 +494,16 @@ fn hits(value: &str) -> Option<Json<BTreeMap<String, ReadValue>>> {
 #[tokio::test]
 async fn the_page_carries_origin_per_entry() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
     switch_on_impl(&state, owner, world, book.id).await.unwrap();
@@ -547,17 +564,18 @@ async fn the_page_carries_origin_per_entry() {
 #[tokio::test]
 async fn a_player_cannot_change_what_the_world_inherited() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world = a_world_running(&mut conn, owner, SYSTEM);
-    insert_test_world_member(&mut conn, world, player, "Player");
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let player = insert_test_user(&mut test_db());
+    let world = a_world_running(&mut conn, owner, SYSTEM).await;
+    insert_test_world_member(&mut test_db(), world, player, "Player");
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", SYSTEM),
         &[a_creature("Goblin")],
     )
+    .await
     .unwrap();
     drop(conn);
     switch_on_impl(&state, owner, world, book.id).await.unwrap();
@@ -602,9 +620,10 @@ async fn a_player_cannot_change_what_the_world_inherited() {
     .await;
     assert!(both.is_err(), "fields or prose, never both");
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
     assert!(
         crate::library::deltas::deltas_over(&mut conn, world, book.id, None)
+            .await
             .unwrap()
             .is_empty()
     );

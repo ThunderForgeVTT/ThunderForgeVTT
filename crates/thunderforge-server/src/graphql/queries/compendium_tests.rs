@@ -10,7 +10,8 @@ use super::*;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::compendium::store::{self, NewBook};
 use crate::content::{Entry, NameState, ReadValue};
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 use async_graphql::Request;
 
 fn schema(state: crate::state::AppState) -> crate::graphql::AppSchema {
@@ -113,21 +114,24 @@ const LIBRARY: &str = "{ myLibrary { id bookTitle systemId origin pageCount sile
 #[tokio::test]
 async fn two_books_are_two_compendiums_with_their_own_counts() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let owner = insert_test_user(&mut conn);
-    store::import_book(
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let owner = insert_test_user(&mut db);
+    store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", &a_hash()),
         &[creature("Goblin", 166), creature("Owlbear", 249)],
     )
+    .await
     .expect("first import");
-    store::import_book(
+    store::import_book_pg(
         &mut conn,
         owner,
         a_book("Player's Handbook", &a_hash()),
         &[feat("Alert", 165)],
     )
+    .await
     .expect("second import");
     drop(conn);
 
@@ -165,16 +169,18 @@ async fn two_books_are_two_compendiums_with_their_own_counts() {
 #[tokio::test]
 async fn another_account_reaches_none_of_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
-    let book = store::import_book(
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let owner = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Somebody Else's Monster Manual", &a_hash()),
         &[creature("Goblin", 166)],
     )
+    .await
     .expect("import");
     drop(conn);
 
@@ -223,11 +229,13 @@ async fn another_account_reaches_none_of_it() {
 #[tokio::test]
 async fn a_missing_book_and_somebody_elses_answer_identically() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let book =
-        store::import_book(&mut conn, owner, a_book("Xanathar's", &a_hash()), &[]).expect("import");
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let owner = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
+    let book = store::import_book_pg(&mut conn, owner, a_book("Xanathar's", &a_hash()), &[])
+        .await
+        .expect("import");
     drop(conn);
 
     let answer_for = |id: Uuid| {
@@ -254,14 +262,16 @@ async fn a_missing_book_and_somebody_elses_answer_identically() {
 #[tokio::test]
 async fn entries_browse_by_kind_and_name_their_book_and_page() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let owner = insert_test_user(&mut conn);
-    let book = store::import_book(
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let owner = insert_test_user(&mut db);
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", &a_hash()),
         &[creature("Goblin", 166), feat("Alert", 165)],
     )
+    .await
     .expect("import");
     drop(conn);
 
@@ -300,20 +310,22 @@ async fn entries_browse_by_kind_and_name_their_book_and_page() {
 #[tokio::test]
 async fn entries_paginate_without_repeating_or_losing_one() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let owner = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let owner = insert_test_user(&mut db);
     // Two entries share a name deliberately: name alone is not a total order,
     // and a page boundary landing on a tie is where a cursor goes wrong.
     let mut entries: Vec<Entry> = (0..25)
         .map(|n| creature(&format!("Goblin {n:02}"), 1))
         .collect();
     entries.push(creature("Goblin 07", 2));
-    let book = store::import_book(
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         a_book("Monster Manual", &a_hash()),
         &entries,
     )
+    .await
     .expect("import");
     drop(conn);
 
@@ -367,19 +379,21 @@ async fn entries_paginate_without_repeating_or_losing_one() {
 #[tokio::test]
 async fn a_re_import_is_recognised_from_a_different_world() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let master = insert_test_user(&mut conn);
-    let first_world = insert_test_world(&mut conn, master);
-    let second_world = insert_test_world(&mut conn, master);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let master = insert_test_user(&mut db);
+    let first_world = insert_test_world(&mut db, master);
+    let second_world = insert_test_world(&mut db, master);
     assert_ne!(first_world, second_world);
 
     let hash = a_hash();
-    store::import_book(
+    store::import_book_pg(
         &mut conn,
         master,
         a_book("Monster Manual", &hash),
         &[creature("Goblin", 166)],
     )
+    .await
     .expect("read while running the first world");
     drop(conn);
 

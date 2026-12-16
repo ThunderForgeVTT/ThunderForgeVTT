@@ -1,4 +1,7 @@
 use super::*;
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
 
 fn command(kind: &str, id: Uuid, x: Option<f64>) -> serde_json::Value {
     serde_json::json!({
@@ -76,26 +79,24 @@ fn owner_and_gm_are_both_game_masters() {
     assert_eq!(role_from_membership("something-new"), Role::Player);
 }
 
-fn insert_token(conn: &mut PgConnection, scene_id: Uuid, owner: Option<Uuid>) -> Uuid {
-    use crate::schema::tokens;
+async fn insert_token(conn: &mut PgConnection, scene_id: Uuid, owner: Option<Uuid>) -> Uuid {
     let token_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(tokens::table)
-        .values((
-            tokens::token_id.eq(token_id),
-            tokens::scene_id.eq(scene_id),
-            tokens::x.eq(0.0_f64),
-            tokens::y.eq(0.0_f64),
-            tokens::owner_user_id.eq(owner),
-            tokens::created_at.eq(now),
-            tokens::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("failed to insert test token");
+    sqlx::query!(
+        "INSERT INTO tokens (token_id, scene_id, x, y, owner_user_id, created_at, updated_at)
+         VALUES ($1, $2, 0.0, 0.0, $3, $4, $4)",
+        token_id,
+        scene_id,
+        owner,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("failed to insert test token");
     token_id
 }
 
-fn move_command(token_id: Uuid, x: f64) -> QueuedChangeInput {
+pub(super) fn move_command(token_id: Uuid, x: f64) -> QueuedChangeInput {
     QueuedChangeInput {
         local_id: Uuid::now_v7().to_string(),
         command: async_graphql::Json(serde_json::json!({
@@ -109,20 +110,45 @@ fn move_command(token_id: Uuid, x: f64) -> QueuedChangeInput {
 
 /// A roll the server itself resolved and recorded (ADR-044) — the only
 /// thing discrepancy detection is ever allowed to compare against.
-fn insert_roll_record(conn: &mut PgConnection, world_id: Uuid, by: Uuid, value: f64) -> Uuid {
-    use crate::schema::world_roll_records;
-    diesel::insert_into(world_roll_records::table)
-        .values(&crate::models::NewRollRecord::plain(
-            world_id,
-            by,
-            "1d20".to_string(),
-            serde_json::json!({}),
-            "total",
-            value,
-        ))
-        .returning(world_roll_records::id)
-        .get_result::<Uuid>(conn)
-        .expect("failed to insert test roll record")
+async fn insert_roll_record(conn: &mut PgConnection, world_id: Uuid, by: Uuid, value: f64) -> Uuid {
+    let record = crate::models::NewRollRecord::plain(
+        world_id,
+        by,
+        "1d20".to_string(),
+        serde_json::json!({}),
+        "total",
+        value,
+    );
+    sqlx::query_scalar!(
+        "INSERT INTO world_roll_records
+             (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,
+              outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,
+              reroll_spent, speaker_token_id, speaker_label)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                 $18)
+         RETURNING id",
+        record.world_id,
+        record.triggered_by,
+        record.formula,
+        record.bindings,
+        record.detail,
+        record.result_kind,
+        record.result_value,
+        record.outcome,
+        record.visibility,
+        record.label,
+        record.actor_id,
+        record.roll_kind,
+        record.check_id,
+        &record.facets as &[Option<String>],
+        record.reroll_of,
+        record.reroll_spent,
+        record.speaker_token_id,
+        record.speaker_label,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("failed to insert test roll record")
 }
 
 fn dice_report(record_id: Uuid, value: f64) -> ReportedOutcomeInput {
@@ -134,26 +160,25 @@ fn dice_report(record_id: Uuid, value: f64) -> ReportedOutcomeInput {
     }
 }
 
-fn token_x(conn: &mut PgConnection, token_id: Uuid) -> f64 {
-    use crate::schema::tokens;
-    tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select(tokens::x)
-        .first::<f64>(conn)
+pub(super) async fn token_x(conn: &mut PgConnection, token_id: Uuid) -> f64 {
+    sqlx::query_scalar!("SELECT x FROM tokens WHERE token_id = $1", token_id)
+        .fetch_one(&mut *conn)
+        .await
         .expect("token should exist")
 }
 
 /// T078/FR-041: every submitted change gets exactly one outcome, whatever
 /// happened to it. Silent loss is the prohibited failure, and the way it
 /// would appear is an input with no matching outcome.
-#[test]
-fn every_change_gets_exactly_one_outcome_including_the_bad_ones() {
+#[tokio::test]
+async fn every_change_gets_exactly_one_outcome_including_the_bad_ones() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, owner);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-    let token = insert_token(&mut conn, scene, Some(owner));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let scene = insert_test_scene(&mut db, world, owner);
+    let token = insert_token(&mut conn, scene, Some(owner)).await;
     let gone = Uuid::now_v7();
 
     let changes = vec![
@@ -168,9 +193,9 @@ fn every_change_gets_exactly_one_outcome_including_the_bad_ones() {
     ];
     let submitted: Vec<String> = changes.iter().map(|c| c.local_id.clone()).collect();
 
-    let outcomes: Vec<GraphQLReconcileOutcome> = changes
-        .into_iter()
-        .map(|change| {
+    let mut outcomes: Vec<GraphQLReconcileOutcome> = Vec::new();
+    for change in changes {
+        outcomes.push(
             apply_one(
                 &mut conn,
                 crate::combat::fixtures::SYSTEMS_DIR,
@@ -180,8 +205,9 @@ fn every_change_gets_exactly_one_outcome_including_the_bad_ones() {
                 take_reconnect_seq(world),
                 change,
             )
-        })
-        .collect();
+            .await,
+        );
+    }
 
     assert_eq!(outcomes.len(), submitted.len());
     let answered: Vec<String> = outcomes.iter().map(|o| o.local_id.clone()).collect();
@@ -206,19 +232,21 @@ fn every_change_gets_exactly_one_outcome_including_the_bad_ones() {
 /// ADR-099: a Trusted Player's queued move of somebody else's token is
 /// refused, as a Player's is — resolved from a real membership row, the way
 /// the mutation resolves it, rather than by handing `apply_one` a role.
-#[test]
-fn a_trusted_player_replays_moves_as_a_player_does() {
+#[tokio::test]
+async fn a_trusted_player_replays_moves_as_a_player_does() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = crate::test_support::insert_test_user(&mut conn);
-    let trusted = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, owner);
-    crate::test_support::insert_test_world_member(&mut conn, world, trusted, "TrustedPlayer");
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-    let theirs = insert_token(&mut conn, scene, Some(trusted));
-    let the_owners = insert_token(&mut conn, scene, Some(owner));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut db);
+    let trusted = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    insert_test_world_member(&mut db, world, trusted, "TrustedPlayer");
+    let scene = insert_test_scene(&mut db, world, owner);
+    let theirs = insert_token(&mut conn, scene, Some(trusted)).await;
+    let the_owners = insert_token(&mut conn, scene, Some(owner)).await;
 
-    let stored = crate::auth::world_membership::require_world_member(&mut conn, trusted, world)
+    let stored = crate::world::twins::require_world_member(&mut conn, trusted, world)
+        .await
         .expect("a Trusted Player is a member");
     let role = role_from_membership(&stored);
     assert_eq!(role, Role::Player);
@@ -231,7 +259,8 @@ fn a_trusted_player_replays_moves_as_a_player_does() {
         role,
         take_reconnect_seq(world),
         move_command(theirs, 3.0),
-    );
+    )
+    .await;
     let not_mine = apply_one(
         &mut conn,
         crate::combat::fixtures::SYSTEMS_DIR,
@@ -240,28 +269,30 @@ fn a_trusted_player_replays_moves_as_a_player_does() {
         role,
         take_reconnect_seq(world),
         move_command(the_owners, 3.0),
-    );
+    )
+    .await;
 
     assert!(mine.applied);
     assert_eq!(
         not_mine.reason,
         Some(GraphQLRejectionReason::PermissionDenied)
     );
-    assert_eq!(token_x(&mut conn, the_owners), 0.0);
+    assert_eq!(token_x(&mut conn, the_owners).await, 0.0);
 }
 
 /// FR-042: a player may replay a move of their own token, and not of
 /// someone else's — asked at reconnect time, not at edit time.
-#[test]
-fn a_player_may_only_replay_moves_of_their_own_token() {
+#[tokio::test]
+async fn a_player_may_only_replay_moves_of_their_own_token() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, owner);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-    let theirs = insert_token(&mut conn, scene, Some(player));
-    let someone_elses = insert_token(&mut conn, scene, Some(owner));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let scene = insert_test_scene(&mut db, world, owner);
+    let theirs = insert_token(&mut conn, scene, Some(player)).await;
+    let someone_elses = insert_token(&mut conn, scene, Some(owner)).await;
 
     let mine = apply_one(
         &mut conn,
@@ -271,7 +302,8 @@ fn a_player_may_only_replay_moves_of_their_own_token() {
         Role::Player,
         take_reconnect_seq(world),
         move_command(theirs, 3.0),
-    );
+    )
+    .await;
     let not_mine = apply_one(
         &mut conn,
         crate::combat::fixtures::SYSTEMS_DIR,
@@ -280,7 +312,8 @@ fn a_player_may_only_replay_moves_of_their_own_token() {
         Role::Player,
         take_reconnect_seq(world),
         move_command(someone_elses, 3.0),
-    );
+    )
+    .await;
 
     assert!(mine.applied);
     assert_eq!(
@@ -288,7 +321,7 @@ fn a_player_may_only_replay_moves_of_their_own_token() {
         Some(GraphQLRejectionReason::PermissionDenied)
     );
     assert_eq!(
-        token_x(&mut conn, someone_elses),
+        token_x(&mut conn, someone_elses).await,
         0.0,
         "a refused replay must not have written anything"
     );
@@ -297,15 +330,16 @@ fn a_player_may_only_replay_moves_of_their_own_token() {
 /// FR-040, the sharp edge: a player reconnects first and their change
 /// applies; the GM reconnects later with a conflicting edit and takes
 /// precedence. The GM's change is what stands.
-#[test]
-fn a_game_master_reconnecting_later_still_wins() {
+#[tokio::test]
+async fn a_game_master_reconnecting_later_still_wins() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
 
     let player_first = apply_one(
         &mut conn,
@@ -315,12 +349,13 @@ fn a_game_master_reconnecting_later_still_wins() {
         Role::Player,
         take_reconnect_seq(world),
         move_command(token, 10.0),
-    );
+    )
+    .await;
     assert!(
         player_first.applied,
         "the player got back first and applied"
     );
-    assert_eq!(token_x(&mut conn, token), 10.0);
+    assert_eq!(token_x(&mut conn, token).await, 10.0);
 
     let gm_later = apply_one(
         &mut conn,
@@ -330,25 +365,27 @@ fn a_game_master_reconnecting_later_still_wins() {
         Role::GameMaster,
         take_reconnect_seq(world),
         move_command(token, 20.0),
-    );
+    )
+    .await;
 
     assert!(gm_later.applied, "a GM beats a player regardless of order");
-    assert_eq!(token_x(&mut conn, token), 20.0);
+    assert_eq!(token_x(&mut conn, token).await, 20.0);
 }
 
 /// And the other direction, which is the case the UI has to explain: the
 /// GM reconnected first, so the player's queued edit is superseded rather
 /// than failing. `supersededByRole` is what lets the client say who won
 /// instead of reporting an anonymous error.
-#[test]
-fn a_player_losing_to_a_game_master_is_told_who_won() {
+#[tokio::test]
+async fn a_player_losing_to_a_game_master_is_told_who_won() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
 
     apply_one(
         &mut conn,
@@ -358,7 +395,8 @@ fn a_player_losing_to_a_game_master_is_told_who_won() {
         Role::GameMaster,
         take_reconnect_seq(world),
         move_command(token, 42.0),
-    );
+    )
+    .await;
 
     let player_late = apply_one(
         &mut conn,
@@ -368,7 +406,8 @@ fn a_player_losing_to_a_game_master_is_told_who_won() {
         Role::Player,
         take_reconnect_seq(world),
         move_command(token, 99.0),
-    );
+    )
+    .await;
 
     assert!(!player_late.applied);
     assert_eq!(
@@ -381,7 +420,11 @@ fn a_player_losing_to_a_game_master_is_told_who_won() {
         Some("GameMaster"),
         "the UI has to be able to say who won"
     );
-    assert_eq!(token_x(&mut conn, token), 42.0, "the GM's value stands");
+    assert_eq!(
+        token_x(&mut conn, token).await,
+        42.0,
+        "the GM's value stands"
+    );
 }
 
 /// The sequence is per world and monotonic. Two worlds reconnecting do
@@ -407,15 +450,16 @@ fn reconnect_sequences_are_per_world_and_increasing() {
 /// question asked is whether the submitter runs this table. If this ever
 /// starts demanding an attestation, peer-adjudicated play has stopped
 /// working for the party the design trusts.
-#[test]
-fn a_game_master_may_submit_a_change_a_player_originated() {
+#[tokio::test]
+async fn a_game_master_may_submit_a_change_a_player_originated() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
 
     let mut change = move_command(token, 12.0);
     change.attributed_to_user_id = Some(player);
@@ -428,27 +472,29 @@ fn a_game_master_may_submit_a_change_a_player_originated() {
         Role::GameMaster,
         take_reconnect_seq(world),
         change,
-    );
+    )
+    .await;
 
     assert!(outcome.applied, "the GM is the trusted party by design");
-    assert_eq!(token_x(&mut conn, token), 12.0);
+    assert_eq!(token_x(&mut conn, token).await, 12.0);
 }
 
 /// SC-021/FR-061a, and the reason the previous test is not simply a hole:
 /// the *identical* submission from someone who does not run the table is
 /// refused. This is the one thing attribution is checked for.
-#[test]
-fn a_player_may_not_submit_a_change_attributed_to_someone_else() {
+#[tokio::test]
+async fn a_player_may_not_submit_a_change_attributed_to_someone_else() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let other = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let other = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
     // Owned by the submitter, so ownership cannot be what refuses this —
     // only the attribution can.
-    let token = insert_token(&mut conn, scene, Some(player));
+    let token = insert_token(&mut conn, scene, Some(player)).await;
 
     let mut change = move_command(token, 12.0);
     change.attributed_to_user_id = Some(other);
@@ -461,7 +507,8 @@ fn a_player_may_not_submit_a_change_attributed_to_someone_else() {
         Role::Player,
         take_reconnect_seq(world),
         change,
-    );
+    )
+    .await;
 
     assert!(!outcome.applied);
     assert_eq!(
@@ -469,7 +516,7 @@ fn a_player_may_not_submit_a_change_attributed_to_someone_else() {
         Some(GraphQLRejectionReason::PermissionDenied)
     );
     assert_eq!(
-        token_x(&mut conn, token),
+        token_x(&mut conn, token).await,
         0.0,
         "a refused attribution must not have written anything"
     );
@@ -480,16 +527,17 @@ fn a_player_may_not_submit_a_change_attributed_to_someone_else() {
 /// numbers. A test that only checked the flag would pass on an
 /// implementation that rejected the change, which is the outcome the ADR
 /// specifically rules out.
-#[test]
-fn a_reported_value_the_server_determined_differently_is_applied_and_disclosed() {
+#[tokio::test]
+async fn a_reported_value_the_server_determined_differently_is_applied_and_disclosed() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
-    let record = insert_roll_record(&mut conn, world, player, 7.0);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
+    let record = insert_roll_record(&mut conn, world, player, 7.0).await;
 
     let mut change = move_command(token, 3.0);
     change.attributed_to_user_id = Some(player);
@@ -503,13 +551,14 @@ fn a_reported_value_the_server_determined_differently_is_applied_and_disclosed()
         Role::GameMaster,
         take_reconnect_seq(world),
         change,
-    );
+    )
+    .await;
 
     assert!(
         outcome.applied,
         "a discrepancy never rejects, interrupts, or alters the outcome"
     );
-    assert_eq!(token_x(&mut conn, token), 3.0);
+    assert_eq!(token_x(&mut conn, token).await, 3.0);
 
     let found = outcome
         .discrepancy
@@ -530,16 +579,17 @@ fn a_reported_value_the_server_determined_differently_is_applied_and_disclosed()
 /// exercised, not an attack: it produces no flag and notifies nobody. The
 /// failure this catches is treating attribution *itself* as suspicious,
 /// which would put every relayed change under a cloud.
-#[test]
-fn a_game_master_acting_on_a_players_behalf_produces_no_flag() {
+#[tokio::test]
+async fn a_game_master_acting_on_a_players_behalf_produces_no_flag() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
-    let record = insert_roll_record(&mut conn, world, player, 15.0);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
+    let record = insert_roll_record(&mut conn, world, player, 15.0).await;
 
     let mut change = move_command(token, 4.0);
     change.attributed_to_user_id = Some(player);
@@ -553,7 +603,8 @@ fn a_game_master_acting_on_a_players_behalf_produces_no_flag() {
         Role::GameMaster,
         take_reconnect_seq(world),
         change,
-    );
+    )
+    .await;
 
     assert!(outcome.applied);
     assert!(
@@ -565,14 +616,15 @@ fn a_game_master_acting_on_a_players_behalf_produces_no_flag() {
 /// FR-068. Ordinary token movement — the overwhelming majority of what
 /// this mutation carries — has no independent basis, so there is nothing
 /// to detect and nothing to say. Absence of evidence is not a flag.
-#[test]
-fn an_ordinary_token_move_reports_no_discrepancy() {
+#[tokio::test]
+async fn an_ordinary_token_move_reports_no_discrepancy() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(gm));
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(gm)).await;
 
     let outcome = apply_one(
         &mut conn,
@@ -582,7 +634,8 @@ fn an_ordinary_token_move_reports_no_discrepancy() {
         Role::GameMaster,
         take_reconnect_seq(world),
         move_command(token, 6.0),
-    );
+    )
+    .await;
 
     assert!(outcome.applied);
     assert!(outcome.discrepancy.is_none());
@@ -592,16 +645,17 @@ fn an_ordinary_token_move_reports_no_discrepancy() {
 /// their own queued work is told what became of it and is never handed a
 /// flag about themselves — and, since a world event reaches every member,
 /// the discrepancy deliberately never travels that way either.
-#[test]
-fn a_player_submitter_is_shown_no_discrepancy() {
+#[tokio::test]
+async fn a_player_submitter_is_shown_no_discrepancy() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let gm = crate::test_support::insert_test_user(&mut conn);
-    let player = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, gm);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, gm);
-    let token = insert_token(&mut conn, scene, Some(player));
-    let record = insert_roll_record(&mut conn, world, player, 2.0);
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let token = insert_token(&mut conn, scene, Some(player)).await;
+    let record = insert_roll_record(&mut conn, world, player, 2.0).await;
 
     let mut change = move_command(token, 8.0);
     change.reported_outcome = Some(dice_report(record, 19.0));
@@ -614,7 +668,8 @@ fn a_player_submitter_is_shown_no_discrepancy() {
         Role::Player,
         take_reconnect_seq(world),
         change,
-    );
+    )
+    .await;
 
     assert!(outcome.applied);
     assert!(outcome.discrepancy.is_none());
@@ -626,9 +681,7 @@ fn a_player_submitter_is_shown_no_discrepancy() {
 /// was slow.
 #[test]
 fn a_lookup_that_failed_determined_nothing() {
-    assert!(
-        determination_from_lookup(Err(diesel::result::Error::BrokenTransactionManager)).is_none()
-    );
+    assert!(determination_from_lookup(Err(sqlx::Error::PoolTimedOut)).is_none());
 }
 
 /// The same for a row that is not there — a roll the server has no record
@@ -706,19 +759,21 @@ fn no_determination_and_agreement_are_the_same_silence() {
 #[tokio::test]
 async fn a_paused_world_rejects_every_queued_change_and_applies_none() {
     let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let operator = crate::test_support::insert_test_user(&mut conn);
-    let owner = crate::test_support::insert_test_user(&mut conn);
-    let world = crate::test_support::insert_test_world(&mut conn, owner);
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-    let token = insert_token(&mut conn, scene, Some(owner));
-    crate::play_pause::pause_world(
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let operator = insert_test_user(&mut db);
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let scene = insert_test_scene(&mut db, world, owner);
+    let token = insert_token(&mut conn, scene, Some(owner)).await;
+    crate::play_pause::pause_world_pg(
         &mut conn,
         operator,
         world,
         "Stopping play.",
         crate::play_pause::TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
     drop(conn);
 
@@ -772,195 +827,6 @@ async fn a_paused_world_rejects_every_queued_change_and_applies_none() {
         assert_eq!(outcome["reason"], "PLAY_PAUSED");
     }
 
-    let mut conn = state.db_pool.get().unwrap();
-    assert_eq!(token_x(&mut conn, token), 0.0, "nothing was applied");
-}
-
-/// Spec 046 C1: a move queued offline meets the turn at replay, against the
-/// combat the server holds then. Refused with the same sentence a live move
-/// gets, and nothing written. A token not in the fight is not held, the
-/// player is not held on their own turn, and the Game Master never is.
-#[test]
-fn a_queued_move_on_somebody_elses_turn_is_refused_and_says_whose() {
-    let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let fight = crate::combat::turn::tests::fight(&mut conn);
-
-    let refused = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.player,
-        Role::Player,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.hero, 7.0),
-    );
-    assert!(!refused.applied);
-    assert_eq!(refused.reason, Some(GraphQLRejectionReason::NotYourTurn));
-    assert_eq!(refused.refusal.as_deref(), Some("It is Ogre's turn"));
-    assert_eq!(token_x(&mut conn, fight.hero), 0.0, "nothing was applied");
-
-    let exploring = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.player,
-        Role::Player,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.bystander, 4.0),
-    );
-    assert!(exploring.applied, "{:?}", exploring.reason);
-
-    crate::combat::turn::tests::set_turn(&mut conn, fight.combat_id, fight.hero_combatant);
-    let on_turn = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.player,
-        Role::Player,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.hero, 7.0),
-    );
-    assert!(on_turn.applied, "{:?}", on_turn.reason);
-
-    crate::combat::turn::tests::set_turn(&mut conn, fight.combat_id, fight.ogre_combatant);
-    let gm = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.gm,
-        Role::GameMaster,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.hero, 9.0),
-    );
-    assert!(gm.applied, "a Game Master is never held: {:?}", gm.reason);
-}
-
-/// Spec 046 US5: a move replayed at reconnect spends movement as a live one
-/// does, by the drag rule (a queued move carries no route): three squares is
-/// fifteen feet, against the creature that moved, whoever replays it.
-#[test]
-fn a_replayed_move_spends_movement_by_the_drag_rule() {
-    use crate::schema::{world_combatant_budgets, worlds};
-    let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let fight = crate::combat::turn::tests::fight(&mut conn);
-    diesel::update(worlds::table.filter(worlds::id.eq(fight.world_id)))
-        .set(worlds::game_system_id.eq(Some("dnd5e")))
-        .execute(&mut conn)
-        .expect("a 5e world");
-    let spent = |conn: &mut PgConnection, combatant: Uuid| {
-        world_combatant_budgets::table
-            .filter(world_combatant_budgets::combatant_id.eq(combatant))
-            .select(world_combatant_budgets::movement_spent)
-            .first::<f64>(conn)
-            .unwrap_or(0.0)
-    };
-
-    crate::combat::turn::tests::set_turn(&mut conn, fight.combat_id, fight.hero_combatant);
-    let moved = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.player,
-        Role::Player,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.hero, 15.0),
-    );
-    assert!(moved.applied, "{:?}", moved.reason);
-    assert_eq!(spent(&mut conn, fight.hero_combatant), 15.0);
-
-    let gm = apply_one(
-        &mut conn,
-        crate::combat::fixtures::SYSTEMS_DIR,
-        fight.world_id,
-        fight.gm,
-        Role::GameMaster,
-        take_reconnect_seq(fight.world_id),
-        move_command(fight.ogre, 10.0),
-    );
-    assert!(gm.applied, "{:?}", gm.reason);
-    assert_eq!(
-        spent(&mut conn, fight.ogre_combatant),
-        10.0,
-        "a Game Master moving the ogre spends the ogre's movement"
-    );
-    assert_eq!(spent(&mut conn, fight.hero_combatant), 15.0);
-}
-
-/// Spec 046 T057 (research R16): an attack queued offline is resolved at
-/// replay by the same rules as a live one. On somebody else's turn it is
-/// refused with the live sentence and nothing is rolled, recorded or offered;
-/// on the attacker's own turn it is made.
-#[test]
-fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_nothing() {
-    use crate::combat::fixtures::*;
-    let state = crate::test_support::test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = table(&mut conn);
-    // The party has met these two, so sight is the only thing judged here.
-    show_npcs(&mut conn, &t);
-    let combat = fight(&mut conn, &t, &[(t.aria, "Aria"), (t.ogre, "Ogre")], t.ogre);
-
-    let queued = |local: &str| QueuedChangeInput {
-        local_id: local.to_string(),
-        command: async_graphql::Json(serde_json::json!({
-            "type": thunderforge_cache_core::queue::ATTACK_INTENT_TYPE,
-            "token": { "id": t.aria },
-            "attack": { "abilityId": t.longsword, "targetTokenId": t.goblin },
-        })),
-        attributed_to_user_id: None,
-        reported_outcome: None,
-    };
-    let intent = parse_attack_intent(&queued("x").command.0).expect("an attack intent");
-    assert_eq!(
-        intent.attacker,
-        crate::combat::attack::Attacker::Token(t.aria)
-    );
-    assert!(
-        parse_token_edit(&queued("x").command.0).is_none(),
-        "not a token edit"
-    );
-
-    let refused = apply_attack_intent(
-        &mut conn,
-        SYSTEMS_DIR,
-        t.world_id,
-        t.player,
-        Role::Player,
-        queued("off-turn"),
-        intent.clone(),
-    );
-    assert!(!refused.applied);
-    assert_eq!(refused.reason, Some(GraphQLRejectionReason::NotYourTurn));
-    assert_eq!(refused.refusal.as_deref(), Some("It is Ogre's turn"));
-    assert_eq!(attacks_in(&mut conn, t.scene_id), 0, "nothing recorded");
-    assert_eq!(offers_in(&mut conn, t.world_id), 0, "nothing offered");
-    let rolls: i64 = crate::schema::world_roll_records::table
-        .filter(crate::schema::world_roll_records::world_id.eq(t.world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
-    assert_eq!(rolls, 0, "nothing rolled");
-
-    // Aria's turn: the same intent is made.
-    let aria_combatant: Uuid = crate::schema::world_combatants::table
-        .filter(crate::schema::world_combatants::combat_id.eq(combat))
-        .filter(crate::schema::world_combatants::token_id.eq(t.aria))
-        .select(crate::schema::world_combatants::id)
-        .first(&mut conn)
-        .unwrap();
-    crate::combat::turn::tests::set_turn(&mut conn, combat, aria_combatant);
-    let made = apply_attack_intent(
-        &mut conn,
-        SYSTEMS_DIR,
-        t.world_id,
-        t.player,
-        Role::Player,
-        queued("on-turn"),
-        intent,
-    );
-    assert!(made.applied, "{:?}", made.reason);
-    assert_eq!(attacks_in(&mut conn, t.scene_id), 1);
-    assert_eq!(offers_in(&mut conn, t.world_id), 1);
+    let mut conn = state.pg.acquire().await.unwrap();
+    assert_eq!(token_x(&mut conn, token).await, 0.0, "nothing was applied");
 }

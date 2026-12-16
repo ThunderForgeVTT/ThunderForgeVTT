@@ -131,14 +131,9 @@ pub struct GraphQLSyncBackOutcome {
     pub stranded: Vec<GraphQLWorldUnattachedDeltas>,
 }
 
-fn connection(
-    state: &AppState,
-) -> GraphQLResult<
-    diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<diesel::PgConnection>>,
-> {
-    state
-        .db_pool
-        .get()
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
@@ -149,14 +144,11 @@ pub async fn sync_back_plan_impl(
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> GraphQLResult<GraphQLSyncBackPlan> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        deltas::plan_sync_back(&mut conn, caller, world_id, compendium_id)
-            .map(GraphQLSyncBackPlan::from)
-            .map_err(delta_refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    deltas::plan_sync_back_pg(&mut conn, caller, world_id, compendium_id)
+        .await
+        .map(GraphQLSyncBackPlan::from)
+        .map_err(delta_refusal)
 }
 
 /// Testable core of `syncBackToCollection`.
@@ -167,30 +159,27 @@ pub async fn sync_back_impl(
     compendium_id: Uuid,
     stamp: String,
 ) -> GraphQLResult<GraphQLSyncBackOutcome> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        let outcome = deltas::sync_back(&mut conn, caller, world_id, compendium_id, &stamp)
-            .map_err(delta_refusal)?;
-        Ok(GraphQLSyncBackOutcome {
-            plan: outcome.plan.into(),
-            base_version: outcome.base_version,
-            stranded: outcome
-                .stranded
-                .into_iter()
-                .map(|world| GraphQLWorldUnattachedDeltas {
-                    world_id: world.world_id,
-                    world_name: world.world_name,
-                    deltas: world
-                        .deltas
-                        .into_iter()
-                        .map(GraphQLUnattachedDelta::from)
-                        .collect(),
-                })
-                .collect(),
-        })
+    let mut conn = connection(state).await?;
+    let outcome = deltas::sync_back_pg(&mut conn, caller, world_id, compendium_id, &stamp)
+        .await
+        .map_err(delta_refusal)?;
+    Ok(GraphQLSyncBackOutcome {
+        plan: outcome.plan.into(),
+        base_version: outcome.base_version,
+        stranded: outcome
+            .stranded
+            .into_iter()
+            .map(|world| GraphQLWorldUnattachedDeltas {
+                world_id: world.world_id,
+                world_name: world.world_name,
+                deltas: world
+                    .deltas
+                    .into_iter()
+                    .map(GraphQLUnattachedDelta::from)
+                    .collect(),
+            })
+            .collect(),
     })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
 }
 
 #[derive(Default)]

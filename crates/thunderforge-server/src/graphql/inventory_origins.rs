@@ -21,7 +21,7 @@ use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{app_state, authenticated_user};
 use crate::objectives::models::Movement;
 use crate::objectives::tracing::{self, Reason};
-use crate::schema::{users, world_actors, world_items};
+use crate::schema::{users, world_actors};
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
 #[graphql(name = "InventoryMovementReason")]
@@ -58,6 +58,14 @@ pub struct GraphQLMovement {
     pub created_at: DateTime<Utc>,
 }
 
+/// One movement as the reader may read it.
+///
+/// Spec 109: still Diesel, deliberately, with the two reads that call it.
+/// Both run on area D's `with_conn` and go through D's `View::new`,
+/// `tracing`, `grant::load` and `grant_view`, which decide what a reader may
+/// see of a grant (objective sight, held characters, link readers); a sqlx
+/// copy of those here would be a second statement of who sees what.
+/// TODO(109): switch when area D's twins land (T031).
 fn movement_view(
     conn: &mut PgConnection,
     view: &View,
@@ -134,14 +142,13 @@ impl TracingQuery {
         )
         .await?;
         require_actor_visible(state, crate::auth::viewer::reader(ctx)?, actor_id).await?;
-        let world_id = with_conn(state, move |conn| {
-            world_actors::table
-                .find(actor_id)
-                .select(world_actors::world_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| Error::new("Actor not found"))
-        })
-        .await?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+            actor_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .map_err(|_| Error::new("Actor not found"))?;
         let viewer = viewer_for(ctx, world_id).await?;
         let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {
@@ -168,14 +175,13 @@ impl TracingQuery {
         let user = authenticated_user(ctx)?;
         let (user_id, is_admin) = (user.user_id, user.is_admin);
         crate::graphql::queries::item::item_impl(state, user_id, is_admin, item_id).await?;
-        let world_id = with_conn(state, move |conn| {
-            world_items::table
-                .find(item_id)
-                .select(world_items::world_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| Error::new("Item not found"))
-        })
-        .await?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+            item_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .map_err(|_| Error::new("Item not found"))?;
         let viewer = viewer_for(ctx, world_id).await?;
         let dir = state.directories.systems_dir.clone();
         with_conn(state, move |conn| {

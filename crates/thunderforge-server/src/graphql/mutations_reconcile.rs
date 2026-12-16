@@ -78,15 +78,16 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 use async_graphql::{Context, Enum, InputObject, Object, SimpleObject};
-use diesel::prelude::*;
 use serde::Deserialize;
+use sqlx::PgConnection;
 use thunderforge_cache_core::conflict::{self, Contender, ReconnectSeq, Role, Winner};
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
+use crate::graphql::mutations_tokens::combat_pg;
 use crate::graphql::{GraphQLResult, app_state, authenticated_user};
-use crate::play_pause::gate::{GateError, refuse_if_paused};
-use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
+use crate::world::twins::require_world_member;
+use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event_pg};
 
 /// Why a queued change did not stand. Mirrors
 /// `thunderforge_cache_core::queue::RejectionReason`.
@@ -378,137 +379,6 @@ fn parse_token_edit(command: &serde_json::Value) -> Option<TokenEdit> {
     })
 }
 
-/// An attack queued while disconnected (spec 046 research R16).
-///
-/// `{"type": "make_attack", "token": {"id": <attacker>}, "attack": {…}}`: the
-/// attacker where a move keeps its token, so a client matches the outcome to
-/// its subject the same way. Nothing in it is a result — the server rolls.
-#[derive(Debug, Deserialize)]
-struct AttackIntentCommand {
-    #[serde(rename = "type")]
-    kind: String,
-    token: AttackIntentToken,
-    attack: AttackIntentBody,
-}
-
-#[derive(Debug, Deserialize)]
-struct AttackIntentToken {
-    id: Uuid,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AttackIntentBody {
-    ability_id: Option<Uuid>,
-    item_id: Option<Uuid>,
-    target_token_id: Option<Uuid>,
-    targets: Option<Vec<Uuid>>,
-    /// `"REACTION"` and the rest, as GraphQL spells them.
-    action_cost: Option<String>,
-}
-
-fn parse_attack_intent(
-    command: &serde_json::Value,
-) -> Option<crate::combat::attack::AttackRequest> {
-    use crate::combat::attack::{ActionCost, AttackRequest};
-    let parsed: AttackIntentCommand = serde_json::from_value(command.clone()).ok()?;
-    if parsed.kind != thunderforge_cache_core::queue::ATTACK_INTENT_TYPE {
-        return None;
-    }
-    let action_cost = match parsed.attack.action_cost.as_deref() {
-        None => None,
-        Some(spelled) => Some(match spelled.to_ascii_uppercase().as_str() {
-            "ACTION" => ActionCost::Action,
-            "BONUS_ACTION" => ActionCost::BonusAction,
-            "REACTION" => ActionCost::Reaction,
-            "LEGENDARY" => ActionCost::Legendary,
-            "FREE" => ActionCost::Free,
-            _ => return None,
-        }),
-    };
-    Some(AttackRequest {
-        attacker: crate::combat::attack::Attacker::Token(parsed.token.id),
-        ability_id: parsed.attack.ability_id,
-        item_id: parsed.attack.item_id,
-        target_token_id: parsed.attack.target_token_id,
-        targets: parsed.attack.targets,
-        action_cost,
-        bindings: Vec::new(),
-        // A queued attack carries no choice (spec 084): it is rolled plainly.
-        advantage: Default::default(),
-    })
-}
-
-/// Resolve a queued attack at replay, always answering with an outcome.
-///
-/// Made as the person who queued it (a Game Master may relay a player's, as
-/// with any change; a player may relay nobody's), against the combat the
-/// server holds now. A turn refusal is `NOT_YOUR_TURN` with the sentence a
-/// live attack is refused with, and — because `make_attack` refuses before
-/// its transaction opens — nothing is rolled, recorded or spent.
-fn apply_attack_intent(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    user_id: Uuid,
-    role: Role,
-    change: QueuedChangeInput,
-    intent: crate::combat::attack::AttackRequest,
-) -> GraphQLReconcileOutcome {
-    use crate::combat::attack::FightRefusal;
-    let local_id = change.local_id;
-    let subject_user = change.attributed_to_user_id.unwrap_or(user_id);
-    if subject_user != user_id && !matches!(role, Role::GameMaster) {
-        return GraphQLReconcileOutcome::rejected(
-            local_id,
-            GraphQLRejectionReason::PermissionDenied,
-        );
-    }
-    // The attacker must be in the world this batch is for. A queued attack is
-    // always a creature's: a lair's action is a Game Master's, made live.
-    let crate::combat::attack::Attacker::Token(attacker_token_id) = intent.attacker else {
-        return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid);
-    };
-    match crate::combat::controllers::token_control(conn, attacker_token_id) {
-        Ok(Some(control)) if control.world_id == world_id => {}
-        Ok(_) => {
-            return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::GoneAway);
-        }
-        Err(_) => {
-            return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid);
-        }
-    }
-    let mut rng = <rand::rngs::StdRng as rand::SeedableRng>::from_rng(&mut rand::rng());
-    let is_admin = false;
-    match crate::combat::attack::make_attack(
-        conn,
-        systems_dir,
-        subject_user,
-        is_admin,
-        &intent,
-        &mut rng,
-    ) {
-        Ok(_) => GraphQLReconcileOutcome::accepted(local_id),
-        Err(FightRefusal::NotYourTurn(sentence)) => {
-            GraphQLReconcileOutcome::not_your_turn(local_id, sentence)
-        }
-        // Spec 048 FR-036: a piece the world has not adopted is not this
-        // player's to use, whenever the intent was made.
-        Err(FightRefusal::NotControlled) | Err(FightRefusal::NotAdopted(_)) => {
-            GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::PermissionDenied)
-        }
-        Err(FightRefusal::Paused(_)) => {
-            GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::PlayPaused)
-        }
-        Err(FightRefusal::NotFound(_)) => {
-            GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::GoneAway)
-        }
-        Err(FightRefusal::Invalid(_)) | Err(FightRefusal::Failed(_)) => {
-            GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid)
-        }
-    }
-}
-
 /// Make sense of a reported outcome, or decline to.
 ///
 /// Returns `None` for every shape this server cannot read with confidence: an
@@ -541,9 +411,7 @@ fn parse_reported_outcome(input: &ReportedOutcomeInput) -> Option<ReportedOutcom
 /// dropped connection, anything else that went wrong) and an absent row both
 /// mean the server did not determine a value, which is materially different
 /// from determining one that happens to differ.
-fn determination_from_lookup(
-    lookup: Result<Option<f64>, diesel::result::Error>,
-) -> Option<DeterminedValue> {
+fn determination_from_lookup(lookup: Result<Option<f64>, sqlx::Error>) -> Option<DeterminedValue> {
     match lookup {
         Ok(Some(value)) if value.is_finite() => Some(DeterminedValue(value)),
         _ => None,
@@ -554,19 +422,19 @@ fn determination_from_lookup(
 ///
 /// Scoped by `world_id` as well as id, so a record id from another world reads
 /// as "no such row" rather than as a value to compare against.
-fn determined_roll_value(
+async fn determined_roll_value(
     conn: &mut PgConnection,
     world_id: Uuid,
     record_id: Uuid,
 ) -> Option<DeterminedValue> {
-    use crate::schema::world_roll_records;
     determination_from_lookup(
-        world_roll_records::table
-            .filter(world_roll_records::id.eq(record_id))
-            .filter(world_roll_records::world_id.eq(world_id))
-            .select(world_roll_records::result_value)
-            .first::<f64>(conn)
-            .optional(),
+        sqlx::query_scalar!(
+            "SELECT result_value FROM world_roll_records WHERE id = $1 AND world_id = $2 LIMIT 1",
+            record_id,
+            world_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await,
     )
 }
 
@@ -597,14 +465,14 @@ fn discrepancy_between(
 ///
 /// A change with nothing reported — every ordinary token move — never reaches
 /// the comparison at all (FR-068): absence of evidence is not a flag.
-fn detect_discrepancy(
+async fn detect_discrepancy(
     conn: &mut PgConnection,
     world_id: Uuid,
     subject_user: Uuid,
     reported: Option<&ReportedOutcomeInput>,
 ) -> Option<GraphQLDiscrepancy> {
     let reported = parse_reported_outcome(reported?)?;
-    let determined = determined_roll_value(conn, world_id, reported.record_id);
+    let determined = determined_roll_value(conn, world_id, reported.record_id).await;
     discrepancy_between(subject_user, &reported, determined)
 }
 
@@ -652,15 +520,14 @@ impl ReconcileMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
         // FR-042, and the first half of why this is safe: membership is read
         // now, not when the edits were made. A user removed from the world
         // while offline gets every queued change refused.
-        let member_role = match require_world_member(&mut conn, user_id, world_id) {
+        let member_role = match require_world_member(&mut conn, user_id, world_id).await {
             Ok(role) => role,
             Err(_) => {
                 // Every change rejected, one outcome each. Deliberately not
@@ -683,7 +550,7 @@ impl ReconcileMutation {
         // Before the reconnect mark is taken, so nothing about this batch
         // outlives it. A pause that cannot be read is an error: those changes
         // should be retried.
-        match refuse_if_paused(&mut conn, world_id) {
+        match refuse_if_paused_pg(&mut conn, world_id).await {
             Ok(()) => {}
             Err(GateError::Paused(_)) => {
                 return Ok(changes
@@ -707,33 +574,40 @@ impl ReconcileMutation {
             // Spec 046 R16: an attack queued offline is resolved here, by the
             // same rules as a live one. Everything else is a token edit.
             if let Some(intent) = parse_attack_intent(&change.command.0) {
-                outcomes.push(apply_attack_intent(
+                outcomes.push(
+                    apply_attack_intent(
+                        state,
+                        &mut conn,
+                        &systems_dir,
+                        world_id,
+                        user_id,
+                        role,
+                        change,
+                        intent,
+                    )
+                    .await,
+                );
+                continue;
+            }
+            outcomes.push(
+                apply_one(
                     &mut conn,
                     &systems_dir,
                     world_id,
                     user_id,
                     role,
+                    reconnect_seq,
                     change,
-                    intent,
-                ));
-                continue;
-            }
-            outcomes.push(apply_one(
-                &mut conn,
-                &systems_dir,
-                world_id,
-                user_id,
-                role,
-                reconnect_seq,
-                change,
-            ));
+                )
+                .await,
+            );
         }
         Ok(outcomes)
     }
 }
 
 /// Adjudicate and apply one queued change, always answering with an outcome.
-fn apply_one(
+async fn apply_one(
     conn: &mut PgConnection,
     systems_dir: &str,
     world_id: Uuid,
@@ -767,12 +641,15 @@ fn apply_one(
     // results, so that it can never be mistaken for a reason the change did
     // or did not stand (FR-066).
     let discrepancy = match role {
-        Role::GameMaster => detect_discrepancy(
-            conn,
-            world_id,
-            subject_user,
-            change.reported_outcome.as_ref(),
-        ),
+        Role::GameMaster => {
+            detect_discrepancy(
+                conn,
+                world_id,
+                subject_user,
+                change.reported_outcome.as_ref(),
+            )
+            .await
+        }
         Role::Player => None,
     };
     if let Some(found) = &discrepancy {
@@ -795,12 +672,12 @@ fn apply_one(
             .disclosing(discrepancy);
     };
 
-    use crate::schema::tokens;
-    let existing = tokens::table
-        .filter(tokens::token_id.eq(edit.token_id))
-        .select(crate::models::Token::as_select())
-        .first::<crate::models::Token>(conn)
-        .optional();
+    let existing = sqlx::query!(
+        "SELECT scene_id, x, y, owner_user_id FROM tokens WHERE token_id = $1 LIMIT 1",
+        edit.token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await;
 
     let existing = match existing {
         Ok(Some(token)) => token,
@@ -839,13 +716,15 @@ fn apply_one(
     // move. A Game Master is never held (`turn_check` asks).
     if edit.x.is_some() || edit.y.is_some() {
         let is_admin = false;
-        match crate::combat::turn::turn_check(
+        match combat_pg::turn_check(
             conn,
             existing.scene_id,
             edit.token_id,
             subject_user,
             is_admin,
-        ) {
+        )
+        .await
+        {
             Ok(check) => {
                 if let Some(refusal) = check.refusal() {
                     return GraphQLReconcileOutcome::not_your_turn(local_id, refusal)
@@ -880,26 +759,24 @@ fn apply_one(
         }
     }
 
-    let update = crate::models::TokenUpdate {
-        actor_id: None,
-        x: edit.x,
-        y: edit.y,
-        rotation: edit.rotation,
-        scale: edit.scale,
-        metadata: None,
-        owner_user_id: None,
-        is_primary: None,
-        photo_url: None,
-        // Not offline-editable (FR-035a): what a token *is* is not something
-        // an offline client reclassifies. Only position and pose replay. Hit
-        // points are not in this changeset at all — they are written only by
-        // `combat::hit_points`, never by a replayed edit (spec 046).
-        token_type: None,
-    };
-
-    let updated = diesel::update(tokens::table.filter(tokens::token_id.eq(edit.token_id)))
-        .set(&update)
-        .execute(conn);
+    // Position and pose only, each left alone when the edit does not name
+    // it. Not offline-editable (FR-035a): what a token *is* is not something
+    // an offline client reclassifies. Hit points are not in this update at
+    // all — they are written only by `combat::hit_points`, never by a
+    // replayed edit (spec 046).
+    let updated = sqlx::query!(
+        "UPDATE tokens
+         SET x = COALESCE($2, x), y = COALESCE($3, y),
+             rotation = COALESCE($4, rotation), scale = COALESCE($5, scale)
+         WHERE token_id = $1",
+        edit.token_id,
+        edit.x,
+        edit.y,
+        edit.rotation,
+        edit.scale,
+    )
+    .execute(&mut *conn)
+    .await;
 
     if updated.is_err() {
         return GraphQLReconcileOutcome::rejected(local_id, GraphQLRejectionReason::Invalid)
@@ -911,7 +788,7 @@ fn apply_one(
     // server holds now.
     if edit.x.is_some() || edit.y.is_some() {
         let to = (edit.x.unwrap_or(existing.x), edit.y.unwrap_or(existing.y));
-        crate::combat::budget::spend_for_move_logged(
+        combat_pg::spend_for_move_logged(
             conn,
             systems_dir,
             existing.scene_id,
@@ -920,7 +797,8 @@ fn apply_one(
             None,
             to,
             subject_user,
-        );
+        )
+        .await;
     }
 
     remember_mark(world_id, edit.token_id, role, reconnect_seq);
@@ -936,7 +814,7 @@ fn apply_one(
     // is this event — and to recognise it as *their* work being overridden
     // rather than ordinary table activity, they need to know the change was a
     // replay and that somebody else made it.
-    let _ = record_world_event(
+    let _ = record_world_event_pg(
         conn,
         world_id,
         EVENT_CODE_TOKEN_CHANGED,
@@ -953,7 +831,8 @@ fn apply_one(
             "submitted_by": (subject_user != user_id).then_some(user_id),
         })),
         user_id,
-    );
+    )
+    .await;
 
     GraphQLReconcileOutcome::accepted(local_id).disclosing(discrepancy)
 }
@@ -979,6 +858,14 @@ fn remember_mark(world_id: Uuid, token_id: Uuid, role: Role, reconnect_seq: Reco
     }
 }
 
+#[path = "mutations_reconcile_attack.rs"]
+mod attack;
+use attack::{apply_attack_intent, parse_attack_intent};
+
 #[cfg(test)]
 #[path = "mutations_reconcile_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mutations_reconcile_turn_tests.rs"]
+mod turn_tests;

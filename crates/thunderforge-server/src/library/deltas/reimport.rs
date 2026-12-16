@@ -15,13 +15,13 @@
 
 use std::collections::BTreeMap;
 
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::compendium::ContentOrigin;
 use crate::compendium::store::StoredEntry;
-use crate::schema::{compendium_entries, world_entry_deltas, worlds};
 
-use super::{Delta, Unattached, origin_of_book, resolve};
+use super::{Delta, DeltaForm, Unattached, origin_of_book, resolve};
 
 /// One world's deltas over a book that no longer attach to it.
 #[derive(Debug, Clone)]
@@ -39,24 +39,43 @@ pub struct WorldUnattached {
 /// Not gated: the caller is the one who decides who may ask. A book's deltas
 /// are its owner's worlds' (a book list draws only on the world owner's
 /// shelf), so the owner is who the resolver lets ask.
-pub fn unattached_after_reimport(
+pub async fn unattached_after_reimport_pg(
     conn: &mut PgConnection,
     compendium_id: Uuid,
-) -> QueryResult<Vec<WorldUnattached>> {
-    let held: Vec<(Delta, String)> = world_entry_deltas::table
-        .inner_join(worlds::table.on(worlds::id.eq(world_entry_deltas::world_id)))
-        .filter(world_entry_deltas::compendium_id.eq(compendium_id))
-        .select((Delta::as_select(), worlds::name))
-        .load(conn)?;
+) -> Result<Vec<WorldUnattached>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT d.id, d.world_id, d.compendium_id, d.kind, d.name,
+                  d.form AS "form: DeltaForm", d.origin AS "origin: ContentOrigin",
+                  d.field_values, d.prose_text, d.changed_by, d.created_at, d.updated_at,
+                  d.written_beside_title, w.name AS world_name
+           FROM world_entry_deltas d
+           INNER JOIN worlds w ON w.id = d.world_id
+           WHERE d.compendium_id = $1"#,
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let held: Vec<(Delta, String)> = rows
+        .into_iter()
+        .map(|row| {
+            let world_name = row.world_name.clone();
+            (delta_of!(row), world_name)
+        })
+        .collect();
     if held.is_empty() {
         return Ok(Vec::new());
     }
 
-    let base: Vec<StoredEntry> = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .select(StoredEntry::as_select())
-        .load(conn)?;
-    let book_origin = origin_of_book(conn, compendium_id)?;
+    let base: Vec<StoredEntry> = sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, compendium_id, kind, name, name_uncertain, page, field_values,
+                prose_text, suspect, extras, created_at
+         FROM compendium_entries WHERE compendium_id = $1",
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let book_origin = origin_of_book(conn, compendium_id).await?;
 
     let mut by_world: BTreeMap<(String, Uuid), Vec<Delta>> = BTreeMap::new();
     for (delta, world_name) in held {

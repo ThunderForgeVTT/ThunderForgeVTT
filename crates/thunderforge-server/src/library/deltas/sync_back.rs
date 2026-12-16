@@ -7,7 +7,7 @@
 //! much a world has changed it (FR-101, decision 5). There are three refusals,
 //! so that no one of them has to be remembered by a route:
 //!
-//! * [`plan_sync_back`] and [`sync_back`] refuse a book read in before looking
+//! * [`plan_sync_back_pg`] and [`sync_back_pg`] refuse a book read in before looking
 //!   at a single delta, with the reason a person is shown ([`DeltaError::BookNeverSyncsBack`]);
 //! * a sync back writes the collection's previous version **before** it
 //!   writes anything else, and the database refuses a version of anything but
@@ -18,10 +18,10 @@
 //! # What is shown is what lands
 //!
 //! A sync back writes to something every other world reading the collection
-//! reads (FR-103). [`plan_sync_back`] lays out every change it would make to
+//! reads (FR-103). [`plan_sync_back_pg`] lays out every change it would make to
 //! the shelf, and what stays in the world because it cannot attach, with a
 //! [`SyncPlan::stamp`] naming the version and the deltas it was computed from.
-//! [`sync_back`] recomputes the plan inside its transaction and refuses if the
+//! [`sync_back_pg`] recomputes the plan inside its transaction and refuses if the
 //! stamp differs, so a person never confirms one set of changes and gets
 //! another.
 //!
@@ -31,7 +31,7 @@
 //! kept (FR-104). This world no longer holds them as deltas (FR-105) — they
 //! are the base now. Other worlds' deltas are not touched: they attach by kind
 //! and name as they do after a re-read, and whatever no longer attaches is
-//! reported to the person who synced, by [`super::unattached_after_reimport`].
+//! reported to the person who synced, by [`super::unattached_after_reimport_pg`].
 //! Deltas that did not attach in this world are not synced and stay where
 //! they are.
 //!
@@ -42,21 +42,20 @@
 //! may do it. A Game Master or Trusted Player may change what the table
 //! inherited; changing what the owner's other tables inherit is the owner's.
 
-use diesel::prelude::*;
 use sha2::{Digest, Sha256};
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use crate::compendium::ContentOrigin;
-use crate::compendium::collections::next_version;
+use crate::compendium::collections::next_version_pg;
 use crate::compendium::store::StoredEntry;
 use crate::compendium::versions::{self, VersionEntry};
 use crate::library::book_list::{self, BookListError};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{compendium_entries, compendiums, world_entry_deltas, worlds};
+use crate::play_pause::gate::refuse_if_paused_pg;
 
 use super::{
     Before, Delta, DeltaError, EntryState, Unattached, WorldUnattached, deltas_over, resolve,
-    unattached_after_reimport,
+    unattached_after_reimport_pg,
 };
 
 /// What a sync back does to one entry on the shelf.
@@ -112,19 +111,19 @@ pub struct SyncOutcome {
 
 /// What a sync back of this world's changes over `compendium_id` would do,
 /// without doing it.
-pub fn plan_sync_back(
+pub async fn plan_sync_back_pg(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<SyncPlan, DeltaError> {
-    may_sync(conn, caller, world_id, compendium_id)?;
-    plan(conn, world_id, compendium_id)
+    may_sync(conn, caller, world_id, compendium_id).await?;
+    plan(conn, world_id, compendium_id).await
 }
 
 /// Sync this world's changes over a collection back to it (FR-100, FR-104,
 /// FR-105), if they are still the ones `stamp` names.
-pub fn sync_back(
+pub async fn sync_back_pg(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
@@ -133,113 +132,138 @@ pub fn sync_back(
 ) -> Result<SyncOutcome, DeltaError> {
     // The pause before the book, as every write to a world's books has it: a
     // paused table is told it is paused, whatever else is true.
-    book_list::require_book_manager(conn, caller, world_id)?;
-    refuse_if_paused(conn, world_id).map_err(BookListError::Paused)?;
-    may_sync(conn, caller, world_id, compendium_id)?;
+    book_list::require_book_manager(conn, caller, world_id).await?;
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(BookListError::Paused)?;
+    may_sync(conn, caller, world_id, compendium_id).await?;
 
-    conn.transaction(|conn| {
-        // Held for the transaction, so a second sync back, an entry written
-        // on the shelf or a re-read cannot land between the plan and the
-        // writes.
-        compendiums::table
-            .filter(compendiums::id.eq(compendium_id))
-            .for_update()
-            .select(compendiums::id)
-            .first::<Uuid>(conn)?;
+    let mut tx = conn.begin().await?;
+    let outcome = sync_within(&mut tx, caller, world_id, compendium_id, stamp).await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
 
-        let plan = plan(conn, world_id, compendium_id)?;
-        if plan.stamp != stamp {
-            return Err(DeltaError::SyncPlanChanged);
-        }
-        if plan.changes.is_empty() {
-            return Err(DeltaError::NothingToSync);
-        }
+/// [`sync_back_pg`]'s transaction body.
+async fn sync_within(
+    conn: &mut PgConnection,
+    caller: Uuid,
+    world_id: Uuid,
+    compendium_id: Uuid,
+    stamp: &str,
+) -> Result<SyncOutcome, DeltaError> {
+    // Held for the transaction, so a second sync back, an entry written on
+    // the shelf or a re-read cannot land between the plan and the writes.
+    sqlx::query_scalar!(
+        "SELECT id FROM compendiums WHERE id = $1 LIMIT 1 FOR UPDATE",
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
-        // First, before anything is written: the version being replaced. The
-        // database refuses it for anything but a collection (FR-101).
-        versions::record(
-            conn,
-            compendium_id,
-            &format!("Synced from {}", plan.world_name),
-        )
-        .map_err(|e| refused_as_a_book(e, &plan.collection_title))?;
+    let plan = plan(conn, world_id, compendium_id).await?;
+    if plan.stamp != stamp {
+        return Err(DeltaError::SyncPlanChanged);
+    }
+    if plan.changes.is_empty() {
+        return Err(DeltaError::NothingToSync);
+    }
 
-        let base = base_entries(conn, compendium_id)?;
-        let id_of = |kind: &str, name: &str| {
-            base.iter()
-                .find(|entry| entry.kind == kind && entry.name == name)
-                .map(|entry| entry.id)
-        };
-        for change in &plan.changes {
-            match change {
-                ShelfChange::Rewritten {
-                    kind, name, after, ..
-                } => {
-                    let id = id_of(kind, name).ok_or(DeltaError::SyncPlanChanged)?;
-                    diesel::update(compendium_entries::table.filter(compendium_entries::id.eq(id)))
-                        .set((
-                            compendium_entries::field_values.eq(&after.field_values),
-                            compendium_entries::prose_text.eq(&after.prose_text),
-                        ))
-                        .execute(conn)?;
-                }
-                ShelfChange::TakenOut { kind, name, .. } => {
-                    let id = id_of(kind, name).ok_or(DeltaError::SyncPlanChanged)?;
-                    diesel::delete(compendium_entries::table.filter(compendium_entries::id.eq(id)))
-                        .execute(conn)?;
-                }
-                ShelfChange::Added { kind, name, after } => {
-                    versions::insert_entry(
-                        conn,
-                        compendium_id,
-                        VersionEntry {
-                            kind: kind.clone(),
-                            name: name.clone(),
-                            name_uncertain: false,
-                            field_values: after.field_values.clone(),
-                            prose_text: after.prose_text.clone(),
-                            suspect: false,
-                            extras: None,
-                        },
-                    )?;
-                }
+    // First, before anything is written: the version being replaced. The
+    // database refuses it for anything but a collection (FR-101).
+    versions::record_pg(
+        conn,
+        compendium_id,
+        &format!("Synced from {}", plan.world_name),
+    )
+    .await
+    .map_err(|e| refused_as_a_book(e, &plan.collection_title))?;
+
+    let base = base_entries(conn, compendium_id).await?;
+    let id_of = |kind: &str, name: &str| {
+        base.iter()
+            .find(|entry| entry.kind == kind && entry.name == name)
+            .map(|entry| entry.id)
+    };
+    for change in &plan.changes {
+        match change {
+            ShelfChange::Rewritten {
+                kind, name, after, ..
+            } => {
+                let id = id_of(kind, name).ok_or(DeltaError::SyncPlanChanged)?;
+                sqlx::query!(
+                    "UPDATE compendium_entries SET field_values = $2, prose_text = $3
+                     WHERE id = $1",
+                    id,
+                    after.field_values,
+                    after.prose_text
+                )
+                .execute(&mut *conn)
+                .await?;
+            }
+            ShelfChange::TakenOut { kind, name, .. } => {
+                let id = id_of(kind, name).ok_or(DeltaError::SyncPlanChanged)?;
+                sqlx::query!("DELETE FROM compendium_entries WHERE id = $1", id)
+                    .execute(&mut *conn)
+                    .await?;
+            }
+            ShelfChange::Added { kind, name, after } => {
+                versions::insert_entry_pg(
+                    conn,
+                    compendium_id,
+                    VersionEntry {
+                        kind: kind.clone(),
+                        name: name.clone(),
+                        name_uncertain: false,
+                        field_values: after.field_values.clone(),
+                        prose_text: after.prose_text.clone(),
+                        suspect: false,
+                        extras: None,
+                    },
+                )
+                .await?;
             }
         }
+    }
 
-        // FR-105: the changes are the base now, so the world stops holding
-        // them. Only the synced ones; what did not attach stays.
-        let synced: Vec<(String, String)> = plan
-            .changes
-            .iter()
-            .map(|change| {
-                let (kind, name) = change.identity();
-                (kind.to_string(), name.to_string())
-            })
-            .collect();
-        for (kind, name) in &synced {
-            diesel::delete(
-                world_entry_deltas::table
-                    .filter(world_entry_deltas::world_id.eq(world_id))
-                    .filter(world_entry_deltas::compendium_id.eq(compendium_id))
-                    .filter(world_entry_deltas::kind.eq(kind))
-                    .filter(world_entry_deltas::name.eq(name)),
-            )
-            .execute(conn)?;
-        }
-
-        next_version(conn, caller, compendium_id)
-            .map_err(|e| DeltaError::Database(e.to_string()))?;
-        let base_version: i32 = compendiums::table
-            .filter(compendiums::id.eq(compendium_id))
-            .select(compendiums::base_version)
-            .first(conn)?;
-        let stranded = unattached_after_reimport(conn, compendium_id)?;
-
-        Ok(SyncOutcome {
-            plan,
-            base_version,
-            stranded,
+    // FR-105: the changes are the base now, so the world stops holding them.
+    // Only the synced ones; what did not attach stays.
+    let synced: Vec<(String, String)> = plan
+        .changes
+        .iter()
+        .map(|change| {
+            let (kind, name) = change.identity();
+            (kind.to_string(), name.to_string())
         })
+        .collect();
+    for (kind, name) in &synced {
+        sqlx::query!(
+            "DELETE FROM world_entry_deltas
+             WHERE world_id = $1 AND compendium_id = $2 AND kind = $3 AND name = $4",
+            world_id,
+            compendium_id,
+            kind,
+            name
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+
+    next_version_pg(conn, caller, compendium_id)
+        .await
+        .map_err(|e| DeltaError::Database(e.to_string()))?;
+    let base_version = sqlx::query_scalar!(
+        "SELECT base_version FROM compendiums WHERE id = $1",
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let stranded = unattached_after_reimport_pg(conn, compendium_id).await?;
+
+    Ok(SyncOutcome {
+        plan,
+        base_version,
+        stranded,
     })
 }
 
@@ -256,18 +280,21 @@ impl ShelfChange {
 
 /// Who may sync, and to what: the world's owner, over a collection on this
 /// world's list (see the module documentation).
-fn may_sync(
+async fn may_sync(
     conn: &mut PgConnection,
     caller: Uuid,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<(), DeltaError> {
-    let owner = book_list::require_book_manager(conn, caller, world_id)?;
-    book_list::require_served(conn, world_id, compendium_id)?;
-    let (origin, title): (ContentOrigin, String) = compendiums::table
-        .filter(compendiums::id.eq(compendium_id))
-        .select((compendiums::origin, compendiums::book_title))
-        .first(conn)?;
+    let owner = book_list::require_book_manager(conn, caller, world_id).await?;
+    book_list::require_served(conn, world_id, compendium_id).await?;
+    let book = sqlx::query!(
+        r#"SELECT origin AS "origin: ContentOrigin", book_title FROM compendiums WHERE id = $1"#,
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (origin, title) = (book.origin, book.book_title);
     // The book first, whoever asks: the answer for a book read in does not
     // depend on who is asking, and a Game Master looking for the sync on one
     // is owed the real reason rather than "ask the owner".
@@ -280,21 +307,23 @@ fn may_sync(
     Ok(())
 }
 
-fn plan(
+async fn plan(
     conn: &mut PgConnection,
     world_id: Uuid,
     compendium_id: Uuid,
 ) -> Result<SyncPlan, DeltaError> {
-    let (collection_title, base_version): (String, i32) = compendiums::table
-        .filter(compendiums::id.eq(compendium_id))
-        .select((compendiums::book_title, compendiums::base_version))
-        .first(conn)?;
-    let world_name: String = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::name)
-        .first(conn)?;
+    let book = sqlx::query!(
+        "SELECT book_title, base_version FROM compendiums WHERE id = $1",
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (collection_title, base_version) = (book.book_title, book.base_version);
+    let world_name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+        .fetch_one(&mut *conn)
+        .await?;
 
-    let base = base_entries(conn, compendium_id)?;
+    let base = base_entries(conn, compendium_id).await?;
     let before_of = |kind: &str, name: &str| {
         base.iter()
             .find(|entry| entry.kind == kind && entry.name == name)
@@ -303,7 +332,7 @@ fn plan(
                 prose_text: entry.prose_text.clone(),
             })
     };
-    let deltas = deltas_over(conn, world_id, compendium_id, None)?;
+    let deltas = deltas_over(conn, world_id, compendium_id, None).await?;
     let stamp = stamp_of(base_version, &deltas);
     let resolution = resolve(ContentOrigin::Authored, base.clone(), deltas, true);
 
@@ -353,15 +382,20 @@ fn plan(
     })
 }
 
-fn base_entries(conn: &mut PgConnection, compendium_id: Uuid) -> QueryResult<Vec<StoredEntry>> {
-    compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .order((
-            compendium_entries::kind.asc(),
-            compendium_entries::name.asc(),
-        ))
-        .select(StoredEntry::as_select())
-        .load(conn)
+async fn base_entries(
+    conn: &mut PgConnection,
+    compendium_id: Uuid,
+) -> Result<Vec<StoredEntry>, sqlx::Error> {
+    sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, compendium_id, kind, name, name_uncertain, page, field_values,
+                prose_text, suspect, extras, created_at
+         FROM compendium_entries WHERE compendium_id = $1
+         ORDER BY kind ASC, name ASC",
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// The version in force and each delta as it last stood. Deltas come ordered
@@ -381,11 +415,9 @@ fn stamp_of(base_version: i32, deltas: &[Delta]) -> String {
 }
 
 /// The database's refusal of a version, in the words a person is shown.
-fn refused_as_a_book(error: diesel::result::Error, title: &str) -> DeltaError {
+fn refused_as_a_book(error: sqlx::Error, title: &str) -> DeltaError {
     match &error {
-        diesel::result::Error::DatabaseError(_, info)
-            if info.message().contains("spec 050 FR-101") =>
-        {
+        sqlx::Error::Database(info) if info.message().contains("spec 050 FR-101") => {
             DeltaError::BookNeverSyncsBack {
                 title: title.to_string(),
             }

@@ -2,11 +2,13 @@
 //! spec 050 FR-104, ADR-098).
 
 use super::*;
-use crate::compendium::collections::{create_collection, remove_entry, write_entry};
+use crate::compendium::collections::{create_collection_pg, remove_entry_pg, write_entry_pg};
 use crate::compendium::store::{self, NewBook};
 use crate::content::{Entry, NameState, ReadValue};
 use crate::library::deltas::Content;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
+use sqlx::PgConnection;
 
 const SYSTEM: &str = "test-system";
 
@@ -22,24 +24,25 @@ fn names(entries: &[VersionEntry]) -> Vec<&str> {
     entries.iter().map(|entry| entry.name.as_str()).collect()
 }
 
-fn version_of(conn: &mut PgConnection, id: Uuid) -> i32 {
-    compendiums::table
-        .filter(compendiums::id.eq(id))
-        .select(compendiums::base_version)
-        .first(conn)
+async fn version_of_pg(conn: &mut PgConnection, id: Uuid) -> i32 {
+    sqlx::query_scalar!("SELECT base_version FROM compendiums WHERE id = $1", id)
+        .fetch_one(&mut *conn)
+        .await
         .unwrap()
 }
 
 /// **FR-104.** Every write and removal keeps the version it replaced, and a
 /// restore is a new version, so it can be regretted too.
-#[test]
-fn every_change_keeps_the_version_it_replaced_and_a_restore_is_one_more() {
+#[tokio::test]
+async fn every_change_keeps_the_version_it_replaced_and_a_restore_is_one_more() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let collection = create_collection(&mut conn, owner, "Fen Folk", SYSTEM).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let collection = create_collection_pg(&mut conn, owner, "Fen Folk", SYSTEM)
+        .await
+        .unwrap();
 
-    write_entry(
+    write_entry_pg(
         &mut conn,
         owner,
         collection.id,
@@ -47,8 +50,9 @@ fn every_change_keeps_the_version_it_replaced_and_a_restore_is_one_more() {
         "Mire Hag",
         armour("17"),
     )
+    .await
     .unwrap();
-    let eel = write_entry(
+    let eel = write_entry_pg(
         &mut conn,
         owner,
         collection.id,
@@ -56,11 +60,14 @@ fn every_change_keeps_the_version_it_replaced_and_a_restore_is_one_more() {
         "Bog Eel",
         armour("12"),
     )
+    .await
     .unwrap();
-    remove_entry(&mut conn, owner, collection.id, eel.id).unwrap();
-    assert_eq!(version_of(&mut conn, collection.id), 4);
+    remove_entry_pg(&mut conn, owner, collection.id, eel.id)
+        .await
+        .unwrap();
+    assert_eq!(version_of_pg(&mut conn, collection.id).await, 4);
 
-    let history = history(&mut conn, owner, collection.id).unwrap();
+    let history = history_pg(&mut conn, owner, collection.id).await.unwrap();
     let described: Vec<(i32, &str)> = history
         .iter()
         .map(|past| (past.version, past.replaced_by.as_str()))
@@ -76,61 +83,85 @@ fn every_change_keeps_the_version_it_replaced_and_a_restore_is_one_more() {
     assert_eq!(history[0].entry_total, 2);
 
     assert!(
-        read_at(&mut conn, owner, collection.id, At::Version(1))
+        read_at_pg(&mut conn, owner, collection.id, At::Version(1))
+            .await
             .unwrap()
             .is_empty()
     );
     assert_eq!(
-        names(&read_at(&mut conn, owner, collection.id, At::Version(3)).unwrap()),
+        names(
+            &read_at_pg(&mut conn, owner, collection.id, At::Version(3))
+                .await
+                .unwrap()
+        ),
         vec!["Bog Eel", "Mire Hag"]
     );
     assert_eq!(
-        names(&read_at(&mut conn, owner, collection.id, At::Current).unwrap()),
+        names(
+            &read_at_pg(&mut conn, owner, collection.id, At::Current)
+                .await
+                .unwrap()
+        ),
         vec!["Mire Hag"]
     );
 
-    let restored = restore(&mut conn, owner, collection.id, 3).unwrap();
+    let restored = restore_pg(&mut conn, owner, collection.id, 3)
+        .await
+        .unwrap();
     assert_eq!(restored.base_version, 5, "a restore moves on, never back");
     assert_eq!(restored.entry_counts, serde_json::json!({ "creature": 2 }));
-    let current = read_at(&mut conn, owner, collection.id, At::Current).unwrap();
+    let current = read_at_pg(&mut conn, owner, collection.id, At::Current)
+        .await
+        .unwrap();
     assert_eq!(names(&current), vec!["Bog Eel", "Mire Hag"]);
     assert_eq!(
         current[0].field_values,
-        read_at(&mut conn, owner, collection.id, At::Version(3)).unwrap()[0].field_values
+        read_at_pg(&mut conn, owner, collection.id, At::Version(3))
+            .await
+            .unwrap()[0]
+            .field_values
     );
 
     // The restore is regrettable: what it replaced is version 4, kept.
-    let latest = &history_of(&mut conn, owner, collection.id)[0];
+    let latest = &history_of_pg(&mut conn, owner, collection.id).await[0];
     assert_eq!(
         (latest.version, latest.replaced_by.as_str()),
         (4, "Went back to version 3")
     );
-    restore(&mut conn, owner, collection.id, 4).unwrap();
+    restore_pg(&mut conn, owner, collection.id, 4)
+        .await
+        .unwrap();
     assert_eq!(
-        names(&read_at(&mut conn, owner, collection.id, At::Current).unwrap()),
+        names(
+            &read_at_pg(&mut conn, owner, collection.id, At::Current)
+                .await
+                .unwrap()
+        ),
         vec!["Mire Hag"]
     );
 
     assert!(matches!(
-        restore(&mut conn, owner, collection.id, 99),
+        restore_pg(&mut conn, owner, collection.id, 99).await,
         Err(CollectionError::NoSuchVersion { version: 99 })
     ));
 }
 
-fn history_of(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> Vec<PastVersion> {
-    history(conn, owner, id).unwrap()
+async fn history_of_pg(conn: &mut PgConnection, owner: Uuid, id: Uuid) -> Vec<PastVersion> {
+    history_pg(conn, owner, id).await.unwrap()
 }
 
 /// **ADR-098 condition 1.** Nobody but the owner lists, reads or restores an
 /// earlier version, and a refused restore changes nothing.
-#[test]
-fn only_the_owner_reaches_an_earlier_version() {
+#[tokio::test]
+async fn only_the_owner_reaches_an_earlier_version() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let collection = create_collection(&mut conn, owner, "Fen Folk", SYSTEM).unwrap();
-    write_entry(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let stranger = insert_test_user(&mut test_db());
+    let collection = create_collection_pg(&mut conn, owner, "Fen Folk", SYSTEM)
+        .await
+        .unwrap();
+    write_entry_pg(
         &mut conn,
         owner,
         collection.id,
@@ -138,35 +169,39 @@ fn only_the_owner_reaches_an_earlier_version() {
         "Mire Hag",
         armour("17"),
     )
+    .await
     .unwrap();
 
     assert!(matches!(
-        history(&mut conn, stranger, collection.id),
+        history_pg(&mut conn, stranger, collection.id).await,
         Err(CollectionError::NotYours(_))
     ));
     for at in [At::Current, At::Version(1)] {
         assert!(matches!(
-            read_at(&mut conn, stranger, collection.id, at),
+            read_at_pg(&mut conn, stranger, collection.id, at).await,
             Err(CollectionError::NotYours(_))
         ));
     }
     assert!(matches!(
-        restore(&mut conn, stranger, collection.id, 1),
+        restore_pg(&mut conn, stranger, collection.id, 1).await,
         Err(CollectionError::NotYours(_))
     ));
-    assert_eq!(version_of(&mut conn, collection.id), 2);
-    assert_eq!(history_of(&mut conn, owner, collection.id).len(), 1);
+    assert_eq!(version_of_pg(&mut conn, collection.id).await, 2);
+    assert_eq!(
+        history_of_pg(&mut conn, owner, collection.id).await.len(),
+        1
+    );
 }
 
 /// **FR-101.** An imported book has no earlier versions, and the database
 /// refuses one however it is asked — which is what stops a sync back into a
 /// book from any route, since a sync back writes its version first.
-#[test]
-fn the_database_refuses_a_version_of_an_imported_book() {
+#[tokio::test]
+async fn the_database_refuses_a_version_of_an_imported_book() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = store::import_book(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = store::import_book_pg(
         &mut conn,
         owner,
         NewBook {
@@ -188,26 +223,31 @@ fn the_database_refuses_a_version_of_an_imported_book() {
             extras: None,
         }],
     )
+    .await
     .unwrap();
 
-    let refused = record(&mut conn, book.id, "Synced from anywhere").unwrap_err();
+    let refused = record_pg(&mut conn, book.id, "Synced from anywhere")
+        .await
+        .unwrap_err();
     assert!(
         refused.to_string().contains("FR-101"),
         "refused by the trigger, not by chance: {refused}"
     );
 
-    let raw = diesel::sql_query(format!(
-        "INSERT INTO shelf_collection_versions (id, compendium_id, version, book_title, entries, entry_counts, replaced_by) \
-         VALUES ('{}', '{}', 1, 'x', '[]', '{{}}', 'x')",
+    let raw = sqlx::query!(
+        "INSERT INTO shelf_collection_versions (id, compendium_id, version, book_title, entries,
+                                                entry_counts, replaced_by)
+         VALUES ($1, $2, 1, 'x', '[]', '{}', 'x')",
         Uuid::now_v7(),
         book.id
-    ))
-    .execute(&mut conn);
+    )
+    .execute(&mut *conn)
+    .await;
     assert!(raw.is_err(), "raw SQL is refused as well");
 
-    assert!(history_of(&mut conn, owner, book.id).is_empty());
+    assert!(history_of_pg(&mut conn, owner, book.id).await.is_empty());
     assert!(matches!(
-        restore(&mut conn, owner, book.id, 1),
+        restore_pg(&mut conn, owner, book.id, 1).await,
         Err(CollectionError::NoSuchVersion { version: 1 })
     ));
 }
@@ -217,8 +257,8 @@ fn the_database_refuses_a_version_of_an_imported_book() {
 /// from every version at once. This fails the day a second read appears —
 /// through Diesel or through SQL — so that read is looked at rather than
 /// slipping past the condition.
-#[test]
-fn an_earlier_version_is_read_in_one_function() {
+#[tokio::test]
+async fn an_earlier_version_is_read_in_one_function() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut stack = vec![root.clone()];
     let mut readers = Vec::new();
@@ -247,10 +287,16 @@ fn an_earlier_version_is_read_in_one_function() {
         }
     }
     readers.sort();
-    // `record` writes the column; `read_at` is the only read of it.
+    // `record` writes the column; `read_at` is the only read of it. Spec 109:
+    // until T035 the module holds both drivers, so the sqlx twins' SQL reads
+    // of the table are here too, and pinned below to `read_at_pg` (the one
+    // that reads `entries`) and `history_pg` (which does not).
     assert_eq!(
         readers,
-        vec!["compendium/versions.rs (entries)".to_string()]
+        vec![
+            "compendium/versions.rs (SQL)".to_string(),
+            "compendium/versions.rs (entries)".to_string(),
+        ]
     );
 
     let versions = std::fs::read_to_string(root.join("compendium/versions.rs")).unwrap();
@@ -274,4 +320,33 @@ fn an_earlier_version_is_read_in_one_function() {
         (read_at_begins..read_at_ends).contains(&uses[1]),
         "the read is in `read_at`"
     );
+
+    // The same, through sqlx: every SQL read of the table is in one of two
+    // functions, and only `read_at_pg`'s names `entries`.
+    let lower = versions.to_lowercase();
+    let reads: Vec<usize> = lower
+        .match_indices("from shelf_collection_versions")
+        .map(|(at, _)| at)
+        .collect();
+    let span = |name: &str| {
+        let begins = versions.find(name).unwrap();
+        begins..begins + versions[begins..].find("\n}\n").unwrap()
+    };
+    let (read_at_pg, history_pg) = (
+        span("pub async fn read_at_pg("),
+        span("pub async fn history_pg("),
+    );
+    assert_eq!(reads.len(), 2, "one SQL read in each of the two");
+    for at in reads {
+        let select = lower[..at].rfind("select").unwrap();
+        let names_entries = lower[select..at]
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|word| word == "entries");
+        if read_at_pg.contains(&at) {
+            assert!(names_entries, "`read_at_pg` reads the entries");
+        } else {
+            assert!(history_pg.contains(&at), "a SQL read outside the two");
+            assert!(!names_entries, "`history_pg` names versions, not entries");
+        }
+    }
 }

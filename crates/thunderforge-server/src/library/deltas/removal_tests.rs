@@ -11,12 +11,11 @@
 use super::tests::{Table, a_book, a_creature, a_table, a_world_running, clear, fields, read};
 use super::*;
 use crate::compendium::store;
-use crate::library::book_list::{switch_off, switch_on};
-use crate::schema::worlds;
+use crate::library::book_list::{switch_off, switch_on_pg};
 use crate::test_support::test_app_state;
 
-fn one_of_each(conn: &mut PgConnection, t: &Table, world: Uuid) -> Delta {
-    change_entry(
+async fn one_of_each(conn: &mut PgConnection, t: &Table, world: Uuid) -> Delta {
+    change_entry_pg(
         conn,
         t.owner,
         world,
@@ -25,9 +24,12 @@ fn one_of_each(conn: &mut PgConnection, t: &Table, world: Uuid) -> Delta {
         "Goblin",
         fields(&[("hits", clear("12"))]),
     )
+    .await
     .unwrap();
-    hide_entry(conn, t.owner, world, t.book.id, "creature", "Orc").unwrap();
-    add_entry(
+    hide_entry(conn, t.owner, world, t.book.id, "creature", "Orc")
+        .await
+        .unwrap();
+    add_entry_pg(
         conn,
         t.owner,
         world,
@@ -36,16 +38,23 @@ fn one_of_each(conn: &mut PgConnection, t: &Table, world: Uuid) -> Delta {
         "Mire Hag",
         Content::Prose("Lives in the fen and bargains in teeth.".to_string()),
     )
+    .await
     .unwrap()
 }
 
-fn held(conn: &mut PgConnection, world: Uuid) -> Vec<Delta> {
-    world_entry_deltas::table
-        .filter(world_entry_deltas::world_id.eq(world))
-        .order(world_entry_deltas::id)
-        .select(Delta::as_select())
-        .load(conn)
-        .unwrap()
+async fn held(conn: &mut PgConnection, world: Uuid) -> Vec<Delta> {
+    sqlx::query_as!(
+        Delta,
+        r#"SELECT id, world_id, compendium_id, kind, name,
+                  form AS "form: DeltaForm", origin AS "origin: crate::compendium::ContentOrigin",
+                  field_values, prose_text, changed_by, created_at, updated_at,
+                  written_beside_title
+           FROM world_entry_deltas WHERE world_id = $1 ORDER BY id"#,
+        world
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
 }
 
 /// **The owner's decision.** Two worlds hold deltas over one book — one still
@@ -55,24 +64,31 @@ fn held(conn: &mut PgConnection, world: Uuid) -> Vec<Delta> {
 /// gone; each addition is still in its world, detached, still authored, still
 /// labelled with the book's title, still listed as the table's own writing,
 /// still admissible to a collection, and still removable.
-#[test]
-fn removing_a_book_takes_changes_and_hides_and_keeps_additions() {
+#[tokio::test]
+async fn removing_a_book_takes_changes_and_hides_and_keeps_additions() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
     let running = t.world;
-    let hag_running = one_of_each(&mut conn, &t, running);
+    let hag_running = one_of_each(&mut conn, &t, running).await;
 
-    let switched_off = a_world_running(&mut conn, t.owner);
-    diesel::update(worlds::table.filter(worlds::id.eq(switched_off)))
-        .set(worlds::name.eq("Zz The Quiet Table"))
-        .execute(&mut conn)
+    let switched_off = a_world_running(&mut conn, t.owner).await;
+    sqlx::query!(
+        "UPDATE worlds SET name = 'Zz The Quiet Table' WHERE id = $1",
+        switched_off
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
+    switch_on_pg(&mut conn, t.owner, switched_off, t.book.id)
+        .await
         .unwrap();
-    switch_on(&mut conn, t.owner, switched_off, t.book.id).unwrap();
-    let hag_quiet = one_of_each(&mut conn, &t, switched_off);
-    switch_off(&mut conn, t.owner, switched_off, t.book.id).unwrap();
+    let hag_quiet = one_of_each(&mut conn, &t, switched_off).await;
+    switch_off(&mut conn, t.owner, switched_off, t.book.id)
+        .await
+        .unwrap();
 
-    let report = removal_consequences(&mut conn, t.book.id).unwrap();
+    let report = removal_consequences_pg(&mut conn, t.book.id).await.unwrap();
     let quiet = report
         .iter()
         .find(|each| each.world_id == switched_off)
@@ -89,15 +105,17 @@ fn removing_a_book_takes_changes_and_hides_and_keeps_additions() {
     );
     assert_eq!(busy.kept, vec!["added: creature \"Mire Hag\"".to_string()]);
     assert_eq!(
-        held(&mut conn, running).len(),
+        held(&mut conn, running).await.len(),
         3,
         "the report takes nothing"
     );
 
-    store::remove(&mut conn, t.owner, t.book.id).unwrap();
+    store::remove_pg(&mut conn, t.owner, t.book.id)
+        .await
+        .unwrap();
 
     for (world, hag) in [(running, &hag_running), (switched_off, &hag_quiet)] {
-        let left = held(&mut conn, world);
+        let left = held(&mut conn, world).await;
         let [kept] = left.as_slice() else {
             panic!("only the addition stays: {left:?}");
         };
@@ -107,11 +125,13 @@ fn removing_a_book_takes_changes_and_hides_and_keeps_additions() {
         assert_eq!(kept.written_beside_title.as_deref(), Some("Monster Manual"));
         assert_eq!(kept.origin, ContentOrigin::Authored);
         assert_eq!(
-            origin_of_delta_entry(&mut conn, kept.id).unwrap(),
+            origin_of_delta_entry(&mut conn, kept.id).await.unwrap(),
             Some(ContentOrigin::Authored)
         );
 
-        let listed = additions_without_their_book(&mut conn, world).unwrap();
+        let listed = additions_without_their_book(&mut conn, world)
+            .await
+            .unwrap();
         let [(title, entry)] = listed.as_slice() else {
             panic!("listed as the table's own: {listed:?}");
         };
@@ -128,47 +148,52 @@ fn removing_a_book_takes_changes_and_hides_and_keeps_additions() {
 
     // Shareable, by the invariant every sharing route writes through.
     let collection = Uuid::now_v7();
-    diesel::sql_query(format!(
-        "INSERT INTO world_collections (id, world_id, name, created_by, updated_by) \
-         VALUES ('{collection}', '{running}', 'Fen Folk', '{0}', '{0}')",
+    sqlx::query!(
+        "INSERT INTO world_collections (id, world_id, name, created_by, updated_by)
+         VALUES ($1, $2, 'Fen Folk', $3, $3)",
+        collection,
+        running,
         t.owner
-    ))
-    .execute(&mut conn)
+    )
+    .execute(&mut *conn)
+    .await
     .unwrap();
-    diesel::sql_query(format!(
-        "INSERT INTO world_collection_members (id, collection_id, member_type, member_id, added_by) \
-         VALUES ('{}', '{collection}', 'world_entry_delta', '{}', '{}')",
+    sqlx::query!(
+        "INSERT INTO world_collection_members (id, collection_id, member_type, member_id, added_by)
+         VALUES ($1, $2, 'world_entry_delta', $3, $4)",
         Uuid::now_v7(),
+        collection,
         hag_running.id,
         t.owner
-    ))
-    .execute(&mut conn)
+    )
+    .execute(&mut *conn)
+    .await
     .expect("a kept addition is authored and may be shared");
 
     // And removable by the one address it still has.
-    remove_kept_addition(&mut conn, t.owner, switched_off, hag_quiet.id).unwrap();
-    assert!(held(&mut conn, switched_off).is_empty());
+    remove_kept_addition(&mut conn, t.owner, switched_off, hag_quiet.id)
+        .await
+        .unwrap();
+    assert!(held(&mut conn, switched_off).await.is_empty());
 }
 
 /// The database, not the library's removal, is what keeps the addition: a
 /// raw DELETE of the compendium row detaches it just the same. And the
 /// detachment runs one way only — no UPDATE can give a kept addition a book
 /// again, or change the title it remembers.
-#[test]
-fn a_raw_delete_keeps_the_addition_and_nothing_brings_the_book_back() {
+#[tokio::test]
+async fn a_raw_delete_keeps_the_addition_and_nothing_brings_the_book_back() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let hag = one_of_each(&mut conn, &t, t.world);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let hag = one_of_each(&mut conn, &t, t.world).await;
 
-    diesel::sql_query(format!(
-        "DELETE FROM compendiums WHERE id = '{}'",
-        t.book.id
-    ))
-    .execute(&mut conn)
-    .expect("a raw removal must not be refused by a table's writing");
+    sqlx::query!("DELETE FROM compendiums WHERE id = $1", t.book.id)
+        .execute(&mut *conn)
+        .await
+        .expect("a raw removal must not be refused by a table's writing");
 
-    let left = held(&mut conn, t.world);
+    let left = held(&mut conn, t.world).await;
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].id, hag.id);
     assert_eq!(
@@ -176,41 +201,66 @@ fn a_raw_delete_keeps_the_addition_and_nothing_brings_the_book_back() {
         Some("Monster Manual")
     );
 
-    let another = store::import_book(&mut conn, t.owner, a_book("Monster Manual"), &[]).unwrap();
-    for (why, set) in [
+    let another = store::import_book_pg(&mut conn, t.owner, a_book("Monster Manual"), &[])
+        .await
+        .unwrap();
+    // Each attempt as its own statement, since the column set differs.
+    let tried = [
         (
             "rejoin a book",
-            format!(
-                "compendium_id = '{}', written_beside_title = NULL",
+            sqlx::query!(
+                "UPDATE world_entry_deltas SET compendium_id = $2, written_beside_title = NULL
+                 WHERE id = $1",
+                hag.id,
                 another.id
-            ),
+            )
+            .execute(&mut *conn)
+            .await,
         ),
         (
             "rejoin a book and keep a title",
-            format!("compendium_id = '{}'", another.id),
+            sqlx::query!(
+                "UPDATE world_entry_deltas SET compendium_id = $2 WHERE id = $1",
+                hag.id,
+                another.id
+            )
+            .execute(&mut *conn)
+            .await,
         ),
         (
             "rename the book it remembers",
-            "written_beside_title = 'Volo''s Guide'".to_string(),
+            sqlx::query!(
+                "UPDATE world_entry_deltas SET written_beside_title = 'Volo''s Guide'
+                 WHERE id = $1",
+                hag.id
+            )
+            .execute(&mut *conn)
+            .await,
         ),
-        ("become a change", "form = 'Changed'".to_string()),
-    ] {
-        let tried = diesel::sql_query(format!(
-            "UPDATE world_entry_deltas SET {set} WHERE id = '{}'",
-            hag.id
-        ))
-        .execute(&mut conn);
+        (
+            "become a change",
+            sqlx::query!(
+                "UPDATE world_entry_deltas SET form = 'Changed' WHERE id = $1",
+                hag.id
+            )
+            .execute(&mut *conn)
+            .await,
+        ),
+    ];
+    for (why, tried) in tried {
         assert!(tried.is_err(), "a kept addition must not {why}");
     }
 
     // A change or hide cannot be written without a book, by any route.
-    let bookless_hide = diesel::sql_query(format!(
-        "INSERT INTO world_entry_deltas (id, world_id, compendium_id, kind, name, form, origin, written_beside_title) \
-         VALUES ('{}', '{}', NULL, 'creature', 'Orc', 'Hidden', 'Uploaded', 'Monster Manual')",
+    let bookless_hide = sqlx::query!(
+        "INSERT INTO world_entry_deltas
+             (id, world_id, compendium_id, kind, name, form, origin, written_beside_title)
+         VALUES ($1, $2, NULL, 'creature', 'Orc', 'Hidden', 'Uploaded', 'Monster Manual')",
         Uuid::now_v7(),
         t.world
-    ))
-    .execute(&mut conn);
+    )
+    .execute(&mut *conn)
+    .await;
     assert!(bookless_hide.is_err());
 }
 
@@ -221,15 +271,17 @@ fn a_raw_delete_keeps_the_addition_and_nothing_brings_the_book_back() {
 /// the book's entry is on the book's page, the table's own is under its own
 /// heading with the old book's title, and a second addition of the same kind
 /// and name beside the new book is refused with a reason naming the first.
-#[test]
-fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
+#[tokio::test]
+async fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let hag = one_of_each(&mut conn, &t, t.world);
-    store::remove(&mut conn, t.owner, t.book.id).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let hag = one_of_each(&mut conn, &t, t.world).await;
+    store::remove_pg(&mut conn, t.owner, t.book.id)
+        .await
+        .unwrap();
 
-    let again = store::import_book(
+    let again = store::import_book_pg(
         &mut conn,
         t.owner,
         a_book("Monster Manual"),
@@ -238,10 +290,13 @@ fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
             a_creature("Mire Hag", "12", 210),
         ],
     )
+    .await
     .unwrap();
-    switch_on(&mut conn, t.owner, t.world, again.id).unwrap();
+    switch_on_pg(&mut conn, t.owner, t.world, again.id)
+        .await
+        .unwrap();
 
-    let page = read(&mut conn, t.world, again.id);
+    let page = read(&mut conn, t.world, again.id).await;
     let hags: Vec<_> = page
         .entries
         .iter()
@@ -252,7 +307,9 @@ fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
     assert_ne!(hags[0].id, hag.id);
     assert!(page.unattached.is_empty(), "nothing silently collides");
 
-    let kept = additions_without_their_book(&mut conn, t.world).unwrap();
+    let kept = additions_without_their_book(&mut conn, t.world)
+        .await
+        .unwrap();
     assert_eq!(kept.len(), 1);
     assert_eq!(
         kept[0].1.id, hag.id,
@@ -265,9 +322,13 @@ fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
 
     // A new book without its own Mire Hag: an addition of that name beside it
     // would be a second entry the table cannot tell from the first.
-    let third = store::import_book(&mut conn, t.owner, a_book("Fen Bestiary"), &[]).unwrap();
-    switch_on(&mut conn, t.owner, t.world, third.id).unwrap();
-    let twin = add_entry(
+    let third = store::import_book_pg(&mut conn, t.owner, a_book("Fen Bestiary"), &[])
+        .await
+        .unwrap();
+    switch_on_pg(&mut conn, t.owner, t.world, third.id)
+        .await
+        .unwrap();
+    let twin = add_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -275,26 +336,29 @@ fn a_re_import_neither_absorbs_nor_duplicates_a_kept_addition() {
         "creature",
         "Mire Hag",
         fields(&[]),
-    );
+    )
+    .await;
     let Err(DeltaError::AlreadyWrittenHere { book_title, .. }) = &twin else {
         panic!("a second Mire Hag must be refused: {twin:?}");
     };
     assert_eq!(book_title, "Monster Manual");
     assert!(twin.unwrap_err().to_string().contains("Monster Manual"));
-    assert_eq!(held(&mut conn, t.world).len(), 1);
+    assert_eq!(held(&mut conn, t.world).await.len(), 1);
 }
 
 /// Account deletion is unchanged: the owner's worlds go, and every delta in
 /// them goes with the world — additions included, kept or not.
-#[test]
-fn deleting_the_owners_account_still_takes_their_worlds_additions() {
+#[tokio::test]
+async fn deleting_the_owners_account_still_takes_their_worlds_additions() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    one_of_each(&mut conn, &t, t.world);
-    let other = a_world_running(&mut conn, t.owner);
-    switch_on(&mut conn, t.owner, other, t.book.id).unwrap();
-    add_entry(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    one_of_each(&mut conn, &t, t.world).await;
+    let other = a_world_running(&mut conn, t.owner).await;
+    switch_on_pg(&mut conn, t.owner, other, t.book.id)
+        .await
+        .unwrap();
+    add_entry_pg(
         &mut conn,
         t.owner,
         other,
@@ -303,17 +367,26 @@ fn deleting_the_owners_account_still_takes_their_worlds_additions() {
         "Bog Wight",
         fields(&[]),
     )
+    .await
     .unwrap();
-    switch_off(&mut conn, t.owner, other, t.book.id).unwrap();
-
-    crate::users::delete_user_data_on(&mut conn, t.owner).unwrap();
-
-    assert!(held(&mut conn, t.world).is_empty());
-    assert!(held(&mut conn, other).is_empty());
-    let books: i64 = crate::schema::compendiums::table
-        .filter(crate::schema::compendiums::id.eq(t.book.id))
-        .count()
-        .get_result(&mut conn)
+    switch_off(&mut conn, t.owner, other, t.book.id)
+        .await
         .unwrap();
+
+    // Spec 109: `delete_user_data_on` is area A's and has no sqlx twin yet, so
+    // it runs on a Diesel connection of its own (TODO(109): its twin).
+    let mut diesel_conn = state.db_pool.get().unwrap();
+    crate::users::delete_user_data_on(&mut diesel_conn, t.owner).unwrap();
+    drop(diesel_conn);
+
+    assert!(held(&mut conn, t.world).await.is_empty());
+    assert!(held(&mut conn, other).await.is_empty());
+    let books = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM compendiums WHERE id = $1"#,
+        t.book.id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(books, 0);
 }

@@ -13,7 +13,7 @@
 //!
 //! 1. the compendium belongs to the caller — by construction for a fresh
 //!    import (there is no owner field for a payload to name somebody else in)
-//!    and through [`require_account_owner`] for an overwrite;
+//!    and through `require_account_owner` for an overwrite;
 //! 2. the system exists and declares content patterns, **re-read from the
 //!    manifest** and never taken from the payload (FR-015);
 //! 3. the entry count is within [`MAX_ENTRIES_PER_IMPORT`] (FR-035);
@@ -42,18 +42,18 @@
 use std::collections::BTreeMap;
 
 use async_graphql::{Context, Error, InputObject, Json, Object, SimpleObject};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use thunderforge_canvas_core::content_patterns::ContentPatterns;
 use uuid::Uuid;
 
-use crate::auth::account_ownership::{AccountOwned, require_account_owner};
-use crate::compendium::store::{self, ImportError, NewBook};
+use crate::auth::account_ownership::AccountOwned;
+use crate::compendium::store::{self, ImportError, NewBook, require_account_owner_pg};
 use crate::content::{Entry, NameState, ReadValue};
 use crate::content_patterns::content_patterns_for_system;
+use crate::db::Failure;
 use crate::graphql::mutations_library::GraphQLUnattachedDelta;
 use crate::graphql::queries::compendium::GraphQLCompendium;
 use crate::graphql::{GraphQLResult, app_state, authenticated_user};
-use crate::schema::compendium_entries;
 use crate::state::AppState;
 
 /// The most entries one import may carry (FR-035).
@@ -277,21 +277,23 @@ fn checked_entries(
 /// choice is deliberate in one direction only: a report that cannot be
 /// assembled must not block a removal a person has asked for twice, and the
 /// removal itself is still gated by ownership.
-fn usage_of(conn: &mut PgConnection, compendium_id: Uuid) -> Vec<GraphQLCompendiumUsage> {
-    let Ok(worlds) = crate::library::book_list::worlds_with_book(conn, compendium_id) else {
+async fn usage_of(conn: &mut PgConnection, compendium_id: Uuid) -> Vec<GraphQLCompendiumUsage> {
+    let Ok(worlds) = crate::library::book_list::worlds_with_book_pg(conn, compendium_id).await
+    else {
         return Vec::new();
     };
 
     // A few entries by name, so a Game Master recognises what leaves each
     // table rather than reading a count. The same list for every world,
     // because the same book leaves every one of them.
-    let names: Vec<String> = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .order(compendium_entries::name.asc())
-        .limit(12)
-        .select(compendium_entries::name)
-        .load::<String>(conn)
-        .unwrap_or_default();
+    let names: Vec<String> = sqlx::query_scalar!(
+        "SELECT name FROM compendium_entries WHERE compendium_id = $1
+         ORDER BY name ASC LIMIT 12",
+        compendium_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap_or_default();
 
     worlds
         .into_iter()
@@ -308,8 +310,12 @@ fn usage_of(conn: &mut PgConnection, compendium_id: Uuid) -> Vec<GraphQLCompendi
 ///
 /// A report that cannot be read names nothing rather than refusing, for the
 /// reason `usage_of` gives: the removal itself is still gated by ownership.
-fn deltas_by_world(conn: &mut PgConnection, compendium_id: Uuid) -> Vec<GraphQLRemovalWorldDeltas> {
-    crate::library::deltas::removal_consequences(conn, compendium_id)
+async fn deltas_by_world(
+    conn: &mut PgConnection,
+    compendium_id: Uuid,
+) -> Vec<GraphQLRemovalWorldDeltas> {
+    crate::library::deltas::removal_consequences_pg(conn, compendium_id)
+        .await
         .unwrap_or_default()
         .into_iter()
         .map(|each| GraphQLRemovalWorldDeltas {
@@ -367,67 +373,66 @@ pub async fn create_compendium_from_import_impl(
     };
     let replaces = input.replaces_compendium_id;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let Some(existing_id) = replaces else {
-            // A first import. Check one holds by construction: the owner is
-            // the authenticated caller and the payload had nowhere to name
-            // anybody else.
-            return match store::import_book(&mut conn, owner, book, &entries) {
-                Ok(compendium) => Ok(GraphQLCompendium::from(compendium)),
-                Err(ImportError::Database(diesel::result::Error::DatabaseError(
-                    diesel::result::DatabaseErrorKind::UniqueViolation,
-                    _,
-                ))) => Err(refusal(
+    let Some(existing_id) = replaces else {
+        // A first import. Check one holds by construction: the owner is the
+        // authenticated caller and the payload had nowhere to name anybody
+        // else.
+        return match store::import_book_pg(&mut conn, owner, book, &entries).await {
+            Ok(compendium) => Ok(GraphQLCompendium::from(compendium)),
+            Err(ImportError::Sql(e))
+                if Failure::of(&e).constraint() == Some("compendiums_owner_source_hash_unique") =>
+            {
+                Err(refusal(
                     "You have already imported this file. Open the book you have and re-read it \
                      if you want to replace what is in it.",
-                )),
-                Err(e) => Err(refusal(format!("The import did not happen: {e}"))),
-            };
+                ))
+            }
+            Err(e) => Err(refusal(format!("The import did not happen: {e}"))),
         };
+    };
 
-        // Check one, for an overwrite: somebody else's shelf is refused here
-        // and not compared inline. `replace_entries` asks again — this gate
-        // is the one that runs before the hash below is read.
-        require_account_owner(&mut conn, owner, AccountOwned::Compendium(existing_id))
-            .map_err(|e| refusal(e.to_string()))?;
+    // Check one, for an overwrite: somebody else's shelf is refused here and
+    // not compared inline. `replace_entries` asks again — this gate is the
+    // one that runs before the hash below is read.
+    require_account_owner_pg(&mut conn, owner, AccountOwned::Compendium(existing_id))
+        .await
+        .map_err(|e| refusal(e.to_string()))?;
 
-        let existing =
-            store::load(&mut conn, owner, existing_id).map_err(|e| refusal(e.to_string()))?;
+    let existing = store::load_pg(&mut conn, owner, existing_id)
+        .await
+        .map_err(|e| refusal(e.to_string()))?;
 
-        // An overwrite is a re-read of *this* file. A different hash is a
-        // different file — a later printing, a re-save, a scan of the same
-        // book — and claiming it as a match would overwrite one book with
-        // another while the shelf went on naming the first one's hash (spec
-        // 047 FR-075).
-        // A collection has no file, so no re-read can match it: it is
-        // written, not read, and never replaced by an import.
-        if existing.source_hash.as_deref() != Some(book.source_hash.as_str()) {
-            return Err(refusal(
-                "This is not the file that book was read from. It may be a different printing or \
-                 a re-saved copy; import it as its own book rather than over this one.",
-            ));
-        }
+    // An overwrite is a re-read of *this* file. A different hash is a
+    // different file — a later printing, a re-save, a scan of the same book —
+    // and claiming it as a match would overwrite one book with another while
+    // the shelf went on naming the first one's hash (spec 047 FR-075).
+    // A collection has no file, so no re-read can match it: it is written,
+    // not read, and never replaced by an import.
+    if existing.source_hash.as_deref() != Some(book.source_hash.as_str()) {
+        return Err(refusal(
+            "This is not the file that book was read from. It may be a different printing or \
+             a re-saved copy; import it as its own book rather than over this one.",
+        ));
+    }
 
-        store::replace_entries(
-            &mut conn,
-            owner,
-            existing_id,
-            &book.parser_version,
-            &entries,
-        )
-        .map_err(|e| refusal(format!("The re-import did not happen: {e}")))?;
-
-        store::load(&mut conn, owner, existing_id)
-            .map(GraphQLCompendium::from)
-            .map_err(|e| refusal(e.to_string()))
-    })
+    store::replace_entries_pg(
+        &mut conn,
+        owner,
+        existing_id,
+        &book.parser_version,
+        &entries,
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|e| refusal(format!("The re-import did not happen: {e}")))?;
+
+    store::load_pg(&mut conn, owner, existing_id)
+        .await
+        .map(GraphQLCompendium::from)
+        .map_err(|e| refusal(e.to_string()))
 }
 
 /// Testable core of `removeCompendium`.
@@ -437,58 +442,58 @@ pub async fn remove_compendium_impl(
     compendium_id: Uuid,
     confirm: bool,
 ) -> GraphQLResult<GraphQLRemovalReport> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        // Ownership first, and through the one helper. A stranger learns
-        // nothing from this call, including whether the id exists.
-        let compendium =
-            store::load(&mut conn, caller, compendium_id).map_err(|e| refusal(e.to_string()))?;
+    // Ownership first, and through the one helper. A stranger learns nothing
+    // from this call, including whether the id exists.
+    let compendium = store::load_pg(&mut conn, caller, compendium_id)
+        .await
+        .map_err(|e| refusal(e.to_string()))?;
 
-        let entry_count: i64 = compendium_entries::table
-            .filter(compendium_entries::compendium_id.eq(compendium_id))
-            .count()
-            .get_result(&mut conn)
-            .map_err(|e| refusal(format!("Failed to read the book: {e}")))?;
-
-        let by_world = deltas_by_world(&mut conn, compendium_id);
-        let report = GraphQLRemovalReport {
-            compendium_id,
-            book_title: compendium.book_title,
-            entry_count: i32::try_from(entry_count).unwrap_or(i32::MAX),
-            in_use: usage_of(&mut conn, compendium_id),
-            hand_edited: by_world
-                .iter()
-                .flat_map(|world| {
-                    world
-                        .lost
-                        .iter()
-                        .map(move |lost| format!("{}: {lost}", world.world_name))
-                })
-                .collect(),
-            deltas_by_world: by_world,
-            removed: false,
-        };
-
-        if !confirm {
-            // FR-045: naming what is in use *before* it is confirmed is the
-            // whole reason there are two calls. This one changes nothing, and
-            // the early return is what says so.
-            return Ok(report);
-        }
-
-        store::remove(&mut conn, caller, compendium_id).map_err(|e| refusal(e.to_string()))?;
-
-        Ok(GraphQLRemovalReport {
-            removed: true,
-            ..report
-        })
-    })
+    let entry_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM compendium_entries WHERE compendium_id = $1"#,
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|e| refusal(format!("Failed to read the book: {e}")))?;
+
+    let by_world = deltas_by_world(&mut conn, compendium_id).await;
+    let report = GraphQLRemovalReport {
+        compendium_id,
+        book_title: compendium.book_title,
+        entry_count: i32::try_from(entry_count).unwrap_or(i32::MAX),
+        in_use: usage_of(&mut conn, compendium_id).await,
+        hand_edited: by_world
+            .iter()
+            .flat_map(|world| {
+                world
+                    .lost
+                    .iter()
+                    .map(move |lost| format!("{}: {lost}", world.world_name))
+            })
+            .collect(),
+        deltas_by_world: by_world,
+        removed: false,
+    };
+
+    if !confirm {
+        // FR-045: naming what is in use *before* it is confirmed is the whole
+        // reason there are two calls. This one changes nothing, and the early
+        // return is what says so.
+        return Ok(report);
+    }
+
+    store::remove_pg(&mut conn, caller, compendium_id)
+        .await
+        .map_err(|e| refusal(e.to_string()))?;
+
+    Ok(GraphQLRemovalReport {
+        removed: true,
+        ..report
+    })
 }
 
 /// Testable core of `compendiumUnattachedDeltas`.
@@ -502,30 +507,28 @@ pub async fn compendium_unattached_deltas_impl(
     caller: Uuid,
     compendium_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLWorldUnattachedDeltas>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        store::load(&mut conn, caller, compendium_id).map_err(|e| refusal(e.to_string()))?;
-        let worlds = crate::library::deltas::unattached_after_reimport(&mut conn, compendium_id)
-            .map_err(|e| refusal(format!("Failed to read this book's changes: {e}")))?;
-        Ok(worlds
-            .into_iter()
-            .map(|world| GraphQLWorldUnattachedDeltas {
-                world_id: world.world_id,
-                world_name: world.world_name,
-                deltas: world
-                    .deltas
-                    .into_iter()
-                    .map(GraphQLUnattachedDelta::from)
-                    .collect(),
-            })
-            .collect())
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    store::load_pg(&mut conn, caller, compendium_id)
+        .await
+        .map_err(|e| refusal(e.to_string()))?;
+    let worlds = crate::library::deltas::unattached_after_reimport_pg(&mut conn, compendium_id)
+        .await
+        .map_err(|e| refusal(format!("Failed to read this book's changes: {e}")))?;
+    Ok(worlds
+        .into_iter()
+        .map(|world| GraphQLWorldUnattachedDeltas {
+            world_id: world.world_id,
+            world_name: world.world_name,
+            deltas: world
+                .deltas
+                .into_iter()
+                .map(GraphQLUnattachedDelta::from)
+                .collect(),
+        })
+        .collect())
 }
 
 /// Whether this account already holds the book in this file (FR-047).
@@ -534,18 +537,14 @@ pub async fn compendium_for_file_hash_impl(
     owner: Uuid,
     source_hash: String,
 ) -> GraphQLResult<Option<GraphQLCompendium>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        store::find_by_source_hash(&mut conn, owner, &source_hash)
-            .map(|found| found.map(GraphQLCompendium::from))
-            .map_err(|e| Error::new(format!("Failed to look for this book: {e}")))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    store::find_by_source_hash_pg(&mut conn, owner, &source_hash)
+        .await
+        .map(|found| found.map(GraphQLCompendium::from))
+        .map_err(|e| Error::new(format!("Failed to look for this book: {e}")))
 }
 
 #[derive(Default)]

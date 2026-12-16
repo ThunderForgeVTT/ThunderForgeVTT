@@ -37,9 +37,11 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::auth::account_ownership::{AccountOwned, require_account_owner};
-use crate::compendium::collections::{CollectionError, next_version};
+use crate::compendium::collections::{CollectionError, next_version, next_version_pg};
 use crate::compendium::origin::ContentOrigin;
-use crate::compendium::store::{Compendium, StoredEntry};
+use crate::compendium::store::{
+    Compendium, StoredEntry, compendium_by_id_pg, require_account_owner_pg,
+};
 use crate::schema::{compendium_entries, compendiums, shelf_collection_versions};
 
 /// One entry as a version holds it: its identity and what it said. Not its
@@ -298,6 +300,197 @@ fn total_of(counts: &serde_json::Value) -> i32 {
 /// longer.
 fn truncated(text: &str) -> String {
     text.chars().take(300).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same functions through sqlx. The Diesel originals above stay
+// while callers outside this module's area still use them (T035 removes them).
+// ---------------------------------------------------------------------------
+
+/// [`record`] through sqlx: call inside the change's transaction, first.
+pub(crate) async fn record_pg(
+    conn: &mut sqlx::PgConnection,
+    collection_id: Uuid,
+    replaced_by: &str,
+) -> Result<(), sqlx::Error> {
+    // FOR UPDATE, as the original: a second change waits rather than
+    // recording the same version twice.
+    let collection = sqlx::query!(
+        "SELECT base_version, book_title, entry_counts FROM compendiums
+         WHERE id = $1 LIMIT 1 FOR UPDATE",
+        collection_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let entries = entries_in_force_pg(conn, collection_id).await?;
+    let entries = serde_json::to_value(&entries).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
+    sqlx::query!(
+        "INSERT INTO shelf_collection_versions (id, compendium_id, version, book_title, entries,
+                                                entry_counts, replaced_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        Uuid::now_v7(),
+        collection_id,
+        collection.base_version,
+        collection.book_title,
+        entries,
+        collection.entry_counts,
+        truncated(replaced_by),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// [`history`] through sqlx.
+pub async fn history_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+) -> Result<Vec<PastVersion>, CollectionError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(collection_id)).await?;
+    let rows = sqlx::query!(
+        "SELECT version, book_title, entry_counts, replaced_by, replaced_at
+         FROM shelf_collection_versions WHERE compendium_id = $1
+         ORDER BY version DESC",
+        collection_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| PastVersion {
+            version: row.version,
+            book_title: row.book_title,
+            entry_total: total_of(&row.entry_counts),
+            entry_counts: row.entry_counts,
+            replaced_by: row.replaced_by,
+            replaced_at: row.replaced_at,
+        })
+        .collect())
+}
+
+/// [`read_at`] through sqlx: the one read of an earlier version.
+pub async fn read_at_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+    at: At,
+) -> Result<Vec<VersionEntry>, CollectionError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(collection_id)).await?;
+    let mut entries = match at {
+        At::Current => entries_in_force_pg(conn, collection_id).await?,
+        At::Version(version) => {
+            let held = sqlx::query_scalar!(
+                "SELECT entries FROM shelf_collection_versions
+                 WHERE compendium_id = $1 AND version = $2 LIMIT 1",
+                collection_id,
+                version,
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(CollectionError::NoSuchVersion { version })?;
+            serde_json::from_value(held).map_err(|e| CollectionError::Unstorable(e.to_string()))?
+        }
+    };
+    entries.sort_by(|left, right| (&left.kind, &left.name).cmp(&(&right.kind, &right.name)));
+    Ok(entries)
+}
+
+/// [`restore`] through sqlx.
+pub async fn restore_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    collection_id: Uuid,
+    version: i32,
+) -> Result<Compendium, CollectionError> {
+    use sqlx::Connection as _;
+    let entries = read_at_pg(conn, caller, collection_id, At::Version(version)).await?;
+    let mut tx = conn.begin().await?;
+    refuse_unless_authored_pg(&mut tx, collection_id).await?;
+    record_pg(
+        &mut tx,
+        collection_id,
+        &format!("Went back to version {version}"),
+    )
+    .await?;
+    sqlx::query!(
+        "DELETE FROM compendium_entries WHERE compendium_id = $1",
+        collection_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    for entry in entries {
+        insert_entry_pg(&mut tx, collection_id, entry).await?;
+    }
+    next_version_pg(&mut tx, caller, collection_id).await?;
+    let restored = compendium_by_id_pg(&mut tx, collection_id).await?;
+    tx.commit().await?;
+    Ok(restored)
+}
+
+/// [`insert_entry`] through sqlx.
+pub(crate) async fn insert_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    collection_id: Uuid,
+    entry: VersionEntry,
+) -> Result<StoredEntry, sqlx::Error> {
+    sqlx::query_as!(
+        StoredEntry,
+        "INSERT INTO compendium_entries (id, compendium_id, kind, name, name_uncertain, page,
+                                         field_values, prose_text, suspect, extras)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9)
+         RETURNING id, compendium_id, kind, name, name_uncertain, page, field_values,
+                   prose_text, suspect, extras, created_at",
+        Uuid::now_v7(),
+        collection_id,
+        entry.kind,
+        entry.name,
+        entry.name_uncertain,
+        entry.field_values,
+        entry.prose_text,
+        entry.suspect,
+        entry.extras,
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+async fn refuse_unless_authored_pg(
+    conn: &mut sqlx::PgConnection,
+    collection_id: Uuid,
+) -> Result<(), CollectionError> {
+    let row = sqlx::query!(
+        r#"SELECT origin AS "origin: ContentOrigin", book_title FROM compendiums
+           WHERE id = $1 LIMIT 1"#,
+        collection_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if row.origin != ContentOrigin::Authored {
+        return Err(CollectionError::ImportedBook {
+            title: row.book_title,
+        });
+    }
+    Ok(())
+}
+
+async fn entries_in_force_pg(
+    conn: &mut sqlx::PgConnection,
+    collection_id: Uuid,
+) -> Result<Vec<VersionEntry>, sqlx::Error> {
+    Ok(sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, compendium_id, kind, name, name_uncertain, page, field_values,
+                prose_text, suspect, extras, created_at
+         FROM compendium_entries WHERE compendium_id = $1
+         ORDER BY kind ASC, name ASC",
+        collection_id
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(VersionEntry::from)
+    .collect())
 }
 
 #[cfg(test)]

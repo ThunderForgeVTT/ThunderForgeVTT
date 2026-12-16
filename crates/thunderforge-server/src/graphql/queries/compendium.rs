@@ -187,11 +187,10 @@ impl CompendiumQuery {
     async fn my_library(&self, ctx: &Context<'_>) -> GraphQLResult<Vec<GraphQLCompendium>> {
         let state = app_state(ctx)?;
         let owner = authenticated_user(ctx)?.user_id;
-        let mut conn = connection(state)?;
+        let mut conn = connection(state).await?;
 
-        let rows = tokio::task::spawn_blocking(move || store::library_for(&mut conn, owner))
+        let rows = store::library_for_pg(&mut conn, owner)
             .await
-            .map_err(|_| Error::new("Failed to read your library"))?
             .map_err(|_| Error::new("Failed to read your library"))?;
 
         Ok(rows.into_iter().map(GraphQLCompendium::from).collect())
@@ -207,11 +206,9 @@ impl CompendiumQuery {
     ) -> GraphQLResult<Option<GraphQLCompendium>> {
         let state = app_state(ctx)?;
         let caller = authenticated_user(ctx)?.user_id;
-        let mut conn = connection(state)?;
+        let mut conn = connection(state).await?;
 
-        let found = tokio::task::spawn_blocking(move || store::load(&mut conn, caller, id))
-            .await
-            .map_err(|_| Error::new("Failed to read that compendium"))?;
+        let found = store::load_pg(&mut conn, caller, id).await;
 
         match found {
             Ok(row) => Ok(Some(GraphQLCompendium::from(row))),
@@ -243,19 +240,19 @@ impl CompendiumQuery {
         let caller = authenticated_user(ctx)?.user_id;
         let limit = entries_per_page(first);
         let after = after.map(|cursor| decode_cursor(&cursor)).transpose()?;
-        let mut conn = connection(state)?;
+        let mut conn = connection(state).await?;
 
         // The book and its entries are read under one ownership check each,
-        // in one blocking hop: the title travels with every entry (FR-043),
-        // so fetching it separately would be a second round trip for a field
+        // on one connection: the title travels with every entry (FR-043), so
+        // fetching it separately would be a second round trip for a field
         // that is never optional.
-        let read = tokio::task::spawn_blocking(move || {
-            let book = store::load(&mut conn, caller, compendium_id)?;
-            let entries = store::entries_for(&mut conn, caller, compendium_id, kind.as_deref())?;
+        let read = async {
+            let book = store::load_pg(&mut conn, caller, compendium_id).await?;
+            let entries =
+                store::entries_for_pg(&mut conn, caller, compendium_id, kind.as_deref()).await?;
             Ok::<_, AccountOwnershipError>((book, entries))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to read that compendium"))?;
+        }
+        .await;
 
         let (book, mut entries) = match read {
             Ok(read) => read,
@@ -337,14 +334,11 @@ pub(crate) fn page_of(
     })
 }
 
-fn connection(
+async fn connection(
     state: &crate::state::AppState,
-) -> GraphQLResult<
-    diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<diesel::PgConnection>>,
-> {
-    state
-        .db_pool
-        .get()
+) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 

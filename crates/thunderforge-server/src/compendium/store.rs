@@ -117,6 +117,9 @@ pub struct NewBook {
 pub enum ImportError {
     #[error("database error: {0}")]
     Database(#[from] diesel::result::Error),
+    /// The same, through sqlx (spec 109; the Diesel variant goes in T035).
+    #[error("database error: {0}")]
+    Sql(#[from] sqlx::Error),
     /// An entry's read values could not be encoded for storage. Kept as its
     /// own variant rather than folded into a database error because it means
     /// the reader produced something this build cannot represent, which is a
@@ -423,6 +426,287 @@ fn insert_entries(conn: &mut PgConnection, rows: Vec<NewStoredEntry>) -> QueryRe
         diesel::insert_into(compendium_entries::table)
             .values(chunk)
             .execute(conn)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same functions through sqlx. The Diesel originals above stay
+// while callers outside this module's area still use them (T035 removes them).
+// ---------------------------------------------------------------------------
+
+/// `auth::account_ownership::require_account_owner` through sqlx: a private
+/// twin of area A's gate for the shelf's sqlx paths, query for query. Every
+/// failure refuses, as the original's does.
+pub(crate) async fn require_account_owner_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    owned: AccountOwned,
+) -> Result<(), AccountOwnershipError> {
+    let owner = match owned {
+        AccountOwned::Compendium(id) => sqlx::query_scalar!(
+            "SELECT owner_user_id FROM compendiums WHERE id = $1 LIMIT 1",
+            id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| AccountOwnershipError::Database(e.to_string()))?,
+    };
+    match owner {
+        Some(owner) if owner == user_id => Ok(()),
+        _ => Err(AccountOwnershipError::NotTheOwner),
+    }
+}
+
+/// One compendium row by id, through sqlx.
+pub(crate) async fn compendium_by_id_pg(
+    conn: &mut sqlx::PgConnection,
+    compendium_id: Uuid,
+) -> Result<Compendium, sqlx::Error> {
+    sqlx::query_as!(
+        Compendium,
+        r#"SELECT id, owner_user_id, book_title, source_hash, system_id,
+                  origin AS "origin: ContentOrigin", parser_version, page_count,
+                  silent_page_count, entry_counts, created_by, updated_by,
+                  created_at, updated_at, base_version
+           FROM compendiums WHERE id = $1 LIMIT 1"#,
+        compendium_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// [`import_book`] through sqlx.
+pub async fn import_book_pg(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+    book: NewBook,
+    entries: &[Entry],
+) -> Result<Compendium, ImportError> {
+    use sqlx::Connection as _;
+    let id = Uuid::now_v7();
+    let rows = encode_entries(id, entries)?;
+    let counts = count_by_kind(entries);
+
+    let mut tx = conn.begin().await?;
+    let compendium = sqlx::query_as!(
+        Compendium,
+        r#"INSERT INTO compendiums (id, owner_user_id, book_title, source_hash, system_id,
+                                    origin, parser_version, page_count, silent_page_count,
+                                    entry_counts, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2, $2)
+           RETURNING id, owner_user_id, book_title, source_hash, system_id,
+                     origin AS "origin: ContentOrigin", parser_version, page_count,
+                     silent_page_count, entry_counts, created_by, updated_by,
+                     created_at, updated_at, base_version"#,
+        id,
+        owner,
+        book.book_title,
+        book.source_hash,
+        book.system_id,
+        // FR-051: everything this spec produces is uploaded, with nobody
+        // asked and no answer to get wrong.
+        ContentOrigin::Uploaded as ContentOrigin,
+        book.parser_version,
+        book.page_count,
+        book.silent_page_count,
+        counts,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    insert_entries_pg(&mut tx, rows).await?;
+    tx.commit().await?;
+    Ok(compendium)
+}
+
+/// [`replace_entries`] through sqlx.
+pub async fn replace_entries_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+    parser_version: &str,
+    entries: &[Entry],
+) -> Result<(), ImportError> {
+    use sqlx::Connection as _;
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
+
+    let rows = encode_entries(compendium_id, entries)?;
+    let counts = count_by_kind(entries);
+
+    let mut tx = conn.begin().await?;
+    sqlx::query!(
+        "DELETE FROM compendium_entries WHERE compendium_id = $1",
+        compendium_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    insert_entries_pg(&mut tx, rows).await?;
+
+    // Columns named one at a time, deliberately, as in the original.
+    sqlx::query!(
+        "UPDATE compendiums
+         SET entry_counts = $2, parser_version = $3, base_version = base_version + 1,
+             updated_by = $4, updated_at = now()
+         WHERE id = $1",
+        compendium_id,
+        counts,
+        parser_version,
+        caller,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// [`rename`] through sqlx.
+pub async fn rename_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+    book_title: &str,
+) -> Result<(), AccountOwnershipError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
+    sqlx::query!(
+        "UPDATE compendiums SET book_title = $2, updated_by = $3, updated_at = now()
+         WHERE id = $1",
+        compendium_id,
+        book_title,
+        caller,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| AccountOwnershipError::Database(e.to_string()))?;
+    Ok(())
+}
+
+/// [`library_for`] through sqlx.
+pub async fn library_for_pg(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+) -> Result<Vec<Compendium>, sqlx::Error> {
+    sqlx::query_as!(
+        Compendium,
+        r#"SELECT id, owner_user_id, book_title, source_hash, system_id,
+                  origin AS "origin: ContentOrigin", parser_version, page_count,
+                  silent_page_count, entry_counts, created_by, updated_by,
+                  created_at, updated_at, base_version
+           FROM compendiums WHERE owner_user_id = $1 ORDER BY created_at DESC"#,
+        owner
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`load`] through sqlx.
+pub async fn load_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+) -> Result<Compendium, AccountOwnershipError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
+    compendium_by_id_pg(conn, compendium_id)
+        .await
+        .map_err(|e| AccountOwnershipError::Database(e.to_string()))
+}
+
+/// [`find_by_source_hash`] through sqlx.
+pub async fn find_by_source_hash_pg(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+    source_hash: &str,
+) -> Result<Option<Compendium>, sqlx::Error> {
+    sqlx::query_as!(
+        Compendium,
+        r#"SELECT id, owner_user_id, book_title, source_hash, system_id,
+                  origin AS "origin: ContentOrigin", parser_version, page_count,
+                  silent_page_count, entry_counts, created_by, updated_by,
+                  created_at, updated_at, base_version
+           FROM compendiums WHERE owner_user_id = $1 AND source_hash = $2 LIMIT 1"#,
+        owner,
+        source_hash,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`entries_for`] through sqlx.
+pub async fn entries_for_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+    kind: Option<&str>,
+) -> Result<Vec<StoredEntry>, AccountOwnershipError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
+    // An absent kind matches every kind: one statement for both shapes.
+    sqlx::query_as!(
+        StoredEntry,
+        "SELECT id, compendium_id, kind, name, name_uncertain, page, field_values,
+                prose_text, suspect, extras, created_at
+         FROM compendium_entries
+         WHERE compendium_id = $1 AND ($2::text IS NULL OR kind = $2)
+         ORDER BY kind ASC, name ASC",
+        compendium_id,
+        kind,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| AccountOwnershipError::Database(e.to_string()))
+}
+
+/// [`remove`] through sqlx.
+pub async fn remove_pg(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    compendium_id: Uuid,
+) -> Result<(), AccountOwnershipError> {
+    require_account_owner_pg(conn, caller, AccountOwned::Compendium(compendium_id)).await?;
+    sqlx::query!("DELETE FROM compendiums WHERE id = $1", compendium_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| AccountOwnershipError::Database(e.to_string()))?;
+    Ok(())
+}
+
+/// [`insert_entries`] through sqlx: the same 500-row batches, each one
+/// statement over arrays.
+async fn insert_entries_pg(
+    conn: &mut sqlx::PgConnection,
+    rows: Vec<NewStoredEntry>,
+) -> Result<(), sqlx::Error> {
+    for chunk in rows.chunks(500) {
+        let ids: Vec<Uuid> = chunk.iter().map(|r| r.id).collect();
+        let compendium_ids: Vec<Uuid> = chunk.iter().map(|r| r.compendium_id).collect();
+        let kinds: Vec<String> = chunk.iter().map(|r| r.kind.clone()).collect();
+        let names: Vec<String> = chunk.iter().map(|r| r.name.clone()).collect();
+        let uncertain: Vec<bool> = chunk.iter().map(|r| r.name_uncertain).collect();
+        let pages: Vec<Option<i32>> = chunk.iter().map(|r| r.page).collect();
+        let values: Vec<serde_json::Value> = chunk.iter().map(|r| r.field_values.clone()).collect();
+        let prose: Vec<Option<String>> = chunk.iter().map(|r| r.prose_text.clone()).collect();
+        let suspect: Vec<bool> = chunk.iter().map(|r| r.suspect).collect();
+        let extras: Vec<Option<serde_json::Value>> =
+            chunk.iter().map(|r| r.extras.clone()).collect();
+        sqlx::query!(
+            "INSERT INTO compendium_entries (id, compendium_id, kind, name, name_uncertain,
+                                             page, field_values, prose_text, suspect, extras)
+             SELECT * FROM UNNEST($1::uuid[], $2::uuid[], $3::varchar[], $4::text[],
+                                  $5::bool[], $6::int4[], $7::jsonb[], $8::text[],
+                                  $9::bool[], $10::jsonb[])",
+            &ids,
+            &compendium_ids,
+            &kinds,
+            &names,
+            &uncertain,
+            &pages as &[Option<i32>],
+            &values,
+            &prose as &[Option<String>],
+            &suspect,
+            &extras as &[Option<serde_json::Value>],
+        )
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(())
 }

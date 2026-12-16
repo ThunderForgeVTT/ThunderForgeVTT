@@ -10,13 +10,12 @@
 
 use super::tests::{Table, a_table, clear, fields, named, read};
 use super::*;
-use crate::library::book_list::{switch_off, switch_off_report, switch_on};
-use crate::schema::worlds;
+use crate::library::book_list::{switch_off, switch_off_report, switch_on_pg};
 use crate::test_support::test_app_state;
 
 /// The goblin changed, the orc hidden, a hag added — one of each form.
-fn one_of_each(conn: &mut PgConnection, t: &Table) -> (Delta, Delta, Delta) {
-    let changed = change_entry(
+async fn one_of_each(conn: &mut PgConnection, t: &Table) -> (Delta, Delta, Delta) {
+    let changed = change_entry_pg(
         conn,
         t.owner,
         t.world,
@@ -25,10 +24,13 @@ fn one_of_each(conn: &mut PgConnection, t: &Table) -> (Delta, Delta, Delta) {
         "Goblin",
         fields(&[("hits", clear("12"))]),
     )
+    .await
     .unwrap()
     .unwrap();
-    let hidden = hide_entry(conn, t.owner, t.world, t.book.id, "creature", "Orc").unwrap();
-    let added = add_entry(
+    let hidden = hide_entry(conn, t.owner, t.world, t.book.id, "creature", "Orc")
+        .await
+        .unwrap();
+    let added = add_entry_pg(
         conn,
         t.owner,
         t.world,
@@ -37,17 +39,19 @@ fn one_of_each(conn: &mut PgConnection, t: &Table) -> (Delta, Delta, Delta) {
         "Mire Hag",
         Content::Prose("Lives in the fen and bargains in teeth.".to_string()),
     )
+    .await
     .unwrap();
     (changed, hidden, added)
 }
 
-fn held_ids(conn: &mut PgConnection, world: Uuid) -> Vec<Uuid> {
-    world_entry_deltas::table
-        .filter(world_entry_deltas::world_id.eq(world))
-        .order(world_entry_deltas::id)
-        .select(world_entry_deltas::id)
-        .load(conn)
-        .unwrap()
+async fn held_ids(conn: &mut PgConnection, world: Uuid) -> Vec<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_entry_deltas WHERE world_id = $1 ORDER BY id",
+        world
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap()
 }
 
 /// **Decision 5.** The report says, before anything happens, that the change
@@ -55,14 +59,16 @@ fn held_ids(conn: &mut PgConnection, world: Uuid) -> Vec<Uuid> {
 /// change and the hide are gone and the addition is still there: the same row,
 /// still authored, still shareable, listed as this world's own, and removable
 /// without switching the book back on.
-#[test]
-fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
+#[tokio::test]
+async fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let (_, _, added) = one_of_each(&mut conn, &t);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let (_, _, added) = one_of_each(&mut conn, &t).await;
 
-    let report = switch_off_report(&mut conn, t.owner, t.world, t.book.id).unwrap();
+    let report = switch_off_report(&mut conn, t.owner, t.world, t.book.id)
+        .await
+        .unwrap();
     assert_eq!(
         report.deltas,
         vec![
@@ -77,24 +83,28 @@ fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
         "and what stays is named as staying"
     );
     assert_eq!(
-        held_ids(&mut conn, t.world).len(),
+        held_ids(&mut conn, t.world).await.len(),
         3,
         "asking takes nothing"
     );
 
-    switch_off(&mut conn, t.owner, t.world, t.book.id).unwrap();
+    switch_off(&mut conn, t.owner, t.world, t.book.id)
+        .await
+        .unwrap();
 
     assert_eq!(
-        held_ids(&mut conn, t.world),
+        held_ids(&mut conn, t.world).await,
         vec![added.id],
         "the change and the hide went with the book; the addition did not"
     );
     assert_eq!(
-        origin_of_delta_entry(&mut conn, added.id).unwrap(),
+        origin_of_delta_entry(&mut conn, added.id).await.unwrap(),
         Some(ContentOrigin::Authored)
     );
 
-    let kept = additions_without_their_book(&mut conn, t.world).unwrap();
+    let kept = additions_without_their_book(&mut conn, t.world)
+        .await
+        .unwrap();
     let [(title, hag)] = kept.as_slice() else {
         panic!("one kept addition expected: {kept:?}");
     };
@@ -114,10 +124,10 @@ fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
     // A switched-off book is not partly on: its page is not served, and a
     // new addition beside it is refused until it is switched on again.
     assert!(matches!(
-        world_reads(&mut conn, t.world, t.book.id, None, false),
+        world_reads_pg(&mut conn, t.world, t.book.id, None, false).await,
         Err(DeltaError::Book(BookListError::NotOnTheList))
     ));
-    let beside_nothing = add_entry(
+    let beside_nothing = add_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -125,7 +135,8 @@ fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
         "creature",
         "Bog Wight",
         fields(&[]),
-    );
+    )
+    .await;
     assert!(
         matches!(
             beside_nothing,
@@ -139,10 +150,12 @@ fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
     restore_entry(
         &mut conn, t.owner, t.world, t.book.id, "creature", "Mire Hag",
     )
+    .await
     .unwrap();
-    assert!(held_ids(&mut conn, t.world).is_empty());
+    assert!(held_ids(&mut conn, t.world).await.is_empty());
     assert!(
         additions_without_their_book(&mut conn, t.world)
+            .await
             .unwrap()
             .is_empty()
     );
@@ -152,28 +165,33 @@ fn switching_a_book_off_takes_changes_and_hides_and_keeps_additions() {
 /// the same row — not a second copy, and not a conflict: the identity (world,
 /// book, kind, name) was never released, so there is nothing to reconcile.
 /// Adding the same kind and name again is refused as already added.
-#[test]
-fn switching_the_book_back_on_rejoins_the_addition_without_a_copy() {
+#[tokio::test]
+async fn switching_the_book_back_on_rejoins_the_addition_without_a_copy() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let (_, _, added) = one_of_each(&mut conn, &t);
-    switch_off(&mut conn, t.owner, t.world, t.book.id).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let (_, _, added) = one_of_each(&mut conn, &t).await;
+    switch_off(&mut conn, t.owner, t.world, t.book.id)
+        .await
+        .unwrap();
 
-    switch_on(&mut conn, t.owner, t.world, t.book.id).unwrap();
+    switch_on_pg(&mut conn, t.owner, t.world, t.book.id)
+        .await
+        .unwrap();
 
     assert_eq!(
-        held_ids(&mut conn, t.world),
+        held_ids(&mut conn, t.world).await,
         vec![added.id],
         "one row, the same row"
     );
     assert!(
         additions_without_their_book(&mut conn, t.world)
+            .await
             .unwrap()
             .is_empty(),
         "back on its book's page, so no longer listed on its own"
     );
-    let page = read(&mut conn, t.world, t.book.id);
+    let page = read(&mut conn, t.world, t.book.id).await;
     let hags: Vec<_> = page
         .entries
         .iter()
@@ -187,7 +205,7 @@ fn switching_the_book_back_on_rejoins_the_addition_without_a_copy() {
     assert_eq!(named(&page, "Goblin").unwrap().state, EntryState::Inherited);
     assert!(named(&page, "Orc").is_some());
 
-    let again = add_entry(
+    let again = add_entry_pg(
         &mut conn,
         t.owner,
         t.world,
@@ -195,7 +213,8 @@ fn switching_the_book_back_on_rejoins_the_addition_without_a_copy() {
         "creature",
         "Mire Hag",
         fields(&[]),
-    );
+    )
+    .await;
     assert!(
         matches!(again, Err(DeltaError::AlreadyAdded { .. })),
         "{again:?}"
@@ -207,52 +226,60 @@ fn switching_the_book_back_on_rejoins_the_addition_without_a_copy() {
 /// module with SQL: the link deleted directly takes the change and the hide
 /// and leaves the addition, and a hide over an unlisted book cannot be
 /// written.
-#[test]
-fn the_database_ties_changes_and_hides_to_the_list_and_not_additions() {
+#[tokio::test]
+async fn the_database_ties_changes_and_hides_to_the_list_and_not_additions() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    one_of_each(&mut conn, &t);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    one_of_each(&mut conn, &t).await;
 
     // Deleting the link directly, as a repair script would.
-    diesel::sql_query(format!(
-        "DELETE FROM world_books WHERE world_id = '{}' AND compendium_id = '{}'",
-        t.world, t.book.id
-    ))
-    .execute(&mut conn)
+    sqlx::query!(
+        "DELETE FROM world_books WHERE world_id = $1 AND compendium_id = $2",
+        t.world,
+        t.book.id
+    )
+    .execute(&mut *conn)
+    .await
     .unwrap();
-    let forms: Vec<DeltaForm> = world_entry_deltas::table
-        .filter(world_entry_deltas::world_id.eq(t.world))
-        .select(world_entry_deltas::form)
-        .load(&mut conn)
-        .unwrap();
+    let forms: Vec<DeltaForm> = sqlx::query_scalar!(
+        r#"SELECT form AS "form: DeltaForm" FROM world_entry_deltas WHERE world_id = $1"#,
+        t.world
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap();
     assert_eq!(forms, vec![DeltaForm::Added]);
 
-    let hide_unlisted = diesel::sql_query(format!(
-        "INSERT INTO world_entry_deltas (id, world_id, compendium_id, kind, name, form, origin) \
-         VALUES ('{}', '{}', '{}', 'creature', 'Goblin', 'Hidden', 'Uploaded')",
+    let hide_unlisted = sqlx::query!(
+        "INSERT INTO world_entry_deltas (id, world_id, compendium_id, kind, name, form, origin)
+         VALUES ($1, $2, $3, 'creature', 'Goblin', 'Hidden', 'Uploaded')",
         Uuid::now_v7(),
         t.world,
         t.book.id,
-    ))
-    .execute(&mut conn);
+    )
+    .execute(&mut *conn)
+    .await;
     assert!(hide_unlisted.is_err(), "a hide over a book not on the list");
 }
 
 /// FR-028 still holds for additions whose book is off: a world that goes takes
 /// them, because an addition is the world's and has nowhere else to live.
-#[test]
-fn a_kept_addition_goes_with_its_world() {
+#[tokio::test]
+async fn a_kept_addition_goes_with_its_world() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
 
-    let t = a_table(&mut conn);
-    one_of_each(&mut conn, &t);
-    switch_off(&mut conn, t.owner, t.world, t.book.id).unwrap();
-    diesel::delete(worlds::table.filter(worlds::id.eq(t.world)))
-        .execute(&mut conn)
+    let t = a_table(&mut conn).await;
+    one_of_each(&mut conn, &t).await;
+    switch_off(&mut conn, t.owner, t.world, t.book.id)
+        .await
         .unwrap();
-    assert!(held_ids(&mut conn, t.world).is_empty());
+    sqlx::query!("DELETE FROM worlds WHERE id = $1", t.world)
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    assert!(held_ids(&mut conn, t.world).await.is_empty());
 }
 
 /// **Deltas under the origin invariant** (spec 049 FR-054a, ADR-097). No route
@@ -260,57 +287,71 @@ fn a_kept_addition_goes_with_its_world() {
 /// member type spec 026 knows — so this goes straight at the table: a changed
 /// uploaded entry is refused at the door, and a world-only addition is let
 /// through. The invariant holds before any route learns to ask it.
-#[test]
-fn a_collection_refuses_a_changed_entry_and_accepts_an_addition() {
+#[tokio::test]
+async fn a_collection_refuses_a_changed_entry_and_accepts_an_addition() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let t = a_table(&mut conn);
-    let (changed, hidden, added) = one_of_each(&mut conn, &t);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let t = a_table(&mut conn).await;
+    let (changed, hidden, added) = one_of_each(&mut conn, &t).await;
 
     let collection = Uuid::now_v7();
-    diesel::sql_query(format!(
-        "INSERT INTO world_collections (id, world_id, name, created_by, updated_by) \
-         VALUES ('{collection}', '{}', 'Fen Folk', '{}', '{}')",
-        t.world, t.owner, t.owner
-    ))
-    .execute(&mut conn)
+    sqlx::query!(
+        "INSERT INTO world_collections (id, world_id, name, created_by, updated_by)
+         VALUES ($1, $2, 'Fen Folk', $3, $3)",
+        collection,
+        t.world,
+        t.owner
+    )
+    .execute(&mut *conn)
+    .await
     .unwrap();
 
-    let as_member = |conn: &mut PgConnection, delta: Uuid| {
-        diesel::sql_query(format!(
-            "INSERT INTO world_collection_members (id, collection_id, member_type, member_id, added_by) \
-             VALUES ('{}', '{collection}', 'world_entry_delta', '{delta}', '{}')",
+    async fn as_member(
+        conn: &mut PgConnection,
+        collection: Uuid,
+        owner: Uuid,
+        delta: Uuid,
+    ) -> Result<sqlx::postgres::PgQueryResult, sqlx::Error> {
+        sqlx::query!(
+            "INSERT INTO world_collection_members
+                 (id, collection_id, member_type, member_id, added_by)
+             VALUES ($1, $2, 'world_entry_delta', $3, $4)",
             Uuid::now_v7(),
-            t.owner
-        ))
-        .execute(conn)
-    };
+            collection,
+            delta,
+            owner
+        )
+        .execute(&mut *conn)
+        .await
+    }
 
     for (form, id) in [("changed", changed.id), ("hidden", hidden.id)] {
-        let refused = as_member(&mut conn, id)
+        let refused = as_member(&mut conn, collection, t.owner, id)
+            .await
             .expect_err("an uploaded entry, however edited, may not join a collection");
         assert!(
             refused.to_string().contains("FR-054a"),
             "{form}: refused by the invariant, not by accident: {refused}"
         );
     }
-    as_member(&mut conn, added.id).expect("a world-only addition is authored and may");
+    as_member(&mut conn, collection, t.owner, added.id)
+        .await
+        .expect("a world-only addition is authored and may");
 
     // And the function every sharing rule asks, answering per entry.
-    #[derive(QueryableByName)]
-    struct Answer {
-        #[diesel(sql_type = diesel::sql_types::Nullable<diesel::sql_types::Text>)]
-        origin: Option<String>,
-    }
-    let ask = |conn: &mut PgConnection, id: Uuid| {
-        diesel::sql_query(format!(
-            "SELECT content_origin('world_entry_delta', '{id}')::text AS origin"
-        ))
-        .get_result::<Answer>(conn)
+    async fn ask(conn: &mut PgConnection, id: Uuid) -> Option<String> {
+        sqlx::query_scalar!(
+            r#"SELECT content_origin('world_entry_delta', $1)::text AS "origin?""#,
+            id
+        )
+        .fetch_one(&mut *conn)
+        .await
         .unwrap()
-        .origin
-    };
-    assert_eq!(ask(&mut conn, changed.id).as_deref(), Some("Uploaded"));
-    assert_eq!(ask(&mut conn, added.id).as_deref(), Some("Authored"));
-    assert_eq!(ask(&mut conn, Uuid::now_v7()), None);
+    }
+    assert_eq!(
+        ask(&mut conn, changed.id).await.as_deref(),
+        Some("Uploaded")
+    );
+    assert_eq!(ask(&mut conn, added.id).await.as_deref(), Some("Authored"));
+    assert_eq!(ask(&mut conn, Uuid::now_v7()).await, None);
 }

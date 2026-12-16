@@ -9,7 +9,8 @@
 
 use super::*;
 use crate::content::{NameState, ReadValue};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 fn a_book(title: &str) -> NewBook {
     NewBook {
@@ -63,13 +64,15 @@ fn a_feat() -> Entry {
 
 /// FR-051: nobody is asked, and nothing in the signature could have carried
 /// an answer. The write path states the origin itself.
-#[test]
-fn an_import_is_uploaded_without_anybody_being_asked() {
+#[tokio::test]
+async fn an_import_is_uploaded_without_anybody_being_asked() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
 
-    let book = import_book(&mut conn, owner, a_book("Monster Manual"), &[a_creature()]).unwrap();
+    let book = import_book_pg(&mut conn, owner, a_book("Monster Manual"), &[a_creature()])
+        .await
+        .unwrap();
 
     assert_eq!(book.origin, ContentOrigin::Uploaded);
     assert!(!book.origin.may_be_shared());
@@ -78,25 +81,28 @@ fn an_import_is_uploaded_without_anybody_being_asked() {
 /// FR-057, and the reason the migration carries a trigger rather than trusting
 /// this module's restraint: the database itself refuses the flip, so going
 /// around the store does not work either.
-#[test]
-fn origin_cannot_be_updated_even_by_raw_sql() {
+#[tokio::test]
+async fn origin_cannot_be_updated_even_by_raw_sql() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Player's Handbook"), &[]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Player's Handbook"), &[])
+        .await
+        .unwrap();
 
-    let flipped = diesel::sql_query(format!(
-        "UPDATE compendiums SET origin = 'Authored' WHERE id = '{}'",
+    let flipped = sqlx::query!(
+        "UPDATE compendiums SET origin = 'Authored' WHERE id = $1",
         book.id
-    ))
-    .execute(&mut conn);
+    )
+    .execute(&mut *conn)
+    .await;
 
     assert!(
         flipped.is_err(),
         "the database must refuse to turn uploaded content into authored content"
     );
     assert_eq!(
-        load(&mut conn, owner, book.id).unwrap().origin,
+        load_pg(&mut conn, owner, book.id).await.unwrap().origin,
         ContentOrigin::Uploaded,
         "and the row must be unchanged after the refusal"
     );
@@ -106,17 +112,21 @@ fn origin_cannot_be_updated_even_by_raw_sql() {
 /// change to that column, not every write to the table. Worth asserting,
 /// because a trigger that refused everything would pass the test above while
 /// making the shelf read-only.
-#[test]
-fn a_book_can_still_be_renamed() {
+#[tokio::test]
+async fn a_book_can_still_be_renamed() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Untitled scan"), &[]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Untitled scan"), &[])
+        .await
+        .unwrap();
 
-    rename(&mut conn, owner, book.id, "Tome of Beasts").unwrap();
+    rename_pg(&mut conn, owner, book.id, "Tome of Beasts")
+        .await
+        .unwrap();
 
     assert_eq!(
-        load(&mut conn, owner, book.id).unwrap().book_title,
+        load_pg(&mut conn, owner, book.id).await.unwrap().book_title,
         "Tome of Beasts"
     );
 }
@@ -125,14 +135,18 @@ fn a_book_can_still_be_renamed() {
 /// carries **no value**. Read back as raw JSON rather than through the Rust
 /// type, because the Rust type cannot express the failure being guarded
 /// against — the question is whether the stored document invented one.
-#[test]
-fn an_unread_field_is_stored_with_no_value_at_all() {
+#[tokio::test]
+async fn an_unread_field_is_stored_with_no_value_at_all() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Monster Manual"), &[a_creature()]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Monster Manual"), &[a_creature()])
+        .await
+        .unwrap();
 
-    let stored = entries_for(&mut conn, owner, book.id, None).unwrap();
+    let stored = entries_for_pg(&mut conn, owner, book.id, None)
+        .await
+        .unwrap();
     let values = &stored[0].field_values;
 
     assert_eq!(values["armour"]["state"], "clear");
@@ -150,14 +164,18 @@ fn an_unread_field_is_stored_with_no_value_at_all() {
 
 /// FR-001b: a prose entry has nowhere to put a mechanical field, and the
 /// constraint is in the table rather than in the importer's good manners.
-#[test]
-fn a_prose_entry_may_not_carry_mechanical_fields() {
+#[tokio::test]
+async fn a_prose_entry_may_not_carry_mechanical_fields() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Player's Handbook"), &[a_feat()]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Player's Handbook"), &[a_feat()])
+        .await
+        .unwrap();
 
-    let stored = entries_for(&mut conn, owner, book.id, None).unwrap();
+    let stored = entries_for_pg(&mut conn, owner, book.id, None)
+        .await
+        .unwrap();
     assert_eq!(
         stored[0].prose_text.as_deref(),
         Some("You gain a +5 bonus to initiative.")
@@ -167,13 +185,16 @@ fn a_prose_entry_may_not_carry_mechanical_fields() {
     assert!(stored[0].suspect);
     assert!(stored[0].name_uncertain);
 
-    let smuggled = diesel::sql_query(format!(
-        "INSERT INTO compendium_entries (id, compendium_id, kind, name, page, field_values, prose_text) \
-         VALUES ('{}', '{}', 'feat', 'Alert', 165, '{{\"armour\": {{\"state\": \"clear\", \"value\": \"15\"}}}}'::jsonb, 'prose')",
+    let smuggled = sqlx::query!(
+        r#"INSERT INTO compendium_entries (id, compendium_id, kind, name, page, field_values,
+                                           prose_text)
+           VALUES ($1, $2, 'feat', 'Alert', 165,
+                   '{"armour": {"state": "clear", "value": "15"}}'::jsonb, 'prose')"#,
         Uuid::now_v7(),
         book.id
-    ))
-    .execute(&mut conn);
+    )
+    .execute(&mut *conn)
+    .await;
 
     assert!(
         smuggled.is_err(),
@@ -184,43 +205,45 @@ fn a_prose_entry_may_not_carry_mechanical_fields() {
 /// FR-032: an import applies completely or not at all. Induced by a page
 /// number the table refuses — the entry is written inside the same
 /// transaction as the compendium, so the whole book fails to land.
-#[test]
-fn a_failure_partway_leaves_no_compendium_at_all() {
+#[tokio::test]
+async fn a_failure_partway_leaves_no_compendium_at_all() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
 
     let mut impossible = a_creature();
     impossible.page = 0;
     let book = a_book("Half a book");
     let hash = book.source_hash.clone();
 
-    let failed = import_book(&mut conn, owner, book, &[a_creature(), impossible]);
+    let failed = import_book_pg(&mut conn, owner, book, &[a_creature(), impossible]).await;
 
     assert!(failed.is_err());
     assert!(
-        find_by_source_hash(&mut conn, owner, &hash)
+        find_by_source_hash_pg(&mut conn, owner, &hash)
+            .await
             .unwrap()
             .is_none(),
         "a failed import must leave the shelf exactly as it was"
     );
-    assert!(library_for(&mut conn, owner).unwrap().is_empty());
+    assert!(library_for_pg(&mut conn, owner).await.unwrap().is_empty());
 }
 
 /// FR-041: the counts are counted from what is being written, so the library
 /// cannot describe a book as holding something it does not.
-#[test]
-fn counts_per_kind_come_from_the_entries_themselves() {
+#[tokio::test]
+async fn counts_per_kind_come_from_the_entries_themselves() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
 
-    let book = import_book(
+    let book = import_book_pg(
         &mut conn,
         owner,
         a_book("Mixed"),
         &[a_creature(), a_creature(), a_feat()],
     )
+    .await
     .unwrap();
 
     assert_eq!(
@@ -228,7 +251,8 @@ fn counts_per_kind_come_from_the_entries_themselves() {
         serde_json::json!({"creature": 2, "feat": 1})
     );
     assert_eq!(
-        entries_for(&mut conn, owner, book.id, Some("feat"))
+        entries_for_pg(&mut conn, owner, book.id, Some("feat"))
+            .await
             .unwrap()
             .len(),
         1
@@ -240,33 +264,41 @@ fn counts_per_kind_come_from_the_entries_themselves() {
 /// half is decision 1 — two Game Masters with the same book get two
 /// compendiums, deliberately, because the alternative is one store of parsed
 /// commercial books served across accounts.
-#[test]
-fn a_file_is_unique_to_an_account_and_not_across_accounts() {
+#[tokio::test]
+async fn a_file_is_unique_to_an_account_and_not_across_accounts() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let somebody_else = insert_test_user(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let somebody_else = insert_test_user(&mut test_db());
 
     let book = a_book("Dungeon Master's Guide");
     let hash = book.source_hash.clone();
-    import_book(&mut conn, owner, book.clone(), &[]).unwrap();
+    import_book_pg(&mut conn, owner, book.clone(), &[])
+        .await
+        .unwrap();
 
     assert!(
-        import_book(&mut conn, owner, book.clone(), &[]).is_err(),
+        import_book_pg(&mut conn, owner, book.clone(), &[])
+            .await
+            .is_err(),
         "one account may not hold the same file twice"
     );
     assert!(
-        import_book(&mut conn, somebody_else, book, &[]).is_ok(),
+        import_book_pg(&mut conn, somebody_else, book, &[])
+            .await
+            .is_ok(),
         "another account's identical file is its own compendium"
     );
 
     assert!(
-        find_by_source_hash(&mut conn, owner, &hash)
+        find_by_source_hash_pg(&mut conn, owner, &hash)
+            .await
             .unwrap()
             .is_some()
     );
     assert!(
-        find_by_source_hash(&mut conn, owner, &format!("{:0>64}", 1))
+        find_by_source_hash_pg(&mut conn, owner, &format!("{:0>64}", 1))
+            .await
             .unwrap()
             .is_none(),
         "a file this account has not read in is not a match"
@@ -275,88 +307,114 @@ fn a_file_is_unique_to_an_account_and_not_across_accounts() {
 
 /// FR-055a: a shelf is one account's. Every read is gated, and a stranger
 /// gets the same refusal whichever door they try.
-#[test]
-fn another_account_can_read_neither_the_book_nor_its_entries() {
+#[tokio::test]
+async fn another_account_can_read_neither_the_book_nor_its_entries() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Mine"), &[a_creature()]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let stranger = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Mine"), &[a_creature()])
+        .await
+        .unwrap();
 
-    assert!(load(&mut conn, stranger, book.id).is_err());
-    assert!(entries_for(&mut conn, stranger, book.id, None).is_err());
-    assert!(rename(&mut conn, stranger, book.id, "Yours").is_err());
-    assert!(remove(&mut conn, stranger, book.id).is_err());
+    assert!(load_pg(&mut conn, stranger, book.id).await.is_err());
     assert!(
-        library_for(&mut conn, stranger).unwrap().is_empty(),
+        entries_for_pg(&mut conn, stranger, book.id, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        rename_pg(&mut conn, stranger, book.id, "Yours")
+            .await
+            .is_err()
+    );
+    assert!(remove_pg(&mut conn, stranger, book.id).await.is_err());
+    assert!(
+        library_for_pg(&mut conn, stranger)
+            .await
+            .unwrap()
+            .is_empty(),
         "a library lists only its own account's books"
     );
 
     // And the owner's book is untouched by any of those attempts.
-    assert_eq!(load(&mut conn, owner, book.id).unwrap().book_title, "Mine");
+    assert_eq!(
+        load_pg(&mut conn, owner, book.id).await.unwrap().book_title,
+        "Mine"
+    );
 }
 
 /// FR-044: removal takes that import's contribution and nothing else.
-#[test]
-fn removal_takes_one_book_and_leaves_the_other_intact() {
+#[tokio::test]
+async fn removal_takes_one_book_and_leaves_the_other_intact() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let first = import_book(&mut conn, owner, a_book("First"), &[a_creature()]).unwrap();
-    let second = import_book(&mut conn, owner, a_book("Second"), &[a_feat()]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let first = import_book_pg(&mut conn, owner, a_book("First"), &[a_creature()])
+        .await
+        .unwrap();
+    let second = import_book_pg(&mut conn, owner, a_book("Second"), &[a_feat()])
+        .await
+        .unwrap();
 
-    remove(&mut conn, owner, first.id).unwrap();
+    remove_pg(&mut conn, owner, first.id).await.unwrap();
 
-    assert!(load(&mut conn, owner, first.id).is_err());
+    assert!(load_pg(&mut conn, owner, first.id).await.is_err());
     assert_eq!(
-        entries_for(&mut conn, owner, second.id, None)
+        entries_for_pg(&mut conn, owner, second.id, None)
+            .await
             .unwrap()
             .len(),
         1
     );
-    assert_eq!(library_for(&mut conn, owner).unwrap().len(), 1);
+    assert_eq!(library_for_pg(&mut conn, owner).await.unwrap().len(), 1);
 }
 
 /// FR-047's overwrite: a re-read replaces what the bucket holds and leaves
 /// the bucket — and its origin — where it was.
-#[test]
-fn re_reading_replaces_the_contents_and_not_the_origin() {
+#[tokio::test]
+async fn re_reading_replaces_the_contents_and_not_the_origin() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let book = import_book(&mut conn, owner, a_book("Corrected"), &[a_creature()]).unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
+    let book = import_book_pg(&mut conn, owner, a_book("Corrected"), &[a_creature()])
+        .await
+        .unwrap();
 
-    replace_entries(
+    replace_entries_pg(
         &mut conn,
         owner,
         book.id,
         "reader-test-2",
         &[a_feat(), a_feat()],
     )
+    .await
     .unwrap();
 
-    let after = load(&mut conn, owner, book.id).unwrap();
+    let after = load_pg(&mut conn, owner, book.id).await.unwrap();
     assert_eq!(after.origin, ContentOrigin::Uploaded);
     assert_eq!(after.parser_version, "reader-test-2");
     assert_eq!(after.entry_counts, serde_json::json!({"feat": 2}));
 
-    let entries = entries_for(&mut conn, owner, book.id, None).unwrap();
+    let entries = entries_for_pg(&mut conn, owner, book.id, None)
+        .await
+        .unwrap();
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(|e| e.kind == "feat"));
 }
 
 /// FR-005: a book that was part scans says so on the shelf, not only in the
 /// review window that is long since closed.
-#[test]
-fn silent_pages_are_remembered() {
+#[tokio::test]
+async fn silent_pages_are_remembered() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    let owner = insert_test_user(&mut test_db());
 
     let mut book = a_book("Half scanned");
     book.page_count = 300;
     book.silent_page_count = 100;
-    let stored = import_book(&mut conn, owner, book, &[]).unwrap();
+    let stored = import_book_pg(&mut conn, owner, book, &[]).await.unwrap();
 
     assert_eq!(stored.page_count, 300);
     assert_eq!(stored.silent_page_count, 100);
@@ -365,5 +423,9 @@ fn silent_pages_are_remembered() {
     let mut impossible = a_book("Impossible");
     impossible.page_count = 10;
     impossible.silent_page_count = 11;
-    assert!(import_book(&mut conn, owner, impossible, &[]).is_err());
+    assert!(
+        import_book_pg(&mut conn, owner, impossible, &[])
+            .await
+            .is_err()
+    );
 }
