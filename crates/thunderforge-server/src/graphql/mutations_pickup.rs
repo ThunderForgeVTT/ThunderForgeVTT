@@ -29,7 +29,7 @@ use async_graphql::{Context, Error, ErrorExtensions, InputObject, Result as Grap
 use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
-use crate::auth::actor_permissions::require_actor_permission;
+use crate::auth::permissioned_entities::require_actor_permission_on;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::ActorInventoryEntry;
@@ -223,8 +223,8 @@ pub async fn pick_up_placed_item_impl(
     // spec 013 already answers for `addItemToInventory`: Editor on the
     // *receiving actor*, not on the item. A player picking up a sword needs
     // authority over their own character sheet, not over the sword.
-    require_actor_permission(
-        state,
+    require_actor_permission_on(
+        &mut conn,
         user_id,
         is_admin,
         actor_id,
@@ -445,6 +445,51 @@ mod tests {
             "a successful pickup must remove the token from the scene"
         );
         assert_eq!(inventory_totals(&mut conn, item_id), (1, 2));
+    }
+
+    /// Spec 109 T043: a pickup finishes on a pool of one connection. It
+    /// checks the receiving character's permission on the connection it
+    /// already holds; a second checkout would wait on itself under load and
+    /// come back "Failed to get DB connection".
+    #[tokio::test]
+    async fn pickup_finishes_on_a_pool_of_one_connection() {
+        let mut state = test_app_state();
+        state.pg = crate::test_support::pool_of_one();
+        let mut conn = test_db();
+        let owner_id = insert_test_user(&mut conn);
+        let world_id = insert_test_world(&mut conn, owner_id);
+        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
+        let player_id = insert_test_user(&mut conn);
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
+        let item_id = insert_test_item(&mut conn, world_id, owner_id);
+        let token_id = place_item(&mut conn, scene_id, item_id, 1);
+
+        // The Game Master, and a player without Editor: both are answered on
+        // the one connection, the second with the permission refusal rather
+        // than a pool timeout.
+        let refused = pick_up_placed_item_impl(
+            &state,
+            player_id,
+            false,
+            PickUpPlacedItemInput { token_id, actor_id },
+        )
+        .await
+        .expect_err("a player without Editor may not pick up into this character");
+        assert_eq!(
+            refused.message,
+            "You do not have sufficient permission on this actor"
+        );
+
+        pick_up_placed_item_impl(
+            &state,
+            owner_id,
+            false,
+            PickUpPlacedItemInput { token_id, actor_id },
+        )
+        .await
+        .expect("a pickup on a pool of one");
+        assert!(!token_exists(&mut conn, token_id));
     }
 
     /// FR-016 / SC-006: two pickups of one placed item, genuinely

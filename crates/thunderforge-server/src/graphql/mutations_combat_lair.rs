@@ -7,7 +7,7 @@
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use uuid::Uuid;
 
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::is_dm_of_world_on;
 use crate::combat::lair::{LAIR_INITIATIVE, LAIR_TIEBREAK};
 use crate::combat::records::KIND_LAIR;
 use crate::graphql::mutations_combat::{
@@ -39,7 +39,7 @@ pub async fn add_lair_combatant_impl(
         .await
         .map_err(Error::new)?;
     let world_id = combat.world_id;
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new("Only the GM may change combat"));
     }
     if combat.ended_at.is_some() {

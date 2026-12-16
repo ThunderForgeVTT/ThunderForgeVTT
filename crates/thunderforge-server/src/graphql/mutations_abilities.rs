@@ -256,12 +256,17 @@ pub async fn remove_ability_effect_impl(
 /// A type the active system does not recognise is refused for *authoring*
 /// only. Abilities already carrying one stay readable and editable — those are
 /// different questions, and only the first is refused (FR-034).
+///
+/// On a connection the caller already holds: `update_ability_impl` holds
+/// one, and asking the pool for a second meanwhile waits on itself under
+/// load (spec 109 T043).
 async fn require_authorable_type(
-    state: &AppState,
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
     world_id: Uuid,
     classification: &str,
 ) -> GraphQLResult<String> {
-    require_authorable_type_and_grade(state, world_id, classification, None)
+    require_authorable_type_and_grade_on(conn, systems_dir, world_id, classification, None)
         .await
         .map(|(classification, _)| classification)
 }
@@ -283,8 +288,29 @@ async fn require_authorable_type_and_grade(
         return Err(Error::new("An ability needs a type"));
     }
 
-    let systems_dir = state.directories.systems_dir.clone();
     let mut conn = connection(state).await?;
+    require_authorable_type_and_grade_on(
+        &mut conn,
+        &state.directories.systems_dir,
+        world_id,
+        &classification,
+        grade,
+    )
+    .await
+}
+
+/// [`require_authorable_type_and_grade`] on a connection the caller holds.
+async fn require_authorable_type_and_grade_on(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    classification: &str,
+    grade: Option<i32>,
+) -> GraphQLResult<(String, Option<i32>)> {
+    let classification = crate::graphql::types::normalise_classification(classification);
+    if classification.is_empty() {
+        return Err(Error::new("An ability needs a type"));
+    }
 
     let wanted = classification.clone();
     let recognised = async {
@@ -299,7 +325,7 @@ async fn require_authorable_type_and_grade(
         // system never mentioned is still authorable — FR-011a governs what is
         // *shown*, not what may be written (FR-017).
         let vocabulary = crate::ability_vocabulary::for_system(
-            &systems_dir,
+            systems_dir,
             system_id.as_deref(),
             std::slice::from_ref(&wanted),
         );
@@ -413,7 +439,15 @@ pub async fn update_ability_impl(
             .fetch_one(&mut *conn)
             .await
             .map_err(|_| Error::new("Ability not found"))?;
-            Some(require_authorable_type(state, world_id, wanted).await?)
+            Some(
+                require_authorable_type(
+                    &mut conn,
+                    &state.directories.systems_dir,
+                    world_id,
+                    wanted,
+                )
+                .await?,
+            )
         }
     };
 

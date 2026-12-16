@@ -10,7 +10,7 @@ use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult
 use rand::SeedableRng;
 use uuid::Uuid;
 
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::{is_dm_of_world, is_dm_of_world_on};
 use crate::combat::records::OfferRecord;
 use crate::graphql::mutations_combat::GraphQLCombat;
 use crate::graphql::types::GraphQLWorld;
@@ -150,7 +150,7 @@ pub async fn set_combat_auto_apply_impl(
     .map_err(|_| Error::new("Failed to load combat"))?
     .ok_or_else(|| Error::new("Combat not found"))?;
 
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new(
             "Only the Game Master may change auto-apply for an encounter",
         ));

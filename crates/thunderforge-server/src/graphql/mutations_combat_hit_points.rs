@@ -12,7 +12,7 @@
 use async_graphql::{Context, Error, Result as GraphQLResult, SimpleObject};
 use uuid::Uuid;
 
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::is_dm_of_world_on;
 use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change_pg};
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::refuse_if_paused_pg;
@@ -51,7 +51,7 @@ pub async fn change_hit_points_impl(
     .map_err(|_| Error::new("Failed to load token"))?
     .ok_or_else(|| Error::new("Token not found"))?;
 
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new(
             "Only the Game Master may change a creature's hit points",
         ));

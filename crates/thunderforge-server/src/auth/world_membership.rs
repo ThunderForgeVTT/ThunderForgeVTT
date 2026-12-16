@@ -239,9 +239,32 @@ pub async fn is_dm_of_world(
         .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    Ok(actor_in_world_pg(&mut conn, user_id, is_admin, world_id)
+    Ok(is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await)
+}
+
+/// [`is_dm_of_world`] on a connection the caller already holds.
+///
+/// A request that still holds its connection must use this rather than
+/// [`is_dm_of_world`]: asking the pool for a second connection while holding
+/// one waits on itself once every connection is held the same way, and the
+/// request fails with "Failed to get DB connection" (spec 109 T043).
+pub async fn is_dm_of_world_on(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> bool {
+    // Spec 107 R6: a Game Master's assistant, connected as their character,
+    // reads as a player.
+    if crate::auth::viewer::is_reading_as_player() {
+        return false;
+    }
+    if is_admin {
+        return true;
+    }
+    actor_in_world_pg(conn, user_id, is_admin, world_id)
         .await
-        .runs_the_world())
+        .runs_the_world()
 }
 
 #[cfg(test)]

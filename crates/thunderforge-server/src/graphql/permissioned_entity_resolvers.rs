@@ -45,7 +45,7 @@
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
 use uuid::Uuid;
 
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::is_dm_of_world_on;
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::{GateError, refuse_if_paused_pg, refuse_world_if_paused};
@@ -190,9 +190,8 @@ macro_rules! permissioned_entity_resolvers {
                     .await
                     .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
                     .ok_or_else(|| Error::new(concat!($noun_capitalized, " not found")))?;
-                // Back to the pool before the DM check takes its own.
-
-                if is_dm_of_world(state, caller_id, is_admin, world_id).await? {
+                // On the connection already held (spec 109 T043).
+                if is_dm_of_world_on(&mut conn, caller_id, is_admin, world_id).await {
                     Ok(world_id)
                 } else {
                     Err(Error::new(concat!(

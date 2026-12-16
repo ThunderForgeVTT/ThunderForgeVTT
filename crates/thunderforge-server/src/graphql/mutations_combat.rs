@@ -25,7 +25,7 @@ use uuid::Uuid;
 
 use sqlx::PgConnection as SqlxConnection;
 
-use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
+use crate::auth::world_membership::{is_dm_of_world, is_dm_of_world_on, require_world_member_pg};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{Combat, Combatant};
 use crate::play_pause::gate::refuse_if_paused_pg;
@@ -340,7 +340,7 @@ pub async fn add_combatant_impl(
         .map_err(Error::new)?
         .world_id;
 
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new("Only the GM may change combat"));
     }
     refuse_if_paused_pg(&mut conn, world_id).await?;
@@ -418,7 +418,7 @@ pub async fn update_combatant_impl(
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let combat = combat_of_combatant(&mut conn, combatant_id).await?;
 
-    if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, combat.world_id).await {
         return Err(Error::new("Only the GM may change combat"));
     }
 
@@ -509,7 +509,7 @@ pub async fn remove_combatant_impl(
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let combat = combat_of_combatant(&mut conn, combatant_id).await?;
 
-    if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, combat.world_id).await {
         return Err(Error::new("Only the GM may change combat"));
     }
 
@@ -580,7 +580,7 @@ pub async fn advance_turn_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, combat.world_id).await {
         return Err(Error::new("Only the GM may advance the turn"));
     }
     if combat.ended_at.is_some() {
@@ -642,7 +642,7 @@ pub async fn end_combat_impl(
         .await
         .map_err(Error::new)?;
 
-    if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, combat.world_id).await {
         return Err(Error::new("Only the GM may end combat"));
     }
 

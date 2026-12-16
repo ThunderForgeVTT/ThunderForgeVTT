@@ -18,7 +18,7 @@ use thunderforge_pack_system_spec::conditions::SystemCondition;
 use crate::actor_conditions::{
     announce_changed_pg, apply_pg, clear_pg, declarations_for_system, held_by_actor_pg,
 };
-use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world};
+use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world_on};
 use crate::graphql::types_scene::TokenCondition;
 use crate::graphql::{app_state, authenticated_user};
 use crate::state::AppState;
@@ -160,7 +160,7 @@ pub async fn change_condition_impl(
         .await
         .map_err(|_| Error::new("Failed to load actor"))?
         .ok_or_else(|| Error::new("Actor not found"))?;
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
+    if !is_dm_of_world_on(&mut conn, user_id, is_admin, world_id).await {
         return Err(Error::new("Actor not found"));
     }
 

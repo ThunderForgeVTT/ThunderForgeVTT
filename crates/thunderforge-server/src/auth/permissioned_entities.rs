@@ -48,9 +48,22 @@
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
 use uuid::Uuid;
 
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::is_dm_of_world_on;
 use crate::graphql::types::ActorPermissionLevel;
 use crate::state::AppState;
+
+/// `level` if it reaches `minimum`; otherwise the FORBIDDEN refusal.
+fn at_least(
+    level: ActorPermissionLevel,
+    minimum: ActorPermissionLevel,
+    refusal: &'static str,
+) -> GraphQLResult<()> {
+    if level.rank() >= minimum.rank() {
+        Ok(())
+    } else {
+        Err(Error::new(refusal).extend_with(|_, ext| ext.set("code", "FORBIDDEN")))
+    }
+}
 
 /// Generates, per declared entity: `effective_*_permission`,
 /// `require_*_permission`, and a per-type member-grant purge. Generates once,
@@ -66,7 +79,9 @@ macro_rules! permissioned_entities {
         $(
             $entity:ident {
                 effective: $effective:ident,
+                effective_on: $effective_on:ident,
                 require: $require:ident,
+                require_on: $require_on:ident,
                 purge_pg: $purge_pg:ident,
                 grants: $grants:ident,
                 noun: $noun:literal,
@@ -93,22 +108,30 @@ macro_rules! permissioned_entities {
                 let mut conn = crate::db::acquire(&state.pg)
                     .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
+                $effective_on(&mut conn, user_id, is_admin, content_id).await
+            }
 
+            #[doc = concat!(
+                "`", stringify!($effective), "` on a connection the caller \
+                 already holds. A request that still holds its connection \
+                 must use this: asking the pool for a second one while \
+                 holding one waits on itself under load (spec 109 T043)."
+            )]
+            pub async fn $effective_on(
+                conn: &mut sqlx::PgConnection,
+                user_id: Uuid,
+                is_admin: bool,
+                content_id: Uuid,
+            ) -> GraphQLResult<ActorPermissionLevel> {
                 let world_id = sqlx::query_scalar!($world_sql, content_id)
                     .fetch_optional(&mut *conn)
                     .await
                     .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
                     .ok_or_else(|| Error::new(concat!($noun_cap, " not found")))?;
-                // Back to the pool before the DM check takes its own.
-                drop(conn);
 
-                if is_dm_of_world(state, user_id, is_admin, world_id).await? {
+                if is_dm_of_world_on(&mut *conn, user_id, is_admin, world_id).await {
                     return Ok(ActorPermissionLevel::Owner);
                 }
-
-                let mut conn = crate::db::acquire(&state.pg)
-                    .await
-                    .map_err(|_| Error::new("Failed to get DB connection"))?;
 
                 let level = sqlx::query_scalar!($level_sql, content_id, user_id)
                     .fetch_optional(&mut *conn)
@@ -135,16 +158,28 @@ macro_rules! permissioned_entities {
                 minimum: ActorPermissionLevel,
             ) -> GraphQLResult<()> {
                 let level = $effective(state, user_id, is_admin, content_id).await?;
+                at_least(level, minimum, concat!(
+                    "You do not have sufficient permission on this ",
+                    $noun
+                ))
+            }
 
-                if level.rank() >= minimum.rank() {
-                    Ok(())
-                } else {
-                    Err(Error::new(concat!(
-                        "You do not have sufficient permission on this ",
-                        $noun
-                    ))
-                    .extend_with(|_, ext| ext.set("code", "FORBIDDEN")))
-                }
+            #[doc = concat!(
+                "`", stringify!($require), "` on a connection the caller \
+                 already holds (see `", stringify!($effective_on), "`)."
+            )]
+            pub async fn $require_on(
+                conn: &mut sqlx::PgConnection,
+                user_id: Uuid,
+                is_admin: bool,
+                content_id: Uuid,
+                minimum: ActorPermissionLevel,
+            ) -> GraphQLResult<()> {
+                let level = $effective_on(conn, user_id, is_admin, content_id).await?;
+                at_least(level, minimum, concat!(
+                    "You do not have sufficient permission on this ",
+                    $noun
+                ))
             }
 
             #[doc = concat!(
@@ -220,7 +255,9 @@ macro_rules! permissioned_entities {
 permissioned_entities! {
     actor {
         effective: effective_actor_permission,
+        effective_on: effective_actor_permission_on,
         require: require_actor_permission,
+        require_on: require_actor_permission_on,
         purge_pg: purge_actor_grants_for_member_pg,
         grants: world_actor_permissions,
         noun: "actor",
@@ -231,7 +268,9 @@ permissioned_entities! {
     },
     item {
         effective: effective_item_permission,
+        effective_on: effective_item_permission_on,
         require: require_item_permission,
+        require_on: require_item_permission_on,
         purge_pg: purge_item_grants_for_member_pg,
         grants: world_item_permissions,
         noun: "item",
@@ -242,7 +281,9 @@ permissioned_entities! {
     },
     lore {
         effective: effective_lore_permission,
+        effective_on: effective_lore_permission_on,
         require: require_lore_permission,
+        require_on: require_lore_permission_on,
         purge_pg: purge_lore_grants_for_member_pg,
         grants: world_lore_permissions,
         noun: "lore entry",
@@ -253,7 +294,9 @@ permissioned_entities! {
     },
     ability {
         effective: effective_ability_permission,
+        effective_on: effective_ability_permission_on,
         require: require_ability_permission,
+        require_on: require_ability_permission_on,
         purge_pg: purge_ability_grants_for_member_pg,
         grants: world_ability_permissions,
         noun: "ability",

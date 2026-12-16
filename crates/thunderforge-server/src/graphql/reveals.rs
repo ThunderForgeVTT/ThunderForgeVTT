@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::auth::npc_visibility::held_in_world_pg;
 use crate::auth::reveals::RevealTarget;
 use crate::auth::viewer::viewer_for;
-use crate::auth::world_membership::is_dm_of_world;
+use crate::auth::world_membership::{is_dm_of_world, is_dm_of_world_on};
 use crate::graphql::types::GraphQLLoreEntry;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
 use crate::models::{LoreEntry, WorldActor};
@@ -514,7 +514,7 @@ impl RevealsMutation {
         let Some(world_id) = world_id else {
             return Ok(false);
         };
-        if !is_dm_of_world(state, user.user_id, user.is_admin, world_id).await? {
+        if !is_dm_of_world_on(&mut conn, user.user_id, user.is_admin, world_id).await {
             return Err(only_the_gm());
         }
         let by = user.user_id;
