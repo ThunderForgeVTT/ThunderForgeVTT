@@ -34,12 +34,11 @@
 //! key as its twin and is therefore findable and closable.
 
 use chrono::{NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{AttachmentKind, DeliveryState, issue_body};
 use crate::repo_host::scoped::HostFailure;
-use crate::schema::{feedback_delivery_attempts, feedback_submissions};
 use crate::state::AppState;
 
 /// Why a submission has not been delivered.
@@ -149,38 +148,29 @@ pub struct LatestAttempt {
     pub started_at: Option<NaiveDateTime>,
 }
 
-pub fn latest_attempt(
+pub async fn latest_attempt(
     conn: &mut PgConnection,
     submission_id: Uuid,
 ) -> Result<LatestAttempt, String> {
-    #[allow(clippy::type_complexity)]
-    let row: Option<(
-        i32,
-        Option<NaiveDateTime>,
-        Option<String>,
-        Option<i32>,
-        NaiveDateTime,
-    )> = feedback_delivery_attempts::table
-        .filter(feedback_delivery_attempts::submission_id.eq(submission_id))
-        .order(feedback_delivery_attempts::started_at.desc())
-        .select((
-            feedback_delivery_attempts::attempt,
-            feedback_delivery_attempts::finished_at,
-            feedback_delivery_attempts::outcome,
-            feedback_delivery_attempts::http_status,
-            feedback_delivery_attempts::started_at,
-        ))
-        .first(conn)
-        .optional()
-        .map_err(|e| format!("Failed to read the delivery attempts: {e}"))?;
+    let row = sqlx::query!(
+        "SELECT attempt, finished_at, outcome, http_status, started_at
+         FROM feedback_delivery_attempts
+         WHERE submission_id = $1
+         ORDER BY started_at DESC
+         LIMIT 1",
+        submission_id,
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| format!("Failed to read the delivery attempts: {e}"))?;
 
     Ok(match row {
         None => LatestAttempt::default(),
-        Some((attempt, finished_at, outcome, http_status, started_at)) => LatestAttempt {
-            attempt,
-            in_flight: finished_at.is_none(),
-            ambiguous: is_ambiguous(outcome.as_deref(), http_status),
-            started_at: Some(started_at),
+        Some(row) => LatestAttempt {
+            attempt: row.attempt,
+            in_flight: row.finished_at.is_none(),
+            ambiguous: is_ambiguous(row.outcome.as_deref(), row.http_status),
+            started_at: Some(row.started_at),
         },
     })
 }
@@ -205,26 +195,28 @@ fn is_ambiguous(outcome: Option<&str>, http_status: Option<i32>) -> bool {
 
 /// Open an attempt row. Returns its id; the row is unfinished until
 /// [`finish`] is called, and while it is unfinished the submission is not due.
-pub fn begin(
+pub async fn begin(
     conn: &mut PgConnection,
     submission_id: Uuid,
     attempt: i32,
     now: NaiveDateTime,
 ) -> Result<Uuid, String> {
     let id = Uuid::now_v7();
-    diesel::insert_into(feedback_delivery_attempts::table)
-        .values((
-            feedback_delivery_attempts::id.eq(id),
-            feedback_delivery_attempts::submission_id.eq(submission_id),
-            feedback_delivery_attempts::attempt.eq(attempt),
-            feedback_delivery_attempts::started_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to open a delivery attempt: {e}"))?;
+    sqlx::query!(
+        "INSERT INTO feedback_delivery_attempts (id, submission_id, attempt, started_at)
+         VALUES ($1, $2, $3, $4)",
+        id,
+        submission_id,
+        attempt,
+        now,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to open a delivery attempt: {e}"))?;
     Ok(id)
 }
 
-pub fn finish(
+pub async fn finish(
     conn: &mut PgConnection,
     attempt_id: Uuid,
     outcome: Outcome,
@@ -232,16 +224,18 @@ pub fn finish(
     http_status: Option<i32>,
     now: NaiveDateTime,
 ) -> Result<(), String> {
-    diesel::update(
-        feedback_delivery_attempts::table.filter(feedback_delivery_attempts::id.eq(attempt_id)),
+    sqlx::query!(
+        "UPDATE feedback_delivery_attempts
+         SET finished_at = $2, outcome = $3, failure_reason = $4, http_status = $5
+         WHERE id = $1",
+        attempt_id,
+        now,
+        outcome.as_str(),
+        reason.map(FailureReason::as_str),
+        http_status,
     )
-    .set((
-        feedback_delivery_attempts::finished_at.eq(now),
-        feedback_delivery_attempts::outcome.eq(outcome.as_str()),
-        feedback_delivery_attempts::failure_reason.eq(reason.map(FailureReason::as_str)),
-        feedback_delivery_attempts::http_status.eq(http_status),
-    ))
     .execute(conn)
+    .await
     .map_err(|e| format!("Failed to finish a delivery attempt: {e}"))?;
     Ok(())
 }
@@ -252,14 +246,12 @@ pub fn finish(
 /// wait for a tick, and because the code under test should be the code in
 /// production — the same argument `mail::schedule::attempt` makes for itself.
 pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let mut conn = super::connection(state).await?;
 
-    let submission = super::load(&mut conn, submission_id)?
+    let submission = super::load(&mut conn, submission_id)
+        .await?
         .ok_or_else(|| "That submission is no longer recorded.".to_string())?;
-    let latest = latest_attempt(&mut conn, submission_id)?;
+    let latest = latest_attempt(&mut conn, submission_id).await?;
     if latest.in_flight {
         // Somebody else has it. Not an error: the honest answer is that
         // nothing happened here.
@@ -267,7 +259,7 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
     }
 
     let now = Utc::now().naive_utc();
-    let attempt_id = begin(&mut conn, submission_id, latest.attempt + 1, now)?;
+    let attempt_id = begin(&mut conn, submission_id, latest.attempt + 1, now).await?;
 
     // The evidence is gone, so a report about it cannot be made. Recorded
     // rather than retried forever: the operator's view is where this is meant
@@ -280,11 +272,12 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
             Some(FailureReason::AttachmentsExpired),
             None,
             Utc::now().naive_utc(),
-        )?;
+        )
+        .await?;
         return Ok(Outcome::Failed);
     }
 
-    let destination = super::destination(&mut conn)?;
+    let destination = super::destination(&mut conn).await?;
     let settings = crate::settings::resolver::resolve_all(state).await?;
     let host = match state.feedback.host(&settings, destination.as_ref()) {
         Ok(host) => host,
@@ -300,7 +293,8 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
                 Some(FailureReason::NotConfigured),
                 None,
                 Utc::now().naive_utc(),
-            )?;
+            )
+            .await?;
             return Ok(Outcome::NotConfigured);
         }
     };
@@ -314,7 +308,7 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
         match host.find_by_key(&submission.delivery_key.to_string()).await {
             Ok(Some(issue)) => {
                 let finished = Utc::now().naive_utc();
-                super::record_delivered(&mut conn, submission_id, &issue, finished)?;
+                super::record_delivered(&mut conn, submission_id, &issue, finished).await?;
                 finish(
                     &mut conn,
                     attempt_id,
@@ -322,18 +316,21 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
                     None,
                     None,
                     finished,
-                )?;
+                )
+                .await?;
                 return Ok(Outcome::Adopted);
             }
             Ok(None) => {}
             Err(failure) => {
-                return fail(&mut conn, attempt_id, &failure).map(|_| Outcome::Failed);
+                return fail(&mut conn, attempt_id, &failure)
+                    .await
+                    .map(|_| Outcome::Failed);
             }
         }
     }
 
-    let attachments = super::attachments_of(&mut conn, submission_id)?;
-    let world_name = world_name(&mut conn, submission.world_id)?;
+    let attachments = super::attachments_of(&mut conn, submission_id).await?;
+    let world_name = world_name(&mut conn, submission.world_id).await?;
     drop(conn);
 
     let mut files = Vec::new();
@@ -347,10 +344,7 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
             // report whose evidence is missing is the failure this reports as
             // itself rather than papering over.
             Err(_) => {
-                let mut conn = state
-                    .db_pool
-                    .get()
-                    .map_err(|_| "Failed to get DB connection".to_string())?;
+                let mut conn = super::connection(state).await?;
                 finish(
                     &mut conn,
                     attempt_id,
@@ -358,7 +352,8 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
                     Some(FailureReason::AttachmentsExpired),
                     None,
                     Utc::now().naive_utc(),
-                )?;
+                )
+                .await?;
                 return Ok(Outcome::Failed);
             }
         };
@@ -383,11 +378,10 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
                 redaction_count: row.redaction_count,
             }),
             Err(failure) => {
-                let mut conn = state
-                    .db_pool
-                    .get()
-                    .map_err(|_| "Failed to get DB connection".to_string())?;
-                return fail(&mut conn, attempt_id, &failure).map(|_| Outcome::Failed);
+                let mut conn = super::connection(state).await?;
+                return fail(&mut conn, attempt_id, &failure)
+                    .await
+                    .map(|_| Outcome::Failed);
             }
         }
     }
@@ -418,14 +412,11 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
 
     let created = host.create(&title, &body, &labels).await;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let mut conn = super::connection(state).await?;
     match created {
         Ok(issue) => {
             let finished = Utc::now().naive_utc();
-            super::record_delivered(&mut conn, submission_id, &issue, finished)?;
+            super::record_delivered(&mut conn, submission_id, &issue, finished).await?;
             finish(
                 &mut conn,
                 attempt_id,
@@ -433,17 +424,24 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
                 None,
                 Some(201),
                 finished,
-            )?;
+            )
+            .await?;
             Ok(Outcome::Created)
         }
-        Err(failure) => fail(&mut conn, attempt_id, &failure).map(|_| Outcome::Failed),
+        Err(failure) => fail(&mut conn, attempt_id, &failure)
+            .await
+            .map(|_| Outcome::Failed),
     }
 }
 
 /// Record a failed attempt. The submission stays `pending`: an operator
 /// abandons it, or the backoff eventually retries it, and neither of those is
 /// this function's decision.
-fn fail(conn: &mut PgConnection, attempt_id: Uuid, failure: &HostFailure) -> Result<(), String> {
+async fn fail(
+    conn: &mut PgConnection,
+    attempt_id: Uuid,
+    failure: &HostFailure,
+) -> Result<(), String> {
     finish(
         conn,
         attempt_id,
@@ -452,6 +450,7 @@ fn fail(conn: &mut PgConnection, attempt_id: Uuid, failure: &HostFailure) -> Res
         failure.status.map(i32::from),
         Utc::now().naive_utc(),
     )
+    .await
 }
 
 /// Takes `state` for one reason: the object store's address is a resolved
@@ -464,16 +463,16 @@ async fn read_object(state: &AppState, key: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("Failed to read an attachment: {e}"))
 }
 
-fn world_name(conn: &mut PgConnection, world_id: Option<Uuid>) -> Result<Option<String>, String> {
-    use crate::schema::worlds;
+async fn world_name(
+    conn: &mut PgConnection,
+    world_id: Option<Uuid>,
+) -> Result<Option<String>, String> {
     let Some(world_id) = world_id else {
         return Ok(None);
     };
-    worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::name)
-        .first::<String>(conn)
-        .optional()
+    sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1 LIMIT 1", world_id)
+        .fetch_optional(conn)
+        .await
         .map_err(|e| format!("Failed to read the world's name: {e}"))
 }
 
@@ -482,17 +481,22 @@ fn world_name(conn: &mut PgConnection, world_id: Option<Uuid>) -> Result<Option<
 /// Pending *and* abandoned, because an operator asking "what has not arrived"
 /// means both, and an abandoned item that never appears again is one nobody
 /// can decide to resume.
-pub fn undelivered(conn: &mut PgConnection) -> Result<Vec<super::SubmissionRow>, String> {
-    feedback_submissions::table
-        .filter(
-            feedback_submissions::delivery_state
-                .eq(DeliveryState::Pending.as_str())
-                .or(feedback_submissions::delivery_state.eq(DeliveryState::Abandoned.as_str())),
-        )
-        .order(feedback_submissions::created_at.asc())
-        .select(super::SubmissionRow::as_select())
-        .load(conn)
-        .map_err(|e| format!("Failed to list undelivered feedback: {e}"))
+pub async fn undelivered(conn: &mut PgConnection) -> Result<Vec<super::SubmissionRow>, String> {
+    sqlx::query_as!(
+        super::SubmissionRow,
+        "SELECT id, user_id, kind, message, summary, screen_path, world_id, game_system_id,
+                client_version, server_version, browser, delivery_state, delivery_key,
+                issue_url, issue_number, issue_state, issue_state_checked_at,
+                attachments_expire_at, attachments_purged_at, created_at
+         FROM feedback_submissions
+         WHERE delivery_state = $1 OR delivery_state = $2
+         ORDER BY created_at ASC",
+        DeliveryState::Pending.as_str(),
+        DeliveryState::Abandoned.as_str(),
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to list undelivered feedback: {e}"))
 }
 
 #[cfg(test)]

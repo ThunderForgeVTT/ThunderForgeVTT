@@ -18,7 +18,8 @@
 use uuid::Uuid;
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// The one lock for the one table, declared in `feedback/mod.rs` — not a
 /// second mutex over the same rows, which is not serialisation at all.
@@ -48,10 +49,9 @@ fn a_submission(user_id: Uuid, kind: Kind) -> NewSubmission {
 async fn a_submission_is_recorded_even_with_no_destination_configured() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
 
     let row = record(&state, a_submission(user_id, Kind::Issue))
         .await
@@ -68,10 +68,9 @@ async fn a_submission_is_recorded_even_with_no_destination_configured() {
 async fn each_of_the_three_kinds_is_recorded_as_itself() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
 
     for kind in [Kind::Issue, Kind::FeatureRequest, Kind::General] {
         let row = record(&state, a_submission(user_id, kind))
@@ -87,10 +86,9 @@ async fn each_of_the_three_kinds_is_recorded_as_itself() {
 async fn retention_is_written_onto_the_row_at_submission_time() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
 
     let row = record(&state, a_submission(user_id, Kind::General))
         .await
@@ -107,12 +105,11 @@ async fn retention_is_written_onto_the_row_at_submission_time() {
 async fn a_world_the_caller_is_not_in_is_dropped_rather_than_refused() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let owner = insert_test_user(&mut conn);
-    let stranger = insert_test_user(&mut conn);
-    let world_id = crate::test_support::insert_test_world(&mut conn, owner);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let stranger = insert_test_user(&mut db);
+    let world_id = crate::test_support::pg::insert_test_world(&mut db, owner);
 
     let mut submission = a_submission(stranger, Kind::Issue);
     submission.world_id = Some(world_id);
@@ -132,11 +129,10 @@ async fn a_world_the_caller_is_not_in_is_dropped_rather_than_refused() {
 async fn a_submitter_sees_their_own_submissions_and_nobody_elses() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let mine = insert_test_user(&mut conn);
-    let theirs = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let mine = insert_test_user(&mut db);
+    let theirs = insert_test_user(&mut db);
 
     let ours = record(&state, a_submission(mine, Kind::Issue))
         .await
@@ -145,12 +141,12 @@ async fn a_submitter_sees_their_own_submissions_and_nobody_elses() {
         .await
         .expect("recorded");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let listed = mine_for(&mut conn, mine);
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let listed = mine_for(&mut conn, mine).await;
     assert!(listed.contains(&ours.id));
     assert!(!listed.contains(&other.id));
 
-    let listed = mine_for(&mut conn, theirs);
+    let listed = mine_for(&mut conn, theirs).await;
     assert!(listed.contains(&other.id));
     assert!(!listed.contains(&ours.id));
 }
@@ -162,10 +158,9 @@ async fn a_submitter_sees_their_own_submissions_and_nobody_elses() {
 async fn every_submission_gets_its_own_delivery_key() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
 
     let one = record(&state, a_submission(user_id, Kind::Issue))
         .await
@@ -184,28 +179,33 @@ async fn every_submission_gets_its_own_delivery_key() {
 async fn abandoning_is_a_transition_and_it_is_reversible() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
 
     let row = record(&state, a_submission(user_id, Kind::Issue))
         .await
         .expect("recorded");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    assert!(abandon(&mut conn, row.id, user_id).expect("abandons"));
-    assert!(!abandon(&mut conn, row.id, user_id).expect("no second time"));
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    assert!(abandon(&mut conn, row.id, user_id).await.expect("abandons"));
+    assert!(
+        !abandon(&mut conn, row.id, user_id)
+            .await
+            .expect("no second time")
+    );
     assert_eq!(
         load(&mut conn, row.id)
+            .await
             .expect("loads")
             .expect("exists")
             .delivery_state(),
         DeliveryState::Abandoned
     );
-    assert!(resume(&mut conn, row.id, user_id).expect("resumes"));
+    assert!(resume(&mut conn, row.id, user_id).await.expect("resumes"));
     assert_eq!(
         load(&mut conn, row.id)
+            .await
             .expect("loads")
             .expect("exists")
             .delivery_state(),
@@ -234,8 +234,9 @@ fn an_attachments_key_is_derived_and_lives_under_the_deletable_prefix() {
     assert!(key.ends_with(".log"));
 }
 
-fn mine_for(conn: &mut PgConnection, user_id: Uuid) -> Vec<Uuid> {
+async fn mine_for(conn: &mut PgConnection, user_id: Uuid) -> Vec<Uuid> {
     mine(conn, user_id)
+        .await
         .expect("lists")
         .into_iter()
         .map(|row| row.id)

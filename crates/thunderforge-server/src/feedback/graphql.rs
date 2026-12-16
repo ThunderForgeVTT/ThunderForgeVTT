@@ -316,15 +316,14 @@ impl FeedbackQuery {
     ) -> GraphQLResult<Vec<GraphQLFeedbackSubmission>> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        let rows = super::mine(&mut conn, user.user_id)?;
+        let rows = super::mine(&mut conn, user.user_id).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
-            let attachments = super::attachments_of(&mut conn, row.id)?;
+            let attachments = super::attachments_of(&mut conn, row.id).await?;
             out.push(view(row, &attachments));
         }
         Ok(out)
@@ -338,12 +337,11 @@ impl FeedbackQuery {
     ) -> GraphQLResult<GraphQLDestinationNotice> {
         let state = app_state(ctx)?;
         let _ = authenticated_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        Ok(match super::destination(&mut conn)? {
+        Ok(match super::destination(&mut conn).await? {
             None => GraphQLDestinationNotice {
                 configured: false,
                 repository: None,
@@ -375,15 +373,14 @@ impl FeedbackAdminQuery {
     ) -> GraphQLResult<Vec<GraphQLUndeliveredFeedback>> {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        let rows = super::deliver::undelivered(&mut conn)?;
+        let rows = super::deliver::undelivered(&mut conn).await?;
         let mut out = Vec::with_capacity(rows.len());
         for row in &rows {
-            let attempts = super::schedule::attempts_of(&mut conn, row.id)?;
+            let attempts = super::schedule::attempts_of(&mut conn, row.id).await?;
             let latest = attempts.first();
             out.push(GraphQLUndeliveredFeedback {
                 id: row.id,
@@ -440,7 +437,7 @@ impl FeedbackMutation {
             ));
         }
 
-        let submitter_email = submitter_email(state, user.user_id)?;
+        let submitter_email = submitter_email(state, user.user_id).await?;
         let mut attachments = Vec::with_capacity(input.attachments.len());
         for attachment in &input.attachments {
             attachments.push(prepare(attachment, &submitter_email)?);
@@ -467,11 +464,10 @@ impl FeedbackMutation {
         )
         .await?;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let stored = super::attachments_of(&mut conn, row.id)?;
+        let stored = super::attachments_of(&mut conn, row.id).await?;
         Ok(view(&row, &stored))
     }
 
@@ -484,11 +480,10 @@ impl FeedbackMutation {
     ) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let admin = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        Ok(super::abandon(&mut conn, submission_id, admin.user_id)?)
+        Ok(super::abandon(&mut conn, submission_id, admin.user_id).await?)
     }
 
     /// Return an abandoned item to the queue, after fixing what was wrong.
@@ -499,11 +494,10 @@ impl FeedbackMutation {
     ) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
         let admin = admin_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        Ok(super::resume(&mut conn, submission_id, admin.user_id)?)
+        Ok(super::resume(&mut conn, submission_id, admin.user_id).await?)
     }
 }
 
@@ -565,19 +559,10 @@ fn prepare(
 
 /// The submitter's own address, for the one redaction rule that cannot be a
 /// constant (FR-013). Read from the row, never from the client.
-fn submitter_email(state: &crate::state::AppState, user_id: Uuid) -> GraphQLResult<String> {
-    use crate::schema::users;
-    use diesel::prelude::*;
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-    let email: Option<String> = users::table
-        .filter(users::id.eq(user_id))
-        .select(users::email)
-        .first(&mut conn)
-        .optional()
+async fn submitter_email(state: &crate::state::AppState, user_id: Uuid) -> GraphQLResult<String> {
+    let email = sqlx::query_scalar!("SELECT email FROM users WHERE id = $1 LIMIT 1", user_id)
+        .fetch_optional(&state.pg)
+        .await
         .map_err(|_| async_graphql::Error::new("Failed to read the account"))?;
     Ok(email.unwrap_or_default())
 }

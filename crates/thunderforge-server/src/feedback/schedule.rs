@@ -26,11 +26,10 @@
 //! worse trade than a query that finds no rows.
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{DeliveryState, deliver};
-use crate::schema::{feedback_delivery_attempts, feedback_submissions};
 use crate::state::AppState;
 
 /// How often the task wakes. Lore sync's thirty seconds, and for the same
@@ -78,18 +77,20 @@ const BATCH: i64 = 20;
 ///
 /// Ordered by `created_at` so a busy instance starves nobody: without an order
 /// the database is free to return the same few rows every tick.
-pub fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, String> {
-    let candidates: Vec<Uuid> = feedback_submissions::table
-        .filter(feedback_submissions::delivery_state.eq(DeliveryState::Pending.as_str()))
-        .filter(feedback_submissions::attachments_purged_at.is_null())
-        .order(feedback_submissions::created_at.asc())
-        .select(feedback_submissions::id)
-        .load(conn)
-        .map_err(|e| format!("Failed to select submissions: {e}"))?;
+pub async fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, String> {
+    let candidates = sqlx::query_scalar!(
+        "SELECT id FROM feedback_submissions
+         WHERE delivery_state = $1 AND attachments_purged_at IS NULL
+         ORDER BY created_at ASC",
+        DeliveryState::Pending.as_str(),
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to select submissions: {e}"))?;
 
     let mut due = Vec::new();
     for submission_id in candidates {
-        let latest = deliver::latest_attempt(conn, submission_id)?;
+        let latest = deliver::latest_attempt(conn, submission_id).await?;
         let ready = match latest.started_at {
             // Never attempted. A new submission goes first, which is also what
             // makes the destination's first issue arrive within a tick.
@@ -116,27 +117,27 @@ pub fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, 
 /// Bounded, and only for submissions inside the retention window: a report
 /// from four months ago whose issue somebody closes is not worth a request per
 /// tick forever.
-pub fn state_refresh_due(
+pub async fn state_refresh_due(
     conn: &mut PgConnection,
     now: NaiveDateTime,
 ) -> Result<Vec<(Uuid, i32)>, String> {
-    feedback_submissions::table
-        .filter(feedback_submissions::delivery_state.eq(DeliveryState::Delivered.as_str()))
-        .filter(feedback_submissions::issue_number.is_not_null())
-        .filter(feedback_submissions::issue_state.eq("open"))
-        .filter(feedback_submissions::attachments_expire_at.gt(now))
-        .order(
-            feedback_submissions::issue_state_checked_at
-                .asc()
-                .nulls_first(),
-        )
-        .limit(BATCH)
-        .select((
-            feedback_submissions::id,
-            feedback_submissions::issue_number.assume_not_null(),
-        ))
-        .load(conn)
-        .map_err(|e| format!("Failed to select submissions to refresh: {e}"))
+    let rows = sqlx::query!(
+        r#"SELECT id, issue_number AS "issue_number!"
+           FROM feedback_submissions
+           WHERE delivery_state = $1
+             AND issue_number IS NOT NULL
+             AND issue_state = 'open'
+             AND attachments_expire_at > $2
+           ORDER BY issue_state_checked_at ASC NULLS FIRST
+           LIMIT $3"#,
+        DeliveryState::Delivered.as_str(),
+        now,
+        BATCH,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to select submissions to refresh: {e}"))?;
+    Ok(rows.into_iter().map(|r| (r.id, r.issue_number)).collect())
 }
 
 /// Submissions whose retention has run out and whose bytes are still there.
@@ -145,15 +146,18 @@ pub fn state_refresh_due(
 /// day one and one still pending on day thirty both lose their bytes on day
 /// thirty. The pending one's delivery then fails permanently and says so,
 /// which is honest and is why the operator's view exists.
-pub fn expired_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Uuid>, String> {
-    feedback_submissions::table
-        .filter(feedback_submissions::attachments_expire_at.le(now))
-        .filter(feedback_submissions::attachments_purged_at.is_null())
-        .order(feedback_submissions::attachments_expire_at.asc())
-        .limit(BATCH)
-        .select(feedback_submissions::id)
-        .load(conn)
-        .map_err(|e| format!("Failed to select expired submissions: {e}"))
+pub async fn expired_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Uuid>, String> {
+    sqlx::query_scalar!(
+        "SELECT id FROM feedback_submissions
+         WHERE attachments_expire_at <= $1 AND attachments_purged_at IS NULL
+         ORDER BY attachments_expire_at ASC
+         LIMIT $2",
+        now,
+        BATCH,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to select expired submissions: {e}"))
 }
 
 /// Delete one submission's stored objects and mark the rows.
@@ -162,11 +166,8 @@ pub fn expired_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Uu
 /// attached and a person asking where their screenshot went is told it
 /// expired rather than finding a blank.
 pub async fn purge(state: &AppState, submission_id: Uuid) -> Result<(), String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-    let attachments = super::attachments_of(&mut conn, submission_id)?;
+    let mut conn = super::connection(state).await?;
+    let attachments = super::attachments_of(&mut conn, submission_id).await?;
     drop(conn);
 
     let cfg = crate::storage::rustfs::RustFsConfig::resolve(state).await;
@@ -182,11 +183,8 @@ pub async fn purge(state: &AppState, submission_id: Uuid) -> Result<(), String> 
         }
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-    super::record_purged(&mut conn, submission_id, Utc::now().naive_utc())
+    let mut conn = super::connection(state).await?;
+    super::record_purged(&mut conn, submission_id, Utc::now().naive_utc()).await
 }
 
 /// Start the background pass.
@@ -210,20 +208,20 @@ pub async fn tick(state: &AppState) {
     // A tick that cannot read the database is not an error worth shouting
     // about every thirty seconds — the rest of the server is already failing
     // loudly if the pool is gone.
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
     let now = Utc::now().naive_utc();
 
-    let due = match due_now(&mut conn, now) {
+    let due = match due_now(&mut conn, now).await {
         Ok(due) => due,
         Err(e) => {
             eprintln!("[Feedback] ⚠️  could not select submissions: {e}");
             Vec::new()
         }
     };
-    let refresh = state_refresh_due(&mut conn, now).unwrap_or_default();
-    let expired = expired_now(&mut conn, now).unwrap_or_default();
+    let refresh = state_refresh_due(&mut conn, now).await.unwrap_or_default();
+    let expired = expired_now(&mut conn, now).await.unwrap_or_default();
     drop(conn);
 
     for item in due {
@@ -258,10 +256,10 @@ async fn refresh_states(state: &AppState, submissions: &[(Uuid, i32)]) {
     let Ok(settings) = crate::settings::resolver::resolve_all(state).await else {
         return;
     };
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
-    let destination = super::destination(&mut conn).ok().flatten();
+    let destination = super::destination(&mut conn).await.ok().flatten();
     let Ok(host) = state.feedback.host(&settings, destination.as_ref()) else {
         return;
     };
@@ -274,6 +272,7 @@ async fn refresh_states(state: &AppState, submissions: &[(Uuid, i32)]) {
                 &issue_state,
                 Utc::now().naive_utc(),
             )
+            .await
         {
             eprintln!("[Feedback] ⚠️  could not record an issue state: {e}");
         }
@@ -287,11 +286,8 @@ async fn refresh_states(state: &AppState, submissions: &[(Uuid, i32)]) {
 /// than a round trip in the middle of opening a form.
 pub async fn refresh_visibility(state: &AppState) -> Result<(), String> {
     let settings = crate::settings::resolver::resolve_all(state).await?;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-    let Some(destination) = super::destination(&mut conn)? else {
+    let mut conn = super::connection(state).await?;
+    let Some(destination) = super::destination(&mut conn).await? else {
         return Ok(());
     };
     let host = state
@@ -302,25 +298,29 @@ pub async fn refresh_visibility(state: &AppState) -> Result<(), String> {
         .is_public()
         .await
         .map_err(|_| "The destination's visibility could not be read.".to_string())?;
-    super::record_visibility(&mut conn, destination.id, is_public, Utc::now().naive_utc())
+    super::record_visibility(&mut conn, destination.id, is_public, Utc::now().naive_utc()).await
 }
 
 /// Attempts on one submission, newest first — what the operator's view reads
 /// its reason from.
-pub fn attempts_of(
+pub async fn attempts_of(
     conn: &mut PgConnection,
     submission_id: Uuid,
 ) -> Result<Vec<(i32, NaiveDateTime, Option<String>)>, String> {
-    feedback_delivery_attempts::table
-        .filter(feedback_delivery_attempts::submission_id.eq(submission_id))
-        .order(feedback_delivery_attempts::started_at.desc())
-        .select((
-            feedback_delivery_attempts::attempt,
-            feedback_delivery_attempts::started_at,
-            feedback_delivery_attempts::failure_reason,
-        ))
-        .load(conn)
-        .map_err(|e| format!("Failed to read the delivery attempts: {e}"))
+    let rows = sqlx::query!(
+        "SELECT attempt, started_at, failure_reason
+         FROM feedback_delivery_attempts
+         WHERE submission_id = $1
+         ORDER BY started_at DESC",
+        submission_id,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to read the delivery attempts: {e}"))?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.attempt, r.started_at, r.failure_reason))
+        .collect())
 }
 
 #[cfg(test)]

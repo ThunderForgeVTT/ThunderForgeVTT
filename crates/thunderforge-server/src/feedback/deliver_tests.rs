@@ -17,7 +17,8 @@ use super::*;
 use crate::feedback::host::capture::{Call, CapturingHost};
 use crate::feedback::{DeliveryState, FeedbackSeam, Kind, NewSubmission, schedule};
 use crate::repo_host::scoped::{HostFailure, PostedIssue};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 use crate::feedback::{TEST_TABLE as TABLE, clear_for_test};
 
@@ -31,9 +32,8 @@ async fn a_recorded_submission(
     state: &crate::state::AppState,
     kind: Kind,
 ) -> crate::feedback::SubmissionRow {
-    let mut conn = state.db_pool.get().expect("a connection");
-    let user_id = insert_test_user(&mut conn);
-    drop(conn);
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
     crate::feedback::record(
         state,
         NewSubmission {
@@ -140,7 +140,7 @@ async fn an_unconfigured_instance_records_a_reason_and_keeps_the_submission() {
     // No seam override and no destination row: the ordinary state of an
     // instance nobody has configured.
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
 
     let outcome = attempt(&state, row.id)
@@ -148,14 +148,17 @@ async fn an_unconfigured_instance_records_a_reason_and_keeps_the_submission() {
         .expect("an attempt is recorded");
     assert_eq!(outcome, Outcome::NotConfigured);
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     let after = crate::feedback::load(&mut conn, row.id)
+        .await
         .expect("loads")
         .expect("exists");
     assert_eq!(after.delivery_state(), DeliveryState::Pending);
     assert!(after.issue_url.is_none());
 
-    let attempts = schedule::attempts_of(&mut conn, row.id).expect("attempts");
+    let attempts = schedule::attempts_of(&mut conn, row.id)
+        .await
+        .expect("attempts");
     assert_eq!(attempts.len(), 1);
     assert_eq!(
         attempts[0].2.as_deref(),
@@ -171,7 +174,7 @@ async fn a_delivered_submission_arrives_with_its_message_and_its_kind() {
     let _guard = TABLE.lock().await;
     let host = Arc::new(CapturingHost::accepting());
     let state = instance_with(host.clone());
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::FeatureRequest).await;
 
     assert_eq!(
@@ -202,8 +205,9 @@ async fn a_delivered_submission_arrives_with_its_message_and_its_kind() {
     // FR-019's handle.
     assert!(body.contains(&row.delivery_key.to_string()));
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     let after = crate::feedback::load(&mut conn, row.id)
+        .await
         .expect("loads")
         .expect("exists");
     assert_eq!(after.delivery_state(), DeliveryState::Delivered);
@@ -222,7 +226,7 @@ async fn a_first_attempt_creates_without_searching() {
     let _guard = TABLE.lock().await;
     let host = Arc::new(CapturingHost::accepting());
     let state = instance_with(host.clone());
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
 
     attempt(&state, row.id).await.expect("attempted");
@@ -247,7 +251,7 @@ async fn an_ambiguous_failure_makes_the_next_attempt_adopt_rather_than_duplicate
         transport: true,
     }));
     let state = instance_with(refusing.clone());
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
 
     assert_eq!(
@@ -276,8 +280,9 @@ async fn an_ambiguous_failure_makes_the_next_attempt_adopt_rather_than_duplicate
         "an adopted submission must not also be created"
     );
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     let after = crate::feedback::load(&mut conn, row.id)
+        .await
         .expect("loads")
         .expect("exists");
     assert_eq!(after.delivery_state(), DeliveryState::Delivered);
@@ -295,7 +300,7 @@ async fn a_refusal_by_the_host_does_not_make_the_next_attempt_search() {
         transport: false,
     }));
     let state = instance_with(refusing);
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
     attempt(&state, row.id).await.expect("attempted");
 
@@ -325,15 +330,17 @@ async fn an_operator_sees_what_has_not_been_delivered_and_why() {
         transport: false,
     }));
     let state = instance_with(refusing);
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::General).await;
     attempt(&state, row.id).await.expect("attempted");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let waiting = undelivered(&mut conn).expect("lists");
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let waiting = undelivered(&mut conn).await.expect("lists");
     assert!(waiting.iter().any(|r| r.id == row.id));
 
-    let attempts = schedule::attempts_of(&mut conn, row.id).expect("attempts");
+    let attempts = schedule::attempts_of(&mut conn, row.id)
+        .await
+        .expect("attempts");
     assert_eq!(
         attempts[0].2.as_deref(),
         Some(FailureReason::PermissionRefused.as_str())
@@ -347,17 +354,17 @@ async fn an_operator_sees_what_has_not_been_delivered_and_why() {
 async fn a_submission_just_attempted_is_not_due_again_until_the_backoff_elapses() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     let now = chrono::Utc::now().naive_utc();
 
-    let due = schedule::due_now(&mut conn, now).expect("selects");
+    let due = schedule::due_now(&mut conn, now).await.expect("selects");
     assert!(due.iter().any(|d| d.submission_id == row.id));
 
     // An attempt that has not finished: in flight, and not due.
-    let attempt_id = begin(&mut conn, row.id, 1, now).expect("begins");
-    let due = schedule::due_now(&mut conn, now).expect("selects");
+    let attempt_id = begin(&mut conn, row.id, 1, now).await.expect("begins");
+    let due = schedule::due_now(&mut conn, now).await.expect("selects");
     assert!(!due.iter().any(|d| d.submission_id == row.id));
 
     // Finished and failed: due again, but only after the first backoff step.
@@ -369,11 +376,12 @@ async fn a_submission_just_attempted_is_not_due_again_until_the_backoff_elapses(
         Some(503),
         now,
     )
+    .await
     .expect("finishes");
-    let due = schedule::due_now(&mut conn, now).expect("selects");
+    let due = schedule::due_now(&mut conn, now).await.expect("selects");
     assert!(!due.iter().any(|d| d.submission_id == row.id));
     let later = now + chrono::Duration::seconds(schedule::BACKOFF_SECONDS[0] + 1);
-    let due = schedule::due_now(&mut conn, later).expect("selects");
+    let due = schedule::due_now(&mut conn, later).await.expect("selects");
     assert!(due.iter().any(|d| d.submission_id == row.id));
 }
 
@@ -385,13 +393,16 @@ async fn a_submission_whose_evidence_has_expired_is_not_delivered() {
     let _guard = TABLE.lock().await;
     let host = Arc::new(CapturingHost::accepting());
     let state = instance_with(host.clone());
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     crate::feedback::record_purged(&mut conn, row.id, chrono::Utc::now().naive_utc())
+        .await
         .expect("purges");
-    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc()).expect("selects");
+    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc())
+        .await
+        .expect("selects");
     assert!(!due.iter().any(|d| d.submission_id == row.id));
     drop(conn);
 
@@ -401,8 +412,10 @@ async fn a_submission_whose_evidence_has_expired_is_not_delivered() {
     );
     assert!(host.created().is_none());
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let attempts = schedule::attempts_of(&mut conn, row.id).expect("attempts");
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let attempts = schedule::attempts_of(&mut conn, row.id)
+        .await
+        .expect("attempts");
     assert_eq!(
         attempts[0].2.as_deref(),
         Some(FailureReason::AttachmentsExpired.as_str())
@@ -415,16 +428,24 @@ async fn a_submission_whose_evidence_has_expired_is_not_delivered() {
 async fn an_abandoned_submission_is_not_selected() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
-    let mut conn = state.db_pool.get().expect("a connection");
-    crate::feedback::abandon(&mut conn, row.id, row.user_id).expect("abandons");
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    crate::feedback::abandon(&mut conn, row.id, row.user_id)
+        .await
+        .expect("abandons");
 
-    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc()).expect("selects");
+    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc())
+        .await
+        .expect("selects");
     assert!(!due.iter().any(|d| d.submission_id == row.id));
 
-    crate::feedback::resume(&mut conn, row.id, row.user_id).expect("resumes");
-    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc()).expect("selects");
+    crate::feedback::resume(&mut conn, row.id, row.user_id)
+        .await
+        .expect("resumes");
+    let due = schedule::due_now(&mut conn, chrono::Utc::now().naive_utc())
+        .await
+        .expect("selects");
     assert!(due.iter().any(|d| d.submission_id == row.id));
 }
 
@@ -435,20 +456,22 @@ async fn an_issue_a_maintainer_closes_is_reflected_to_the_submitter() {
     let _guard = TABLE.lock().await;
     let host = Arc::new(CapturingHost::accepting());
     let state = instance_with(host);
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
     let row = a_recorded_submission(&state, Kind::Issue).await;
     attempt(&state, row.id).await.expect("attempted");
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = state.pg.acquire().await.expect("a connection");
     crate::feedback::record_issue_state(
         &mut conn,
         row.id,
         "closed",
         chrono::Utc::now().naive_utc(),
     )
+    .await
     .expect("records");
 
     let after = crate::feedback::load(&mut conn, row.id)
+        .await
         .expect("loads")
         .expect("exists");
     assert_eq!(after.issue_state.as_deref(), Some("closed"));
@@ -473,15 +496,19 @@ async fn my_submissions_are_mine_and_contain_nobody_elses() {
     // test that calls `clear_for_test`, passes alone, and fails in a suite.
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
 
     let mine = a_recorded_submission(&state, Kind::Issue).await;
     let theirs = a_recorded_submission(&state, Kind::FeatureRequest).await;
     assert_ne!(mine.user_id, theirs.user_id, "the helper reused an account");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let for_me = crate::feedback::mine(&mut conn, mine.user_id).expect("read");
-    let for_them = crate::feedback::mine(&mut conn, theirs.user_id).expect("read");
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    let for_me = crate::feedback::mine(&mut conn, mine.user_id)
+        .await
+        .expect("read");
+    let for_them = crate::feedback::mine(&mut conn, theirs.user_id)
+        .await
+        .expect("read");
 
     assert!(for_me.iter().any(|r| r.id == mine.id));
     assert!(
@@ -504,7 +531,7 @@ async fn my_submissions_are_mine_and_contain_nobody_elses() {
 async fn the_sweep_takes_expired_evidence_and_leaves_the_report() {
     let _guard = TABLE.lock().await;
     let state = test_app_state();
-    clear_for_test(&mut state.db_pool.get().expect("a connection"));
+    clear_for_test(&mut state.pg.acquire().await.expect("a connection")).await;
 
     let fresh = a_recorded_submission(&state, Kind::Issue).await;
     let stale = a_recorded_submission(&state, Kind::Issue).await;
@@ -512,20 +539,19 @@ async fn the_sweep_takes_expired_evidence_and_leaves_the_report() {
     // Age one of them past its window. The window is written onto the row at
     // submission time, so moving the row is how a test reaches "expired"
     // without waiting thirty days or reaching into the clock.
-    let mut conn = state.db_pool.get().expect("a connection");
-    diesel::update(
-        crate::schema::feedback_submissions::table
-            .filter(crate::schema::feedback_submissions::id.eq(stale.id)),
+    let mut conn = state.pg.acquire().await.expect("a connection");
+    sqlx::query!(
+        "UPDATE feedback_submissions SET attachments_expire_at = $2 WHERE id = $1",
+        stale.id,
+        chrono::Utc::now().naive_utc() - chrono::Duration::days(1),
     )
-    .set(
-        crate::schema::feedback_submissions::attachments_expire_at
-            .eq(chrono::Utc::now().naive_utc() - chrono::Duration::days(1)),
-    )
-    .execute(&mut conn)
+    .execute(&mut *conn)
+    .await
     .expect("aged");
 
-    let expired =
-        schedule::expired_now(&mut conn, chrono::Utc::now().naive_utc()).expect("selected");
+    let expired = schedule::expired_now(&mut conn, chrono::Utc::now().naive_utc())
+        .await
+        .expect("selected");
 
     assert!(
         expired.contains(&stale.id),
@@ -537,10 +563,13 @@ async fn the_sweep_takes_expired_evidence_and_leaves_the_report() {
     );
 
     crate::feedback::record_purged(&mut conn, stale.id, chrono::Utc::now().naive_utc())
+        .await
         .expect("purged");
 
     // The row is still here, and says its evidence is gone.
-    let after = crate::feedback::mine(&mut conn, stale.user_id).expect("read");
+    let after = crate::feedback::mine(&mut conn, stale.user_id)
+        .await
+        .expect("read");
     let row = after
         .iter()
         .find(|r| r.id == stale.id)
@@ -549,7 +578,9 @@ async fn the_sweep_takes_expired_evidence_and_leaves_the_report() {
 
     // And it is not selected twice: a sweep that kept re-finding purged rows
     // would delete nothing and log forever.
-    let again = schedule::expired_now(&mut conn, chrono::Utc::now().naive_utc()).expect("selected");
+    let again = schedule::expired_now(&mut conn, chrono::Utc::now().naive_utc())
+        .await
+        .expect("selected");
     assert!(
         !again.contains(&stale.id),
         "an already-purged submission was selected for purging again"

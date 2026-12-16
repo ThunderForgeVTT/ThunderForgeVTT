@@ -44,10 +44,9 @@
 use std::sync::Arc;
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
-use crate::schema::{feedback_attachments, feedback_destination, feedback_submissions};
 use crate::state::AppState;
 
 pub mod deliver;
@@ -204,9 +203,7 @@ pub struct NewSubmission {
 }
 
 /// One submission, as the server reads it back.
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = feedback_submissions)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct SubmissionRow {
     pub id: Uuid,
     pub user_id: Uuid,
@@ -242,9 +239,7 @@ impl SubmissionRow {
 
 /// One attachment row. The row outlives its bytes: `purged_at` is set by the
 /// sweep and the row stays, so a submission can still say what was attached.
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = feedback_attachments)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct AttachmentRow {
     pub id: Uuid,
     pub submission_id: Uuid,
@@ -266,9 +261,7 @@ impl AttachmentRow {
 }
 
 /// Where issues go. At most one row, the instance's own.
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = feedback_destination)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct DestinationRow {
     pub id: Uuid,
     pub installation_ref: String,
@@ -288,12 +281,17 @@ impl DestinationRow {
 }
 
 /// The one destination, if this instance has one.
-pub fn destination(conn: &mut PgConnection) -> Result<Option<DestinationRow>, String> {
-    feedback_destination::table
-        .select(DestinationRow::as_select())
-        .first(conn)
-        .optional()
-        .map_err(|e| format!("Failed to read the feedback destination: {e}"))
+pub async fn destination(conn: &mut PgConnection) -> Result<Option<DestinationRow>, String> {
+    sqlx::query_as!(
+        DestinationRow,
+        "SELECT id, installation_ref, repository_ref, attachment_branch, is_public,
+                visibility_checked_at
+         FROM feedback_destination
+         LIMIT 1",
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| format!("Failed to read the feedback destination: {e}"))
 }
 
 /// Record what the destination said about its own visibility, and when.
@@ -302,20 +300,23 @@ pub fn destination(conn: &mut PgConnection) -> Result<Option<DestinationRow>, St
 /// at the host without telling us — the sentence
 /// `lore_repository_connections` already carries, and the reason FR-014's
 /// notice renders both together or neither.
-pub fn record_visibility(
+pub async fn record_visibility(
     conn: &mut PgConnection,
     id: Uuid,
     is_public: bool,
     now: NaiveDateTime,
 ) -> Result<(), String> {
-    diesel::update(feedback_destination::table.filter(feedback_destination::id.eq(id)))
-        .set((
-            feedback_destination::is_public.eq(is_public),
-            feedback_destination::visibility_checked_at.eq(now),
-            feedback_destination::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record the destination's visibility: {e}"))?;
+    sqlx::query!(
+        "UPDATE feedback_destination
+         SET is_public = $2, visibility_checked_at = $3, updated_at = $3
+         WHERE id = $1",
+        id,
+        is_public,
+        now,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to record the destination's visibility: {e}"))?;
     Ok(())
 }
 
@@ -375,8 +376,8 @@ pub async fn record(state: &AppState, new: NewSubmission) -> Result<SubmissionRo
     let (world_id, game_system_id) = match new.world_id {
         None => (None, None),
         Some(world_id) => {
-            let mut conn = connection(state)?;
-            world_context(&mut conn, world_id, new.user_id)?
+            let mut conn = connection(state).await?;
+            world_context(&mut conn, world_id, new.user_id).await?
         }
     };
 
@@ -397,53 +398,67 @@ pub async fn record(state: &AppState, new: NewSubmission) -> Result<SubmissionRo
         prepared.push((attachment_id, key, bytes.len() as i64, attachment));
     }
 
-    let mut conn = connection(state)?;
-    let row = conn
-        .transaction::<SubmissionRow, diesel::result::Error, _>(|conn| {
-            let row: SubmissionRow = diesel::insert_into(feedback_submissions::table)
-                .values((
-                    feedback_submissions::id.eq(id),
-                    feedback_submissions::user_id.eq(new.user_id),
-                    feedback_submissions::kind.eq(new.kind.as_str()),
-                    feedback_submissions::message.eq(&new.message),
-                    feedback_submissions::summary.eq(&new.summary),
-                    feedback_submissions::screen_path.eq(&new.screen_path),
-                    feedback_submissions::world_id.eq(world_id),
-                    feedback_submissions::game_system_id.eq(&game_system_id),
-                    feedback_submissions::client_version.eq(&new.client_version),
-                    feedback_submissions::server_version.eq(server_version()),
-                    feedback_submissions::browser.eq(&new.browser),
-                    feedback_submissions::delivery_state.eq(DeliveryState::Pending.as_str()),
-                    feedback_submissions::delivery_key.eq(Uuid::now_v7()),
-                    feedback_submissions::attachments_expire_at.eq(expires_at),
-                    feedback_submissions::created_by.eq(new.user_id),
-                    feedback_submissions::updated_by.eq(new.user_id),
-                    feedback_submissions::created_at.eq(now),
-                    feedback_submissions::updated_at.eq(now),
-                ))
-                .returning(SubmissionRow::as_select())
-                .get_result(conn)?;
+    let mut conn = connection(state).await?;
+    let row = async {
+        let mut tx = conn.begin().await?;
+        let row = sqlx::query_as!(
+            SubmissionRow,
+            "INSERT INTO feedback_submissions
+                 (id, user_id, kind, message, summary, screen_path, world_id, game_system_id,
+                  client_version, server_version, browser, delivery_state, delivery_key,
+                  attachments_expire_at, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $2, $2,
+                     $15, $15)
+             RETURNING id, user_id, kind, message, summary, screen_path, world_id,
+                       game_system_id, client_version, server_version, browser,
+                       delivery_state, delivery_key, issue_url, issue_number, issue_state,
+                       issue_state_checked_at, attachments_expire_at, attachments_purged_at,
+                       created_at",
+            id,
+            new.user_id,
+            new.kind.as_str(),
+            new.message,
+            new.summary,
+            new.screen_path,
+            world_id,
+            game_system_id,
+            new.client_version,
+            server_version(),
+            new.browser,
+            DeliveryState::Pending.as_str(),
+            Uuid::now_v7(),
+            expires_at,
+            now,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            for (attachment_id, key, byte_size, attachment) in &prepared {
-                diesel::insert_into(feedback_attachments::table)
-                    .values((
-                        feedback_attachments::id.eq(*attachment_id),
-                        feedback_attachments::submission_id.eq(id),
-                        feedback_attachments::kind.eq(attachment.kind.as_str()),
-                        feedback_attachments::storage_path.eq(key),
-                        feedback_attachments::content_type.eq(attachment.kind.content_type()),
-                        feedback_attachments::byte_size.eq(*byte_size),
-                        feedback_attachments::entries_kept.eq(attachment.entries_kept),
-                        feedback_attachments::entries_dropped.eq(attachment.entries_dropped),
-                        feedback_attachments::redaction_count.eq(attachment.redaction_count),
-                        feedback_attachments::created_at.eq(now),
-                    ))
-                    .execute(conn)?;
-            }
+        for (attachment_id, key, byte_size, attachment) in &prepared {
+            sqlx::query!(
+                "INSERT INTO feedback_attachments
+                     (id, submission_id, kind, storage_path, content_type, byte_size,
+                      entries_kept, entries_dropped, redaction_count, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                attachment_id,
+                id,
+                attachment.kind.as_str(),
+                key,
+                attachment.kind.content_type(),
+                byte_size,
+                attachment.entries_kept,
+                attachment.entries_dropped,
+                attachment.redaction_count,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
 
-            Ok(row)
-        })
-        .map_err(|e| format!("Failed to record the submission: {e}"))?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(row)
+    }
+    .await
+    .map_err(|e| format!("Failed to record the submission: {e}"))?;
 
     Ok(row)
 }
@@ -453,36 +468,40 @@ pub async fn record(state: &AppState, new: NewSubmission) -> Result<SubmissionRo
 /// Membership is checked here rather than by refusing in the resolver, because
 /// the contract's answer to "a world the caller is not a member of" is to drop
 /// the field and accept the submission.
-fn world_context(
+async fn world_context(
     conn: &mut PgConnection,
     world_id: Uuid,
     user_id: Uuid,
 ) -> Result<(Option<Uuid>, Option<String>), String> {
-    use crate::schema::{world_members, worlds};
+    let world = sqlx::query!(
+        "SELECT id, game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to read the world: {e}"))?;
 
-    let world: Option<(Uuid, Option<String>)> = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select((worlds::id, worlds::game_system_id))
-        .first(conn)
-        .optional()
-        .map_err(|e| format!("Failed to read the world: {e}"))?;
-
-    let Some((world_id, game_system_id)) = world else {
+    let Some(world) = world else {
         return Ok((None, None));
     };
+    let (world_id, game_system_id) = (world.id, world.game_system_id);
 
-    let member: i64 = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .count()
-        .get_result(conn)
-        .map_err(|e| format!("Failed to check world membership: {e}"))?;
-    let owner: i64 = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .filter(worlds::created_by.eq(user_id))
-        .count()
-        .get_result(conn)
-        .map_err(|e| format!("Failed to check world ownership: {e}"))?;
+    let member = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_members WHERE world_id = $1 AND user_id = $2"#,
+        world_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to check world membership: {e}"))?;
+    let owner = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM worlds WHERE id = $1 AND created_by = $2"#,
+        world_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to check world ownership: {e}"))?;
 
     if member == 0 && owner == 0 {
         return Ok((None, None));
@@ -496,41 +515,63 @@ fn world_context(
 /// another account's rows could be reached** (FR-022). Adding one would be a
 /// different feature with a different review, and the absence of a parameter
 /// is what makes that checkable.
-pub fn mine(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<SubmissionRow>, String> {
-    feedback_submissions::table
-        .filter(feedback_submissions::user_id.eq(user_id))
-        .order(feedback_submissions::created_at.desc())
-        .select(SubmissionRow::as_select())
-        .load(conn)
-        .map_err(|e| format!("Failed to list your submissions: {e}"))
+pub async fn mine(conn: &mut PgConnection, user_id: Uuid) -> Result<Vec<SubmissionRow>, String> {
+    sqlx::query_as!(
+        SubmissionRow,
+        "SELECT id, user_id, kind, message, summary, screen_path, world_id, game_system_id,
+                client_version, server_version, browser, delivery_state, delivery_key,
+                issue_url, issue_number, issue_state, issue_state_checked_at,
+                attachments_expire_at, attachments_purged_at, created_at
+         FROM feedback_submissions
+         WHERE user_id = $1
+         ORDER BY created_at DESC",
+        user_id,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to list your submissions: {e}"))
 }
 
-pub fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<SubmissionRow>, String> {
-    feedback_submissions::table
-        .filter(feedback_submissions::id.eq(id))
-        .select(SubmissionRow::as_select())
-        .first(conn)
-        .optional()
-        .map_err(|e| format!("Failed to load the submission: {e}"))
+pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<SubmissionRow>, String> {
+    sqlx::query_as!(
+        SubmissionRow,
+        "SELECT id, user_id, kind, message, summary, screen_path, world_id, game_system_id,
+                client_version, server_version, browser, delivery_state, delivery_key,
+                issue_url, issue_number, issue_state, issue_state_checked_at,
+                attachments_expire_at, attachments_purged_at, created_at
+         FROM feedback_submissions
+         WHERE id = $1
+         LIMIT 1",
+        id,
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| format!("Failed to load the submission: {e}"))
 }
 
 /// One submission's attachment rows, oldest first.
-pub fn attachments_of(
+pub async fn attachments_of(
     conn: &mut PgConnection,
     submission_id: Uuid,
 ) -> Result<Vec<AttachmentRow>, String> {
-    feedback_attachments::table
-        .filter(feedback_attachments::submission_id.eq(submission_id))
-        .order(feedback_attachments::created_at.asc())
-        .select(AttachmentRow::as_select())
-        .load(conn)
-        .map_err(|e| format!("Failed to load the attachments: {e}"))
+    sqlx::query_as!(
+        AttachmentRow,
+        "SELECT id, submission_id, kind, storage_path, content_type, byte_size, entries_kept,
+                entries_dropped, redaction_count, purged_at, created_at
+         FROM feedback_attachments
+         WHERE submission_id = $1
+         ORDER BY created_at ASC",
+        submission_id,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to load the attachments: {e}"))
 }
 
 /// Stop retrying an item that will never succeed (FR-019's "or is abandoned by
 /// an operator"). Reversible, because an irreversible button is one nobody
 /// presses.
-pub fn abandon(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, String> {
+pub async fn abandon(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, String> {
     set_state(
         conn,
         id,
@@ -538,12 +579,13 @@ pub fn abandon(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, S
         DeliveryState::Abandoned,
         actor,
     )
+    .await
 }
 
 /// Return an abandoned item to the queue, after fixing what was wrong. An
 /// operator who has just corrected a credential should not have to ask the
 /// submitter to send it again.
-pub fn resume(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, String> {
+pub async fn resume(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, String> {
     set_state(
         conn,
         id,
@@ -551,101 +593,115 @@ pub fn resume(conn: &mut PgConnection, id: Uuid, actor: Uuid) -> Result<bool, St
         DeliveryState::Pending,
         actor,
     )
+    .await
 }
 
-fn set_state(
+async fn set_state(
     conn: &mut PgConnection,
     id: Uuid,
     from: DeliveryState,
     to: DeliveryState,
     actor: Uuid,
 ) -> Result<bool, String> {
-    let changed = diesel::update(
-        feedback_submissions::table
-            .filter(feedback_submissions::id.eq(id))
-            .filter(feedback_submissions::delivery_state.eq(from.as_str())),
+    let changed = sqlx::query!(
+        "UPDATE feedback_submissions
+         SET delivery_state = $3, updated_by = $4, updated_at = $5
+         WHERE id = $1 AND delivery_state = $2",
+        id,
+        from.as_str(),
+        to.as_str(),
+        actor,
+        Utc::now().naive_utc(),
     )
-    .set((
-        feedback_submissions::delivery_state.eq(to.as_str()),
-        feedback_submissions::updated_by.eq(actor),
-        feedback_submissions::updated_at.eq(Utc::now().naive_utc()),
-    ))
     .execute(conn)
-    .map_err(|e| format!("Failed to change the delivery state: {e}"))?;
+    .await
+    .map_err(|e| format!("Failed to change the delivery state: {e}"))?
+    .rows_affected();
     Ok(changed == 1)
 }
 
 /// Record where an issue landed. Written in one statement with the state it
 /// guards, so "delivered" and "we know where it is" cannot disagree.
-pub fn record_delivered(
+pub async fn record_delivered(
     conn: &mut PgConnection,
     id: Uuid,
     issue: &crate::repo_host::scoped::PostedIssue,
     now: NaiveDateTime,
 ) -> Result<(), String> {
-    diesel::update(feedback_submissions::table.filter(feedback_submissions::id.eq(id)))
-        .set((
-            feedback_submissions::delivery_state.eq(DeliveryState::Delivered.as_str()),
-            feedback_submissions::issue_url.eq(&issue.html_url),
-            feedback_submissions::issue_number.eq(issue.number),
-            feedback_submissions::issue_state.eq("open"),
-            feedback_submissions::issue_state_checked_at.eq(now),
-            feedback_submissions::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record the delivery: {e}"))?;
+    sqlx::query!(
+        "UPDATE feedback_submissions
+         SET delivery_state = $2, issue_url = $3, issue_number = $4, issue_state = 'open',
+             issue_state_checked_at = $5, updated_at = $5
+         WHERE id = $1",
+        id,
+        DeliveryState::Delivered.as_str(),
+        issue.html_url,
+        issue.number,
+        now,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to record the delivery: {e}"))?;
     Ok(())
 }
 
 /// What a maintainer has since done with an issue: `open` or `closed`, and
 /// nothing else (research § R14).
-pub fn record_issue_state(
+pub async fn record_issue_state(
     conn: &mut PgConnection,
     id: Uuid,
     issue_state: &str,
     now: NaiveDateTime,
 ) -> Result<(), String> {
-    diesel::update(feedback_submissions::table.filter(feedback_submissions::id.eq(id)))
-        .set((
-            feedback_submissions::issue_state.eq(issue_state),
-            feedback_submissions::issue_state_checked_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record the issue's state: {e}"))?;
+    sqlx::query!(
+        "UPDATE feedback_submissions
+         SET issue_state = $2, issue_state_checked_at = $3
+         WHERE id = $1",
+        id,
+        issue_state,
+        now,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to record the issue's state: {e}"))?;
     Ok(())
 }
 
 /// Mark a submission's evidence gone. The attachment rows stay — they are what
 /// lets the submission still say what was attached — and only their bytes go.
-pub fn record_purged(
+pub async fn record_purged(
     conn: &mut PgConnection,
     submission_id: Uuid,
     now: NaiveDateTime,
 ) -> Result<(), String> {
-    conn.transaction::<(), diesel::result::Error, _>(|conn| {
-        diesel::update(
-            feedback_attachments::table
-                .filter(feedback_attachments::submission_id.eq(submission_id))
-                .filter(feedback_attachments::purged_at.is_null()),
+    async {
+        let mut tx = conn.begin().await?;
+        sqlx::query!(
+            "UPDATE feedback_attachments SET purged_at = $2
+             WHERE submission_id = $1 AND purged_at IS NULL",
+            submission_id,
+            now,
         )
-        .set(feedback_attachments::purged_at.eq(now))
-        .execute(conn)?;
-        diesel::update(
-            feedback_submissions::table.filter(feedback_submissions::id.eq(submission_id)),
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!(
+            "UPDATE feedback_submissions SET attachments_purged_at = $2 WHERE id = $1",
+            submission_id,
+            now,
         )
-        .set(feedback_submissions::attachments_purged_at.eq(now))
-        .execute(conn)?;
-        Ok(())
-    })
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    }
+    .await
     .map_err(|e| format!("Failed to record the purge: {e}"))
 }
 
-fn connection(
+async fn connection(
     state: &AppState,
-) -> Result<diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<PgConnection>>, String> {
-    state
-        .db_pool
-        .get()
+) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, String> {
+    crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())
 }
 
@@ -720,9 +776,10 @@ pub(crate) static TEST_TABLE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 /// twenty oldest rows the table happens to hold — which passes alone and fails
 /// in a suite. Called under [`TEST_TABLE`], never anywhere else.
 #[cfg(test)]
-pub(crate) fn clear_for_test(conn: &mut PgConnection) {
-    diesel::delete(feedback_submissions::table)
+pub(crate) async fn clear_for_test(conn: &mut PgConnection) {
+    sqlx::query!("DELETE FROM feedback_submissions")
         .execute(conn)
+        .await
         .expect("the feedback tables can be emptied between tests");
 }
 
