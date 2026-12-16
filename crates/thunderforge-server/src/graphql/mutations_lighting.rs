@@ -433,7 +433,10 @@ mod tests {
     /// lost, and the caller is told nothing it can act on.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn two_writers_at_once_leave_one_light_and_lose_no_clamp() {
-        let state = crate::test_support::test_app_state();
+        // Needs two writers in flight at once, so it keeps a pool of its own size whatever
+        // THUNDERFORGE_TEST_POOL_MAX says (spec 109 T043).
+        let mut state = crate::test_support::test_app_state();
+        state.pg = crate::test_support::test_pool_of(4);
         let gm = crate::test_support::pg::insert_test_user(&mut crate::test_support::pg::test_db());
         let light_id = {
             let mut conn = state.pg.acquire().await.expect("conn");

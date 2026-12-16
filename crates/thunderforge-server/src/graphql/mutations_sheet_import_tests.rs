@@ -241,7 +241,7 @@ async fn a_declined_review_uploads_nothing() {
     let player = t.claimant().await;
     // Declining is not calling apply: the preview is all that ran.
     t.preview(player, None).await.expect("a plan");
-    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let characters = sqlx::query_scalar!(
         r#"SELECT count(*) AS "count!" FROM brought_characters WHERE owner_user_id = $1"#,
         player,
@@ -278,7 +278,7 @@ async fn an_apply_writes_the_sheet_links_version_record_origin_and_event() {
     let (ability_data, _) = t.system_data().expect("system data written");
     assert!(ability_data.is_some(), "the scores land");
 
-    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let origin = sqlx::query_scalar!(
         r#"SELECT origin AS "origin: crate::compendium::origin::ContentOrigin"
            FROM world_actors WHERE id = $1"#,
@@ -340,7 +340,7 @@ async fn a_correction_is_kept_apart_from_the_reading_and_the_gm_sees_it() {
     let (ability_data, _) = t.system_data().expect("system data written");
     assert_eq!(ability_data.unwrap()["strength"], json!(15));
 
-    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let row = sqlx::query!(
         "SELECT reading, corrections FROM sheet_import_versions WHERE id = $1",
         import.version_id.expect("a version"),
@@ -609,7 +609,7 @@ async fn a_staged_link_is_absent_from_every_play_read() {
 
     // Neither the player nor the GM can swing what was never adopted.
     use crate::combat::weapon::find_weapon_pg;
-    let mut conn = t.state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     for runs_the_world in [false, true] {
         for (_, staged, _) in &staged_abilities {
             assert!(

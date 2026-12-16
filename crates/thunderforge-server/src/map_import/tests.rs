@@ -937,7 +937,9 @@ async fn importing_onto_a_paused_world_is_locked() {
     let world = insert_test_world(&mut db, owner);
     insert_test_world_member(&mut db, world, operator, "Player");
     let scene = insert_test_scene(&mut db, world, owner);
-    let mut conn = state.pg.acquire().await.expect("connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("connection");
     crate::play_pause::pause_world_pg(
         &mut conn,
         operator,

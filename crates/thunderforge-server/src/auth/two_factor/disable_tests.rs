@@ -200,7 +200,7 @@ async fn removal_takes_the_secret_the_pending_enrolment_and_every_recovery_code(
         "the fixture did not set up an enrolled account, so this would prove nothing"
     );
 
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     clear_second_factor(
         &mut conn,
         user_id,
@@ -218,7 +218,7 @@ async fn removal_takes_the_secret_the_pending_enrolment_and_every_recovery_code(
 async fn clearing_an_account_with_no_factor_is_not_an_error() {
     let state = test_app_state();
     let user_id = insert_test_user(&mut test_db());
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     clear_second_factor(
         &mut conn,
@@ -247,7 +247,7 @@ async fn removal_reaches_only_the_account_that_asked() {
     enrol_with_codes(&state, mine).await;
     enrol_with_codes(&state, theirs).await;
 
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     clear_second_factor(
         &mut conn,
         mine,

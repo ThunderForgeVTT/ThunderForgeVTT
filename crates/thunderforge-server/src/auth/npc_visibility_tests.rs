@@ -362,7 +362,7 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
     let state = test_app_state();
     let t = table(&mut test_db());
     let body = format!("Beware [[{OGRE_NAME}]].");
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     let (_, dm) = crate::markdown::links::extract_and_resolve_pg(
         &mut conn,
@@ -390,7 +390,7 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
     set_actor_visible_to_players_impl(&state, t.gm, false, t.ogre_actor, true)
         .await
         .expect("shown");
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let (_, player) = crate::markdown::links::extract_and_resolve_pg(
         &mut conn,
         t.world_id,
@@ -564,7 +564,7 @@ async fn showing_the_npc_names_its_token_and_the_tokens_own_switch_still_hides_i
         .expect("the Game Master shows the ogre");
 
     let mut db = test_db();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     assert_eq!(
         names_reaching(&mut conn, &mut db, &t, t.player).await,
         EVERY_NAME_PATH.to_vec(),

@@ -360,7 +360,10 @@ mod tests {
         use crate::test_support::test_app_state;
         use uuid::Uuid;
 
-        let state = test_app_state();
+        // Needs two transactions open at once, so it keeps a pool of its own size whatever
+        // THUNDERFORGE_TEST_POOL_MAX says (spec 109 T043).
+        let mut state = test_app_state();
+        state.pg = crate::test_support::test_pool_of(4);
         let mut setup = test_db();
         let owner_id = insert_test_user(&mut setup);
         let world_id = insert_test_world(&mut setup, owner_id);

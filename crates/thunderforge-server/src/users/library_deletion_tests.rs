@@ -119,7 +119,7 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
     let mut db = test_db();
     let owner = insert_test_user(&mut db);
     let bystander = insert_test_user(&mut db);
-    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let mut conn = crate::test_support::own_connection().await.unwrap();
 
     // Titles unique to this run: the test database is shared, and another
     // test's kept addition beside its own "Monster Manual" is not this one's.
@@ -187,7 +187,7 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
         [3, 3, 2, 2, 1]
     );
 
-    let mut pg = crate::db::acquire(&state.pg).await.unwrap();
+    let mut pg = crate::test_support::own_connection().await.unwrap();
     crate::users::delete_user_data_on_pg(&mut pg, owner)
         .await
         .unwrap();
@@ -217,7 +217,7 @@ async fn a_rescued_character_brings_no_book_with_it() {
     let mut db = test_db();
     let owner = insert_test_user(&mut db);
     let player = insert_test_user(&mut db);
-    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+    let mut conn = crate::test_support::own_connection().await.unwrap();
 
     let title = format!("Monster Manual {}", Uuid::now_v7().simple());
     let book = a_book(&mut conn, owner, &title).await;
@@ -229,7 +229,7 @@ async fn a_rescued_character_brings_no_book_with_it() {
         .unwrap();
     insert_test_actor(&mut db, campaign, scene, player);
 
-    let mut pg = crate::db::acquire(&state.pg).await.unwrap();
+    let mut pg = crate::test_support::own_connection().await.unwrap();
     crate::users::delete_user_data_on_pg(&mut pg, owner)
         .await
         .unwrap();

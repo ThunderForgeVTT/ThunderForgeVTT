@@ -35,6 +35,10 @@ pub mod weapon;
 #[path = "fixtures_tests.rs"]
 pub(crate) mod fixtures;
 
+/// Spec 109 T043: the hottest combat mutations on a pool of one connection.
+#[cfg(test)]
+mod pool_of_one_tests;
+
 /// Spec 084 US1: advantage on an attack's to-hit.
 #[cfg(test)]
 mod attack_facets_tests;

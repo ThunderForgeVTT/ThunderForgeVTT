@@ -145,7 +145,9 @@ async fn reads_go_through_while_viewing_as_and_mutations_without_it() {
 async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
     let state = test_app_state();
     let t = table(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("connection");
     let character = Uuid::now_v7();
 
     let gm = Viewer::caller(t.gm, false);

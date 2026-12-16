@@ -310,7 +310,7 @@ async fn lifting_leaves_a_taken_down_scene_taken_down() {
 
     let pause = {
         let _lock = super::test_lock();
-        let mut conn = state.pg.acquire().await.unwrap();
+        let mut conn = crate::test_support::own_connection().await.unwrap();
         pause_world(
             &mut conn,
             operator,
@@ -341,7 +341,7 @@ async fn lifting_leaves_a_taken_down_scene_taken_down() {
     .expect("a notice can be filed against a scene in a paused world");
 
     let _lock = super::test_lock();
-    let mut conn = state.pg.acquire().await.unwrap();
+    let mut conn = crate::test_support::own_connection().await.unwrap();
     async fn actions_for(conn: &mut PgConnection, scene: Uuid) -> i64 {
         sqlx::query_scalar!(
             r#"SELECT count(*) AS "count!" FROM content_moderation_actions WHERE entity_id = $1"#,

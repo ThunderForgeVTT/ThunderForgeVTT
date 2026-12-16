@@ -138,7 +138,9 @@ mod tests {
     async fn a_connected_world_reports_rather_than_erroring() {
         let state = test_app_state();
         let mut db = test_db();
-        let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+        let mut conn = crate::test_support::own_connection()
+            .await
+            .expect("a connection");
         let owner = insert_test_user(&mut db);
         let world = insert_test_world(&mut db, owner);
 

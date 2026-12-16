@@ -424,7 +424,10 @@ async fn approving_a_request_for_a_paused_world_adds_to_that_pause() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn two_concurrent_decisions_make_one_pause_and_the_loser_is_told_who() {
     let _lock = super::test_lock();
-    let state = test_app_state();
+    // Needs two decisions in flight at once, so it keeps a pool of its own size whatever
+    // THUNDERFORGE_TEST_POOL_MAX says (spec 109 T043).
+    let mut state = test_app_state();
+    state.pg = crate::test_support::test_pool_of(4);
     let mut db = test_db();
     let first = insert_test_user(&mut db);
     let second = insert_test_user(&mut db);

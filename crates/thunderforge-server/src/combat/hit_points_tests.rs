@@ -292,7 +292,10 @@ async fn m1_a_system_without_declared_hit_points_refuses_with_a_clear_message() 
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn two_concurrent_changes_both_land() {
-    let state = test_app_state();
+    // Needs two changes in flight at once, so it keeps a pool of its own size whatever
+    // THUNDERFORGE_TEST_POOL_MAX says (spec 109 T043).
+    let mut state = test_app_state();
+    state.pg = crate::test_support::test_pool_of(4);
     let c = {
         let mut conn = state.pg.acquire().await.expect("conn");
         creature(

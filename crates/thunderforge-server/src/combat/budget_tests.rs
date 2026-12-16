@@ -97,8 +97,10 @@ fn flags_of(db: &mut TestDb, attack: Uuid) -> Vec<String> {
 /// fight's table.
 macro_rules! setup {
     ($state:ident, $conn:ident, $db:ident, $t:ident) => {
+        // Not every test drives the server: the state is for those that do.
+        #[allow(unused_variables)]
         let $state = state();
-        let mut $conn = $state.pg.acquire().await.expect("conn");
+        let mut $conn = crate::test_support::own_connection().await.expect("conn");
         let mut $db = test_db();
         let $t = table(&mut $db);
     };

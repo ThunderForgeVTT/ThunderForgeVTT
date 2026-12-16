@@ -147,7 +147,9 @@ async fn seed_actors(
 async fn a_game_master_is_told_every_figure_including_npcs() {
     let state = test_app_state();
     let mut db = test_db();
-    let mut conn = state.pg.acquire().await.expect("a connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("a connection");
     let gm = insert_test_user(&mut db);
     let world_id = insert_test_world(&mut db, gm);
     let (open, hidden) = seed_scenes(&mut db, &mut conn, world_id, gm).await;
@@ -175,7 +177,9 @@ async fn a_game_master_is_told_every_figure_including_npcs() {
 async fn a_player_is_told_fewer_figures_and_never_a_hidden_one() {
     let state = test_app_state();
     let mut db = test_db();
-    let mut conn = state.pg.acquire().await.expect("a connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("a connection");
     let gm = insert_test_user(&mut db);
     let player = insert_test_user(&mut db);
     let world_id = insert_test_world(&mut db, gm);
@@ -210,7 +214,9 @@ async fn a_player_is_told_fewer_figures_and_never_a_hidden_one() {
 async fn a_claimed_character_counts_its_holder_and_a_running_fight_is_reported() {
     let state = test_app_state();
     let mut db = test_db();
-    let mut conn = state.pg.acquire().await.expect("a connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("a connection");
     let gm = insert_test_user(&mut db);
     let player = insert_test_user(&mut db);
     let world_id = insert_test_world(&mut db, gm);
@@ -316,7 +322,9 @@ async fn a_stranger_is_refused() {
 async fn forty_scenes_and_two_thousand_tokens_are_counted_without_loading_them() {
     let state = test_app_state();
     let mut db = test_db();
-    let mut conn = state.pg.acquire().await.expect("a connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("a connection");
     let gm = insert_test_user(&mut db);
     let small_world = insert_test_world(&mut db, gm);
     let big_world = insert_test_world(&mut db, gm);

@@ -44,7 +44,7 @@ async fn each_publish_writes_its_own_record() {
     let state = test_app_state();
     let version = archived_version(&state).await;
     let user_id = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     let approved = pending(user_id, "someone", &version);
     let first = record(&mut conn, &approved, uuid::Uuid::now_v7())
@@ -80,7 +80,7 @@ async fn an_attestation_survives_its_share_being_deleted() {
     let state = test_app_state();
     let version = archived_version(&state).await;
     let user_id = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let approved = pending(user_id, "someone", &version);
     let share_id = uuid::Uuid::now_v7();
     record(&mut conn, &approved, share_id)
@@ -104,7 +104,7 @@ async fn deleting_an_account_removes_the_name_and_nothing_else() {
     let state = test_app_state();
     let version = archived_version(&state).await;
     let user_id = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let approved = pending(user_id, "someone", &version);
     let id = record(&mut conn, &approved, uuid::Uuid::now_v7())
         .await
@@ -180,7 +180,7 @@ async fn a_collections_agreement_covers_what_is_inside_it() {
     let item_id = insert_test_item(&mut db, world_id, user_id);
     let lore_id = insert_test_lore_entry(&mut db, world_id, user_id);
     let scene_id = insert_test_scene(&mut db, world_id, user_id);
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     let now = chrono::Utc::now().naive_utc();
     let mut collection = async |name: &str| {
@@ -291,7 +291,7 @@ async fn a_persons_history_is_theirs_alone() {
     let version = archived_version(&state).await;
     let mine = insert_test_user(&mut test_db());
     let theirs = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     record(
         &mut conn,
         &pending(mine, "me", &version),
@@ -388,7 +388,7 @@ async fn an_instance_acknowledges_once_on_the_same_record() {
         .await
         .expect("archive");
     let operator = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     // The table is global and the index allows one row per version, so a
     // previous run of this test may already hold the row for the words this
@@ -424,7 +424,7 @@ async fn the_database_refuses_a_record_that_describes_neither() {
     let state = test_app_state();
     let version = archived_version(&state).await;
     let user_id = insert_test_user(&mut test_db());
-    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
 
     // A share that names nothing.
     let malformed = sqlx::query!(

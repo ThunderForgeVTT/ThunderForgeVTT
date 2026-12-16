@@ -670,7 +670,7 @@ mod tests {
         .await
         .expect("DM should create item");
 
-        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let mut conn = crate::test_support::own_connection().await.unwrap();
         let now = chrono::Utc::now().naive_utc();
         let lore_entry_id = uuid::Uuid::now_v7();
         sqlx::query!(

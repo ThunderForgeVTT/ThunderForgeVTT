@@ -35,7 +35,9 @@ const CEILING: std::time::Duration = std::time::Duration::from_secs(10);
 async fn planning_a_two_hundred_entry_world_is_not_the_expensive_part() {
     let state = test_app_state();
     let mut db = test_db();
-    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    let mut conn = crate::test_support::own_connection()
+        .await
+        .expect("a connection");
     let owner = insert_test_user(&mut db);
     let world = insert_test_world(&mut db, owner);
 

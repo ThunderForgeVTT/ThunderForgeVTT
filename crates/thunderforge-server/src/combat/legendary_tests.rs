@@ -185,7 +185,7 @@ async fn advance(state: &AppState, t: &FightTable, combat_id: Uuid) -> GraphQLCo
 #[tokio::test]
 async fn a_legendary_creature_joins_with_its_pool_full_and_a_creature_without_one_has_no_line() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     make_legendary(&mut conn, &t, json!(3)).await;
@@ -217,7 +217,7 @@ async fn a_legendary_creature_joins_with_its_pool_full_and_a_creature_without_on
 #[tokio::test]
 async fn zero_legendary_actions_is_no_pool() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     make_legendary(&mut conn, &t, json!(0)).await;
@@ -232,7 +232,7 @@ async fn zero_legendary_actions_is_no_pool() {
 #[tokio::test]
 async fn sc006_three_legendary_actions_across_other_turns_then_three_again_at_its_own() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     make_legendary(&mut conn, &t, json!(3)).await;
@@ -316,7 +316,7 @@ async fn sc006_three_legendary_actions_across_other_turns_then_three_again_at_it
 #[tokio::test]
 async fn a_legendary_action_on_its_own_turn_and_past_zero_is_flagged_never_refused() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     make_legendary(&mut conn, &t, json!(1)).await;
@@ -378,7 +378,7 @@ async fn a_legendary_action_on_its_own_turn_and_past_zero_is_flagged_never_refus
 #[tokio::test]
 async fn a_legendary_action_by_a_creature_with_none_is_flagged_overspent_and_spends_nothing() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     let swipe_id = tail(&mut conn, &mut db, &t, 1).await;
@@ -451,7 +451,7 @@ async fn an_actor_added_twice_without_a_token_is_ambiguous_and_neither_row_is_sp
 #[tokio::test]
 async fn a_lair_sits_at_twenty_loses_ties_and_has_no_budget() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     let combat = start(&state, &t).await;
@@ -513,7 +513,7 @@ async fn a_lair_sits_at_twenty_loses_ties_and_has_no_budget() {
 #[tokio::test]
 async fn a_lairs_action_is_a_game_masters_resolves_like_an_attack_and_names_the_lair_to_players() {
     let state = state();
-    let mut conn = state.pg.acquire().await.expect("conn");
+    let mut conn = crate::test_support::own_connection().await.expect("conn");
     let mut db = test_db();
     let t = table(&mut db);
     let combat = start(&state, &t).await;
