@@ -109,8 +109,8 @@ pub async fn plan_world(state: &AppState, world_id: Uuid) -> Result<Plan, String
     // `effective_status` answered `None` for everything and a disabled entry
     // went to the mirror exactly like a visible one. FR-015 was not being
     // enforced at all.
-    let visible = moderation::filter_visible(
-        state,
+    let visible = moderation::filter_visible_on(
+        &mut conn,
         ModerationEntityType::WorldLoreEntry.as_db_str(),
         rows,
         |r| r.0,

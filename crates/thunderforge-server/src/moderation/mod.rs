@@ -348,10 +348,28 @@ pub async fn filter_visible<T>(
     rows: Vec<T>,
     id_of: impl Fn(&T) -> Uuid,
 ) -> GraphQLResult<Vec<T>> {
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    filter_visible_on(&mut conn, entity_type, rows, id_of).await
+}
+
+/// [`filter_visible`] on a connection the caller already holds. A request
+/// that still holds its connection must use this: asking the pool for a
+/// second one meanwhile waits on itself under load (spec 109 T043).
+pub async fn filter_visible_on<T>(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    rows: Vec<T>,
+    id_of: impl Fn(&T) -> Uuid,
+) -> GraphQLResult<Vec<T>> {
     let mut visible = Vec::with_capacity(rows.len());
     for row in rows {
         let id = id_of(&row);
-        if effective_status(state, entity_type, id).await?.is_none() {
+        let status = effective_status_pg(&mut *conn, entity_type, id)
+            .await
+            .map_err(|_| Error::new("Failed to load moderation status"))?;
+        if status.is_none() {
             visible.push(row);
         }
     }

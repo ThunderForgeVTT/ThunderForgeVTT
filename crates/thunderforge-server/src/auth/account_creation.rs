@@ -63,6 +63,9 @@ pub(super) async fn create_local_account(
         route,
     )
     .await;
+    // Back to the pool before a refusal is recorded, which takes its own:
+    // holding this one meanwhile waits on itself under load (spec 109 T043).
+    drop(conn);
 
     let refusal = match create_result {
         Ok(value) => return Ok(value),

@@ -137,8 +137,10 @@ pub async fn shared_item_impl(
 
     // Spec 015: a share link must not become a moderation bypass — a
     // disabled item's real content must never leak through this path.
-    if crate::moderation::effective_status(state, "world_item", item.id)
-        .await?
+    // On the connection already held (spec 109 T043).
+    if crate::moderation::effective_status_pg(&mut conn, "world_item", item.id)
+        .await
+        .map_err(|_| Error::new("Failed to load moderation status"))?
         .is_some()
     {
         return Err(Error::new(UNAVAILABLE));

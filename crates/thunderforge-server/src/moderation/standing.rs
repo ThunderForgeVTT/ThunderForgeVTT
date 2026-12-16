@@ -556,6 +556,8 @@ pub async fn run_due_standing_work(state: &AppState) -> Result<SweepReport, Stri
     let report = sweep(&mut conn, ladder, Utc::now())
         .await
         .map_err(|e| format!("Failed to sweep account standing: {e}"))?;
+    // Back to the pool before storage settings are read with their own.
+    drop(conn);
     crate::sheet_import::account::delete_sheet_files(state, &report.sheet_files).await;
     Ok(report)
 }
@@ -575,6 +577,8 @@ pub async fn run_due_standing_work_for(
     let report = sweep_scoped(&mut conn, ladder, Utc::now(), Some(account_id))
         .await
         .map_err(|e| format!("Failed to sweep account standing: {e}"))?;
+    // Back to the pool before storage settings are read with their own.
+    drop(conn);
     crate::sheet_import::account::delete_sheet_files(state, &report.sheet_files).await;
     Ok(report)
 }

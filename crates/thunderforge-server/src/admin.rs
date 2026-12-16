@@ -139,6 +139,8 @@ pub async fn load_admin_stats(state: &AppState) -> Result<AdminStatsSnapshot, St
         }
         .await
         .map_err(|_| "Failed to query admin stats".to_string())?;
+    // Back to the pool before walking the disk, which needs none.
+    drop(conn);
 
     let disk_usage = recalculate_disk_usage(state)?;
 

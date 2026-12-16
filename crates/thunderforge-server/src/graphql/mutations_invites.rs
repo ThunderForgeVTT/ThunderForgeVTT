@@ -403,7 +403,7 @@ pub async fn join_world_impl(
         Ok(new_member) => new_member,
         Err(JoinRefused::Unusable) => {
             return Err(link_refusal(
-                link_state_of(state, submitted_code.clone()).await?,
+                link_state_of_on(&mut conn, submitted_code.clone()).await?,
             ));
         }
         // Already a member (the re-check above), or the unique (world_id,
@@ -466,6 +466,16 @@ pub(crate) async fn link_state_of(
     let mut conn = db::acquire(&state.pg)
         .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
+    link_state_of_on(&mut conn, code).await
+}
+
+/// [`link_state_of`] on a connection the caller already holds: a join that
+/// admitted no one still holds its own, and asking the pool for a second
+/// one meanwhile waits on itself under load (spec 109 T043).
+async fn link_state_of_on(
+    conn: &mut sqlx::PgConnection,
+    code: String,
+) -> GraphQLResult<Option<WorldAccessLinkState>> {
     let row = sqlx::query_as!(
         WorldInvite,
         "SELECT id, world_id, invite_code, max_uses, used_count, expires_at, created_by,

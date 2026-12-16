@@ -181,6 +181,26 @@ pub async fn viewer_for(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<View
     Ok(viewer_for_sync_pg(&mut conn, caller_id, caller_is_admin, requested, world_id).await)
 }
 
+/// [`viewer_for`] on a connection the caller already holds. A resolver that
+/// still holds its connection must use this: asking the pool for a second
+/// one meanwhile waits on itself under load (spec 109 T043).
+pub async fn viewer_for_on(
+    ctx: &Context<'_>,
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> GraphQLResult<Viewer> {
+    let user = authenticated_user(ctx)?;
+    let (caller_id, caller_is_admin) = (user.user_id, user.is_admin);
+    if reading_as_character().is_some() {
+        return Ok(Viewer::caller(caller_id, caller_is_admin));
+    }
+    let requested = ctx.data_opt::<ViewAsRequest>().copied().unwrap_or_default();
+    if requested.0.is_none() {
+        return Ok(Viewer::caller(caller_id, caller_is_admin));
+    }
+    Ok(viewer_for_sync_pg(conn, caller_id, caller_is_admin, requested, world_id).await)
+}
+
 /// Refuses every mutation in a request that carries [`VIEW_AS_HEADER`].
 ///
 /// It refuses whether or not the header would have been honoured: the client

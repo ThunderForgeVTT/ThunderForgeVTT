@@ -348,6 +348,10 @@ impl SceneMutation {
         }
         .await
         .map_err(|_| Error::new("Failed to create scene"))?;
+        // Back to the pool before the base map is applied, which takes its
+        // own: holding this one meanwhile waits on itself under load (spec
+        // 109 T043).
+        drop(conn);
 
         let Some(base_map_id) = base_map else {
             return Ok(GraphQLScene::from(inserted_scene));

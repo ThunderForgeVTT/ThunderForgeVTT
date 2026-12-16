@@ -293,7 +293,7 @@ impl ObjectivesMutation {
         store::reorder_pg(&mut conn, world_id, by, &ids)
             .await
             .map_err(refused)?;
-        let viewer = viewer_for(ctx, world_id).await?;
+        let viewer = crate::auth::viewer::viewer_for_on(ctx, &mut conn, world_id).await?;
         let state = app_state(ctx)?;
         let view = view_pg(state, &mut conn, viewer, world_id).await?;
         let rows = store::list_pg(&mut conn, world_id, &ListFilter::default())

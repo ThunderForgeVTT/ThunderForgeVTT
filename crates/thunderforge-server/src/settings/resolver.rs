@@ -148,7 +148,20 @@ struct Stored {
 /// when the database is unreachable: a missing manifest, an unset value and an
 /// unreadable secret are all ordinary answers, not errors.
 pub async fn resolve_all(state: &AppState) -> Result<Settings, String> {
-    let stored = load_stored(state).await?;
+    let mut conn = db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    resolve_all_on(&mut conn, state).await
+}
+
+/// [`resolve_all`] on a connection the caller already holds. A request that
+/// still holds its connection must use this: asking the pool for a second
+/// one meanwhile waits on itself under load (spec 109 T043).
+pub async fn resolve_all_on(
+    conn: &mut sqlx::PgConnection,
+    state: &AppState,
+) -> Result<Settings, String> {
+    let stored = load_stored(conn, state).await?;
     Ok(assemble(state, &stored))
 }
 
@@ -180,11 +193,8 @@ async fn read_stored(
     Ok((rows, policy))
 }
 
-async fn load_stored(state: &AppState) -> Result<Stored, String> {
-    let mut conn = db::acquire(&state.pg)
-        .await
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-    let (rows, access_policy) = read_stored(&mut conn)
+async fn load_stored(conn: &mut sqlx::PgConnection, state: &AppState) -> Result<Stored, String> {
+    let (rows, access_policy) = read_stored(conn)
         .await
         .map_err(|_| "Failed to load instance settings".to_string())?;
 

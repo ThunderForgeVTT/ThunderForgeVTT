@@ -610,7 +610,7 @@ impl LoreKindsMutation {
         authenticated_user(ctx)?;
         let mut conn = connection(app_state(ctx)?).await?;
         let world_id = custom_kind_world(&mut conn, id).await?;
-        let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
+        let viewer = crate::auth::viewer::viewer_for_on(ctx, &mut conn, world_id).await?;
         update_lore_kind_pg(&mut conn, &viewer, id, name, fields).await
     }
 
@@ -620,7 +620,7 @@ impl LoreKindsMutation {
         authenticated_user(ctx)?;
         let mut conn = connection(app_state(ctx)?).await?;
         let world_id = custom_kind_world(&mut conn, id).await?;
-        let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
+        let viewer = crate::auth::viewer::viewer_for_on(ctx, &mut conn, world_id).await?;
         delete_lore_kind_pg(&mut conn, &viewer, id).await
     }
 

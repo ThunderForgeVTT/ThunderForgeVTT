@@ -278,7 +278,7 @@ pub async fn attempt(state: &AppState, submission_id: Uuid) -> Result<Outcome, S
     }
 
     let destination = super::destination(&mut conn).await?;
-    let settings = crate::settings::resolver::resolve_all(state).await?;
+    let settings = crate::settings::resolver::resolve_all_on(&mut conn, state).await?;
     let host = match state.feedback.host(&settings, destination.as_ref()) {
         Ok(host) => host,
         Err(_missing) => {
