@@ -69,6 +69,7 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("revealLoreSecret", R0),
     ("deleteLoreKind", R2),
     ("removeLoreMapPin", R2),
+    ("deleteSessionRecap", R2),
     ("revealRoll", R0),
     ("revokeRewardGrant", R0),
     ("rollCheck", R0),

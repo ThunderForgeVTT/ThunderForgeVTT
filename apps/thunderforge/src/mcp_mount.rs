@@ -109,6 +109,7 @@ mod tests {
         // (imagery, aliases, mentions made links).
         // Spec 108 US3/US4: the infobox and kinds, secrets revealed, notes.
         // Spec 108 US5: the calendar, dates, pins and the world's places.
-        assert_eq!(tools.len(), 98, "{tools:?}");
+        // Spec 108 US5: session recaps.
+        assert_eq!(tools.len(), 101, "{tools:?}");
     }
 }

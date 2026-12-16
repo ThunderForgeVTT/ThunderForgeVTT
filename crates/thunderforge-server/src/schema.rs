@@ -1853,6 +1853,7 @@ diesel::table! {
         source_objective_task_id -> Nullable<Uuid>,
         target_objective_id -> Nullable<Uuid>,
         secret_key -> Nullable<Text>,
+        source_session_recap_id -> Nullable<Uuid>,
     }
 }
 
@@ -2189,6 +2190,20 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_session_recaps (id) {
+        id -> Uuid,
+        world_id -> Uuid,
+        number -> Int4,
+        title -> Text,
+        played_on -> Nullable<Date>,
+        body -> Text,
+        created_by -> Nullable<Uuid>,
+        created_at -> Timestamp,
+        updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     use diesel::sql_types::*;
     use super::sql_types::ContentOrigin;
     use super::sql_types::StagedState;
@@ -2462,6 +2477,7 @@ diesel::joinable!(world_lore_kinds -> users (created_by));
 diesel::joinable!(world_lore_kinds -> worlds (world_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
 diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
+diesel::joinable!(world_lore_links -> world_session_recaps (source_session_recap_id));
 diesel::joinable!(world_lore_map_pins -> users (updated_by));
 diesel::joinable!(world_lore_map_pins -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_map_pins -> worlds (world_id));
@@ -2516,6 +2532,8 @@ diesel::joinable!(world_reward_receipts -> world_reward_grants (grant_id));
 diesel::joinable!(world_roll_records -> tokens (speaker_token_id));
 diesel::joinable!(world_roll_records -> world_actors (actor_id));
 diesel::joinable!(world_roll_records -> worlds (world_id));
+diesel::joinable!(world_session_recaps -> users (created_by));
+diesel::joinable!(world_session_recaps -> worlds (world_id));
 diesel::joinable!(world_staged_content -> world_abilities (adopted_ability_id));
 diesel::joinable!(world_staged_content -> world_actors (first_actor_id));
 diesel::joinable!(world_staged_content -> world_items (adopted_item_id));
@@ -2665,6 +2683,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_reward_grants,
     world_reward_receipts,
     world_roll_records,
+    world_session_recaps,
     world_staged_content,
     world_system_setting_changes,
     world_system_settings,

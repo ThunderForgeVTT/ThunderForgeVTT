@@ -924,6 +924,19 @@ type AppMutationRoot {
 	"""
 	removeLoreMapPin(loreEntryId: UUID!): Boolean!
 	"""
+	Write the recap of the next session. `[[links]]` to lore mark the
+	entries it came up in. No secret blocks: every member reads it.
+	"""
+	createSessionRecap(worldId: UUID!, title: String!, body: String!, playedOn: NaiveDate): SessionRecap! @mcp(scope: "lore:write")
+	"""
+	Rewrite a session's recap. Its number stays.
+	"""
+	updateSessionRecap(id: UUID!, title: String!, body: String!, playedOn: NaiveDate): SessionRecap! @mcp(scope: "lore:write")
+	"""
+	Delete a session's recap. The entries it linked keep their words.
+	"""
+	deleteSessionRecap(id: UUID!): Boolean!
+	"""
 	Show one secret of an entry to the party, or with `toActorIds` to
 	those characters only. Taken back with `withdrawReveal`. The Game
 	Master's alone; never an assistant's.
@@ -1979,6 +1992,10 @@ type AppQueryRoot {
 	Entries pinned to the world's map, as the reader may see them.
 	"""
 	worldLorePins(worldId: UUID!): [WorldLorePin!]! @mcp(scope: "world:read")
+	"""
+	The world's session recaps, the latest first.
+	"""
+	worldSessionRecaps(worldId: UUID!): [SessionRecap!]! @mcp(scope: "world:read")
 	"""
 	An entry's secrets, who each has been shown to, and the record of
 	showing and taking back. For whoever runs the world.
@@ -4982,6 +4999,10 @@ type GraphQLLoreEntry {
 	"""
 	infobox: LoreInfobox
 	"""
+	Spec 108 (US5): the latest session recap that linked this entry.
+	"""
+	lastCameUpIn: SessionRecapRef
+	"""
 	Spec 108 (US5): where the entry sits on the world's map.
 	"""
 	mapPin: LoreMapPin
@@ -7222,6 +7243,17 @@ input MoveLoreEntryInput {
 }
 
 """
+ISO 8601 calendar date without timezone.
+Format: %Y-%m-%d
+
+# Examples
+
+* `1994-11-13`
+* `2000-02-24`
+"""
+scalar NaiveDate
+
+"""
 ISO 8601 combined date and time without timezone.
 
 # Examples
@@ -8207,6 +8239,40 @@ input SendChatMessageInput {
 	sender may not speak as is refused, never dropped.
 	"""
 	speakerTokenId: UUID
+}
+
+"""
+One session's recap.
+"""
+type SessionRecap {
+	id: UUID!
+	"""
+	The session's place in order, from 1.
+	"""
+	number: Int!
+	title: String!
+	"""
+	The day the session was played, in our world.
+	"""
+	playedOn: NaiveDate
+	"""
+	The Markdown as written.
+	"""
+	body: String!
+	"""
+	The recap as HTML, each link shown only where the reader may see
+	its target.
+	"""
+	bodyHtml: String!
+}
+
+"""
+The recap an entry last came up in.
+"""
+type SessionRecapRef {
+	id: UUID!
+	number: Int!
+	title: String!
 }
 
 input SetAbilityPermissionInput {

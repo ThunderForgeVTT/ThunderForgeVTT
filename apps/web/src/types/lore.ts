@@ -68,6 +68,18 @@ export type LoreEntryRecord = {
   dateEnd?: LoreDateRecord | null;
   /** Spec 108 (US5): only on the entry's own page. */
   mapPin?: { x: number; y: number } | null;
+  /** Spec 108 (US5): the latest session recap that linked this entry. */
+  lastCameUpIn?: { id: string; number: number; title: string } | null;
+};
+
+export type SessionRecapRecord = {
+  id: string;
+  number: number;
+  title: string;
+  /** YYYY-MM-DD, the day it was played. */
+  playedOn: string | null;
+  body: string;
+  bodyHtml: string;
 };
 
 export type LoreDateRecord = {

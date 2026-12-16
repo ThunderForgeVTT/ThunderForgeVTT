@@ -176,6 +176,7 @@ pub mod lore_destination;
 pub mod lore_imagery;
 pub mod lore_kinds;
 pub mod lore_reader;
+pub mod lore_recaps;
 pub mod lore_secrets;
 pub mod lore_time_place;
 pub mod lore_wiki;
@@ -486,6 +487,7 @@ pub struct QueryRoot(
     // Spec 108 US3, US4: kinds and infoboxes; secrets and private notes.
     lore_kinds::LoreKindsQuery,
     lore_time_place::LoreTimePlaceQuery,
+    lore_recaps::LoreRecapsQuery,
     lore_secrets::LoreSecretsQuery,
     LorePermissionQuery,
     // Spec 034: the world's repository connection, its runs, and whether this
@@ -626,6 +628,7 @@ pub struct MutationRoot(
     lore_wiki::LoreWikiMutation,
     lore_kinds::LoreKindsMutation,
     lore_time_place::LoreTimePlaceMutation,
+    lore_recaps::LoreRecapsMutation,
     lore_secrets::LoreSecretsMutation,
     LoreSyncMutation,
     AbilityMutation,

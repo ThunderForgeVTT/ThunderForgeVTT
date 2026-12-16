@@ -29,6 +29,7 @@ import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
 import { LoreInfobox, LoreInfoboxEditor } from "@/pages/world/lore/LoreInfobox";
 import {
   LoreDateEditor,
+  LoreLastCameUp,
   LorePinPlacer,
   LoreWhen,
 } from "@/pages/world/lore/LoreTimeAndPlace";
@@ -275,6 +276,7 @@ export default function LoreEntryDetailPage({
               </>
             )}
             <LoreWhen worldId={worldId} entry={entry} />
+            <LoreLastCameUp worldId={worldId} entry={entry} />
             {entry.aiAssisted ? (
               <AiAssistedTag tag={entry.aiAssisted} className="mt-1" />
             ) : null}

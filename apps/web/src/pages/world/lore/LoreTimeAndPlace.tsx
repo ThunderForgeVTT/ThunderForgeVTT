@@ -317,3 +317,29 @@ export function LorePinPlacer({
     </Card>
   );
 }
+
+/** Spec 108 (FR-033): the last session this entry came up in. */
+export function LoreLastCameUp({
+  worldId,
+  entry,
+}: {
+  worldId: string;
+  entry: LoreEntryRecord;
+}) {
+  const last = entry.lastCameUpIn;
+  if (!last) return null;
+  return (
+    <p
+      className="text-sm text-muted-foreground"
+      data-testid="lore-last-came-up"
+    >
+      Last came up in{" "}
+      <Link
+        to={`/world/${worldId}/lore/recaps#session-${last.number}`}
+        className="text-primary hover:underline"
+      >
+        Session {last.number}: {last.title}
+      </Link>
+    </p>
+  );
+}

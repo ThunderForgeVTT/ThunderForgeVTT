@@ -105,6 +105,7 @@ export function loreView(state: DemoState, entry: Row): Row {
     dateStart: null,
     dateEnd: null,
     mapPin: null,
+    lastCameUpIn: null,
     moderated: false,
     moderationCaseId: null,
     tags: [...((entry.tags as string[] | undefined) ?? [])].sort(),
@@ -329,6 +330,8 @@ export const loreQueries: Record<string, Handler> = {
     eras: [],
   }),
   worldLorePins: () => [],
+  // Spec 108 (US5): no recaps written in the demo.
+  worldSessionRecaps: () => [],
   worldLoreEntries: () => {
     const state = demoState();
     return [...visibleLore(state)]

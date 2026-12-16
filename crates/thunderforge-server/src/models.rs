@@ -1573,6 +1573,8 @@ pub struct NewLoreLink {
     pub source_scene_id: Option<uuid::Uuid>,
     pub source_objective_id: Option<uuid::Uuid>,
     pub source_objective_task_id: Option<uuid::Uuid>,
+    /// Spec 108 (US5): a session recap's text.
+    pub source_session_recap_id: Option<uuid::Uuid>,
     pub raw_title: String,
     pub target_kind: String,
     pub target_lore_entry_id: Option<uuid::Uuid>,

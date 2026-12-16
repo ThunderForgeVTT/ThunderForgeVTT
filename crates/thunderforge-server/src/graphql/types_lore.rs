@@ -194,6 +194,17 @@ impl GraphQLLoreEntry {
         crate::graphql::lore_kinds::infobox_for_caller(ctx, self).await
     }
 
+    /// Spec 108 (US5): the latest session recap that linked this entry.
+    async fn last_came_up_in(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::graphql::lore_recaps::SessionRecapRef>> {
+        if self.moderated {
+            return Ok(None);
+        }
+        crate::graphql::lore_recaps::last_came_up_in(ctx, self.id).await
+    }
+
     /// Spec 108 (US5): where the entry sits on the world's map.
     async fn map_pin(
         &self,

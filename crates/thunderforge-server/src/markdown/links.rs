@@ -356,6 +356,8 @@ pub enum LinkSource {
     /// Spec 106 US7: an objective's text, and a sub-task's.
     Objective(Uuid),
     ObjectiveTask(Uuid),
+    /// Spec 108 (US5): a session recap's text.
+    SessionRecap(Uuid),
 }
 
 /// The links the last save of `source` stored.
@@ -380,6 +382,9 @@ pub fn stored_links(conn: &mut PgConnection, source: LinkSource) -> QueryResult<
         LinkSource::ObjectiveTask(id) => {
             query.filter(world_lore_links::source_objective_task_id.eq(id))
         }
+        LinkSource::SessionRecap(id) => {
+            query.filter(world_lore_links::source_session_recap_id.eq(id))
+        }
     };
     query.load(conn)
 }
@@ -400,6 +405,9 @@ pub fn replace_links(
         LinkSource::Objective(id) => existing.filter(world_lore_links::source_objective_id.eq(id)),
         LinkSource::ObjectiveTask(id) => {
             existing.filter(world_lore_links::source_objective_task_id.eq(id))
+        }
+        LinkSource::SessionRecap(id) => {
+            existing.filter(world_lore_links::source_session_recap_id.eq(id))
         }
     };
     let ids: Vec<Uuid> = existing.select(world_lore_links::id).load(conn)?;
@@ -431,6 +439,10 @@ pub fn replace_links(
             },
             source_objective_task_id: match source {
                 LinkSource::ObjectiveTask(id) => Some(id),
+                _ => None,
+            },
+            source_session_recap_id: match source {
+                LinkSource::SessionRecap(id) => Some(id),
                 _ => None,
             },
             raw_title: link.raw_title.clone(),

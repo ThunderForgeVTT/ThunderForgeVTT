@@ -12,6 +12,7 @@ import type {
   LoreCalendarRecord,
   LoreDateRecord,
   LorePinRecord,
+  SessionRecapRecord,
   LoreSearchHitRecord,
   LoreImageAssetRecord,
   LoreLinkTargetRecord,
@@ -91,6 +92,7 @@ export function getLoreEntry(
           ${AI_ASSISTED_FIELDS}
           infobox { ${INFOBOX_FIELDS} }
           mapPin { x y }
+          lastCameUpIn { id number title }
         }
       }
     `,
@@ -797,4 +799,53 @@ export function removeLoreMapPin(loreEntryId: string): Promise<boolean> {
     `mutation RemoveLoreMapPin($loreEntryId: UUID!) { removeLoreMapPin(loreEntryId: $loreEntryId) }`,
     { loreEntryId },
   ).then((data) => data.removeLoreMapPin);
+}
+
+const RECAP_FIELDS = "id number title playedOn body bodyHtml";
+
+/** Spec 108 (US5): the world's session recaps, the latest first. */
+export function getWorldSessionRecaps(
+  worldId: string,
+): Promise<SessionRecapRecord[]> {
+  return postGraphQL<{ worldSessionRecaps: SessionRecapRecord[] }>(
+    `query WorldSessionRecaps($worldId: UUID!) { worldSessionRecaps(worldId: $worldId) { ${RECAP_FIELDS} } }`,
+    { worldId },
+  ).then((data) => data.worldSessionRecaps);
+}
+
+type RecapDraft = { title: string; body: string; playedOn: string | null };
+
+export function createSessionRecap(
+  worldId: string,
+  draft: RecapDraft,
+): Promise<SessionRecapRecord> {
+  return postGraphQL<{ createSessionRecap: SessionRecapRecord }>(
+    `
+      mutation CreateSessionRecap($worldId: UUID!, $title: String!, $body: String!, $playedOn: NaiveDate) {
+        createSessionRecap(worldId: $worldId, title: $title, body: $body, playedOn: $playedOn) { ${RECAP_FIELDS} }
+      }
+    `,
+    { worldId, ...draft },
+  ).then((data) => data.createSessionRecap);
+}
+
+export function updateSessionRecap(
+  id: string,
+  draft: RecapDraft,
+): Promise<SessionRecapRecord> {
+  return postGraphQL<{ updateSessionRecap: SessionRecapRecord }>(
+    `
+      mutation UpdateSessionRecap($id: UUID!, $title: String!, $body: String!, $playedOn: NaiveDate) {
+        updateSessionRecap(id: $id, title: $title, body: $body, playedOn: $playedOn) { ${RECAP_FIELDS} }
+      }
+    `,
+    { id, ...draft },
+  ).then((data) => data.updateSessionRecap);
+}
+
+export function deleteSessionRecap(id: string): Promise<boolean> {
+  return postGraphQL<{ deleteSessionRecap: boolean }>(
+    `mutation DeleteSessionRecap($id: UUID!) { deleteSessionRecap(id: $id) }`,
+    { id },
+  ).then((data) => data.deleteSessionRecap);
 }

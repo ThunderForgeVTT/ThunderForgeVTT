@@ -162,6 +162,13 @@ export default function LoreDestinationPage() {
           >
             Timeline →
           </Link>
+          <Link
+            to={`/world/${worldId}/lore/recaps`}
+            className="justify-self-start text-sm font-medium text-primary hover:underline"
+            data-testid="lore-recaps-link"
+          >
+            Session recaps →
+          </Link>
         </>
       )}
 
