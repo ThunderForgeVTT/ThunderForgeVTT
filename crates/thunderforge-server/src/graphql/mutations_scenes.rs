@@ -400,7 +400,7 @@ impl SceneMutation {
                 )
                 .fetch_one(&mut *conn)
                 .await?;
-                save_scene_links(state, world_id, scene_id, text, user_id, is_admin).await?;
+                save_scene_links(&mut conn, world_id, scene_id, text, user_id, is_admin).await?;
             }
 
             // `None` leaves a column as it is, as `SceneUpdate` always did.
@@ -639,19 +639,18 @@ impl SceneMutation {
 ///
 /// Through `markdown::links::save_links_pg`, which resolves titles against
 /// the writer's whole view of the world (reveals, secrets, held characters).
-/// On a connection of its own, as it always was: it was never inside a
-/// transaction with the scene's update.
+/// On the request's own connection, in autocommit, before the scene's update,
+/// as it was on Diesel: it was never inside a transaction with that update.
 async fn save_scene_links(
-    state: &AppState,
+    conn: &mut sqlx::PgConnection,
     world_id: uuid::Uuid,
     scene_id: uuid::Uuid,
     text: String,
     user_id: uuid::Uuid,
     is_admin: bool,
 ) -> Result<(), sqlx::Error> {
-    let mut conn = crate::db::acquire(&state.pg).await?;
     crate::markdown::links::save_links_pg(
-        &mut conn,
+        conn,
         world_id,
         crate::markdown::links::LinkSource::Scene(scene_id),
         &text,
