@@ -242,26 +242,24 @@ async fn only_a_game_master_shows_an_npc_and_a_character_has_nothing_to_show() {
 
 #[tokio::test]
 async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
-    use crate::schema::world_actor_permissions;
-
     let state = test_app_state();
     let mut conn = state.db_pool.get().expect("conn");
     let t = table(&mut conn);
+    drop(conn);
 
     // A Viewer row is the default spelled out, and holds nothing.
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_actor_permissions::table)
-        .values((
-            world_actor_permissions::id.eq(Uuid::now_v7()),
-            world_actor_permissions::actor_id.eq(t.goblin_actor),
-            world_actor_permissions::user_id.eq(t.stranger),
-            world_actor_permissions::level.eq("Viewer"),
-            world_actor_permissions::created_at.eq(now),
-            world_actor_permissions::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .expect("viewer grant");
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO world_actor_permissions (id, actor_id, user_id, level, created_at, updated_at)
+         VALUES ($1, $2, $3, 'Viewer', $4, $4)",
+        Uuid::now_v7(),
+        t.goblin_actor,
+        t.stranger,
+        now,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("viewer grant");
     assert!(
         !listed(&state, t.stranger, &t)
             .await
@@ -274,15 +272,16 @@ async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
     );
 
     // Owner on the goblin: the Game Master handed it to the stranger.
-    let mut conn = state.db_pool.get().expect("conn");
-    diesel::update(
-        world_actor_permissions::table
-            .filter(world_actor_permissions::actor_id.eq(t.goblin_actor))
-            .filter(world_actor_permissions::user_id.eq(t.stranger)),
+    sqlx::query!(
+        "UPDATE world_actor_permissions SET level = 'Owner' WHERE actor_id = $1 AND user_id = $2",
+        t.goblin_actor,
+        t.stranger,
     )
-    .set(world_actor_permissions::level.eq("Owner"))
-    .execute(&mut conn)
+    .execute(&state.pg)
+    .await
     .expect("owner grant");
+    // `combat::fixtures::place` is the combat area's, on a Diesel connection.
+    let mut conn = state.db_pool.get().expect("conn");
     // A token of the ogre the player owns: the ogre is theirs to move.
     crate::combat::fixtures::place(
         &mut conn,
@@ -328,35 +327,36 @@ async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
 
 #[tokio::test]
 async fn a_claim_holds_the_actor_it_names() {
-    use crate::schema::{world_actor_claims, world_actors, world_members};
-
     let state = test_app_state();
     let mut conn = state.db_pool.get().expect("conn");
     let t = table(&mut conn);
+    drop(conn);
     // Claims are made on characters; a character later marked an NPC keeps
     // its claim, and its player keeps their character.
-    let member: Uuid = world_members::table
-        .filter(world_members::world_id.eq(t.world_id))
-        .filter(world_members::user_id.eq(t.player))
-        .select(world_members::id)
-        .first(&mut conn)
-        .expect("membership");
-    diesel::insert_into(world_actor_claims::table)
-        .values((
-            world_actor_claims::id.eq(Uuid::now_v7()),
-            world_actor_claims::actor_id.eq(t.aria_actor),
-            world_actor_claims::world_member_id.eq(member),
-        ))
-        .execute(&mut conn)
-        .expect("claim");
-    diesel::update(world_actors::table.filter(world_actors::id.eq(t.aria_actor)))
-        .set((
-            world_actors::is_npc.eq(true),
-            world_actors::actor_type.eq("npc"),
-        ))
-        .execute(&mut conn)
-        .expect("now an NPC");
-    drop(conn);
+    let member = sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        t.world_id,
+        t.player,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("membership");
+    sqlx::query!(
+        "INSERT INTO world_actor_claims (id, actor_id, world_member_id) VALUES ($1, $2, $3)",
+        Uuid::now_v7(),
+        t.aria_actor,
+        member,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("claim");
+    sqlx::query!(
+        "UPDATE world_actors SET is_npc = true, actor_type = 'npc' WHERE id = $1",
+        t.aria_actor,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("now an NPC");
 
     assert!(listed(&state, t.player, &t).await.contains(&t.aria_actor));
     assert_eq!(
@@ -417,11 +417,14 @@ async fn an_npc_written_without_a_choice_is_hidden() {
     let state = test_app_state();
     let mut conn = state.db_pool.get().expect("conn");
     let t = table(&mut conn);
-    let visible: bool = world_actors::table
-        .filter(world_actors::id.eq(t.ogre_actor))
-        .select(world_actors::visible_to_players)
-        .first(&mut conn)
-        .expect("ogre");
+    drop(conn);
+    let visible = sqlx::query_scalar!(
+        "SELECT visible_to_players FROM world_actors WHERE id = $1",
+        t.ogre_actor,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("ogre");
     assert!(!visible);
 }
 
@@ -432,6 +435,10 @@ async fn an_npc_written_without_a_choice_is_hidden() {
 /// Every path that serves a token's name, asked about the ogre for one
 /// viewer: `Ok` names the paths that said "Grukk the Ogre", so a failure says
 /// which one let the name through.
+///
+/// Stays on a Diesel connection (spec 109): every path it asks —
+/// `token_art`, `mutations_combat`, `combat::turn`, `combat::redaction` — is
+/// another area's, and takes one.
 fn names_reaching(conn: &mut PgConnection, t: &FightTable, user: Uuid) -> Vec<&'static str> {
     use crate::combat::fixtures::{OGRE_NAME, SYSTEMS_DIR, fight};
     use crate::combat::redaction::SceneSight;
@@ -508,11 +515,18 @@ fn a_hidden_npcs_token_is_nameless_to_players_on_every_path() {
     let state = test_app_state();
     let mut conn = state.db_pool.get().expect("conn");
     let t = table(&mut conn);
-    let own_switch: bool = tokens::table
-        .filter(tokens::token_id.eq(t.ogre))
-        .select(tokens::name_visible_to_players)
-        .first(&mut conn)
-        .expect("the ogre's token");
+    let ogre = t.ogre;
+    let own_switch = crate::test_support::db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT name_visible_to_players FROM tokens WHERE token_id = $1",
+                ogre,
+            )
+            .fetch_one(c)
+            .await
+            .expect("the ogre's token")
+        })
+    });
     assert!(
         own_switch,
         "the token's own switch is on, and still says nothing"
@@ -555,10 +569,13 @@ async fn showing_the_npc_names_its_token_and_the_tokens_own_switch_still_hides_i
         "a shown NPC is named on every path"
     );
 
-    diesel::update(tokens::table.filter(tokens::token_id.eq(t.ogre)))
-        .set(tokens::name_visible_to_players.eq(false))
-        .execute(&mut conn)
-        .expect("hide this one token's name");
+    sqlx::query!(
+        "UPDATE tokens SET name_visible_to_players = false WHERE token_id = $1",
+        t.ogre,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("hide this one token's name");
     assert_eq!(
         names_reaching(&mut conn, &t, t.player),
         Vec::<&str>::new(),
@@ -571,7 +588,6 @@ async fn showing_the_npc_names_its_token_and_the_tokens_own_switch_still_hides_i
 /// them a revealed creature reads "Unknown" until a reload.
 #[tokio::test]
 async fn showing_an_npc_tells_every_board_and_tracker_to_re_read() {
-    use crate::schema::world_events;
     use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, EVENT_CODE_TOKEN_CHANGED};
 
     let state = test_app_state();
@@ -592,12 +608,13 @@ async fn showing_an_npc_tells_every_board_and_tracker_to_re_read() {
         .await
         .expect("shown");
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let codes: Vec<i32> = world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .select(world_events::event_code)
-        .load(&mut conn)
-        .expect("events");
+    let codes: Vec<i32> = sqlx::query_scalar!(
+        "SELECT event_code FROM world_events WHERE world_id = $1",
+        t.world_id,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("events");
     assert!(
         codes.contains(&EVENT_CODE_TOKEN_CHANGED),
         "every board re-reads its tokens: {codes:?}"

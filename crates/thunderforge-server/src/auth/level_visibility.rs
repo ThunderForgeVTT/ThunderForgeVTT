@@ -288,6 +288,217 @@ pub fn withheld_backgrounds(
     Ok(withheld.difference(&allowed).copied().collect())
 }
 
+// ============================================================================
+// Spec 109: the database half through sqlx. The Diesel forms above stay while
+// their callers outside the identity area still hold a Diesel connection.
+// ============================================================================
+
+/// [`levels_of_scene`] through sqlx (spec 109).
+pub async fn levels_of_scene_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> Result<Vec<LevelBrief>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT level_id, sort_order, is_entry FROM scene_levels
+         WHERE scene_id = $1
+         ORDER BY sort_order ASC",
+        scene_id,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|row| LevelBrief {
+        level_id: row.level_id,
+        sort_order: row.sort_order,
+        is_entry: row.is_entry,
+    })
+    .collect())
+}
+
+/// [`levels_stood_on`] through sqlx (spec 109).
+pub async fn levels_stood_on_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    scene_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let controlled = controlled_tokens_in_scene_pg(conn, user_id, scene_id).await?;
+    if controlled.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar!(
+        "SELECT DISTINCT level_id FROM tokens WHERE token_id = ANY($1)",
+        &controlled,
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// A private twin of `combat::controllers::controlled_tokens_in_scene`, which
+/// has no sqlx form yet (it belongs to the combat area): the tokens in a scene
+/// `user_id` controls as a player — their own, and those of actors they hold
+/// an explicit Owner grant on. Delete it for that area's twin once it exists.
+async fn controlled_tokens_in_scene_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    scene_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    use crate::graphql::types::ActorPermissionLevel;
+
+    let granted_actors = sqlx::query!(
+        "SELECT actor_id, level FROM world_actor_permissions WHERE user_id = $1",
+        user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter_map(|row| {
+        ActorPermissionLevel::from_db_str(&row.level)
+            .filter(|level| level.rank() >= ActorPermissionLevel::Owner.rank())
+            .map(|_| row.actor_id)
+    })
+    .collect::<Vec<Uuid>>();
+    sqlx::query_scalar!(
+        "SELECT token_id FROM tokens
+         WHERE scene_id = $1 AND (owner_user_id = $2 OR actor_id = ANY($3))",
+        scene_id,
+        user_id,
+        &granted_actors,
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// [`readable_levels`] through sqlx (spec 109).
+pub async fn readable_levels_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_gm: bool,
+    scene_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let levels = levels_of_scene_pg(conn, scene_id).await?;
+    let standing_on = if is_gm {
+        Vec::new()
+    } else {
+        levels_stood_on_pg(conn, user_id, scene_id).await?
+    };
+    Ok(readable(&levels, is_gm, &standing_on))
+}
+
+/// [`level_for_read`] through sqlx (spec 109).
+pub async fn level_for_read_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_gm: bool,
+    scene_id: Uuid,
+    requested: Option<Uuid>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let levels = levels_of_scene_pg(conn, scene_id).await?;
+    let standing_on = if is_gm {
+        Vec::new()
+    } else {
+        levels_stood_on_pg(conn, user_id, scene_id).await?
+    };
+    Ok(resolve(&levels, is_gm, &standing_on, requested))
+}
+
+/// [`level_for_viewer`] through sqlx (spec 109).
+pub async fn level_for_viewer_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    scene_id: Uuid,
+    requested: Option<Uuid>,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    let is_gm =
+        crate::auth::world_membership::is_dm_of_scene_pg(conn, user_id, is_admin, scene_id).await?;
+    level_for_read_pg(conn, user_id, is_gm, scene_id, requested).await
+}
+
+/// [`entry_level`] through sqlx (spec 109). A scene with no entry level is
+/// `RowNotFound`, as it was Diesel's `NotFound`.
+pub async fn entry_level_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT level_id FROM scene_levels WHERE scene_id = $1 AND is_entry = true LIMIT 1",
+        scene_id,
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// [`asset_level_readable`] through sqlx (spec 109).
+pub async fn asset_level_readable_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_gm: bool,
+    asset_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    if is_gm {
+        return Ok(true);
+    }
+    let floors = sqlx::query!(
+        "SELECT level_id, scene_id FROM scene_levels WHERE background_asset_id = $1",
+        asset_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if floors.is_empty() {
+        return Ok(true);
+    }
+    for floor in floors {
+        if readable_levels_pg(conn, user_id, false, floor.scene_id)
+            .await?
+            .contains(&floor.level_id)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// [`withheld_backgrounds`] through sqlx (spec 109).
+pub async fn withheld_backgrounds_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_gm: bool,
+    scene_ids: &[Uuid],
+) -> Result<std::collections::HashSet<Uuid>, sqlx::Error> {
+    use std::collections::hash_map::Entry;
+    use std::collections::{HashMap, HashSet};
+
+    if is_gm {
+        return Ok(HashSet::new());
+    }
+    let floors = sqlx::query!(
+        "SELECT level_id, scene_id, background_asset_id FROM scene_levels
+         WHERE scene_id = ANY($1) AND background_asset_id IS NOT NULL",
+        scene_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut may_read: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+    let mut allowed = HashSet::new();
+    let mut withheld = HashSet::new();
+    for floor in floors {
+        let Some(asset_id) = floor.background_asset_id else {
+            continue;
+        };
+        if let Entry::Vacant(unread) = may_read.entry(floor.scene_id) {
+            unread.insert(readable_levels_pg(conn, user_id, false, floor.scene_id).await?);
+        }
+        if may_read[&floor.scene_id].contains(&floor.level_id) {
+            allowed.insert(asset_id);
+        } else {
+            withheld.insert(asset_id);
+        }
+    }
+    // One readable floor using the image is enough to have it.
+    Ok(withheld.difference(&allowed).copied().collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

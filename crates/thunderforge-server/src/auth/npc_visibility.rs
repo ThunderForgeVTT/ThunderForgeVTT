@@ -213,17 +213,13 @@ pub async fn retain_visible_actors(
     world_id: Uuid,
     rows: Vec<WorldActor>,
 ) -> GraphQLResult<Vec<WorldActor>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        retain_visible_sync(&mut conn, viewer, world_id, rows, |actor| {
-            Visibility::from(actor)
-        })
+    retain_visible_sync_pg(&mut conn, viewer, world_id, rows, |actor| {
+        Visibility::from(actor)
     })
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load world actors"))
 }
 
@@ -290,15 +286,12 @@ pub async fn require_actor_visible(
     viewer: Viewer,
     actor_id: Uuid,
 ) -> GraphQLResult<()> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let visible =
-        tokio::task::spawn_blocking(move || is_actor_visible_sync(&mut conn, viewer, actor_id))
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(|_| Error::new("Failed to load actor"))?;
+    let visible = is_actor_visible_sync_pg(&mut conn, viewer, actor_id)
+        .await
+        .map_err(|_| Error::new("Failed to load actor"))?;
     if visible {
         Ok(())
     } else {
@@ -391,6 +384,282 @@ pub fn readable_token_names_sync(
 /// is not there.
 pub fn token_name_readable_sync(conn: &mut PgConnection, token_id: Uuid) -> QueryResult<bool> {
     Ok(name_rows(conn, &[token_id])?.first().is_some_and(name_rule))
+}
+
+// ============================================================================
+// Spec 109: the same rule through sqlx. The Diesel forms above stay while
+// their callers outside the identity area still hold a Diesel connection.
+// ============================================================================
+
+/// [`held_in_world`] through sqlx (spec 109).
+pub(crate) async fn held_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    let levels = holding_levels();
+    let mut held: HashSet<Uuid> = sqlx::query_scalar!(
+        "SELECT actor_id FROM world_actor_permissions
+         WHERE user_id = $1 AND level = ANY($2)
+           AND actor_id IN (SELECT id FROM world_actors WHERE world_id = $3)",
+        user_id,
+        &levels as &[&str],
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect();
+
+    held.extend(
+        sqlx::query_scalar!(
+            "SELECT c.actor_id FROM world_actor_claims c
+             INNER JOIN world_members m ON m.id = c.world_member_id
+             WHERE m.user_id = $1 AND m.world_id = $2",
+            user_id,
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?,
+    );
+
+    held.extend(
+        sqlx::query_scalar!(
+            r#"SELECT actor_id AS "actor_id!" FROM tokens
+               WHERE owner_user_id = $1
+                 AND actor_id IN (SELECT id FROM world_actors WHERE world_id = $2)"#,
+            user_id,
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?,
+    );
+
+    Ok(held)
+}
+
+/// [`holds`] through sqlx.
+async fn holds_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    actor_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let levels = holding_levels();
+    let granted = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM world_actor_permissions
+               WHERE actor_id = $1 AND user_id = $2 AND level = ANY($3)
+           ) AS "granted!""#,
+        actor_id,
+        user_id,
+        &levels as &[&str],
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if granted {
+        return Ok(true);
+    }
+    let claimed = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM world_actor_claims c
+               INNER JOIN world_members m ON m.id = c.world_member_id
+               WHERE c.actor_id = $1 AND m.user_id = $2
+           ) AS "claimed!""#,
+        actor_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if claimed {
+        return Ok(true);
+    }
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM tokens WHERE actor_id = $1 AND owner_user_id = $2
+           ) AS "owned!""#,
+        actor_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// A private twin of `auth::reveals::revealed_in_world` for actors, which has
+/// no sqlx form yet (`auth/reveals.rs` is outside the identity area). Delete
+/// it for that twin once it exists.
+async fn revealed_actors_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    held: &HashSet<Uuid>,
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    Ok(sqlx::query_scalar!(
+        "SELECT target_actor_id FROM world_reveals
+         WHERE world_id = $1 AND target_kind = $2
+           AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
+        world_id,
+        crate::auth::reveals::RevealTarget::Actor.as_db_str(),
+        &held,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .flatten()
+    .collect())
+}
+
+/// A private twin of `auth::reveals::is_revealed` for one actor, as
+/// [`revealed_actors_pg`] is of `revealed_in_world`.
+async fn actor_revealed_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    held: &HashSet<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let held: Vec<Uuid> = held.iter().copied().collect();
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM world_reveals
+               WHERE target_actor_id = $1 AND (to_actor_id IS NULL OR to_actor_id = ANY($2))
+           ) AS "revealed!""#,
+        actor_id,
+        &held,
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// [`retain_visible_sync`] through sqlx (spec 109).
+pub async fn retain_visible_sync_pg<T>(
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    world_id: Uuid,
+    rows: Vec<T>,
+    visibility: impl Fn(&T) -> Visibility,
+) -> Result<Vec<T>, sqlx::Error> {
+    if rows.iter().all(|row| visibility(row).seen_by_everyone())
+        || viewer.runs_world_pg(conn, world_id).await
+    {
+        return Ok(rows);
+    }
+    let user_id = viewer.user_id;
+    let held = match viewer.as_character {
+        Some(character) => HashSet::from([character]),
+        None => held_in_world_pg(conn, user_id, world_id).await?,
+    };
+    // Spec 105 (US4): what the Game Master has shown the party, or a
+    // character this caller holds.
+    let shown = revealed_actors_pg(conn, world_id, &held).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|row| {
+            let v = visibility(row);
+            v.seen_by_everyone()
+                || (v.owned_by == user_id && viewer.as_character.is_none())
+                || held.contains(&v.id)
+                || shown.contains(&v.id)
+        })
+        .collect())
+}
+
+/// [`is_actor_visible_sync`] through sqlx (spec 109).
+pub async fn is_actor_visible_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    actor_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let user_id = viewer.user_id;
+    let Some(row) = sqlx::query!(
+        "SELECT world_id, is_npc, visible_to_players, owned_by FROM world_actors
+         WHERE id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let (world_id, owned_by) = (row.world_id, row.owned_by);
+    let v = Visibility {
+        id: actor_id,
+        is_npc: row.is_npc,
+        visible_to_players: row.visible_to_players,
+        owned_by,
+    };
+    // Reading as a player (spec 107 R6), the Game Master's ownership of the
+    // NPCs they made shows them nothing.
+    if v.seen_by_everyone() || (owned_by == user_id && viewer.as_character.is_none()) {
+        return Ok(true);
+    }
+    if viewer.runs_world_pg(conn, world_id).await {
+        return Ok(true);
+    }
+    let held = match viewer.as_character {
+        Some(character) => HashSet::from([character]),
+        None => {
+            if holds_pg(conn, user_id, actor_id).await? {
+                return Ok(true);
+            }
+            held_in_world_pg(conn, user_id, world_id).await?
+        }
+    };
+    if held.contains(&actor_id) {
+        return Ok(true);
+    }
+    // Spec 105 (US4): shown to the party, or to a character this caller holds.
+    actor_revealed_pg(conn, actor_id, &held).await
+}
+
+/// [`name_rows`] through sqlx.
+async fn name_rows_pg(
+    conn: &mut sqlx::PgConnection,
+    token_ids: &[Uuid],
+) -> Result<Vec<TokenNameRow>, sqlx::Error> {
+    Ok(sqlx::query!(
+        r#"SELECT t.token_id AS "token_id!", t.name_visible_to_players AS "name_visible_to_players!",
+                  a.is_npc AS "is_npc?", a.visible_to_players AS "visible_to_players?"
+           FROM tokens t LEFT JOIN world_actors a ON a.id = t.actor_id
+           WHERE t.token_id = ANY($1)"#,
+        token_ids,
+    )
+    .fetch_all(conn)
+    .await?
+    .into_iter()
+    .map(|row| {
+        (
+            row.token_id,
+            row.name_visible_to_players,
+            row.is_npc,
+            row.visible_to_players,
+        )
+    })
+    .collect())
+}
+
+/// [`readable_token_names_sync`] through sqlx (spec 109).
+pub async fn readable_token_names_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    token_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    if token_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(name_rows_pg(conn, token_ids)
+        .await?
+        .into_iter()
+        .filter(name_rule)
+        .map(|(token_id, _, _, _)| token_id)
+        .collect())
+}
+
+/// [`token_name_readable_sync`] through sqlx (spec 109).
+pub async fn token_name_readable_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    token_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    Ok(name_rows_pg(conn, &[token_id])
+        .await?
+        .first()
+        .is_some_and(name_rule))
 }
 
 #[cfg(test)]

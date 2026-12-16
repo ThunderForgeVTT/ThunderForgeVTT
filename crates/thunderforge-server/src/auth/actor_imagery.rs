@@ -30,14 +30,10 @@
 //! that a player be told which rule stopped them.
 
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::effective_actor_permission;
 use crate::graphql::types::ActorPermissionLevel;
-use crate::schema::{
-    world_actor_claims, world_actor_permissions, world_actors, world_members, worlds,
-};
 use crate::state::AppState;
 
 /// Why a caller may not change an actor's imagery.
@@ -88,27 +84,35 @@ impl ImageryRefusal {
 ///
 /// A lock is reported before the world setting when both apply: it is the
 /// narrower of the two, and the one a player is likelier to ask about.
-pub fn holder_may_change_imagery(
-    conn: &mut PgConnection,
+pub async fn holder_may_change_imagery(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     actor_id: Uuid,
-) -> QueryResult<Result<(), ImageryRefusal>> {
-    let holds = world_actor_claims::table
-        .inner_join(world_members::table)
-        .filter(world_actor_claims::actor_id.eq(actor_id))
-        .filter(world_members::user_id.eq(user_id))
-        .count()
-        .get_result::<i64>(conn)?
+) -> Result<Result<(), ImageryRefusal>, sqlx::Error> {
+    let holds = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_actor_claims c
+           INNER JOIN world_members m ON m.id = c.world_member_id
+           WHERE c.actor_id = $1 AND m.user_id = $2"#,
+        actor_id,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?
         > 0;
     if !holds {
         return Ok(Err(ImageryRefusal::NotHolder));
     }
 
-    let (locked, allowed) = world_actors::table
-        .inner_join(worlds::table)
-        .filter(world_actors::id.eq(actor_id))
-        .select((world_actors::art_locked, worlds::allow_player_actor_art))
-        .first::<(bool, bool)>(conn)?;
+    // No such actor is an error, as it was: `fetch_one` fails on no row.
+    let row = sqlx::query!(
+        "SELECT a.art_locked, w.allow_player_actor_art
+         FROM world_actors a INNER JOIN worlds w ON w.id = a.world_id
+         WHERE a.id = $1 LIMIT 1",
+        actor_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (locked, allowed) = (row.art_locked, row.allow_player_actor_art);
     if locked {
         return Ok(Err(ImageryRefusal::Locked));
     }
@@ -138,40 +142,42 @@ pub async fn may_change_actor_imagery(
     }
     let editor = level.rank() >= ActorPermissionLevel::Editor.rank();
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
+    let answer = async {
         // Spec 063 FR-009: Editor the claim gave does not carry the
         // unconditional right. A hand grant is never flagged and passes
         // here; the holder is flagged and goes on to the same three checks
         // they faced when a claim granted nothing.
-        if editor && !access_came_from_claim(&mut conn, user_id, actor_id)? {
+        if editor && !access_came_from_claim(&mut conn, user_id, actor_id).await? {
             return Ok(Ok(()));
         }
-        holder_may_change_imagery(&mut conn, user_id, actor_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load actor"))
+        holder_may_change_imagery(&mut conn, user_id, actor_id).await
+    };
+    answer
+        .await
+        .map_err(|_: sqlx::Error| Error::new("Failed to load actor"))
 }
 
 /// Whether the caller's grant on this actor is one a claim created.
 ///
 /// No row is `false`: there is nothing a claim could have created.
-fn access_came_from_claim(
-    conn: &mut PgConnection,
+async fn access_came_from_claim(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     actor_id: Uuid,
-) -> QueryResult<bool> {
-    Ok(world_actor_permissions::table
-        .filter(world_actor_permissions::actor_id.eq(actor_id))
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .select(world_actor_permissions::granted_by_claim)
-        .first::<bool>(conn)
-        .optional()?
-        .unwrap_or(false))
+) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT granted_by_claim FROM world_actor_permissions
+         WHERE actor_id = $1 AND user_id = $2
+         LIMIT 1",
+        actor_id,
+        user_id,
+    )
+    .fetch_optional(conn)
+    .await?
+    .unwrap_or(false))
 }
 
 /// [`may_change_actor_imagery`], refusing with the refusal's own message.

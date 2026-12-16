@@ -69,12 +69,16 @@ macro_rules! permissioned_entities {
                 effective: $effective:ident,
                 require: $require:ident,
                 purge: $purge:ident,
+                purge_pg: $purge_pg:ident,
                 grants: $grants:ident,
                 content_fk: $content_fk:ident,
                 user_fk: $user_fk:ident,
                 parent: $parent:ident,
                 noun: $noun:literal,
                 noun_capitalized: $noun_cap:literal,
+                world_sql: $world_sql:literal,
+                level_sql: $level_sql:literal,
+                purge_sql: $purge_sql:literal,
             }
         ),* $(,)?
     ) => {
@@ -91,45 +95,30 @@ macro_rules! permissioned_entities {
                 is_admin: bool,
                 content_id: Uuid,
             ) -> GraphQLResult<ActorPermissionLevel> {
-                use crate::schema::{$grants, $parent};
-
-                let mut conn = state
-                    .db_pool
-                    .get()
+                let mut conn = crate::db::acquire(&state.pg)
+                    .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-                let world_id = tokio::task::spawn_blocking(move || {
-                    $parent::table
-                        .filter($parent::id.eq(content_id))
-                        .select($parent::world_id)
-                        .first::<Uuid>(&mut conn)
-                        .optional()
-                })
-                .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
-                .ok_or_else(|| Error::new(concat!($noun_cap, " not found")))?;
+                let world_id = sqlx::query_scalar!($world_sql, content_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
+                    .ok_or_else(|| Error::new(concat!($noun_cap, " not found")))?;
+                // Back to the pool before the DM check takes its own.
+                drop(conn);
 
                 if is_dm_of_world(state, user_id, is_admin, world_id).await? {
                     return Ok(ActorPermissionLevel::Owner);
                 }
 
-                let mut conn = state
-                    .db_pool
-                    .get()
+                let mut conn = crate::db::acquire(&state.pg)
+                    .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-                let level = tokio::task::spawn_blocking(move || {
-                    $grants::table
-                        .filter($grants::$content_fk.eq(content_id))
-                        .filter($grants::$user_fk.eq(user_id))
-                        .select($grants::level)
-                        .first::<String>(&mut conn)
-                        .optional()
-                })
-                .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(|_| Error::new(concat!("Failed to load ", $noun, " permission")))?;
+                let level = sqlx::query_scalar!($level_sql, content_id, user_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(|_| Error::new(concat!("Failed to load ", $noun, " permission")))?;
 
                 // An unparseable level falls back to Viewer rather than
                 // erroring. Preserved behaviour: a malformed row must not lock
@@ -187,6 +176,18 @@ macro_rules! permissioned_entities {
                 )
                 .execute(conn)
             }
+
+            #[doc = concat!("[`", stringify!($purge), "`] through sqlx (spec 109).")]
+            async fn $purge_pg(
+                conn: &mut sqlx::PgConnection,
+                world_id: Uuid,
+                user_id: Uuid,
+            ) -> Result<usize, sqlx::Error> {
+                let done = sqlx::query!($purge_sql, user_id, world_id)
+                    .execute(conn)
+                    .await?;
+                Ok(done.rows_affected() as usize)
+            }
         )*
 
         /// Deletes every explicit grant `user_id` holds on **every**
@@ -216,6 +217,19 @@ macro_rules! permissioned_entities {
             Ok(removed)
         }
 
+        /// [`purge_member_grants`] through sqlx (spec 109).
+        pub async fn purge_member_grants_pg(
+            conn: &mut sqlx::PgConnection,
+            world_id: Uuid,
+            user_id: Uuid,
+        ) -> Result<usize, sqlx::Error> {
+            let mut removed = 0usize;
+            $(
+                removed += $purge_pg(&mut *conn, world_id, user_id).await?;
+            )*
+            Ok(removed)
+        }
+
         /// The declared entity names, for tests that must assert over the
         /// declaration rather than restating it.
         ///
@@ -236,6 +250,11 @@ macro_rules! permissioned_entities {
 // than `user_id`, unlike the other three. That asymmetry is real and is
 // absorbed here as a parameter rather than migrated: renaming it would touch
 // live data for cosmetic uniformity.
+//
+// Spec 109: each entry also spells out its three statements as SQL literals.
+// A checked `sqlx` macro needs the query as a literal it can read at compile
+// time, so the table names cannot be spliced in by the macro; writing them
+// beside the identifiers keeps every statement for a type in its one entry.
 // ============================================================================
 
 permissioned_entities! {
@@ -243,60 +262,81 @@ permissioned_entities! {
         effective: effective_actor_permission,
         require: require_actor_permission,
         purge: purge_actor_grants_for_member,
+        purge_pg: purge_actor_grants_for_member_pg,
         grants: world_actor_permissions,
         content_fk: actor_id,
         user_fk: user_id,
         parent: world_actors,
         noun: "actor",
         noun_capitalized: "Actor",
+        world_sql: "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        level_sql: "SELECT level FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+        purge_sql: "DELETE FROM world_actor_permissions WHERE user_id = $1 \
+                    AND actor_id IN (SELECT id FROM world_actors WHERE world_id = $2)",
     },
     item {
         effective: effective_item_permission,
         require: require_item_permission,
         purge: purge_item_grants_for_member,
+        purge_pg: purge_item_grants_for_member_pg,
         grants: world_item_permissions,
         content_fk: item_id,
         user_fk: user_id,
         parent: world_items,
         noun: "item",
         noun_capitalized: "Item",
+        world_sql: "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+        level_sql: "SELECT level FROM world_item_permissions WHERE item_id = $1 AND user_id = $2 LIMIT 1",
+        purge_sql: "DELETE FROM world_item_permissions WHERE user_id = $1 \
+                    AND item_id IN (SELECT id FROM world_items WHERE world_id = $2)",
     },
     lore {
         effective: effective_lore_permission,
         require: require_lore_permission,
         purge: purge_lore_grants_for_member,
+        purge_pg: purge_lore_grants_for_member_pg,
         grants: world_lore_permissions,
         content_fk: lore_entry_id,
         user_fk: world_member_user_id,
         parent: world_lore_entries,
         noun: "lore entry",
         noun_capitalized: "Lore entry",
+        world_sql: "SELECT world_id FROM world_lore_entries WHERE id = $1 LIMIT 1",
+        level_sql: "SELECT level FROM world_lore_permissions WHERE lore_entry_id = $1 AND world_member_user_id = $2 LIMIT 1",
+        purge_sql: "DELETE FROM world_lore_permissions WHERE world_member_user_id = $1 \
+                    AND lore_entry_id IN (SELECT id FROM world_lore_entries WHERE world_id = $2)",
     },
     ability {
         effective: effective_ability_permission,
         require: require_ability_permission,
         purge: purge_ability_grants_for_member,
+        purge_pg: purge_ability_grants_for_member_pg,
         grants: world_ability_permissions,
         content_fk: ability_id,
         user_fk: user_id,
         parent: world_abilities,
         noun: "ability",
         noun_capitalized: "Ability",
+        world_sql: "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+        level_sql: "SELECT level FROM world_ability_permissions WHERE ability_id = $1 AND user_id = $2 LIMIT 1",
+        purge_sql: "DELETE FROM world_ability_permissions WHERE user_id = $1 \
+                    AND ability_id IN (SELECT id FROM world_abilities WHERE world_id = $2)",
     },
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        count_content_permissions, grant_all_content_permissions, insert_test_ability,
+    use crate::test_support::pg::{
+        TestDb, count_content_permissions, grant_all_content_permissions, insert_test_ability,
         insert_test_actor, insert_test_item, insert_test_lore_entry, insert_test_scene,
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// One content row of each type in a fresh world, plus a member.
     /// Returns `(world_id, owner_id, member_id, [actor, item, lore, ability])`.
-    fn world_with_one_of_everything(conn: &mut PgConnection) -> (Uuid, Uuid, Uuid, [Uuid; 4]) {
+    fn world_with_one_of_everything(conn: &mut TestDb) -> (Uuid, Uuid, Uuid, [Uuid; 4]) {
         let owner_id = insert_test_user(conn);
         let world_id = insert_test_world(conn, owner_id);
         let scene_id = insert_test_scene(conn, world_id, owner_id);
@@ -344,9 +384,8 @@ mod tests {
     #[tokio::test]
     async fn all_four_types_resolve_identically_under_identical_conditions() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let (_world_id, _owner_id, member_id, ids) = world_with_one_of_everything(&mut conn);
-        drop(conn);
 
         // No explicit grants anywhere → Viewer on all four.
         let levels = all_four_levels(&state, member_id, false, ids).await;
@@ -357,11 +396,10 @@ mod tests {
         );
 
         // Editor on all four → Editor on all four.
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         grant_all_content_permissions(
             &mut conn, member_id, ids[0], ids[1], ids[2], ids[3], "Editor",
         );
-        drop(conn);
 
         let levels = all_four_levels(&state, member_id, false, ids).await;
         assert_eq!(
@@ -376,9 +414,8 @@ mod tests {
     #[tokio::test]
     async fn the_dm_is_owner_everywhere_and_cannot_be_demoted() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let (world_id, owner_id, _member_id, ids) = world_with_one_of_everything(&mut conn);
-        drop(conn);
 
         let levels = all_four_levels(&state, owner_id, false, ids).await;
         assert_eq!(
@@ -388,12 +425,11 @@ mod tests {
         );
 
         // A GM-role member is equally a DM.
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, gm_id, "GM");
         // Explicitly granting the GM only Viewer must not demote them.
         grant_all_content_permissions(&mut conn, gm_id, ids[0], ids[1], ids[2], ids[3], "Viewer");
-        drop(conn);
 
         let levels = all_four_levels(&state, gm_id, false, ids).await;
         assert_eq!(
@@ -408,9 +444,8 @@ mod tests {
     #[tokio::test]
     async fn preserved_edge_behaviours() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let (_world_id, _owner_id, member_id, ids) = world_with_one_of_everything(&mut conn);
-        drop(conn);
 
         // The unparseable-level fallback is defence in depth, not a reachable
         // path: every grant table declares
@@ -431,7 +466,7 @@ mod tests {
 
         // `is_admin` short-circuits to Owner without any membership at all.
         let outsider = {
-            let mut conn = state.db_pool.get().unwrap();
+            let mut conn = test_db();
             insert_test_user(&mut conn)
         };
         let levels = all_four_levels(&state, outsider, true, ids).await;
@@ -462,7 +497,7 @@ mod tests {
     #[tokio::test]
     async fn multiple_simultaneous_owners_are_all_accepted() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let (world_id, _owner_id, member_a, ids) = world_with_one_of_everything(&mut conn);
         let member_b = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, member_b, "Player");
@@ -470,7 +505,6 @@ mod tests {
         for user in [member_a, member_b] {
             grant_all_content_permissions(&mut conn, user, ids[0], ids[1], ids[2], ids[3], "Owner");
         }
-        drop(conn);
 
         for user in [member_a, member_b] {
             require_actor_permission(&state, user, false, ids[0], ActorPermissionLevel::Owner)
@@ -489,7 +523,7 @@ mod tests {
     #[tokio::test]
     async fn purge_covers_every_declared_entity_type() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let (world_id, _owner_id, member_id, ids) = world_with_one_of_everything(&mut conn);
         grant_all_content_permissions(
             &mut conn, member_id, ids[0], ids[1], ids[2], ids[3], "Editor",
@@ -498,8 +532,10 @@ mod tests {
         let before = count_content_permissions(&mut conn, world_id, member_id);
         assert_eq!(before, (1, 1, 1, 1), "setup: one grant of each type");
 
-        let removed =
-            purge_member_grants(&mut conn, world_id, member_id).expect("purge should succeed");
+        let mut pg = state.pg.acquire().await.unwrap();
+        let removed = purge_member_grants_pg(&mut pg, world_id, member_id)
+            .await
+            .expect("purge should succeed");
 
         // One row per declared type — derived from the declaration, so adding
         // a fifth type without wiring its cleanup fails right here.
@@ -514,7 +550,8 @@ mod tests {
         assert_eq!(after, (0, 0, 0, 0), "no grant of any type may survive");
 
         // Idempotent: purging again removes nothing and does not error.
-        let again = purge_member_grants(&mut conn, world_id, member_id)
+        let again = purge_member_grants_pg(&mut pg, world_id, member_id)
+            .await
             .expect("purging an empty set must succeed quietly");
         assert_eq!(again, 0);
     }

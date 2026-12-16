@@ -22,11 +22,10 @@ use crate::graphql::mutations_actors::{
 use crate::graphql::mutations_worlds::{
     UpdateWorldAllowPlayerActorArtInput, update_world_allow_player_actor_art_impl,
 };
-use crate::schema::world_actor_images;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state, tiny_png_bytes,
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::{test_app_state, tiny_png_bytes};
 
 struct Table {
     gm: Uuid,
@@ -34,8 +33,8 @@ struct Table {
     scene: Uuid,
 }
 
-fn a_table(state: &AppState) -> Table {
-    let mut conn = state.db_pool.get().unwrap();
+fn a_table(_state: &AppState) -> Table {
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, gm);
     let scene = insert_test_scene(&mut conn, world, gm);
@@ -50,40 +49,44 @@ fn a_table(state: &AppState) -> Table {
 /// through the product can produce, and the one in which these tests would
 /// pass without proving that the switches bind an Editor.
 async fn a_player_holding(state: &AppState, t: &Table, label: &str) -> (Uuid, Uuid) {
-    let mut conn = state.db_pool.get().unwrap();
-    let player = insert_test_user(&mut conn);
-    insert_test_world_member(&mut conn, t.world, player, "Player");
-    let member: Uuid = world_members::table
-        .filter(world_members::world_id.eq(t.world))
-        .filter(world_members::user_id.eq(player))
-        .select(world_members::id)
-        .first(&mut conn)
-        .unwrap();
+    let mut db = test_db();
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, t.world, player, "Player");
+    let member = member_id(state, t.world, player).await;
     let actor = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(actor),
-            world_actors::world_id.eq(t.world),
-            world_actors::scene_id.eq(t.scene),
-            world_actors::actor_type.eq("character"),
-            world_actors::game_system_id.eq("generic"),
-            world_actors::label.eq(label),
-            world_actors::created_by.eq(t.gm),
-            world_actors::owned_by.eq(t.gm),
-            world_actors::is_public.eq(false),
-            world_actors::is_npc.eq(false),
-            world_actors::created_at.eq(now),
-            world_actors::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type, game_system_id,
+             label, created_by, owned_by, is_public, is_npc, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'character', 'generic', $5, $6, $6, false, false, $7, $7)",
+        crate::compendium::origin::ContentOrigin::Authored
+            as crate::compendium::origin::ContentOrigin,
+        actor,
+        t.world,
+        t.scene,
+        label,
+        t.gm,
+        now,
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
     set_player_character_binding_impl(state, t.gm, false, t.world, member, Some(actor))
         .await
         .expect("the Game Master binds the player to the character");
     (player, actor)
+}
+
+/// The membership row of `user` in `world`.
+async fn member_id(state: &AppState, world: Uuid, user: Uuid) -> Uuid {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        world,
+        user,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap()
 }
 
 /// A member of the table's world the Game Master has granted `level` on
@@ -95,9 +98,9 @@ async fn a_hand_granted(
     level: ActorPermissionLevel,
 ) -> Uuid {
     let user = {
-        let mut conn = state.db_pool.get().unwrap();
-        let user = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, t.world, user, "Player");
+        let mut db = test_db();
+        let user = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, t.world, user, "Player");
         user
     };
     grant_by_hand(state, t, actor, user, level).await;
@@ -177,14 +180,15 @@ async fn set_world(state: &AppState, t: &Table, allow: bool) {
     .expect("the Game Master sets the world");
 }
 
-fn portraits_of(state: &AppState, actor: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().unwrap();
-    world_actor_images::table
-        .filter(world_actor_images::actor_id.eq(actor))
-        .filter(world_actor_images::role.eq(ROLE_PORTRAIT))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+async fn portraits_of(state: &AppState, actor: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_actor_images WHERE actor_id = $1 AND role = $2"#,
+        actor,
+        ROLE_PORTRAIT,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap()
 }
 
 /// FR-030: the holder may, and another player in the same world may not.
@@ -212,7 +216,7 @@ async fn a_holder_may_and_another_player_may_not() {
     )
     .await
     .expect("the holder uploads a portrait");
-    assert_eq!(portraits_of(&state, actor), 1);
+    assert_eq!(portraits_of(&state, actor).await, 1);
 }
 
 /// A player who created their own character holds it, and stops holding it
@@ -222,13 +226,16 @@ async fn a_created_character_is_held_until_released() {
     let state = test_app_state();
     let t = a_table(&state);
     let player = {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(worlds::table.filter(worlds::id.eq(t.world)))
-            .set(worlds::allow_player_created_actors.eq(true))
-            .execute(&mut conn)
-            .unwrap();
-        let player = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, t.world, player, "Player");
+        sqlx::query!(
+            "UPDATE worlds SET allow_player_created_actors = true WHERE id = $1",
+            t.world,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
+        let mut db = test_db();
+        let player = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, t.world, player, "Player");
         player
     };
     let claim = create_and_claim_actor_impl(&state, player, t.world, "Wren".into(), None)
@@ -330,15 +337,7 @@ async fn claiming_does_not_bind_somebody_already_granted_editor_by_hand() {
         .expect("the Game Master releases the character");
 
     let trusted = a_hand_granted(&state, &t, actor, ActorPermissionLevel::Editor).await;
-    let member: Uuid = {
-        let mut conn = state.db_pool.get().unwrap();
-        world_members::table
-            .filter(world_members::world_id.eq(t.world))
-            .filter(world_members::user_id.eq(trusted))
-            .select(world_members::id)
-            .first(&mut conn)
-            .unwrap()
-    };
+    let member = member_id(&state, t.world, trusted).await;
     set_player_character_binding_impl(&state, t.gm, false, t.world, member, Some(actor))
         .await
         .expect("the Game Master binds the trusted player");
@@ -429,7 +428,7 @@ async fn the_game_master_is_refused_by_neither() {
     )
     .await
     .expect("the Game Master replaces the player's portrait");
-    assert_eq!(portraits_of(&state, actor), 1, "replaced, not added");
+    assert_eq!(portraits_of(&state, actor).await, 1, "replaced, not added");
 
     assert!(
         set_actor_art_locked_impl(&state, holder, false, actor, false)

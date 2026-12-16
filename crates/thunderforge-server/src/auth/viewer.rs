@@ -42,7 +42,9 @@ use async_graphql::{Context, Error, Result as GraphQLResult, ServerError, Variab
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{actor_in_world, require_world_member};
+use crate::auth::world_membership::{
+    actor_in_world, actor_in_world_pg, require_world_member, require_world_member_pg,
+};
 use crate::graphql::helpers::{app_state, authenticated_user};
 
 /// The request header naming the member a Game Master wants to see the world as.
@@ -123,6 +125,14 @@ impl Viewer {
         self.as_character.is_none()
             && actor_in_world(conn, self.user_id, self.is_admin, world_id).runs_the_world()
     }
+
+    /// [`Viewer::runs_world`] through sqlx (spec 109).
+    pub async fn runs_world_pg(&self, conn: &mut sqlx::PgConnection, world_id: Uuid) -> bool {
+        self.as_character.is_none()
+            && actor_in_world_pg(conn, self.user_id, self.is_admin, world_id)
+                .await
+                .runs_the_world()
+    }
 }
 
 /// Decides the [`Viewer`] for one read in one world. See the module docs.
@@ -141,6 +151,35 @@ pub fn viewer_for_sync(
         return caller;
     }
     if require_world_member(conn, target, world_id).is_err() {
+        return caller;
+    }
+    Viewer {
+        user_id: target,
+        is_admin: false,
+        viewing_as: true,
+        as_character: None,
+    }
+}
+
+/// [`viewer_for_sync`] through sqlx (spec 109).
+pub async fn viewer_for_sync_pg(
+    conn: &mut sqlx::PgConnection,
+    caller_id: Uuid,
+    caller_is_admin: bool,
+    requested: ViewAsRequest,
+    world_id: Uuid,
+) -> Viewer {
+    let caller = Viewer::caller(caller_id, caller_is_admin);
+    let Some(target) = requested.0 else {
+        return caller;
+    };
+    if target == caller_id || !caller.runs_world_pg(conn, world_id).await {
+        return caller;
+    }
+    if require_world_member_pg(conn, target, world_id)
+        .await
+        .is_err()
+    {
         return caller;
     }
     Viewer {
@@ -171,15 +210,10 @@ pub async fn viewer_for(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<View
         return Ok(Viewer::caller(caller_id, caller_is_admin));
     }
     let state = app_state(ctx)?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        viewer_for_sync(&mut conn, caller_id, caller_is_admin, requested, world_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))
+    Ok(viewer_for_sync_pg(&mut conn, caller_id, caller_is_admin, requested, world_id).await)
 }
 
 /// Refuses every mutation in a request that carries [`VIEW_AS_HEADER`].

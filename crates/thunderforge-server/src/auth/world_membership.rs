@@ -42,6 +42,12 @@ impl From<diesel::result::Error> for WorldMembershipError {
     }
 }
 
+impl From<sqlx::Error> for WorldMembershipError {
+    fn from(e: sqlx::Error) -> Self {
+        WorldMembershipError::Database(e.to_string())
+    }
+}
+
 /// Returns the caller's role string (e.g. `"Owner"`, `"GM"`, `"Player"`)
 /// if `user_id` has an accepted `world_members` row for `world_id`, or
 /// `WorldMembershipError::NotAMember` otherwise. Callers MUST treat any
@@ -92,6 +98,40 @@ pub fn require_world_member(
     }
 }
 
+/// [`require_world_member`] through sqlx (spec 109).
+pub async fn require_world_member_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<String, WorldMembershipError> {
+    let member_role = sqlx::query_scalar!(
+        "SELECT role FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        world_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    if let Some(role) = member_role {
+        return Ok(role);
+    }
+
+    let is_creator = sqlx::query_scalar!(
+        "SELECT id FROM worlds WHERE id = $1 AND created_by = $2 LIMIT 1",
+        world_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .is_some();
+
+    if is_creator {
+        Ok("Owner".to_string())
+    } else {
+        Err(WorldMembershipError::NotAMember)
+    }
+}
+
 /// Resolve who this caller is in this world, as a value the rules understand.
 ///
 /// The bridge between the database and `thunderforge_authz`: this is the only
@@ -108,6 +148,26 @@ pub fn actor_in_world(
         return Actor::site_admin();
     }
     match require_world_member(conn, user_id, world_id) {
+        Ok(stored) => Actor {
+            role: Role::from_stored(&stored),
+            is_site_admin: false,
+        },
+        // Not a member, or the lookup failed. Either way, nobody.
+        Err(_) => Actor::stranger(),
+    }
+}
+
+/// [`actor_in_world`] through sqlx (spec 109).
+pub async fn actor_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: uuid::Uuid,
+    is_admin: bool,
+    world_id: uuid::Uuid,
+) -> Actor {
+    if is_admin {
+        return Actor::site_admin();
+    }
+    match require_world_member_pg(conn, user_id, world_id).await {
         Ok(stored) => Actor {
             role: Role::from_stored(&stored),
             is_site_admin: false,
@@ -140,6 +200,24 @@ pub fn require_manages_content(
         WorldMembershipError::NotAMember => ManagesContentError::NotAMember,
         WorldMembershipError::Database(msg) => ManagesContentError::Database(msg),
     })?;
+    match Role::from_stored(&stored) {
+        Some(role) if role.manages_content() => Ok(role),
+        _ => Err(ManagesContentError::NotPermitted),
+    }
+}
+
+/// [`require_manages_content`] through sqlx (spec 109).
+pub async fn require_manages_content_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    user_id: Uuid,
+) -> Result<Role, ManagesContentError> {
+    let stored = require_world_member_pg(conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => ManagesContentError::NotAMember,
+            WorldMembershipError::Database(msg) => ManagesContentError::Database(msg),
+        })?;
     match Role::from_stored(&stored) {
         Some(role) if role.manages_content() => Ok(role),
         _ => Err(ManagesContentError::NotPermitted),
@@ -209,19 +287,16 @@ pub async fn is_owner_of_world(
         return Ok(true);
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        // Fail closed twice over: an unresolvable caller is not an owner, and
-        // a role string this build does not recognise resolves to no role at
-        // all rather than to a default one.
-        Ok(actor_in_world(&mut conn, user_id, is_admin, world_id).owns_the_world())
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    // Fail closed twice over: an unresolvable caller is not an owner, and
+    // a role string this build does not recognise resolves to no role at
+    // all rather than to a default one.
+    Ok(actor_in_world_pg(&mut conn, user_id, is_admin, world_id)
+        .await
+        .owns_the_world())
 }
 
 pub async fn is_dm_of_world(
@@ -239,24 +314,22 @@ pub async fn is_dm_of_world(
         return Ok(true);
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        Ok(actor_in_world(&mut conn, user_id, is_admin, world_id).runs_the_world())
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    Ok(actor_in_world_pg(&mut conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world())
 }
 
 #[cfg(test)]
 mod dm_tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     // Spec 027 (T049): these moved here verbatim from `auth::actor_permissions`
     // alongside `is_dm_of_world` itself. The assertions are unchanged — only
@@ -264,40 +337,41 @@ mod dm_tests {
 
     /// Spec 048 FR-033b (T021): the GM, the owner and a Trusted Player
     /// manage content; a Player and a stranger do not.
-    #[test]
-    fn only_a_gm_or_trusted_player_manages_content() {
+    #[tokio::test]
+    async fn only_a_gm_or_trusted_player_manages_content() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
         let mut member = |role: &str| {
-            let id = insert_test_user(&mut conn);
-            insert_test_world_member(&mut conn, world, id, role);
+            let id = insert_test_user(&mut db);
+            insert_test_world_member(&mut db, world, id, role);
             id
         };
         let gm = member("GM");
         let trusted = member("TrustedPlayer");
         let player = member("Player");
-        let stranger = insert_test_user(&mut conn);
+        let stranger = insert_test_user(&mut db);
+        let mut conn = state.pg.acquire().await.unwrap();
 
         assert_eq!(
-            require_manages_content(&mut conn, world, owner),
+            require_manages_content_pg(&mut conn, world, owner).await,
             Ok(Role::Owner)
         );
         assert_eq!(
-            require_manages_content(&mut conn, world, gm),
+            require_manages_content_pg(&mut conn, world, gm).await,
             Ok(Role::GameMaster)
         );
         assert_eq!(
-            require_manages_content(&mut conn, world, trusted),
+            require_manages_content_pg(&mut conn, world, trusted).await,
             Ok(Role::TrustedPlayer)
         );
         assert_eq!(
-            require_manages_content(&mut conn, world, player),
+            require_manages_content_pg(&mut conn, world, player).await,
             Err(ManagesContentError::NotPermitted)
         );
         assert_eq!(
-            require_manages_content(&mut conn, world, stranger),
+            require_manages_content_pg(&mut conn, world, stranger).await,
             Err(ManagesContentError::NotAMember)
         );
     }
@@ -306,12 +380,11 @@ mod dm_tests {
     #[tokio::test]
     async fn gm_role_counts_as_dm() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let gm_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, gm_id, "GM");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let gm_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, gm_id, "GM");
 
         let is_dm = is_dm_of_world(&state, gm_id, false, world_id)
             .await
@@ -324,12 +397,11 @@ mod dm_tests {
     #[tokio::test]
     async fn player_role_is_not_dm() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
 
         let is_dm = is_dm_of_world(&state, player_id, false, world_id)
             .await
@@ -402,75 +474,128 @@ pub fn is_dm_of_scene(
     Ok(actor_in_world(conn, user_id, is_admin, world_id).runs_the_world())
 }
 
+/// [`is_dm_of_scene`] through sqlx (spec 109).
+pub async fn is_dm_of_scene_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    scene_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    // A scene that does not exist has no world to be a DM of. Admins are no
+    // exception — there is nothing here to authorize against.
+    let Some(world_id) = world_id else {
+        return Ok(false);
+    };
+
+    if is_admin {
+        return Ok(true);
+    }
+
+    Ok(actor_in_world_pg(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world())
+}
+
 #[cfg(test)]
 mod scene_dm_tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// The bug this whole change exists for: a member promoted to GM must
     /// carry authority on a scene somebody *else* created. Before
     /// `is_dm_of_scene`, content mutations asked `scenes.owner_id == caller`
     /// and this answered "no".
-    #[test]
-    fn a_gm_is_dm_of_a_scene_the_owner_created() {
+    #[tokio::test]
+    async fn a_gm_is_dm_of_a_scene_the_owner_created() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let gm_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, gm_id, "GM");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let gm_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, gm_id, "GM");
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        assert!(is_dm_of_scene(&mut conn, gm_id, false, scene_id).unwrap());
+        assert!(
+            is_dm_of_scene_pg(&mut conn, gm_id, false, scene_id)
+                .await
+                .unwrap()
+        );
     }
 
     /// The mirror image, and the half of the bug that was easy to miss: the
     /// world's Owner must carry authority on a scene a GM created.
-    #[test]
-    fn the_owner_is_dm_of_a_scene_a_gm_created() {
+    #[tokio::test]
+    async fn the_owner_is_dm_of_a_scene_a_gm_created() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let gm_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, gm_id, "GM");
-        let scene_id = insert_test_scene(&mut conn, world_id, gm_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let gm_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, gm_id, "GM");
+        let scene_id = insert_test_scene(&mut db, world_id, gm_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        assert!(is_dm_of_scene(&mut conn, owner_id, false, scene_id).unwrap());
+        assert!(
+            is_dm_of_scene_pg(&mut conn, owner_id, false, scene_id)
+                .await
+                .unwrap()
+        );
     }
 
     /// Players gained nothing. A Player-role member of the same world is not
     /// a content author — this is the assertion that keeps "GM authority"
     /// from quietly becoming "member authority".
-    #[test]
-    fn a_player_is_not_dm_of_a_scene_in_their_world() {
+    #[tokio::test]
+    async fn a_player_is_not_dm_of_a_scene_in_their_world() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        assert!(!is_dm_of_scene(&mut conn, player_id, false, scene_id).unwrap());
+        assert!(
+            !is_dm_of_scene_pg(&mut conn, player_id, false, scene_id)
+                .await
+                .unwrap()
+        );
     }
 
     /// A stranger with no membership row at all is refused, and so is a
     /// scene id that matches nothing — a dangling id must not become an
     /// authorization hole.
-    #[test]
-    fn a_non_member_and_a_nonexistent_scene_are_both_refused() {
+    #[tokio::test]
+    async fn a_non_member_and_a_nonexistent_scene_are_both_refused() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let stranger_id = insert_test_user(&mut conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let stranger_id = insert_test_user(&mut db);
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        assert!(!is_dm_of_scene(&mut conn, stranger_id, false, scene_id).unwrap());
-        assert!(!is_dm_of_scene(&mut conn, owner_id, true, Uuid::now_v7()).unwrap());
+        assert!(
+            !is_dm_of_scene_pg(&mut conn, stranger_id, false, scene_id)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !is_dm_of_scene_pg(&mut conn, owner_id, true, Uuid::now_v7())
+                .await
+                .unwrap()
+        );
     }
 }

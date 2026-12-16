@@ -184,43 +184,302 @@ pub fn asset_scene_visible(
     })
 }
 
+// ============================================================================
+// Spec 109: the same three answers through sqlx. The Diesel forms above stay
+// while their callers outside the identity area still hold a Diesel
+// connection.
+// ============================================================================
+
+/// [`visible_scene_ids`] through sqlx (spec 109).
+pub async fn visible_scene_ids_pg(
+    conn: &mut sqlx::PgConnection,
+    is_dm: bool,
+    world_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let candidates = visible_before_moderation_pg(conn, is_dm, world_id).await?;
+    let mut visible = Vec::with_capacity(candidates.len());
+    for scene_id in candidates {
+        // One indexed lookup per scene rather than a join, as above.
+        if !scene_taken_down_pg(conn, scene_id).await? {
+            visible.push(scene_id);
+        }
+    }
+    Ok(visible)
+}
+
+/// [`scene_taken_down`] through sqlx (spec 109).
+pub async fn scene_taken_down_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let entity = crate::graphql::types::ModerationEntityType::Scene.as_db_str();
+    Ok(effective_status_pg(conn, entity, scene_id).await?.is_some())
+}
+
+async fn visible_before_moderation_pg(
+    conn: &mut sqlx::PgConnection,
+    is_dm: bool,
+    world_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    if is_dm {
+        return sqlx::query_scalar!("SELECT scene_id FROM scenes WHERE world_id = $1", world_id)
+            .fetch_all(&mut *conn)
+            .await;
+    }
+
+    let active: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT active_scene_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
+
+    // `scene_id = NULL` is never true, so a world playing nothing reveals no
+    // hidden scene: the same as Diesel's `nullable().eq(None)`.
+    sqlx::query_scalar!(
+        "SELECT scene_id FROM scenes WHERE world_id = $1 AND (hidden = false OR scene_id = $2)",
+        world_id,
+        active,
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`asset_scene_visible`] through sqlx (spec 109).
+pub async fn asset_scene_visible_pg(
+    conn: &mut sqlx::PgConnection,
+    is_dm: bool,
+    scene_id: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    let Some(scene_id) = scene_id else {
+        return Ok(true);
+    };
+    // Before the DM short-circuit, deliberately, as above.
+    if scene_taken_down_pg(conn, scene_id).await? {
+        return Ok(false);
+    }
+    if is_dm {
+        return Ok(true);
+    }
+    let row = sqlx::query!(
+        "SELECT s.hidden, w.active_scene_id
+         FROM scenes s INNER JOIN worlds w ON w.id = s.world_id
+         WHERE s.scene_id = $1 LIMIT 1",
+        scene_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    Ok(match row {
+        Some(row) => thunderforge_authz::scene_visible(
+            is_dm,
+            thunderforge_authz::Scene {
+                hidden: row.hidden,
+                is_world_active_scene: row.active_scene_id == Some(scene_id),
+            },
+        ),
+        None => false,
+    })
+}
+
+// ----------------------------------------------------------------------------
+// Spec 109: a private twin of `moderation::effective_status_sync`, which has no
+// sqlx form yet (it belongs to the moderation area). The same rule, statement
+// for statement, including the lazy restoration it writes and the adopter's
+// notice that restoration sends (`moderation::reach::tell_of_restoration_sync`).
+// Delete it for the moderation area's own twin once that exists.
+// ----------------------------------------------------------------------------
+
+async fn effective_status_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    use crate::moderation::action_type;
+
+    let Some(event) = sqlx::query!(
+        "SELECT case_id, action_type, entity_type, entity_id, world_id, restoration_due_at
+         FROM content_moderation_actions
+         WHERE entity_type = $1 AND entity_id = $2
+         ORDER BY created_at DESC
+         LIMIT 1",
+        entity_type,
+        entity_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+
+    // Lazy auto-restoration: a forwarded counter-notice whose waiting
+    // period has elapsed, with no newer event recorded, restores now.
+    if event.action_type == action_type::COUNTER_NOTICE_FORWARDED {
+        if let Some(due_at) = event.restoration_due_at
+            && chrono::Utc::now() >= due_at
+        {
+            sqlx::query!(
+                "INSERT INTO content_moderation_actions
+                     (case_id, action_type, entity_type, entity_id, world_id, account_id,
+                      claimant_name, claimant_contact, copyrighted_work_description,
+                      infringing_material_location, good_faith_statement, accuracy_statement,
+                      signature, validity_result, missing_elements, counter_notice_id,
+                      restoration_due_at, created_by)
+                 VALUES ($1, $2, $3, $4, $5, NULL, '', '', '', '', false, false, '',
+                         NULL, NULL, NULL, NULL, NULL)",
+                event.case_id,
+                action_type::CONTENT_RESTORED,
+                event.entity_type,
+                event.entity_id,
+                event.world_id,
+            )
+            .execute(&mut *conn)
+            .await?;
+            tell_of_restoration_pg(conn, event.case_id, &event.entity_type, event.entity_id)
+                .await?;
+
+            return Ok(None);
+        }
+        // Waiting period not yet elapsed: content stays disabled while forwarded.
+        return Ok(Some(action_type::CONTENT_DISABLED.to_string()));
+    }
+
+    let disabled = matches!(
+        event.action_type.as_str(),
+        action_type::CONTENT_DISABLED
+            | action_type::CONTENT_REMAINS_DISABLED
+            | action_type::CONTENT_DISABLED_AS_COPY
+    );
+    Ok(disabled.then_some(event.action_type))
+}
+
+/// `moderation::reach::tell_of_restoration_sync`, for [`effective_status_pg`].
+async fn tell_of_restoration_pg(
+    conn: &mut sqlx::PgConnection,
+    case_id: Uuid,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let is_child = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM content_moderation_actions
+               WHERE case_id = $1 AND parent_case_id IS NOT NULL
+           ) AS "is_child!""#,
+        case_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !is_child {
+        return Ok(());
+    }
+    let Some(adopter) = sqlx::query_scalar!(
+        "SELECT adopted_by FROM content_adoptions
+         WHERE copy_entity_type = $1 AND copy_entity_id = $2
+         LIMIT 1",
+        entity_type,
+        entity_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(());
+    };
+    let name = match entity_type {
+        "world_actor" => {
+            sqlx::query_scalar!(
+                "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        "world_item" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        "world_ability" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_abilities WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        "world_lore_entry" => {
+            sqlx::query_scalar!(
+                "SELECT title FROM world_lore_entries WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        "scene" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM scenes WHERE scene_id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        _ => None,
+    };
+    let Some(name) = name else {
+        return Ok(());
+    };
+    crate::notices::record(
+        conn,
+        adopter,
+        crate::notices::kind::ADOPTED_COPY_RESTORED,
+        Some(serde_json::json!({ "caseIds": [case_id] })),
+        Some(serde_json::json!({ "copies": [name] })),
+    )
+    .await
+    .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{scenes, worlds};
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     /// A hidden scene, optionally the world's active one.
-    fn insert_hidden_scene(
-        conn: &mut PgConnection,
+    async fn insert_hidden_scene(
+        conn: &mut sqlx::PgConnection,
         world_id: Uuid,
         owner_id: Uuid,
         name: &str,
     ) -> Uuid {
         let scene_id = Uuid::now_v7();
-        diesel::insert_into(scenes::table)
-            .values((
-                scenes::scene_id.eq(scene_id),
-                scenes::world_id.eq(world_id),
-                scenes::name.eq(name.to_string()),
-                scenes::type_.eq("battlemap"),
-                scenes::grid_size.eq(5),
-                scenes::grid_type.eq("square"),
-                scenes::width.eq(100),
-                scenes::height.eq(100),
-                scenes::owner_id.eq(owner_id),
-                scenes::hidden.eq(true),
-            ))
-            .execute(conn)
-            .expect("failed to insert scene");
+        sqlx::query!(
+            "INSERT INTO scenes (scene_id, world_id, name, type, grid_size, grid_type, width,
+                                 height, owner_id, hidden)
+             VALUES ($1, $2, $3, 'battlemap', 5, 'square', 100, 100, $4, true)",
+            scene_id,
+            world_id,
+            name,
+            owner_id,
+        )
+        .execute(conn)
+        .await
+        .expect("failed to insert scene");
         scene_id
     }
 
-    fn launch(conn: &mut PgConnection, world_id: Uuid, scene_id: Uuid) {
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::active_scene_id.eq(Some(scene_id)))
-            .execute(conn)
-            .expect("failed to set the active scene");
+    async fn launch(conn: &mut sqlx::PgConnection, world_id: Uuid, scene_id: Uuid) {
+        sqlx::query!(
+            "UPDATE worlds SET active_scene_id = $2 WHERE id = $1",
+            world_id,
+            scene_id,
+        )
+        .execute(conn)
+        .await
+        .expect("failed to set the active scene");
     }
 
     /// The carve-out and its edge, in one test.
@@ -231,18 +490,21 @@ mod tests {
     /// other, or "the scene being played is visible" has quietly become
     /// "hidden means nothing". Asserting only the first half would pass on a
     /// change that dropped the filter entirely.
-    #[test]
-    fn a_player_sees_the_scene_being_played_and_no_other_hidden_one() {
+    #[tokio::test]
+    async fn a_player_sees_the_scene_being_played_and_no_other_hidden_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        let played = insert_hidden_scene(&mut conn, world_id, owner_id, "Played");
-        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Unfinished Prep");
-        launch(&mut conn, world_id, played);
+        let played = insert_hidden_scene(&mut conn, world_id, owner_id, "Played").await;
+        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Unfinished Prep").await;
+        launch(&mut conn, world_id, played).await;
 
-        let visible = visible_scene_ids(&mut conn, false, world_id).expect("query");
+        let visible = visible_scene_ids_pg(&mut conn, false, world_id)
+            .await
+            .expect("query");
         assert!(
             visible.contains(&played),
             "a player must see the scene their world is playing",
@@ -254,22 +516,27 @@ mod tests {
 
         // And the DM still sees both, which is the rule the carve-out must
         // not have disturbed.
-        let dm_visible = visible_scene_ids(&mut conn, true, world_id).expect("query");
+        let dm_visible = visible_scene_ids_pg(&mut conn, true, world_id)
+            .await
+            .expect("query");
         assert!(dm_visible.contains(&played) && dm_visible.contains(&prep));
     }
 
     /// Nothing is launched, so nothing hidden is visible. Guards against a
     /// `NULL` active scene matching a `NULL`-ish comparison and revealing
     /// every hidden scene at once.
-    #[test]
-    fn a_world_playing_nothing_reveals_no_hidden_scene() {
+    #[tokio::test]
+    async fn a_world_playing_nothing_reveals_no_hidden_scene() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Prep");
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
+        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Prep").await;
 
-        let visible = visible_scene_ids(&mut conn, false, world_id).expect("query");
+        let visible = visible_scene_ids_pg(&mut conn, false, world_id)
+            .await
+            .expect("query");
         assert!(
             !visible.contains(&prep),
             "with no active scene, a hidden scene stays hidden",
@@ -280,20 +547,33 @@ mod tests {
     /// player whose plan now lists the played scene's art must also be
     /// allowed to fetch the bytes — the two answering differently is the
     /// exact split this module was written to end.
-    #[test]
-    fn art_on_the_scene_being_played_is_fetchable_and_other_hidden_art_is_not() {
+    #[tokio::test]
+    async fn art_on_the_scene_being_played_is_fetchable_and_other_hidden_art_is_not() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let mut conn = state.pg.acquire().await.unwrap();
 
-        let played = insert_hidden_scene(&mut conn, world_id, owner_id, "Played");
-        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Prep");
-        launch(&mut conn, world_id, played);
+        let played = insert_hidden_scene(&mut conn, world_id, owner_id, "Played").await;
+        let prep = insert_hidden_scene(&mut conn, world_id, owner_id, "Prep").await;
+        launch(&mut conn, world_id, played).await;
 
-        assert!(asset_scene_visible(&mut conn, false, Some(played)).expect("query"));
-        assert!(!asset_scene_visible(&mut conn, false, Some(prep)).expect("query"));
+        assert!(
+            asset_scene_visible_pg(&mut conn, false, Some(played))
+                .await
+                .expect("query")
+        );
+        assert!(
+            !asset_scene_visible_pg(&mut conn, false, Some(prep))
+                .await
+                .expect("query")
+        );
         // A world-scoped asset belongs to no scene and is every member's.
-        assert!(asset_scene_visible(&mut conn, false, None).expect("query"));
+        assert!(
+            asset_scene_visible_pg(&mut conn, false, None)
+                .await
+                .expect("query")
+        );
     }
 }

@@ -19,48 +19,22 @@ pub use crate::auth::permissioned_entities::{effective_lore_permission, require_
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diesel::prelude::*;
-    use uuid::Uuid;
-
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::schema::world_lore_entries;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
+        test_db,
     };
-
-    fn insert_test_lore_entry(
-        conn: &mut diesel::PgConnection,
-        world_id: Uuid,
-        created_by: Uuid,
-    ) -> Uuid {
-        let id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_lore_entries::table)
-            .values((
-                world_lore_entries::id.eq(id),
-                world_lore_entries::world_id.eq(world_id),
-                world_lore_entries::title.eq("Test Lore Entry"),
-                world_lore_entries::slug.eq("test-lore-entry"),
-                world_lore_entries::content.eq(""),
-                world_lore_entries::created_by.eq(created_by),
-                world_lore_entries::created_at.eq(now),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test lore entry");
-        id
-    }
+    use crate::test_support::test_app_state;
 
     /// The world's DM always resolves to `Owner`, even with zero explicit
     /// permission rows.
     #[tokio::test]
     async fn dm_always_resolves_to_owner_with_no_explicit_rows() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let entry_id = insert_test_lore_entry(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let level = effective_lore_permission(&state, owner_id, false, entry_id)
             .await
@@ -74,13 +48,12 @@ mod tests {
     #[tokio::test]
     async fn member_with_no_explicit_row_defaults_to_viewer() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let entry_id = insert_test_lore_entry(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let level = effective_lore_permission(&state, player_id, false, entry_id)
             .await
@@ -94,13 +67,12 @@ mod tests {
     #[tokio::test]
     async fn require_lore_permission_enforces_minimum() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let entry_id = insert_test_lore_entry(&mut conn, world_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let denied = require_lore_permission(
             &state,

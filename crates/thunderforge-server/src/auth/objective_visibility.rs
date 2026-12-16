@@ -56,6 +56,20 @@ impl ObjectiveSight {
         Self::for_held(conn, world_id, &held)
     }
 
+    /// [`ObjectiveSight::for_viewer`] through sqlx (spec 109).
+    pub async fn for_viewer_pg(
+        conn: &mut sqlx::PgConnection,
+        viewer: Viewer,
+        world_id: Uuid,
+    ) -> Result<Self, sqlx::Error> {
+        if viewer.runs_world_pg(conn, world_id).await {
+            return Ok(Self::game_master());
+        }
+        let held =
+            crate::auth::npc_visibility::held_in_world_pg(conn, viewer.user_id, world_id).await?;
+        Self::for_held_pg(conn, world_id, &held).await
+    }
+
     /// The sight of a player holding `held` in `world_id`.
     pub fn for_held(
         conn: &mut PgConnection,
@@ -77,6 +91,41 @@ impl ObjectiveSight {
                 world_reveals::to_actor_id,
             ))
             .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
+        Ok(Self::from_reveals(rows))
+    }
+
+    /// [`ObjectiveSight::for_held`] through sqlx (spec 109).
+    pub async fn for_held_pg(
+        conn: &mut sqlx::PgConnection,
+        world_id: Uuid,
+        held: &HashSet<Uuid>,
+    ) -> Result<Self, sqlx::Error> {
+        let held: Vec<Uuid> = held.iter().copied().collect();
+        let rows = sqlx::query!(
+            "SELECT target_objective_id, target_objective_task_id, to_actor_id
+             FROM world_reveals
+             WHERE world_id = $1
+               AND target_kind IN ('objective', 'objective_task')
+               AND (to_actor_id IS NULL OR to_actor_id = ANY($2))",
+            world_id,
+            &held,
+        )
+        .fetch_all(conn)
+        .await?
+        .into_iter()
+        .map(|row| {
+            (
+                row.target_objective_id,
+                row.target_objective_task_id,
+                row.to_actor_id,
+            )
+        })
+        .collect();
+        Ok(Self::from_reveals(rows))
+    }
+
+    /// The sight the reveal rows `(objective, task, to)` give.
+    fn from_reveals(rows: Vec<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>) -> Self {
         let mut sight = ObjectiveSight::default();
         let mut party_objectives = HashSet::new();
         let mut party_tasks = HashSet::new();
@@ -100,7 +149,7 @@ impl ObjectiveSight {
             .copied()
             .collect();
         sight.secret_tasks = sight.tasks.difference(&party_tasks).copied().collect();
-        Ok(sight)
+        sight
     }
 
     pub fn runs_world(&self) -> bool {
@@ -141,6 +190,24 @@ impl ObjectiveSight {
             .collect())
     }
 
+    /// [`ObjectiveSight::visible_objective_ids`] through sqlx (spec 109).
+    pub async fn visible_objective_ids_pg(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        world_id: Uuid,
+    ) -> Result<Vec<Uuid>, sqlx::Error> {
+        let all = sqlx::query_scalar!(
+            "SELECT id FROM world_objectives WHERE world_id = $1",
+            world_id
+        )
+        .fetch_all(conn)
+        .await?;
+        Ok(all
+            .into_iter()
+            .filter(|id| self.sees_objective(*id))
+            .collect())
+    }
+
     /// Whether this reader may see the sub-task `task_id`, looked up.
     pub fn sees_task_by_id(&self, conn: &mut PgConnection, task_id: Uuid) -> QueryResult<bool> {
         let row = world_objective_tasks::table
@@ -152,6 +219,21 @@ impl ObjectiveSight {
             .first::<(Uuid, bool)>(conn)
             .optional()?;
         Ok(row.is_some_and(|(objective, hidden)| self.sees_task(objective, task_id, hidden)))
+    }
+
+    /// [`ObjectiveSight::sees_task_by_id`] through sqlx (spec 109).
+    pub async fn sees_task_by_id_pg(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        task_id: Uuid,
+    ) -> Result<bool, sqlx::Error> {
+        let row = sqlx::query!(
+            "SELECT objective_id, hidden FROM world_objective_tasks WHERE id = $1 LIMIT 1",
+            task_id,
+        )
+        .fetch_optional(conn)
+        .await?;
+        Ok(row.is_some_and(|row| self.sees_task(row.objective_id, task_id, row.hidden)))
     }
 }
 

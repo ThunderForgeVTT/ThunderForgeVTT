@@ -13,11 +13,9 @@
 //! below and by each query's own filter — see
 //! specs/025-world-abilities-compendium/data-model.md's surface table.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
-use crate::schema::world_abilities;
 use crate::state::AppState;
 use async_graphql::{Error, Result as GraphQLResult};
 
@@ -49,23 +47,21 @@ pub async fn is_ability_visible_to(
     is_admin: bool,
     ability_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        world_abilities::table
-            .filter(world_abilities::id.eq(ability_id))
-            .select((world_abilities::world_id, world_abilities::gm_only))
-            .first::<(Uuid, bool)>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT world_id, gm_only FROM world_abilities WHERE id = $1 LIMIT 1",
+        ability_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load ability"))?;
+    // Back to the pool before the DM check takes its own.
+    drop(conn);
 
-    let Some((world_id, gm_only)) = row else {
+    let Some((world_id, gm_only)) = row.map(|r| (r.world_id, r.gm_only)) else {
         return Ok(false);
     };
 
@@ -80,8 +76,34 @@ pub async fn is_ability_visible_to(
 mod tests {
     use super::*;
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::schema::world_ability_permissions;
-    use crate::test_support::*;
+    use crate::test_support::pg::{
+        insert_test_ability, insert_test_user, insert_test_world, insert_test_world_member, test_db,
+    };
+    use crate::test_support::test_app_state;
+
+    async fn grant(state: &AppState, ability_id: Uuid, user_id: Uuid, level: &str) {
+        sqlx::query!(
+            "INSERT INTO world_ability_permissions (id, ability_id, user_id, level)
+             VALUES ($1, $2, $3, $4)",
+            Uuid::now_v7(),
+            ability_id,
+            user_id,
+            level,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("insert permission row");
+    }
+
+    async fn mark_gm_only(state: &AppState, ability_id: Uuid) {
+        sqlx::query!(
+            "UPDATE world_abilities SET gm_only = true WHERE id = $1",
+            ability_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("mark gm_only");
+    }
 
     /// FR-024: a member with no explicit row gets `Viewer`, not an error and
     /// not a denial — absence of a row is the default, not a gap.
@@ -89,13 +111,12 @@ mod tests {
     async fn no_permission_row_defaults_to_viewer() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let level = effective_ability_permission(&state, member_id, false, ability_id)
             .await
@@ -109,22 +130,13 @@ mod tests {
     async fn dm_is_always_owner_even_with_a_lower_row() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
 
         // Explicitly try to downgrade the world's own owner.
-        diesel::insert_into(world_ability_permissions::table)
-            .values((
-                world_ability_permissions::id.eq(Uuid::now_v7()),
-                world_ability_permissions::ability_id.eq(ability_id),
-                world_ability_permissions::user_id.eq(owner_id),
-                world_ability_permissions::level.eq("Viewer"),
-            ))
-            .execute(&mut conn)
-            .expect("insert downgrade row");
-        drop(conn);
+        grant(&state, ability_id, owner_id, "Viewer").await;
 
         let level = effective_ability_permission(&state, owner_id, false, ability_id)
             .await
@@ -142,7 +154,7 @@ mod tests {
     async fn unparseable_level_string_degrades_to_viewer() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -153,7 +165,6 @@ mod tests {
         // directly — this is the branch that protects against a future enum
         // value being read by older code.
         assert!(ActorPermissionLevel::from_db_str("Sorcerer").is_none());
-        drop(conn);
 
         let level = effective_ability_permission(&state, member_id, false, ability_id)
             .await
@@ -167,13 +178,12 @@ mod tests {
     async fn require_permission_rejects_below_minimum() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
-        drop(conn);
 
         // Viewer (the default) is below Editor.
         let err = require_ability_permission(
@@ -207,28 +217,16 @@ mod tests {
     async fn gm_only_hides_from_non_dm_even_with_owner_permission() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
 
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set(world_abilities::gm_only.eq(true))
-            .execute(&mut conn)
-            .expect("mark gm_only");
+        mark_gm_only(&state, ability_id).await;
 
-        diesel::insert_into(world_ability_permissions::table)
-            .values((
-                world_ability_permissions::id.eq(Uuid::now_v7()),
-                world_ability_permissions::ability_id.eq(ability_id),
-                world_ability_permissions::user_id.eq(member_id),
-                world_ability_permissions::level.eq("Owner"),
-            ))
-            .execute(&mut conn)
-            .expect("grant Owner");
-        drop(conn);
+        grant(&state, ability_id, member_id, "Owner").await;
 
         assert!(
             !is_ability_visible_to(&state, member_id, false, ability_id)
@@ -250,17 +248,13 @@ mod tests {
     async fn hidden_and_nonexistent_are_indistinguishable_to_a_non_dm() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set(world_abilities::gm_only.eq(true))
-            .execute(&mut conn)
-            .expect("mark gm_only");
-        drop(conn);
+        mark_gm_only(&state, ability_id).await;
 
         let hidden = is_ability_visible_to(&state, member_id, false, ability_id)
             .await

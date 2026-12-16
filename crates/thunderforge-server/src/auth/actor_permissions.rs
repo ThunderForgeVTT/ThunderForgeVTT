@@ -23,56 +23,25 @@ pub use crate::auth::permissioned_entities::{
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diesel::prelude::*;
     use uuid::Uuid;
 
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::schema::{world_actor_permissions, world_actors};
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::test_support::pg::{
+        insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
+        insert_test_world_member, test_db,
     };
-
-    fn insert_test_actor(
-        conn: &mut diesel::PgConnection,
-        world_id: Uuid,
-        scene_id: Uuid,
-        owner_id: Uuid,
-    ) -> Uuid {
-        let id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("npc"),
-                world_actors::game_system_id.eq("dnd5e"),
-                world_actors::label.eq("Test Actor"),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(true),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test actor");
-        id
-    }
+    use crate::test_support::test_app_state;
 
     /// Spec 010: the world's DM (Owner via `worlds.created_by` fallback)
     /// always resolves to `Owner`, even with zero explicit permission rows.
     #[tokio::test]
     async fn dm_always_resolves_to_owner_with_no_explicit_rows() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let level = effective_actor_permission(&state, owner_id, false, actor_id)
             .await
@@ -86,14 +55,13 @@ mod tests {
     #[tokio::test]
     async fn member_with_no_explicit_row_defaults_to_viewer() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let level = effective_actor_permission(&state, player_id, false, actor_id)
             .await
@@ -107,7 +75,7 @@ mod tests {
     #[tokio::test]
     async fn multiple_simultaneous_owners_are_all_accepted() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -119,20 +87,21 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, player_b, "Player");
 
         let now = chrono::Utc::now().naive_utc();
+        let mut pg = state.pg.acquire().await.unwrap();
         for user_id in [player_a, player_b] {
-            diesel::insert_into(world_actor_permissions::table)
-                .values((
-                    world_actor_permissions::id.eq(Uuid::now_v7()),
-                    world_actor_permissions::actor_id.eq(actor_id),
-                    world_actor_permissions::user_id.eq(user_id),
-                    world_actor_permissions::level.eq("Owner"),
-                    world_actor_permissions::created_at.eq(now),
-                    world_actor_permissions::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .expect("failed to insert permission row");
+            sqlx::query!(
+                "INSERT INTO world_actor_permissions (id, actor_id, user_id, level, created_at, updated_at)
+                 VALUES ($1, $2, $3, 'Owner', $4, $4)",
+                Uuid::now_v7(),
+                actor_id,
+                user_id,
+                now,
+            )
+            .execute(&mut *pg)
+            .await
+            .expect("failed to insert permission row");
         }
-        drop(conn);
+        drop(pg);
 
         for user_id in [player_a, player_b] {
             require_actor_permission(

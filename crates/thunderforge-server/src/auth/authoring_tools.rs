@@ -48,7 +48,7 @@ use async_graphql::{Error, Result as GraphQLResult};
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::actor_in_world;
+use crate::auth::world_membership::{actor_in_world, actor_in_world_pg};
 use crate::schema::{world_authoring_tool_grants, world_authoring_tool_revocations, world_members};
 use crate::state::AppState;
 
@@ -89,14 +89,12 @@ pub async fn effective_authoring_tools(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<String>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || effective_tools_on(&mut conn, user_id, is_admin, world_id))
+    effective_tools_on_pg(&mut conn, user_id, is_admin, world_id)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load authoring tools"))
 }
 
@@ -136,6 +134,49 @@ pub fn effective_tools_on(
     Ok(resolve_member_tools(&granted, &revoked))
 }
 
+/// [`effective_tools_on`] through sqlx (spec 109).
+pub async fn effective_tools_on_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    if actor_in_world_pg(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+    {
+        return Ok(AUTHORING_TOOLS.iter().map(|id| (*id).to_string()).collect());
+    }
+
+    // Rows hang off the membership, so a removed member's grants and
+    // revocations went with it, and a stranger has neither nor the defaults.
+    let Some(member_id) = sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        world_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(Vec::new());
+    };
+
+    let granted = sqlx::query_scalar!(
+        "SELECT tool FROM world_authoring_tool_grants WHERE world_member_id = $1",
+        member_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let revoked = sqlx::query_scalar!(
+        "SELECT tool FROM world_authoring_tool_revocations WHERE world_member_id = $1",
+        member_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    Ok(resolve_member_tools(&granted, &revoked))
+}
+
 /// A player's tools from their rows: the defaults less what was revoked,
 /// plus what was granted, in [`AUTHORING_TOOLS`] order.
 ///
@@ -157,21 +198,21 @@ pub fn resolve_member_tools(granted: &[String], revoked: &[String]) -> Vec<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// Spec 082: a world with no rows lets its players select and draw, and
     /// nothing else.
     #[tokio::test]
     async fn a_player_in_an_untouched_world_may_select_and_draw() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, player_id, false, world_id)
             .await
@@ -185,7 +226,7 @@ mod tests {
     #[tokio::test]
     async fn revocations_narrow_and_grants_widen_a_players_tools() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let revoked = insert_test_user(&mut conn);
@@ -194,7 +235,6 @@ mod tests {
         let granted_member = join(&mut conn, world_id, granted);
         revoke(&mut conn, revoked_member, "shapes", owner_id);
         grant(&mut conn, granted_member, "walls", owner_id);
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, revoked, false, world_id)
             .await
@@ -211,27 +251,26 @@ mod tests {
     /// rejoins starts at the defaults.
     #[tokio::test]
     async fn a_removed_members_revocations_go_with_them() {
-        use crate::schema::world_authoring_tool_revocations as r;
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, owner_id, "Owner");
         let player = insert_test_user(&mut conn);
         let member = join(&mut conn, world_id, player);
         revoke(&mut conn, member, "select", owner_id);
-        drop(conn);
 
         crate::graphql::mutations_invites::remove_member_impl(&state, owner_id, world_id, player)
             .await
             .expect("removal");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let left: i64 = r::table
-            .filter(r::world_member_id.eq(member))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let left: i64 = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!" FROM world_authoring_tool_revocations WHERE world_member_id = $1"#,
+            member,
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap();
         assert_eq!(left, 0, "the revocation must cascade with the membership");
     }
 
@@ -240,53 +279,73 @@ mod tests {
     #[tokio::test]
     async fn a_grant_never_names_a_default_tool() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player = insert_test_user(&mut conn);
         let member = join(&mut conn, world_id, player);
-        let refused = diesel::insert_into(world_authoring_tool_grants::table)
-            .values(crate::models::NewWorldAuthoringToolGrant {
-                world_member_id: member,
-                tool: "shapes".into(),
-                created_by: owner_id,
-                updated_by: owner_id,
-            })
-            .execute(&mut conn);
+        let refused = sqlx::query!(
+            "INSERT INTO world_authoring_tool_grants (world_member_id, tool, created_by, updated_by)
+             VALUES ($1, $2, $3, $3)",
+            member,
+            "shapes",
+            owner_id,
+        )
+        .execute(&state.pg)
+        .await;
         assert!(refused.is_err());
     }
 
-    fn join(conn: &mut PgConnection, world_id: Uuid, user_id: Uuid) -> Uuid {
+    fn join(conn: &mut TestDb, world_id: Uuid, user_id: Uuid) -> Uuid {
         insert_test_world_member(conn, world_id, user_id, "Player");
-        world_members::table
-            .filter(world_members::world_id.eq(world_id))
-            .filter(world_members::user_id.eq(user_id))
-            .select(world_members::id)
-            .first(conn)
-            .expect("membership")
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+                    world_id,
+                    user_id,
+                )
+                .fetch_one(c)
+                .await
+                .expect("membership")
+            })
+        })
     }
 
-    fn revoke(conn: &mut PgConnection, member: Uuid, tool: &str, by: Uuid) {
-        diesel::insert_into(world_authoring_tool_revocations::table)
-            .values(crate::models::NewWorldAuthoringToolRevocation {
-                world_member_id: member,
-                tool: tool.into(),
-                revoked_by: Some(by),
+    fn revoke(conn: &mut TestDb, member: Uuid, tool: &str, by: Uuid) {
+        let tool = tool.to_string();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_authoring_tool_revocations (world_member_id, tool, revoked_by)
+                     VALUES ($1, $2, $3)",
+                    member,
+                    tool,
+                    Some(by),
+                )
+                .execute(c)
+                .await
+                .expect("revocation");
             })
-            .execute(conn)
-            .expect("revocation");
+        })
     }
 
-    fn grant(conn: &mut PgConnection, member: Uuid, tool: &str, by: Uuid) {
-        diesel::insert_into(world_authoring_tool_grants::table)
-            .values(crate::models::NewWorldAuthoringToolGrant {
-                world_member_id: member,
-                tool: tool.into(),
-                created_by: by,
-                updated_by: by,
+    fn grant(conn: &mut TestDb, member: Uuid, tool: &str, by: Uuid) {
+        let tool = tool.to_string();
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_authoring_tool_grants (world_member_id, tool, created_by, updated_by)
+                     VALUES ($1, $2, $3, $3)",
+                    member,
+                    tool,
+                    by,
+                )
+                .execute(c)
+                .await
+                .expect("grant");
             })
-            .execute(conn)
-            .expect("grant");
+        })
     }
 
     /// The other half of "existing worlds are unchanged": the Game Master's
@@ -294,12 +353,11 @@ mod tests {
     #[tokio::test]
     async fn a_dm_holds_every_tool_with_no_rows() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let gm_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, gm_id, "GM");
-        drop(conn);
 
         for dm in [owner_id, gm_id] {
             let tools = effective_authoring_tools(&state, dm, false, world_id)
@@ -325,11 +383,10 @@ mod tests {
     #[tokio::test]
     async fn a_non_member_holds_no_tool() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let stranger_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, stranger_id, false, world_id)
             .await
