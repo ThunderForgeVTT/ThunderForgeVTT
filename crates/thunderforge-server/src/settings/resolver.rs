@@ -28,14 +28,11 @@
 
 use std::collections::BTreeMap;
 
-use diesel::prelude::*;
-
 use super::registry::{
     Backing, Capability, Kind, RESERVED_PREFIX, Requirement, SettingDeclaration, declaration,
     declarations, read_env,
 };
-use crate::models::InstanceAccessSetting;
-use crate::schema::{instance_access_settings, instance_settings};
+use crate::db;
 use crate::state::AppState;
 
 /// Which of the three tiers a live value came from.
@@ -166,26 +163,30 @@ pub async fn resolve(state: &AppState, key: &str) -> Result<Resolved, String> {
         .ok_or_else(|| format!("`{key}` is not a setting this instance declares"))
 }
 
-async fn load_stored(state: &AppState) -> Result<Stored, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
+/// The stored rows and the access policy, as they are now.
+async fn read_stored(
+    conn: &mut sqlx::PgConnection,
+) -> Result<(Vec<(String, String)>, Option<String>), sqlx::Error> {
+    let rows = sqlx::query!("SELECT key, value FROM instance_settings")
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| (r.key, r.value))
+        .collect();
+    let policy =
+        sqlx::query_scalar!("SELECT access_policy FROM instance_access_settings WHERE id = 1")
+            .fetch_optional(&mut *conn)
+            .await?;
+    Ok((rows, policy))
+}
 
-    let (rows, access_policy) = tokio::task::spawn_blocking(move || {
-        let rows = instance_settings::table
-            .select((instance_settings::key, instance_settings::value))
-            .load::<(String, String)>(&mut conn)?;
-        let policy = instance_access_settings::table
-            .filter(instance_access_settings::id.eq(1))
-            .select(InstanceAccessSetting::as_select())
-            .first::<InstanceAccessSetting>(&mut conn)
-            .optional()?;
-        Ok::<_, diesel::result::Error>((rows, policy.map(|p| p.access_policy)))
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|_| "Failed to load instance settings".to_string())?;
+async fn load_stored(state: &AppState) -> Result<Stored, String> {
+    let mut conn = db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let (rows, access_policy) = read_stored(&mut conn)
+        .await
+        .map_err(|_| "Failed to load instance settings".to_string())?;
 
     // A manifest that cannot be read is not an error here. It means the six
     // keys it backs are unset, which readiness reports; refusing to answer for
@@ -357,28 +358,36 @@ mod tests {
             .block_on(f)
     }
 
-    fn write_row(state: &AppState, key: &str, value: &str) {
-        let mut conn = state.db_pool.get().expect("conn");
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(instance_settings::table)
-            .values((
-                instance_settings::key.eq(key),
-                instance_settings::value.eq(value),
-                instance_settings::updated_at.eq(now),
-                instance_settings::created_at.eq(now),
-            ))
-            .on_conflict(instance_settings::key)
-            .do_update()
-            .set(instance_settings::value.eq(value))
-            .execute(&mut conn)
-            .expect("row written");
+    fn write_row(_state: &AppState, key: &str, value: &str) {
+        let (key, value) = (key.to_owned(), value.to_owned());
+        crate::test_support::db_sync(move |c| {
+            Box::pin(async move {
+                let now = chrono::Utc::now().naive_utc();
+                sqlx::query!(
+                    "INSERT INTO instance_settings (key, value, updated_at, created_at)
+                     VALUES ($1, $2, $3, $3)
+                     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    key,
+                    value,
+                    now,
+                )
+                .execute(c)
+                .await
+                .expect("row written");
+            })
+        });
     }
 
-    fn delete_row(state: &AppState, key: &str) {
-        let mut conn = state.db_pool.get().expect("conn");
-        diesel::delete(instance_settings::table.filter(instance_settings::key.eq(key)))
-            .execute(&mut conn)
-            .expect("row removed");
+    fn delete_row(_state: &AppState, key: &str) {
+        let key = key.to_owned();
+        crate::test_support::db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!("DELETE FROM instance_settings WHERE key = $1", key)
+                    .execute(c)
+                    .await
+                    .expect("row removed");
+            })
+        });
     }
 
     /// FR-010, asserted for **every** declaration rather than for a sample.

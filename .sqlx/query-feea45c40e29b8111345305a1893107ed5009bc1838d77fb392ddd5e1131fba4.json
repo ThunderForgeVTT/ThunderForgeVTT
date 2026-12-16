@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT column_name::text AS \"name!\" FROM information_schema.columns\n           WHERE table_schema = 'public' AND table_name = $1 ORDER BY column_name",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Name"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "feea45c40e29b8111345305a1893107ed5009bc1838d77fb392ddd5e1131fba4"
+}

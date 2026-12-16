@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT new_policy FROM instance_access_events WHERE event_type = 'policy_changed'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "new_policy",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_access_events",
+            "name": "new_policy"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7524c00e38546916be217a319744453bc3b01898b9cf441c653172e28b52885f"
+}

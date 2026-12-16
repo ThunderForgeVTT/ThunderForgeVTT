@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT indexname::text AS \"name!\" FROM pg_indexes\n           WHERE schemaname = 'public' AND tablename = $1 ORDER BY indexname",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Name"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0768f613094c217e124b1a8c9d3fe2634b2232750dcd215f7fc68cee520da362"
+}

@@ -202,6 +202,50 @@ fn migrate_with_sqlx(url: &str) -> Result<(), String> {
     .map_err(|_| "the migration thread panicked".to_owned())?
 }
 
+/// Spec 109: database work from synchronous test code (a `#[test]`, a
+/// `Drop`), on a connection of its own.
+///
+/// A pooled sqlx connection belongs to the Tokio runtime that opened it and
+/// is dead in any other, so code outside the test's runtime must not borrow
+/// from `AppState::pg`. This opens one connection on a thread with its own
+/// runtime, runs `work` on it, and closes it.
+///
+/// ```ignore
+/// let value = db_sync(|c| Box::pin(async move {
+///     sqlx::query_scalar!("SELECT value FROM instance_settings WHERE key = $1", key)
+///         .fetch_optional(c).await
+/// }));
+/// ```
+pub fn db_sync<T, F>(work: F) -> T
+where
+    T: Send + 'static,
+    F: for<'c> FnOnce(
+            &'c mut sqlx::PgConnection,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'c>>
+        + Send
+        + 'static,
+{
+    let url = test_database_url();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime for db_sync")
+            .block_on(async move {
+                use sqlx::Connection as _;
+                let mut conn = sqlx::PgConnection::connect(&url)
+                    .await
+                    .expect("a connection for db_sync");
+                let out = work(&mut conn).await;
+                let _ = conn.close().await;
+                out
+            })
+    })
+    .join()
+    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
 fn prepared_test_database() -> &'static Result<String, TestDatabaseError> {
     static PREPARED: OnceLock<Result<String, TestDatabaseError>> = OnceLock::new();
     PREPARED.get_or_init(|| {

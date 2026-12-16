@@ -1,0 +1,113 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source\n         FROM instance_setting_changes\n         WHERE key = $1\n         ORDER BY changed_at DESC\n         LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "key"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "previous_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "previous_value"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "new_value",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "new_value"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "redacted",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "redacted"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "changed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "changed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "changed_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "changed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "source"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "aee6d7e06c41575f54144215b21285935ecc4e612302d5fdaf6b6e4f3498d285"
+}

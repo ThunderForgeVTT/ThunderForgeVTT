@@ -15,14 +15,14 @@
 //! it was redacted was redacted when it was written.
 
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use super::registry::{Backing, SettingDeclaration, declaration};
 use super::resolver::{Resolved, Settings, encrypt, resolve_all};
 use super::validate::validate;
+use crate::db;
 use crate::models::{InstanceSettingChange, NewInstanceSettingChange};
-use crate::schema::{instance_setting_changes, instance_settings};
 use crate::state::AppState;
 
 /// Which surface a change came through. The `CHECK` constraint in the
@@ -241,66 +241,79 @@ async fn persist_row(
     actor: Option<Uuid>,
     record: NewInstanceSettingChange,
 ) -> Result<(), String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
+    write_row_and_record(&mut conn, key, to_store, actor, record)
+        .await
+        .map_err(|_| "Failed to write the instance setting".to_string())
+}
 
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let now = Utc::now().naive_utc();
-            match to_store {
-                Some(value) => {
-                    diesel::insert_into(instance_settings::table)
-                        .values((
-                            instance_settings::key.eq(key),
-                            instance_settings::value.eq(&value),
-                            instance_settings::updated_by.eq(actor),
-                            instance_settings::updated_at.eq(now),
-                            instance_settings::created_by.eq(actor),
-                            instance_settings::created_at.eq(now),
-                        ))
-                        .on_conflict(instance_settings::key)
-                        .do_update()
-                        .set((
-                            instance_settings::value.eq(&value),
-                            instance_settings::updated_by.eq(actor),
-                            instance_settings::updated_at.eq(now),
-                        ))
-                        .execute(conn)?;
-                }
-                None => {
-                    diesel::delete(instance_settings::table.filter(instance_settings::key.eq(key)))
-                        .execute(conn)?;
-                }
-            }
+/// The setting's row and its change record, in one transaction: the log
+/// never says a value changed that did not, nor misses one that did.
+async fn write_row_and_record(
+    conn: &mut PgConnection,
+    key: &str,
+    to_store: Option<String>,
+    actor: Option<Uuid>,
+    record: NewInstanceSettingChange,
+) -> Result<(), sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let now = Utc::now().naive_utc();
+    match to_store {
+        Some(value) => {
+            sqlx::query!(
+                "INSERT INTO instance_settings (key, value, updated_by, updated_at, created_by, created_at)
+                 VALUES ($1, $2, $3, $4, $3, $4)
+                 ON CONFLICT (key) DO UPDATE
+                 SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+                key,
+                value,
+                actor,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        None => {
+            sqlx::query!("DELETE FROM instance_settings WHERE key = $1", key)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    insert_change(&mut tx, &record).await?;
+    tx.commit().await
+}
 
-            diesel::insert_into(instance_setting_changes::table)
-                .values(record)
-                .execute(conn)?;
-            Ok(())
-        })
-    })
+async fn insert_change(
+    conn: &mut PgConnection,
+    record: &NewInstanceSettingChange,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO instance_setting_changes
+            (id, key, previous_value, new_value, redacted, changed_by, changed_at, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        record.id,
+        record.key,
+        record.previous_value,
+        record.new_value,
+        record.redacted,
+        record.changed_by,
+        record.changed_at,
+        record.source,
+    )
+    .execute(conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|_| "Failed to write the instance setting".to_string())
+    .map(|_| ())
 }
 
 async fn append_record(state: &AppState, record: NewInstanceSettingChange) -> Result<(), String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(instance_setting_changes::table)
-            .values(record)
-            .execute(&mut conn)
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map(|_| ())
-    .map_err(|_| "Failed to record the setting change".to_string())
+    insert_change(&mut conn, &record)
+        .await
+        .map_err(|_| "Failed to record the setting change".to_string())
 }
 
 /// What happened to one setting, newest first.
@@ -309,23 +322,21 @@ pub async fn history(
     key: &str,
     limit: i64,
 ) -> Result<Vec<InstanceSettingChange>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-    let key = key.to_string();
-    let limit = limit.clamp(1, 200);
-
-    tokio::task::spawn_blocking(move || {
-        instance_setting_changes::table
-            .filter(instance_setting_changes::key.eq(key))
-            .order(instance_setting_changes::changed_at.desc())
-            .limit(limit)
-            .select(InstanceSettingChange::as_select())
-            .load::<InstanceSettingChange>(&mut conn)
-    })
+    sqlx::query_as!(
+        InstanceSettingChange,
+        "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source
+         FROM instance_setting_changes
+         WHERE key = $1
+         ORDER BY changed_at DESC
+         LIMIT $2",
+        key,
+        limit.clamp(1, 200),
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to load the setting's history".to_string())
 }
 
@@ -357,17 +368,18 @@ mod tests {
     /// Every test here writes real rows, so each one clears the keys it
     /// touches first. There is no per-test database.
     async fn clear(state: &AppState, keys: &[&str]) {
-        let mut conn = state.db_pool.get().expect("conn");
-        for key in keys {
-            diesel::delete(instance_settings::table.filter(instance_settings::key.eq(*key)))
-                .execute(&mut conn)
-                .expect("cleared");
-            diesel::delete(
-                instance_setting_changes::table.filter(instance_setting_changes::key.eq(*key)),
-            )
-            .execute(&mut conn)
+        let keys: Vec<String> = keys.iter().map(|k| (*k).to_owned()).collect();
+        sqlx::query!("DELETE FROM instance_settings WHERE key = ANY($1)", &keys)
+            .execute(&state.pg)
+            .await
             .expect("cleared");
-        }
+        sqlx::query!(
+            "DELETE FROM instance_setting_changes WHERE key = ANY($1)",
+            &keys
+        )
+        .execute(&state.pg)
+        .await
+        .expect("cleared");
     }
 
     #[tokio::test]
@@ -478,12 +490,11 @@ mod tests {
         .await
         .expect("write");
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let stored = instance_settings::table
-            .filter(instance_settings::key.eq("mail.password"))
-            .select(instance_settings::value)
-            .first::<String>(&mut conn)
-            .expect("row");
+        let stored =
+            sqlx::query_scalar!("SELECT value FROM instance_settings WHERE key = 'mail.password'")
+                .fetch_one(&state.pg)
+                .await
+                .expect("row");
         assert!(stored.starts_with("v1."), "not the crypto.rs format");
         assert!(!stored.contains("hunter2"));
 
@@ -622,12 +633,12 @@ mod tests {
         .expect("the wizard may set the policy it asks about");
         assert_eq!(resolved.value.as_deref(), Some("open"));
 
-        let mut conn = state.db_pool.get().expect("a connection");
-        let events = crate::schema::instance_access_events::table
-            .filter(crate::schema::instance_access_events::event_type.eq("policy_changed"))
-            .select(crate::schema::instance_access_events::new_policy)
-            .load::<Option<String>>(&mut conn)
-            .expect("the access events load");
+        let events = sqlx::query_scalar!(
+            "SELECT new_policy FROM instance_access_events WHERE event_type = 'policy_changed'"
+        )
+        .fetch_all(&state.pg)
+        .await
+        .expect("the access events load");
         assert!(
             events.iter().any(|p| p.as_deref() == Some("open")),
             "a policy change written through the settings surface must appear in the \
@@ -707,14 +718,16 @@ mod tests {
     /// The stored row for a key, or `None`. Read directly rather than through
     /// the resolver, because the resolver would answer with the environment's
     /// value and hide exactly what this is checking.
-    fn stored_row(state: &AppState, key: &str) -> Option<String> {
-        let mut conn = state.db_pool.get().expect("conn");
-        instance_settings::table
-            .filter(instance_settings::key.eq(key))
-            .select(instance_settings::value)
-            .first::<String>(&mut conn)
-            .optional()
-            .expect("read")
+    fn stored_row(_state: &AppState, key: &str) -> Option<String> {
+        let key = key.to_owned();
+        crate::test_support::db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!("SELECT value FROM instance_settings WHERE key = $1", key)
+                    .fetch_optional(c)
+                    .await
+                    .expect("read")
+            })
+        })
     }
 
     fn block_on<F: std::future::Future>(f: F) -> F::Output {

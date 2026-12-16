@@ -74,7 +74,7 @@ migrations applied by the new runner; Diesel still runs every query.
 - [x] T017 [P] `S/telemetry/pool_events.rs`: checkout wait from `db::acquire`, timeouts from `PoolTimedOut`, counts from `size()`/`num_idle()`; metric names unchanged (R5, Principle VII)
 - [x] T018 [P] Postgres enums: add `#[derive(sqlx::Type)]` beside `DbEnum` on the 6 enums (both until T035); T003's round-trips pass on both
 - [ ] T019 Shared helpers (areas.md, last section): give each of the 7 an async sqlx twin beside its Diesel version — `collections::rescue`, `sheet_import::account`, `graphql::mutations_invites` (the part authoring tools call), `graphql::reveals`, `attestation`, `moderation::standing`, `moderation::reach`
-- [ ] T020 Reference area: convert `S/settings/` (4 files, areas.md) end to end — query shape `async fn x(conn: &mut PgConnection, …)` (R6), a transaction (R7), a dynamic query with `QueryBuilder` if it has one (R3), errors through `db::errors`; delete its `spawn_blocking`; write the patterns into `CONTRIBUTING.md` "Database access" as the guide every area follows
+- [x] T020 Reference area: convert `S/settings/` (4 files, areas.md) end to end — query shape `async fn x(conn: &mut PgConnection, …)` (R6), a transaction (R7), a dynamic query with `QueryBuilder` if it has one (R3), errors through `db::errors`; delete its `spawn_blocking`; write the patterns into `CONTRIBUTING.md` "Database access" as the guide every area follows
 
 **Checkpoint**: settings works on sqlx inside a server that is otherwise
 Diesel; `make check-sqlx` green; T003–T004 still green.

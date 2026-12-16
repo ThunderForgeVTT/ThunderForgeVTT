@@ -97,58 +97,48 @@ pub(crate) mod test_env {
     /// The caller must already hold [`lock`] — this takes no lock of its own,
     /// because its callers are async and hold theirs across an `.await`.
     pub struct AbsentRows {
-        pool: crate::state::DbPool,
         previous: Vec<(String, String)>,
     }
 
     /// Remove the rows for `keys`, remembering what they held.
-    pub fn without_rows(state: &crate::state::AppState, keys: &[&str]) -> AbsentRows {
-        use crate::schema::instance_settings;
-        use diesel::prelude::*;
-
+    pub fn without_rows(_state: &crate::state::AppState, keys: &[&str]) -> AbsentRows {
         let owned: Vec<String> = keys.iter().map(|k| (*k).to_string()).collect();
-        let mut conn = state
-            .db_pool
-            .get()
-            .expect("a connection to clear the settings rows");
-
-        let previous: Vec<(String, String)> = instance_settings::table
-            .filter(instance_settings::key.eq_any(&owned))
-            .select((instance_settings::key, instance_settings::value))
-            .load(&mut conn)
-            .expect("read the settings rows");
-
-        diesel::delete(instance_settings::table.filter(instance_settings::key.eq_any(&owned)))
-            .execute(&mut conn)
-            .expect("clear the settings rows");
-
-        AbsentRows {
-            pool: state.db_pool.clone(),
-            previous,
-        }
+        let previous = crate::test_support::db_sync(move |c| {
+            Box::pin(async move {
+                let rows = sqlx::query!(
+                    "DELETE FROM instance_settings WHERE key = ANY($1) RETURNING key, value",
+                    &owned,
+                )
+                .fetch_all(c)
+                .await
+                .expect("clear the settings rows");
+                rows.into_iter().map(|r| (r.key, r.value)).collect()
+            })
+        });
+        AbsentRows { previous }
     }
 
     impl Drop for AbsentRows {
         fn drop(&mut self) {
-            use crate::schema::instance_settings;
-            use diesel::prelude::*;
-
+            let previous = std::mem::take(&mut self.previous);
             // Best-effort: a test that has already failed must not be reported
             // as a panic in its own cleanup.
-            let Ok(mut conn) = self.pool.get() else {
-                return;
-            };
-            for (key, value) in &self.previous {
-                let _ = diesel::insert_into(instance_settings::table)
-                    .values((
-                        instance_settings::key.eq(key),
-                        instance_settings::value.eq(value),
-                    ))
-                    .on_conflict(instance_settings::key)
-                    .do_update()
-                    .set(instance_settings::value.eq(value))
-                    .execute(&mut conn);
-            }
+            let _ = std::panic::catch_unwind(move || {
+                crate::test_support::db_sync(move |c| {
+                    Box::pin(async move {
+                        for (key, value) in previous {
+                            let _ = sqlx::query!(
+                                "INSERT INTO instance_settings (key, value) VALUES ($1, $2)
+                                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                                key,
+                                value,
+                            )
+                            .execute(&mut *c)
+                            .await;
+                        }
+                    })
+                })
+            });
         }
     }
 

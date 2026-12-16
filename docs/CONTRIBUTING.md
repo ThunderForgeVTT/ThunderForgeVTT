@@ -478,6 +478,63 @@ with the `thunderforge-canvas-assets` bucket made. The stack is started if it
 is down. Two worktrees can then run `cargo test` at once without sharing a
 database.
 
+### Database access
+
+The server talks to Postgres through sqlx (spec 109; ADR 20261215-122). The
+migrations are the only description of the schema: there is no generated
+`schema.rs` to keep in step.
+
+**A schema change** is a new pair of files in
+`crates/thunderforge-server/migrations/`, named
+`<YYYYMMDDHHMMSS>0000_<what>.up.sql` and `.down.sql`. The server applies
+pending migrations at start; `make migrate` (or `thunderforge migrate`) does
+it alone, and `thunderforge migrate --check` exits 1 when one is pending.
+Never edit a migration that has shipped: the server refuses to start when an
+applied migration's checksum changed.
+
+**A query** is a checked macro, `sqlx::query!`, `query_as!` or
+`query_scalar!`, so a typo in a column or a wrong type fails the build, not a
+request. Builds never touch a database: `.cargo/config.toml` sets
+`SQLX_OFFLINE`, and the macros read `.sqlx/`. After adding or changing a
+query, run `make sqlx-prepare` (it needs the checkout's stack, `make
+e2e-stacks`) and commit `.sqlx/` with the change. `make check-sqlx`, part of
+`make ci`, fails when `.sqlx/` is missing a query or holds a stale one.
+
+The shapes, all in `settings/` for a worked example:
+
+- **A function that touches the database** takes the connection, not the
+  state: `async fn write_row(conn: &mut PgConnection, …) -> Result<_, sqlx::Error>`.
+  The GraphQL resolver or handler gets the connection and turns the error
+  into its message. There is no `spawn_blocking`: queries are async.
+- **Getting a connection** is `db::acquire(&state.pg)`, which records the
+  wait for the pool telemetry. A query that needs no connection of its own
+  can run on the pool directly: `.execute(&state.pg)`.
+- **A transaction** is `let mut tx = conn.begin().await?;` … `tx.commit().await`.
+  Dropping it without commit rolls back, so `?` inside is safe. Pass
+  `&mut tx` to helpers that take `&mut PgConnection`, and `&mut *tx` to
+  `.execute`/`.fetch_*`. `SELECT … FOR UPDATE` works as written.
+- **A query whose shape depends on input** (optional filters, a sort chosen
+  by the caller) is a `sqlx::QueryBuilder`, binding every value with
+  `push_bind`. Never `format!` a value into SQL; sqlx refuses a dynamic
+  string unless it is wrapped in `AssertSqlSafe`, and that wrapper is for
+  names we own (a scratch database in a test), never for input.
+- **Errors**: `db::Failure::of(&err)` says what a failed query was:
+  `NotFound`, `Unique(constraint)`, `ForeignKey(…)`, `Check(…)` or `Other`.
+  Branch on the constraint's exact name, never a fragment of it.
+  User-visible messages stay the ones the API already gives.
+- **Postgres enums** derive `sqlx::Type` with the type name quoted
+  (`#[sqlx(type_name = "\"StagedState\"", rename_all = "lowercase")]`):
+  sqlx looks the name up with `to_regtype`, which folds an unquoted name to
+  lower case. `db_parity_tests` round-trips every label.
+- **A nullable column a macro cannot see through** (an expression, a
+  `LEFT JOIN`, a view) gets an override in its alias: `AS "name!"` for
+  never-null, `AS "name?"` for nullable, `AS "kind: StagedState"` for a type.
+- **Tests**: async tests use the state's pool (`test_app_state().pg`).
+  Synchronous test code (a `#[test]`, a `Drop`) uses
+  `test_support::db_sync(|c| Box::pin(async move { … }))`, which opens a
+  connection of its own: a pooled connection belongs to the runtime that
+  opened it and is dead in any other.
+
 ### Cleaning up build output
 
 Cargo never deletes what it built. Old incremental sessions, artifacts from

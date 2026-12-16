@@ -24,11 +24,10 @@
 //! read and write, and the ledger's own notes record what unserialised
 //! settings tests cost once already.
 
-use diesel::connection::SimpleConnection;
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 
 use crate::settings::test_env;
-use crate::test_support::test_app_state;
+use crate::test_support::db_sync;
 
 const UP: &str = include_str!("../../migrations/202609071200000000_instance_settings.up.sql");
 const DOWN: &str = include_str!("../../migrations/202609071200000000_instance_settings.down.sql");
@@ -63,125 +62,122 @@ const EXPECTED: &[(&str, &[&str])] = &[
     ),
 ];
 
-#[derive(QueryableByName)]
-struct Name {
-    #[diesel(sql_type = diesel::sql_types::Text)]
-    name: String,
-}
-
-fn columns(conn: &mut PgConnection, table: &str) -> Vec<String> {
-    diesel::sql_query(
-        "SELECT column_name AS name FROM information_schema.columns \
-         WHERE table_schema = 'public' AND table_name = $1 ORDER BY column_name",
+async fn columns(conn: &mut PgConnection, table: &str) -> Vec<String> {
+    sqlx::query_scalar!(
+        r#"SELECT column_name::text AS "name!" FROM information_schema.columns
+           WHERE table_schema = 'public' AND table_name = $1 ORDER BY column_name"#,
+        table,
     )
-    .bind::<diesel::sql_types::Text, _>(table)
-    .load::<Name>(conn)
+    .fetch_all(conn)
+    .await
     .expect("read the columns")
-    .into_iter()
-    .map(|row| row.name)
-    .collect()
 }
 
-fn indexes(conn: &mut PgConnection, table: &str) -> Vec<String> {
-    diesel::sql_query(
-        "SELECT indexname AS name FROM pg_indexes \
-         WHERE schemaname = 'public' AND tablename = $1 ORDER BY indexname",
+async fn indexes(conn: &mut PgConnection, table: &str) -> Vec<String> {
+    sqlx::query_scalar!(
+        r#"SELECT indexname::text AS "name!" FROM pg_indexes
+           WHERE schemaname = 'public' AND tablename = $1 ORDER BY indexname"#,
+        table,
     )
-    .bind::<diesel::sql_types::Text, _>(table)
-    .load::<Name>(conn)
+    .fetch_all(conn)
+    .await
     .expect("read the indexes")
-    .into_iter()
-    .map(|row| row.name)
-    .collect()
 }
 
-fn snapshot(conn: &mut PgConnection) -> Vec<(String, Vec<String>, Vec<String>)> {
-    EXPECTED
-        .iter()
-        .map(|(table, _)| {
-            (
-                (*table).to_string(),
-                columns(conn, table),
-                indexes(conn, table),
-            )
-        })
-        .collect()
+async fn snapshot(conn: &mut PgConnection) -> Vec<(String, Vec<String>, Vec<String>)> {
+    let mut out = Vec::new();
+    for (table, _) in EXPECTED {
+        out.push((
+            (*table).to_string(),
+            columns(conn, table).await,
+            indexes(conn, table).await,
+        ));
+    }
+    out
 }
 
 #[test]
 fn down_then_up_leaves_the_schema_it_started_with() {
     let _guard = test_env::lock();
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
-
     // Every assertion below happens inside this transaction, and the
-    // transaction is never committed. `test_transaction` rolls back whatever
-    // the closure did, including the DDL.
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let before = snapshot(conn);
+    // transaction is never committed: dropping it rolls back whatever ran,
+    // the DDL included.
+    db_sync(|conn| {
+        Box::pin(async move {
+            let mut tx = conn.begin().await.expect("a transaction");
+            let before = snapshot(&mut tx).await;
 
-        // The tables must exist to begin with, or this test would pass
-        // trivially against a database where the migration never ran — the
-        // "passed by not running" shape the ledger has already paid for once.
-        for (table, expected) in EXPECTED {
-            let found = columns(conn, table);
-            assert!(
-                !found.is_empty(),
-                "`{table}` does not exist before the cycle; the test database is not migrated"
-            );
-            for column in *expected {
+            // The tables must exist to begin with, or this test would pass
+            // trivially against a database where the migration never ran — the
+            // "passed by not running" shape the ledger has already paid for once.
+            for (table, expected) in EXPECTED {
+                let found = columns(&mut tx, table).await;
                 assert!(
-                    found.iter().any(|c| c == column),
-                    "`{table}` is missing `{column}` before the cycle"
+                    !found.is_empty(),
+                    "`{table}` does not exist before the cycle; the test database is not migrated"
+                );
+                for column in *expected {
+                    assert!(
+                        found.iter().any(|c| c == column),
+                        "`{table}` is missing `{column}` before the cycle"
+                    );
+                }
+            }
+
+            sqlx::raw_sql(DOWN)
+                .execute(&mut *tx)
+                .await
+                .expect("down.sql runs");
+
+            for (table, _) in EXPECTED {
+                assert!(
+                    columns(&mut tx, table).await.is_empty(),
+                    "`{table}` survived down.sql — the next up.sql would fail on an object that already exists"
                 );
             }
-        }
 
-        conn.batch_execute(DOWN).expect("down.sql runs");
+            sqlx::raw_sql(UP)
+                .execute(&mut *tx)
+                .await
+                .expect("up.sql runs after down.sql");
 
-        for (table, _) in EXPECTED {
-            assert!(
-                columns(conn, table).is_empty(),
-                "`{table}` survived down.sql — the next up.sql would fail on an object that already exists"
+            assert_eq!(
+                snapshot(&mut tx).await,
+                before,
+                "the schema after down → up is not the schema before it"
             );
-        }
-
-        conn.batch_execute(UP).expect("up.sql runs after down.sql");
-
-        assert_eq!(
-            snapshot(conn),
-            before,
-            "the schema after down → up is not the schema before it"
-        );
-
-        Ok(())
+        })
     });
 }
 
 #[test]
 fn down_drops_only_what_up_created() {
     let _guard = test_env::lock();
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
+    db_sync(|conn| {
+        Box::pin(async move {
+            let mut tx = conn.begin().await.expect("a transaction");
+            // `instance_settings.updated_by` references `users`, and
+            // `instance_access_settings` is spec 035's table sitting beside these
+            // two. A `DROP ... CASCADE` in the wrong place takes one of them, and
+            // the symptom would be a downgrade that quietly destroys accounts.
+            let neighbours = ["users", "instance_access_settings"];
+            let mut before = Vec::new();
+            for table in neighbours {
+                before.push(columns(&mut tx, table).await);
+            }
 
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        // `instance_settings.updated_by` references `users`, and
-        // `instance_access_settings` is spec 035's table sitting beside these
-        // two. A `DROP ... CASCADE` in the wrong place takes one of them, and
-        // the symptom would be a downgrade that quietly destroys accounts.
-        let neighbours = ["users", "instance_access_settings"];
-        let before: Vec<Vec<String>> = neighbours.iter().map(|t| columns(conn, t)).collect();
+            sqlx::raw_sql(DOWN)
+                .execute(&mut *tx)
+                .await
+                .expect("down.sql runs");
 
-        conn.batch_execute(DOWN).expect("down.sql runs");
-
-        for (table, expected) in neighbours.iter().zip(before) {
-            assert_eq!(
-                columns(conn, table),
-                expected,
-                "down.sql changed `{table}`, which it did not create"
-            );
-        }
-
-        Ok(())
+            for (table, expected) in neighbours.iter().zip(before) {
+                assert_eq!(
+                    columns(&mut tx, table).await,
+                    expected,
+                    "down.sql changed `{table}`, which it did not create"
+                );
+            }
+        })
     });
 }

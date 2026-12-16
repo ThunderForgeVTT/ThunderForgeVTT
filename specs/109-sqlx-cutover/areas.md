@@ -18,12 +18,8 @@ diesel is unfinished work.
 - `state.rs`
 - `test_support.rs`
 
-## Reference area (Phase 2) (4)
+## Reference area (Phase 2) (0)
 
-- `settings/changes.rs`
-- `settings/mod.rs`
-- `settings/resolver.rs`
-- `settings/settings_migration_tests.rs`
 
 ## A. Identity (81)
 
@@ -493,8 +489,10 @@ diesel is unfinished work.
 - `mcp/write_event_sight.rs`
 - `mcp/write_event_sight_tests.rs`
 
-## I. Remaining (2)
+## I. Remaining (4)
 
+- `db/baseline.rs`
+- `db/baseline_tests.rs`
 - `github_apps_tests.rs`
 - `graphql_world_interface_pack_tests.rs`
 
@@ -506,6 +504,6 @@ Each gets an async sqlx twin beside its Diesel version (T019); callers move to t
 - `crate::graphql::mutations_invites` (area A), inside transactions in: `graphql/mutations_authoring_tools.rs`
 - `crate::sheet_import::account` (area E), inside transactions in: `users/mod.rs`
 - `crate::graphql::reveals` (area C), inside transactions in: `objectives/store.rs`
-- `crate::moderation::reach` (area F), inside transactions in: `graphql/mutations_actor_shares.rs`, `graphql/mutations_item_shares.rs`
 - `crate::attestation` (area F), inside transactions in: `graphql/mutations_actor_shares.rs`, `graphql/mutations_item_shares.rs`
+- `crate::moderation::reach` (area F), inside transactions in: `graphql/mutations_actor_shares.rs`, `graphql/mutations_item_shares.rs`
 - `crate::moderation::standing` (area F), inside transactions in: `graphql/mutations_actor_shares.rs`, `graphql/mutations_item_shares.rs`
