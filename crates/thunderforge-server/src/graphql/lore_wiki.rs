@@ -745,6 +745,7 @@ impl LoreWikiMutation {
     }
 
     /// Take an alias off its entry.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_lore_alias(&self, ctx: &Context<'_>, alias_id: Uuid) -> GraphQLResult<bool> {
         let auth_user = authenticated_user(ctx)?;
         remove_lore_alias_impl(

@@ -538,6 +538,7 @@ impl LoreTimePlaceMutation {
     }
 
     /// Take an entry's pin off the map.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn remove_lore_map_pin(
         &self,
         ctx: &Context<'_>,

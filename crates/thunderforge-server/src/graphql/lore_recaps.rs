@@ -337,6 +337,7 @@ impl LoreRecapsMutation {
     }
 
     /// Delete a session's recap. The entries it linked keep their words.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_session_recap(&self, ctx: &Context<'_>, id: Uuid) -> GraphQLResult<bool> {
         authenticated_user(ctx)?;
         let world_id = recap_world(ctx, id).await?;

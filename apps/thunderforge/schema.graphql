@@ -880,7 +880,7 @@ type AppMutationRoot {
 	"""
 	Take an alias off its entry.
 	"""
-	removeLoreAlias(aliasId: UUID!): Boolean!
+	removeLoreAlias(aliasId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Make one unlinked mention a link, as a revision of the entry that
 	mentions. Returns that entry.
@@ -898,7 +898,7 @@ type AppMutationRoot {
 	"""
 	Delete a world's own kind. Its entries keep their values.
 	"""
-	deleteLoreKind(id: UUID!): Boolean!
+	deleteLoreKind(id: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Give an entry a kind and fill in its facts. Values not named are
 	kept; an empty value clears one.
@@ -922,7 +922,7 @@ type AppMutationRoot {
 	"""
 	Take an entry's pin off the map.
 	"""
-	removeLoreMapPin(loreEntryId: UUID!): Boolean!
+	removeLoreMapPin(loreEntryId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Write the recap of the next session. `[[links]]` to lore mark the
 	entries it came up in. No secret blocks: every member reads it.
@@ -935,7 +935,7 @@ type AppMutationRoot {
 	"""
 	Delete a session's recap. The entries it linked keep their words.
 	"""
-	deleteSessionRecap(id: UUID!): Boolean!
+	deleteSessionRecap(id: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Show one secret of an entry to the party, or with `toActorIds` to
 	those characters only. Taken back with `withdrawReveal`. The Game

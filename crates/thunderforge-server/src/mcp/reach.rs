@@ -39,6 +39,8 @@ pub enum IdKind {
     LoreImage,
     /// Spec 108: a world's own kind of lore entry.
     LoreKind,
+    /// Spec 108: another name an entry answers to.
+    LoreAlias,
     /// Spec 108: a session's recap.
     SessionRecap,
     ItemEffect,
@@ -88,6 +90,8 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("removePlannedReward", IdKind::PlannedReward),
     ("updateLoreKind", IdKind::LoreKind),
     ("updateSessionRecap", IdKind::SessionRecap),
+    ("deleteLoreKind", IdKind::LoreKind),
+    ("deleteSessionRecap", IdKind::SessionRecap),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -98,6 +102,7 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("restoreLoreRevision", "revisionId", IdKind::LoreRevision),
     // Spec 108: a cover or lead is an image already on the entry.
     ("setLoreEntryImagery", "coverAssetId", IdKind::LoreImage),
+    ("removeLoreAlias", "aliasId", IdKind::LoreAlias),
     ("setLoreEntryImagery", "leadAssetId", IdKind::LoreImage),
     ("updateItemEffect", "effectId", IdKind::ItemEffect),
     ("updateAbilityEffect", "effectId", IdKind::AbilityEffect),
@@ -418,6 +423,11 @@ pub fn world_of(conn: &mut PgConnection, kind: IdKind, id: Uuid) -> QueryResult<
         IdKind::SessionRecap => crate::schema::world_session_recaps::table
             .filter(crate::schema::world_session_recaps::id.eq(id))
             .select(crate::schema::world_session_recaps::world_id)
+            .first(conn)
+            .optional()?,
+        IdKind::LoreAlias => crate::schema::world_lore_aliases::table
+            .filter(crate::schema::world_lore_aliases::id.eq(id))
+            .select(crate::schema::world_lore_aliases::world_id)
             .first(conn)
             .optional()?,
         IdKind::LoreKind => crate::schema::world_lore_kinds::table

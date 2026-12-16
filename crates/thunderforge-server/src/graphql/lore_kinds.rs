@@ -576,6 +576,7 @@ impl LoreKindsMutation {
     }
 
     /// Delete a world's own kind. Its entries keep their values.
+    #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_lore_kind(&self, ctx: &Context<'_>, id: Uuid) -> GraphQLResult<bool> {
         authenticated_user(ctx)?;
         let world_id = blocking(app_state(ctx)?, move |conn| custom_kind_world(conn, id)).await?;

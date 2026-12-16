@@ -110,6 +110,8 @@ mod tests {
         // Spec 108 US3/US4: the infobox and kinds, secrets revealed, notes.
         // Spec 108 US5: the calendar, dates, pins and the world's places.
         // Spec 108 US5: session recaps.
-        assert_eq!(tools.len(), 101, "{tools:?}");
+        // Spec 108's removals under `content:delete`: an alias, a kind, a
+        // pin and a recap.
+        assert_eq!(tools.len(), 105, "{tools:?}");
     }
 }

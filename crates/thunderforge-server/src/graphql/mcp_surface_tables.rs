@@ -67,9 +67,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("reveal", R0),
     // Spec 108: what a player is shown is the Game Master's call at the table.
     ("revealLoreSecret", R0),
-    ("deleteLoreKind", R2),
-    ("removeLoreMapPin", R2),
-    ("deleteSessionRecap", R2),
     ("revealRoll", R0),
     ("revokeRewardGrant", R0),
     ("rollCheck", R0),
@@ -193,8 +190,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("removeItemPermission", R2),
     ("removeKeptAddition", R2),
     ("removeLorePermission", R2),
-    // Spec 108: a tool under content:delete once spec 107's removal scope is here (T056).
-    ("removeLoreAlias", R2),
     ("removeShelfCollectionEntry", R2),
     ("removeWorldImage", R2),
     // Uploads a file: an assistant sends no files.

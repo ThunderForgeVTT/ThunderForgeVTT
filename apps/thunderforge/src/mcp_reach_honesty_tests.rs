@@ -60,6 +60,7 @@ fn ungranted_ids(
         (IdKind::LoreImage, Uuid::new_v4()),
         (IdKind::LoreKind, Uuid::new_v4()),
         (IdKind::SessionRecap, Uuid::new_v4()),
+        (IdKind::LoreAlias, Uuid::new_v4()),
         (IdKind::ItemEffect, Uuid::new_v4()),
         (IdKind::AbilityEffect, Uuid::new_v4()),
         (IdKind::PlannedReward, Uuid::new_v4()),
