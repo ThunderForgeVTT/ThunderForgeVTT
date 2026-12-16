@@ -26,19 +26,16 @@
 //! conditional write whose row count is the answer. See `claim_token` below.
 
 use async_graphql::{Context, Error, ErrorExtensions, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
-use crate::graphql::mutations_inventory::upsert_inventory_entry;
 use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::ActorInventoryEntry;
-use crate::play_pause::gate::{GateError, refuse_if_paused};
-use crate::schema::{interactives, tokens, world_actors};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event, world_id_for_scene};
+use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event_pg, world_id_for_scene_pg};
 
 /// The effect id a placed item's interactive carries.
 ///
@@ -79,17 +76,19 @@ struct PlacedItem {
 /// item is authored through the interactives surface but the token is what a
 /// player clicks; insisting on the interactive would make a perfectly ordinary
 /// token that names an item unpickable for no reason a GM could see.
-fn placed_item_of(
+async fn placed_item_of(
     conn: &mut PgConnection,
     token_id: Uuid,
-) -> Result<Option<PlacedItem>, DieselError> {
-    let from_interactive: Option<serde_json::Value> = interactives::table
-        .filter(interactives::subject_ref.eq(token_id))
-        .filter(interactives::effect_id.eq(PICKUP_EFFECT))
-        .select(interactives::effect_config)
-        .first::<Option<serde_json::Value>>(conn)
-        .optional()?
-        .flatten();
+) -> Result<Option<PlacedItem>, sqlx::Error> {
+    let from_interactive: Option<serde_json::Value> = sqlx::query_scalar!(
+        "SELECT effect_config FROM interactives
+         WHERE subject_ref = $1 AND effect_id = $2 LIMIT 1",
+        token_id,
+        PICKUP_EFFECT,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
 
     if let Some(config) = from_interactive.as_ref()
         && let Some(placed) = read_placed_item(config)
@@ -97,10 +96,12 @@ fn placed_item_of(
         return Ok(Some(placed));
     }
 
-    let metadata: Option<serde_json::Value> = tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select(tokens::metadata)
-        .first::<Option<serde_json::Value>>(conn)?;
+    let metadata: Option<serde_json::Value> = sqlx::query_scalar!(
+        "SELECT metadata FROM tokens WHERE token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
 
     Ok(metadata.as_ref().and_then(read_placed_item))
 }
@@ -145,15 +146,100 @@ fn gone() -> Error {
 ///
 /// This runs *before* the inventory write in the transaction, so the loser
 /// blocks and then loses without ever having touched an inventory.
-fn claim_token(conn: &mut PgConnection, token_id: Uuid) -> Result<bool, DieselError> {
-    let removed =
-        diesel::delete(tokens::table.filter(tokens::token_id.eq(token_id))).execute(conn)?;
+async fn claim_token(conn: &mut PgConnection, token_id: Uuid) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query!("DELETE FROM tokens WHERE token_id = $1", token_id)
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
     Ok(removed > 0)
 }
 
-/// Errors out of the transaction closure. `conn.transaction` requires
-/// `From<diesel::result::Error>` because the wrapper itself may fail to
-/// BEGIN or COMMIT — the same reason `mutations_actor_claims.rs` has one.
+/// `graphql::mutations_inventory::upsert_inventory_entry` through sqlx (spec
+/// 109): a local twin of another area's helper, run on this transaction.
+/// The row and where it came from, in a transaction of their own (a
+/// savepoint here, as Diesel's nested transaction was).
+async fn upsert_inventory_entry(
+    conn: &mut PgConnection,
+    actor_id: Uuid,
+    item_id: Uuid,
+    quantity: i32,
+    acting_user_id: Uuid,
+    reason: crate::objectives::tracing::Reason,
+    grant_id: Option<Uuid>,
+) -> Result<ActorInventoryEntry, String> {
+    let traced = |e: sqlx::Error| format!("Failed to record where the item came from: {e}");
+    let mut tx = conn.begin().await.map_err(traced)?;
+
+    // `upsert_row`.
+    let item_name = sqlx::query_scalar!(
+        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| "Item not found".to_string())?;
+    let entry = sqlx::query_as!(
+        ActorInventoryEntry,
+        "INSERT INTO world_actor_inventory
+             (actor_id, item_id, item_name_snapshot, quantity, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         ON CONFLICT (actor_id, item_id) DO UPDATE SET
+             quantity = world_actor_inventory.quantity + $4,
+             item_name_snapshot = EXCLUDED.item_name_snapshot,
+             updated_at = $6,
+             updated_by = EXCLUDED.updated_by
+         RETURNING id, actor_id, item_id, item_name_snapshot, quantity, created_at,
+                   updated_at, created_by, updated_by, staged_id, equipped, attuned",
+        actor_id,
+        item_id,
+        item_name,
+        quantity,
+        acting_user_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| format!("Failed to add item to inventory: {e}"))?;
+
+    // `objectives::tracing::record`.
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(traced)?;
+    let name = sqlx::query_scalar!(
+        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(traced)?
+    .unwrap_or_default();
+    sqlx::query!(
+        "INSERT INTO world_inventory_movements
+             (world_id, actor_id, item_id, item_name, quantity, reason, grant_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        world_id,
+        actor_id,
+        item_id,
+        name,
+        quantity,
+        reason.as_db_str(),
+        grant_id,
+        acting_user_id,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(traced)?;
+
+    tx.commit().await.map_err(traced)?;
+    Ok(entry)
+}
+
+/// Errors out of the transaction. It takes `From<sqlx::Error>` because the
+/// transaction itself may fail to BEGIN or COMMIT.
 #[derive(Debug)]
 enum PickupError {
     /// The token was gone by the time this transaction reached it.
@@ -162,8 +248,8 @@ enum PickupError {
     Other(String),
 }
 
-impl From<DieselError> for PickupError {
-    fn from(e: DieselError) -> Self {
+impl From<sqlx::Error> for PickupError {
+    fn from(e: sqlx::Error) -> Self {
         PickupError::Other(e.to_string())
     }
 }
@@ -191,25 +277,24 @@ pub async fn pick_up_placed_item_impl(
     let token_id = input.token_id;
     let actor_id = input.actor_id;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let (scene_id, placed) = tokio::task::spawn_blocking(move || {
-        let scene_id: Option<Uuid> = tokens::table
-            .filter(tokens::token_id.eq(token_id))
-            .select(tokens::scene_id)
-            .first::<Uuid>(&mut conn)
-            .optional()?;
+    let (scene_id, placed) = async {
+        let scene_id = sqlx::query_scalar!(
+            "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            token_id
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
         let Some(scene_id) = scene_id else {
-            return Ok::<_, DieselError>(None);
+            return Ok::<_, sqlx::Error>(None);
         };
-        let placed = placed_item_of(&mut conn, token_id)?;
+        let placed = placed_item_of(&mut conn, token_id).await?;
         Ok(Some((scene_id, placed)))
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to read the placed item: {e}")))?
     // An item that was picked up a moment ago is not "not found" — it is
     // gone, which is a different thing to tell a player and the same answer
@@ -234,40 +319,44 @@ pub async fn pick_up_placed_item_impl(
     // The receiving character and the item must belong to one world. Without
     // this a token id from one world could seed an inventory in another,
     // which no permission check above would notice.
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let item_id = placed.item_id;
     let quantity = placed.quantity;
 
-    let result = tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| -> Result<(ActorInventoryEntry, Uuid), PickupError> {
-            let world_id =
-                world_id_for_scene(conn, scene_id).map_err(|_| "Scene not found".to_string())?;
+    let result = async {
+        let mut tx = conn.begin().await?;
+        let conn = &mut *tx;
+        let (entry, world_id) = async {
+            let world_id = world_id_for_scene_pg(conn, scene_id)
+                .await
+                .map_err(|_| "Scene not found".to_string())?;
 
-            let actor_world: Uuid = world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select(world_actors::world_id)
-                .first::<Uuid>(conn)
-                .map_err(|_| "Character not found".to_string())?;
+            let actor_world = sqlx::query_scalar!(
+                "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+                actor_id
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(|_| "Character not found".to_string())?;
 
             if actor_world != world_id {
                 return Err("That character is not in this world".to_string().into());
             }
-            refuse_if_paused(conn, world_id).map_err(PickupError::Paused)?;
+            refuse_if_paused_pg(conn, world_id)
+                .await
+                .map_err(PickupError::Paused)?;
 
             // The arbiter. Everything after this line runs only for the one
             // caller who actually removed the token.
-            if !claim_token(conn, token_id)? {
+            if !claim_token(conn, token_id).await? {
                 return Err(PickupError::Gone);
             }
 
             // The interactive that made the token pickable goes with it.
             // Left behind it would be an activation target pointing at a
             // token nobody can see.
-            diesel::delete(interactives::table.filter(interactives::subject_ref.eq(token_id)))
-                .execute(conn)?;
+            sqlx::query!("DELETE FROM interactives WHERE subject_ref = $1", token_id)
+                .execute(&mut *conn)
+                .await?;
 
             // The same write `addItemToInventory` performs, enlisted in this
             // transaction rather than reimplemented beside it.
@@ -282,13 +371,14 @@ pub async fn pick_up_placed_item_impl(
                 user_id,
                 crate::objectives::tracing::Reason::PickedUp,
                 None,
-            )?;
+            )
+            .await?;
 
-            crate::scene_fingerprint::refresh_scene_fingerprint(conn, scene_id, user_id);
+            crate::scene_fingerprint::refresh_scene_fingerprint_pg(conn, scene_id, user_id).await;
 
             // Announced inside the transaction, so the news and the fact
             // commit together. A rolled-back pickup announces nothing.
-            let _ = record_world_event(
+            let _ = record_world_event_pg(
                 conn,
                 world_id,
                 EVENT_CODE_TOKEN_CHANGED,
@@ -299,13 +389,16 @@ pub async fn pick_up_placed_item_impl(
                     "reason": "picked_up",
                 })),
                 user_id,
-            );
+            )
+            .await;
 
-            Ok((entry, world_id))
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?;
+            Ok::<_, PickupError>((entry, world_id))
+        }
+        .await?;
+        tx.commit().await?;
+        Ok::<_, PickupError>((entry, world_id))
+    }
+    .await;
 
     match result {
         Ok((entry, _)) => Ok(entry),
@@ -340,13 +433,18 @@ impl PickupMutation {
 /// total quantity. Tests assert on this rather than on a mutation's return
 /// value, because "exactly one player got it" is a statement about the table.
 #[cfg(test)]
-fn inventory_totals(conn: &mut PgConnection, item_id: Uuid) -> (usize, i64) {
-    use crate::schema::world_actor_inventory;
-    let rows: Vec<i32> = world_actor_inventory::table
-        .filter(world_actor_inventory::item_id.eq(item_id))
-        .select(world_actor_inventory::quantity)
-        .load::<i32>(conn)
-        .expect("failed to read inventory");
+fn inventory_totals(db: &mut crate::test_support::pg::TestDb, item_id: Uuid) -> (usize, i64) {
+    let rows: Vec<i32> = db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT quantity FROM world_actor_inventory WHERE item_id = $1",
+                item_id
+            )
+            .fetch_all(c)
+            .await
+            .expect("failed to read inventory")
+        })
+    });
     let total = rows.iter().map(|q| i64::from(*q)).sum();
     (rows.len(), total)
 }
@@ -354,50 +452,58 @@ fn inventory_totals(conn: &mut PgConnection, item_id: Uuid) -> (usize, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_actor, insert_test_item, insert_test_scene, insert_test_user,
-        insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_actor, insert_test_item, insert_test_scene, insert_test_user,
+        insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// Places `item_id` on `scene_id` as a token whose metadata names it.
-    fn place_item(conn: &mut PgConnection, scene_id: Uuid, item_id: Uuid, quantity: i32) -> Uuid {
+    fn place_item(db: &mut TestDb, scene_id: Uuid, item_id: Uuid, quantity: i32) -> Uuid {
         let token_id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(tokens::table)
-            .values((
-                tokens::token_id.eq(token_id),
-                tokens::scene_id.eq(scene_id),
-                tokens::x.eq(1.0),
-                tokens::y.eq(2.0),
-                tokens::rotation.eq(0.0),
-                tokens::scale.eq(1.0),
-                tokens::token_type.eq("object"),
-                tokens::metadata.eq(Some(serde_json::json!({
-                    "item": item_id.to_string(),
-                    "quantity": quantity,
-                }))),
-                tokens::created_at.eq(now),
-                tokens::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to place test item token");
+        let metadata = serde_json::json!({
+            "item": item_id.to_string(),
+            "quantity": quantity,
+        });
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, token_type,
+                                         metadata, created_at, updated_at)
+                     VALUES ($1, $2, 1.0, 2.0, 0.0, 1.0, 'object', $3, $4, $4)",
+                    token_id,
+                    scene_id,
+                    metadata,
+                    now,
+                )
+                .execute(c)
+                .await
+                .expect("failed to place test item token");
+            })
+        });
         token_id
     }
 
-    fn token_exists(conn: &mut PgConnection, token_id: Uuid) -> bool {
-        tokens::table
-            .filter(tokens::token_id.eq(token_id))
-            .count()
-            .get_result::<i64>(conn)
-            .expect("failed to count tokens")
-            > 0
+    fn token_exists(db: &mut TestDb, token_id: Uuid) -> bool {
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    r#"SELECT count(*) AS "n!" FROM tokens WHERE token_id = $1"#,
+                    token_id
+                )
+                .fetch_one(c)
+                .await
+                .expect("failed to count tokens")
+            })
+        }) > 0
     }
 
     /// FR-015: the token leaves the map and the entry appears, together.
     #[tokio::test]
     async fn pickup_removes_the_token_and_creates_one_entry() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -418,7 +524,7 @@ mod tests {
         assert_eq!(entry.item_id, Some(item_id));
         assert_eq!(entry.quantity, 2, "the authored quantity is what arrives");
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert!(
             !token_exists(&mut conn, token_id),
             "a successful pickup must remove the token from the scene"
@@ -432,7 +538,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_pickups_yield_exactly_one_entry() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -484,7 +590,7 @@ mod tests {
         assert_eq!(winners, 1, "exactly one caller may win a contested item");
         assert_eq!(gone_refusals, 1);
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert_eq!(
             inventory_totals(&mut conn, item_id),
             (1, 1),
@@ -500,16 +606,17 @@ mod tests {
     #[tokio::test]
     async fn the_second_claim_of_a_token_affects_zero_rows() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let item_id = insert_test_item(&mut conn, world_id, owner_id);
         let token_id = place_item(&mut conn, scene_id, item_id, 1);
 
-        assert!(claim_token(&mut conn, token_id).unwrap());
+        let mut pg = state.pg.acquire().await.unwrap();
+        assert!(claim_token(&mut pg, token_id).await.unwrap());
         assert!(
-            !claim_token(&mut conn, token_id).unwrap(),
+            !claim_token(&mut pg, token_id).await.unwrap(),
             "the second claim must find nothing to take"
         );
     }
@@ -519,7 +626,7 @@ mod tests {
     #[tokio::test]
     async fn a_refused_pickup_leaves_the_map_and_inventories_untouched() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -546,7 +653,7 @@ mod tests {
             "a permission refusal must not masquerade as the item being gone"
         );
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert!(
             token_exists(&mut conn, token_id),
             "a refused pickup must leave the token on the map"
@@ -563,7 +670,7 @@ mod tests {
     #[tokio::test]
     async fn picking_up_an_already_taken_item_reports_it_gone() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -601,7 +708,7 @@ mod tests {
             "an item already taken is reported as gone; got {refusal:?}"
         );
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         assert_eq!(
             inventory_totals(&mut conn, item_id),
             (1, 1),

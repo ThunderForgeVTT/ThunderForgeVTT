@@ -10,7 +10,6 @@
 //! manifest and every sheet and asking them all to agree.
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -66,40 +65,37 @@ impl TokenVisionQuery {
         let is_admin = user.is_admin;
         let state = app_state(ctx)?;
         let systems_dir = state.directories.systems_dir.clone();
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, worlds};
-
-            let (world_id, grid_size, system_id): (Uuid, i32, Option<String>) = scenes::table
-                .inner_join(worlds::table.on(worlds::id.eq(scenes::world_id)))
-                .filter(scenes::scene_id.eq(scene_id))
-                .select((scenes::world_id, scenes::grid_size, worlds::game_system_id))
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-
-            let units = system_id
-                .as_deref()
-                .map(|id| units_of(&vision_declaration_for_system(&systems_dir, id)))
-                .unwrap_or_default();
-            Ok(GraphQLSceneUnits {
-                per_cell: f64::from(units.per_cell),
-                label: units.label,
-                grid_size,
-            })
-        })
+        let scene = sqlx::query!(
+            "SELECT s.world_id, s.grid_size, w.game_system_id
+             FROM scenes s JOIN worlds w ON w.id = s.world_id
+             WHERE s.scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        .map_err(|_| Error::new("Scene not found"))?;
+        let (world_id, grid_size, system_id) =
+            (scene.world_id, scene.grid_size, scene.game_system_id);
+
+        let actor =
+            crate::world::twins::actor_in_world(&mut conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+
+        let units = system_id
+            .as_deref()
+            .map(|id| units_of(&vision_declaration_for_system(&systems_dir, id)))
+            .unwrap_or_default();
+        Ok(GraphQLSceneUnits {
+            per_cell: f64::from(units.per_cell),
+            label: units.label,
+            grid_size,
+        })
     }
 
     /// Vision for every token in a scene whose system declares any and whose
@@ -120,113 +116,102 @@ impl TokenVisionQuery {
         let state = app_state(ctx)?;
         let systems_dir = state.directories.systems_dir.clone();
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, tokens, world_actor_system_data, worlds};
-
-            // Membership before anything is read, exactly as `tokenAttributes`
-            // does: what a creature can see is world-scoped information about
-            // somebody else's character.
-            let (world_id, grid_size): (Uuid, i32) = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select((scenes::world_id, scenes::grid_size))
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-
-            let system_id: Option<String> = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::game_system_id)
-                .first(&mut conn)
-                .optional()
-                .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
-                .flatten();
-
-            let declaration = match system_id.as_deref() {
-                Some(id) => vision_declaration_for_system(&systems_dir, id),
-                // A world with no system declares no vision. Not an error.
-                None => return Ok(Vec::new()),
-            };
-            // Nothing declared, nothing to resolve — and no reason to read a
-            // single sheet.
-            if declaration == Default::default() {
-                return Ok(Vec::new());
-            }
-
-            let rows: Vec<(Uuid, Option<Uuid>)> = tokens::table
-                .filter(tokens::scene_id.eq(scene_id))
-                .select((tokens::token_id, tokens::actor_id))
-                .load(&mut conn)
-                .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?;
-
-            let actor_ids: Vec<Uuid> = rows.iter().filter_map(|(_, a)| *a).collect();
-
-            type SlotRow = (
-                Uuid,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-                Option<serde_json::Value>,
-            );
-            // One read for the whole scene, not one per token.
-            let slots: HashMap<Uuid, ActorSlots> = world_actor_system_data::table
-                .filter(world_actor_system_data::actor_id.eq_any(&actor_ids))
-                .select((
-                    world_actor_system_data::actor_id,
-                    world_actor_system_data::ability_data,
-                    world_actor_system_data::resource_data,
-                    world_actor_system_data::proficiency_data,
-                    world_actor_system_data::trait_data,
-                ))
-                .load::<SlotRow>(&mut conn)
-                .unwrap_or_default()
-                .into_iter()
-                .map(
-                    |(id, ability_data, resource_data, proficiency_data, trait_data)| {
-                        (
-                            id,
-                            ActorSlots {
-                                ability_data,
-                                resource_data,
-                                proficiency_data,
-                                trait_data,
-                            },
-                        )
-                    },
-                )
-                .collect();
-
-            let mut out = Vec::new();
-            for (token_id, actor_id) in rows {
-                // A token bound to no actor is a marker, not a creature.
-                let Some(slot) = actor_id.and_then(|id| slots.get(&id)) else {
-                    continue;
-                };
-                let resolved = resolve(slot, &declaration);
-                if resolved.is_ordinary() {
-                    continue;
-                }
-                out.push(GraphQLTokenVision {
-                    token_id,
-                    darkvision: cells_to_world(resolved.darkvision, grid_size) as f64,
-                    carried_bright: cells_to_world(resolved.carried_bright, grid_size) as f64,
-                    carried_dim: cells_to_world(resolved.carried_dim, grid_size) as f64,
-                });
-            }
-
-            Ok(out)
-        })
+        // Membership before anything is read, exactly as `tokenAttributes`
+        // does: what a creature can see is world-scoped information about
+        // somebody else's character.
+        let scene = sqlx::query!(
+            "SELECT world_id, grid_size FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        .map_err(|_| Error::new("Scene not found"))?;
+        let (world_id, grid_size) = (scene.world_id, scene.grid_size);
+
+        let actor =
+            crate::world::twins::actor_in_world(&mut conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+
+        let system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
+        .flatten();
+
+        let declaration = match system_id.as_deref() {
+            Some(id) => vision_declaration_for_system(&systems_dir, id),
+            // A world with no system declares no vision. Not an error.
+            None => return Ok(Vec::new()),
+        };
+        // Nothing declared, nothing to resolve — and no reason to read a
+        // single sheet.
+        if declaration == Default::default() {
+            return Ok(Vec::new());
+        }
+
+        let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query!(
+            "SELECT token_id, actor_id FROM tokens WHERE scene_id = $1",
+            scene_id
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?
+        .into_iter()
+        .map(|row| (row.token_id, row.actor_id))
+        .collect();
+
+        let actor_ids: Vec<Uuid> = rows.iter().filter_map(|(_, a)| *a).collect();
+
+        // One read for the whole scene, not one per token.
+        let slots: HashMap<Uuid, ActorSlots> = sqlx::query!(
+            "SELECT actor_id, ability_data, resource_data, proficiency_data, trait_data
+             FROM world_actor_system_data WHERE actor_id = ANY($1)",
+            &actor_ids
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| {
+            (
+                row.actor_id,
+                ActorSlots {
+                    ability_data: row.ability_data,
+                    resource_data: row.resource_data,
+                    proficiency_data: row.proficiency_data,
+                    trait_data: row.trait_data,
+                },
+            )
+        })
+        .collect();
+
+        let mut out = Vec::new();
+        for (token_id, actor_id) in rows {
+            // A token bound to no actor is a marker, not a creature.
+            let Some(slot) = actor_id.and_then(|id| slots.get(&id)) else {
+                continue;
+            };
+            let resolved = resolve(slot, &declaration);
+            if resolved.is_ordinary() {
+                continue;
+            }
+            out.push(GraphQLTokenVision {
+                token_id,
+                darkvision: cells_to_world(resolved.darkvision, grid_size) as f64,
+                carried_bright: cells_to_world(resolved.carried_bright, grid_size) as f64,
+                carried_dim: cells_to_world(resolved.carried_dim, grid_size) as f64,
+            });
+        }
+
+        Ok(out)
     }
 }

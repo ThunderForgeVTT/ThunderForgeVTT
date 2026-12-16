@@ -16,12 +16,14 @@
 //! refuses the same person.
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
 use crate::state::AppState;
-use crate::test_support::{insert_test_scene, insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{
+    TestDb, insert_test_scene, insert_test_user, insert_test_world, test_db,
+};
+use crate::test_support::test_app_state;
 
 /// Every root field the world-scoped token table was reached through.
 const RETIRED: &[(&str, &str)] = &[
@@ -66,20 +68,28 @@ fn signed_in(user_id: Uuid) -> AuthenticatedUser {
     }
 }
 
-fn world_writes(conn: &mut PgConnection, world: Uuid) -> (i64, i64) {
-    use crate::schema::{scenes, tokens, world_events};
-    let events = world_events::table
-        .filter(world_events::world_id.eq(world))
-        .count()
-        .get_result::<i64>(conn)
-        .unwrap();
-    let placed = tokens::table
-        .inner_join(scenes::table.on(scenes::scene_id.eq(tokens::scene_id)))
-        .filter(scenes::world_id.eq(world))
-        .count()
-        .get_result::<i64>(conn)
-        .unwrap();
-    (events, placed)
+fn world_writes(db: &mut TestDb, world: Uuid) -> (i64, i64) {
+    db.run(move |c| {
+        Box::pin(async move {
+            let events = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM world_events WHERE world_id = $1"#,
+                world
+            )
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+            let placed = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM tokens
+                   INNER JOIN scenes ON scenes.scene_id = tokens.scene_id
+                   WHERE scenes.world_id = $1"#,
+                world
+            )
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+            (events, placed)
+        })
+    })
 }
 
 #[test]
@@ -106,11 +116,11 @@ fn the_world_token_fields_are_not_in_the_schema() {
 #[tokio::test]
 async fn a_non_member_cannot_reach_a_world_through_the_retired_routes() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    let outsider = insert_test_user(&mut conn);
-    let before = world_writes(&mut conn, world);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let outsider = insert_test_user(&mut db);
+    let before = world_writes(&mut db, world);
 
     let schema = schema(state.clone());
     for (field, template) in RETIRED {
@@ -134,7 +144,7 @@ async fn a_non_member_cannot_reach_a_world_through_the_retired_routes() {
     }
 
     assert_eq!(
-        world_writes(&mut conn, world),
+        world_writes(&mut db, world),
         before,
         "a refused request wrote into the world"
     );
@@ -145,12 +155,12 @@ async fn a_non_member_cannot_reach_a_world_through_the_retired_routes() {
 #[tokio::test]
 async fn a_non_member_cannot_place_a_token_through_the_live_route() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    let scene = insert_test_scene(&mut conn, world, owner);
-    let outsider = insert_test_user(&mut conn);
-    let before = world_writes(&mut conn, world);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let scene = insert_test_scene(&mut db, world, owner);
+    let outsider = insert_test_user(&mut db);
+    let before = world_writes(&mut db, world);
 
     let document = format!(
         r#"mutation {{ createToken(input: {{ sceneId: "{scene}", x: 1, y: 1 }}) {{ tokenId }} }}"#
@@ -163,5 +173,5 @@ async fn a_non_member_cannot_place_a_token_through_the_live_route() {
         "an outsider placed a token: {:?}",
         response.data
     );
-    assert_eq!(world_writes(&mut conn, world), before);
+    assert_eq!(world_writes(&mut db, world), before);
 }

@@ -8,10 +8,10 @@
 //! snapping, hit-testing, keyboard moves, nameplates, bars — already reads.
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::combat::size::{DEFAULT_FOOTPRINT, footprints_in_scene};
+use crate::combat::size::DEFAULT_FOOTPRINT;
+use crate::graphql::mutations_tokens::combat_pg::footprints_in_scene;
 use crate::graphql::{app_state, authenticated_user};
 
 /// One token's footprint, in squares a side.
@@ -43,40 +43,35 @@ impl TokenGridQuery {
         let (user_id, is_admin) = (user.user_id, user.is_admin);
         let state = app_state(ctx)?;
         let systems_dir = state.directories.systems_dir.clone();
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::scenes;
-
-            let world_id: Uuid = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-
-            let footprints = footprints_in_scene(&mut conn, &systems_dir, scene_id)
-                .map_err(|e| Error::new(format!("Failed to read token sizes: {e}")))?;
-            let mut out: Vec<GraphQLTokenGrid> = footprints
-                .into_iter()
-                .filter(|(_, footprint)| *footprint != DEFAULT_FOOTPRINT)
-                .map(|(token_id, footprint)| GraphQLTokenGrid {
-                    token_id,
-                    footprint: footprint as f64,
-                })
-                .collect();
-            out.sort_by_key(|grid| grid.token_id);
-            Ok(out)
-        })
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        .map_err(|_| Error::new("Scene not found"))?;
+        let actor =
+            crate::world::twins::actor_in_world(&mut conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+
+        let footprints = footprints_in_scene(&mut conn, &systems_dir, scene_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to read token sizes: {e}")))?;
+        let mut out: Vec<GraphQLTokenGrid> = footprints
+            .into_iter()
+            .filter(|(_, footprint)| *footprint != DEFAULT_FOOTPRINT)
+            .map(|(token_id, footprint)| GraphQLTokenGrid {
+                token_id,
+                footprint: footprint as f64,
+            })
+            .collect();
+        out.sort_by_key(|grid| grid.token_id);
+        Ok(out)
     }
 }

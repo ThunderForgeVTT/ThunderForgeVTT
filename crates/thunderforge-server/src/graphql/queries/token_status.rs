@@ -17,7 +17,6 @@
 //! `no_coarse_resolution_carries_the_exact_figure`.
 
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -25,8 +24,9 @@ use thunderforge_canvas_core::resource_display::Disclosed;
 
 use crate::graphql::{app_state, authenticated_user};
 use crate::status_display::{
-    DeclaredResource, declarations_for_system, overrides_for_tokens, resolve_token, subject_for,
+    DeclaredResource, declarations_for_system, parse_state, resolve_token, subject_for,
 };
+use thunderforge_canvas_core::resource_display::DisclosureState;
 
 /// One resource, as one viewer receives it.
 ///
@@ -90,147 +90,154 @@ impl TokenStatusQuery {
         let is_admin = auth_user.is_admin;
         let systems_dir = state.directories.systems_dir.clone();
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let conn = &mut *conn;
 
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, tokens, world_actor_system_data, world_actors, worlds};
-
-            // Membership first, before anything is read. Status is
-            // world-scoped information about other people.
-            let world_id: Uuid = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Scene not found"))?;
-
-            let actor = crate::auth::world_membership::actor_in_world(
-                &mut conn, user_id, is_admin, world_id,
-            );
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-            let runs_the_world = actor.runs_the_world();
-
-            // Which system this world plays, and therefore which resources
-            // exist at all.
-            let system_id: Option<String> = worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::game_system_id)
-                .first(&mut conn)
-                .optional()
-                .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
-                .flatten();
-
-            let declarations: Vec<DeclaredResource> = match system_id.as_deref() {
-                Some(id) => declarations_for_system(&systems_dir, id),
-                // A world with no system declares no resources, so its tokens
-                // carry no bars. Not an error.
-                None => Vec::new(),
-            };
-            if declarations.is_empty() {
-                return Ok(Vec::new());
-            }
-
-            // Spec 046 (ADR-102): a copy's own record comes with the token, so
-            // two hundred copies are this one read and no sheet reads at all.
-            type Row = (
-                Uuid,
-                Option<Uuid>,
-                Option<Uuid>,
-                bool,
-                Option<serde_json::Value>,
-            );
-            let rows: Vec<Row> = tokens::table
-                .filter(tokens::scene_id.eq(scene_id))
-                .select((
-                    tokens::token_id,
-                    tokens::actor_id,
-                    tokens::owner_user_id,
-                    tokens::linked,
-                    tokens::system_data,
-                ))
-                .load(&mut conn)
-                .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?;
-
-            let token_ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
-            let overrides = overrides_for_tokens(&mut conn, &token_ids)
-                .map_err(|e| Error::new(format!("Failed to load disclosure: {e}")))?;
-
-            // Actor facts, in one read rather than per token. Deduplicated:
-            // two hundred copies of one goblin name one actor.
-            let mut actor_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.1).collect();
-            actor_ids.sort_unstable();
-            actor_ids.dedup();
-            let linked_actor_ids: Vec<Uuid> = rows
-                .iter()
-                .filter(|row| row.3)
-                .filter_map(|row| row.1)
-                .collect();
-            let npc_flags: HashMap<Uuid, bool> = world_actors::table
-                .filter(world_actors::id.eq_any(&actor_ids))
-                .select((world_actors::id, world_actors::is_npc))
-                .load::<(Uuid, bool)>(&mut conn)
-                .unwrap_or_default()
-                .into_iter()
-                .collect();
-
-            let stored: HashMap<Uuid, serde_json::Value> = world_actor_system_data::table
-                .filter(world_actor_system_data::actor_id.eq_any(&linked_actor_ids))
-                .select((
-                    world_actor_system_data::actor_id,
-                    world_actor_system_data::resource_data,
-                ))
-                .load::<(Uuid, Option<serde_json::Value>)>(&mut conn)
-                .unwrap_or_default()
-                .into_iter()
-                .filter_map(|(id, data)| data.map(|d| (id, d)))
-                .collect();
-
-            let empty = serde_json::json!({});
-            let mut out = Vec::new();
-
-            for (token_id, actor_id, owner, linked, system_data) in rows {
-                // A linked token reads its actor; a copy reads its own record.
-                // A token with neither — no actor and no record of its own —
-                // is a marker, not a creature, and has no resources.
-                let data = if linked {
-                    match actor_id {
-                        Some(actor_id) => stored.get(&actor_id).unwrap_or(&empty),
-                        None => continue,
-                    }
-                } else {
-                    match system_data.as_ref() {
-                        Some(own) => own,
-                        None => continue,
-                    }
-                };
-                let is_npc = actor_id
-                    .and_then(|id| npc_flags.get(&id).copied())
-                    .unwrap_or(true);
-                let token_overrides = overrides.get(&token_id).cloned().unwrap_or_default();
-
-                let resolved = resolve_token(
-                    token_id,
-                    runs_the_world,
-                    subject_for(user_id, is_npc, owner),
-                    &declarations,
-                    data,
-                    &token_overrides,
-                );
-
-                if resolved.resources.is_empty() {
-                    continue;
-                }
-                out.push(to_graphql(resolved, runs_the_world));
-            }
-
-            Ok(out)
-        })
+        // Membership first, before anything is read. Status is
+        // world-scoped information about other people.
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Scene not found"))?;
+
+        let actor = crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+        let runs_the_world = actor.runs_the_world();
+
+        // Which system this world plays, and therefore which resources
+        // exist at all.
+        let system_id: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
+        .flatten();
+
+        let declarations: Vec<DeclaredResource> = match system_id.as_deref() {
+            Some(id) => declarations_for_system(&systems_dir, id),
+            // A world with no system declares no resources, so its tokens
+            // carry no bars. Not an error.
+            None => Vec::new(),
+        };
+        if declarations.is_empty() {
+            return Ok(Vec::new());
+        }
+
+        // Spec 046 (ADR-102): a copy's own record comes with the token, so
+        // two hundred copies are this one read and no sheet reads at all.
+        type Row = (
+            Uuid,
+            Option<Uuid>,
+            Option<Uuid>,
+            bool,
+            Option<serde_json::Value>,
+        );
+        let rows: Vec<Row> = sqlx::query!(
+            "SELECT token_id, actor_id, owner_user_id, linked, system_data
+                 FROM tokens WHERE scene_id = $1",
+            scene_id
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load tokens: {e}")))?
+        .into_iter()
+        .map(|r| {
+            (
+                r.token_id,
+                r.actor_id,
+                r.owner_user_id,
+                r.linked,
+                r.system_data,
+            )
+        })
+        .collect();
+
+        let token_ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+        let overrides = overrides_for_tokens(conn, &token_ids)
+            .await
+            .map_err(|e| Error::new(format!("Failed to load disclosure: {e}")))?;
+
+        // Actor facts, in one read rather than per token. Deduplicated:
+        // two hundred copies of one goblin name one actor.
+        let mut actor_ids: Vec<Uuid> = rows.iter().filter_map(|row| row.1).collect();
+        actor_ids.sort_unstable();
+        actor_ids.dedup();
+        let linked_actor_ids: Vec<Uuid> = rows
+            .iter()
+            .filter(|row| row.3)
+            .filter_map(|row| row.1)
+            .collect();
+        let npc_flags: HashMap<Uuid, bool> = sqlx::query!(
+            "SELECT id, is_npc FROM world_actors WHERE id = ANY($1)",
+            &actor_ids
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| (r.id, r.is_npc))
+        .collect();
+
+        let stored: HashMap<Uuid, serde_json::Value> = sqlx::query!(
+            "SELECT actor_id, resource_data FROM world_actor_system_data
+                 WHERE actor_id = ANY($1)",
+            &linked_actor_ids
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| r.resource_data.map(|d| (r.actor_id, d)))
+        .collect();
+
+        let empty = serde_json::json!({});
+        let mut out = Vec::new();
+
+        for (token_id, actor_id, owner, linked, system_data) in rows {
+            // A linked token reads its actor; a copy reads its own record.
+            // A token with neither — no actor and no record of its own —
+            // is a marker, not a creature, and has no resources.
+            let data = if linked {
+                match actor_id {
+                    Some(actor_id) => stored.get(&actor_id).unwrap_or(&empty),
+                    None => continue,
+                }
+            } else {
+                match system_data.as_ref() {
+                    Some(own) => own,
+                    None => continue,
+                }
+            };
+            let is_npc = actor_id
+                .and_then(|id| npc_flags.get(&id).copied())
+                .unwrap_or(true);
+            let token_overrides = overrides.get(&token_id).cloned().unwrap_or_default();
+
+            let resolved = resolve_token(
+                token_id,
+                runs_the_world,
+                subject_for(user_id, is_npc, owner),
+                &declarations,
+                data,
+                &token_overrides,
+            );
+
+            if resolved.resources.is_empty() {
+                continue;
+            }
+            out.push(to_graphql(resolved, runs_the_world));
+        }
+
+        Ok(out)
     }
 }
 
@@ -241,76 +248,80 @@ impl TokenStatusQuery {
 /// would have returned for the same token — two resolvers answering the same
 /// question differently is the exact shape of a bug this project has shipped
 /// before.
-fn resolve_one_token(
-    conn: &mut diesel::PgConnection,
+async fn resolve_one_token(
+    conn: &mut sqlx::PgConnection,
     systems_dir: &str,
     user_id: Uuid,
     is_admin: bool,
     scene_id: Uuid,
     token_id: Uuid,
 ) -> GraphQLResult<GraphQLTokenStatus> {
-    use crate::schema::{scenes, tokens, world_actor_system_data, world_actors, worlds};
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Scene not found"))?;
 
-    let world_id: Uuid = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first(conn)
-        .map_err(|_| Error::new("Scene not found"))?;
-
-    let actor = crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id);
+    let actor = crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id).await;
     let runs_the_world = actor.runs_the_world();
 
-    let system_id: Option<String> = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::game_system_id)
-        .first(conn)
-        .optional()
-        .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
-        .flatten();
+    let system_id: Option<String> = sqlx::query_scalar!(
+        "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to read world: {e}")))?
+    .flatten();
 
     let declarations = match system_id.as_deref() {
         Some(id) => declarations_for_system(systems_dir, id),
         None => Vec::new(),
     };
 
-    let (actor_id, owner, linked, own_record): (
-        Option<Uuid>,
-        Option<Uuid>,
-        bool,
-        Option<serde_json::Value>,
-    ) = tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select((
-            tokens::actor_id,
-            tokens::owner_user_id,
-            tokens::linked,
-            tokens::system_data,
-        ))
-        .first(conn)
-        .map_err(|_| Error::new("Token not found"))?;
+    let token = sqlx::query!(
+        "SELECT actor_id, owner_user_id, linked, system_data FROM tokens
+         WHERE token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Token not found"))?;
+    let (actor_id, owner, linked, own_record) = (
+        token.actor_id,
+        token.owner_user_id,
+        token.linked,
+        token.system_data,
+    );
 
     let is_npc = match actor_id {
-        Some(id) => world_actors::table
-            .filter(world_actors::id.eq(id))
-            .select(world_actors::is_npc)
-            .first::<bool>(conn)
-            .unwrap_or(true),
+        Some(id) => {
+            sqlx::query_scalar!("SELECT is_npc FROM world_actors WHERE id = $1 LIMIT 1", id)
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap_or(true)
+        }
         None => true,
     };
 
     let stored: serde_json::Value = match actor_id.filter(|_| linked) {
         None if !linked => own_record.unwrap_or_else(|| serde_json::json!({})),
-        Some(id) => world_actor_system_data::table
-            .filter(world_actor_system_data::actor_id.eq(id))
-            .select(world_actor_system_data::resource_data)
-            .first::<Option<serde_json::Value>>(conn)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| serde_json::json!({})),
+        Some(id) => sqlx::query_scalar!(
+            "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+            id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| serde_json::json!({})),
         None => serde_json::json!({}),
     };
 
     let overrides = overrides_for_tokens(conn, &[token_id])
+        .await
         .map_err(|e| Error::new(format!("Failed to load disclosure: {e}")))?
         .remove(&token_id)
         .unwrap_or_default();
@@ -326,6 +337,33 @@ fn resolve_one_token(
         ),
         runs_the_world,
     ))
+}
+
+/// `status_display::overrides_for_tokens` through sqlx (spec 109): a local
+/// twin of another area's helper until that area converts.
+async fn overrides_for_tokens(
+    conn: &mut sqlx::PgConnection,
+    token_ids: &[Uuid],
+) -> Result<HashMap<Uuid, HashMap<String, DisclosureState>>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT token_id, resource_id, state FROM token_resource_disclosure
+         WHERE token_id = ANY($1)",
+        token_ids
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut out: HashMap<Uuid, HashMap<String, DisclosureState>> = HashMap::new();
+    for row in rows {
+        // A stored state this build does not recognise is skipped, so the
+        // derived default applies.
+        if let Some(parsed) = parse_state(&row.state) {
+            out.entry(row.token_id)
+                .or_default()
+                .insert(row.resource_id, parsed);
+        }
+    }
+    Ok(out)
 }
 
 fn to_graphql(
@@ -445,95 +483,77 @@ impl TokenDisclosureMutation {
         let is_admin = auth_user.is_admin;
         let systems_dir = state.directories.systems_dir.clone();
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let conn = &mut *conn;
 
-        let resolved = tokio::task::spawn_blocking(move || {
-            use crate::schema::{token_resource_disclosure as trd, tokens};
-
-            // Authority to change what other people know follows the world
-            // role — Owner or Game Master, never a Player. Reuses
-            // `is_dm_of_scene` rather than adding a parallel check.
-            let scene_id: Uuid = tokens::table
-                .filter(tokens::token_id.eq(input.token_id))
-                .select(tokens::scene_id)
-                .first(&mut conn)
-                .map_err(|_| Error::new("Token not found"))?;
-
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )
-            .map_err(|e| Error::new(format!("Failed to check authority: {e}")))?
-            {
-                return Err(Error::new(
-                    "Only the Owner or a Game Master may change what a token discloses",
-                ));
-            }
-            crate::play_pause::gate::refuse_scene_if_paused(&mut conn, scene_id)?;
-
-            let now = chrono::Utc::now().naive_utc();
-            diesel::insert_into(trd::table)
-                .values((
-                    trd::token_id.eq(input.token_id),
-                    trd::resource_id.eq(&input.resource_id),
-                    trd::state.eq(input.state.as_stored()),
-                    trd::created_by.eq(user_id),
-                    trd::updated_by.eq(user_id),
-                    trd::created_at.eq(now),
-                    trd::updated_at.eq(now),
-                ))
-                .on_conflict((trd::token_id, trd::resource_id))
-                .do_update()
-                .set((
-                    trd::state.eq(input.state.as_stored()),
-                    trd::updated_by.eq(user_id),
-                    trd::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .map_err(|e| Error::new(format!("Failed to store disclosure: {e}")))?;
-
-            // Tell connected clients. A player watching this token needs the
-            // change without reloading — a Game Master revealing a boss
-            // mid-fight cannot ask the table to refresh.
-            if let Ok(world_id) = crate::world_events::world_id_for_scene(&mut conn, scene_id) {
-                let _ = crate::world_events::record_world_event(
-                    &mut conn,
-                    world_id,
-                    crate::world_events::EVENT_CODE_TOKEN_DISCLOSURE_CHANGED,
-                    // The payload deliberately carries the token and nothing
-                    // else. What *changed* about it depends on who is asking,
-                    // so a client re-reads through the resolver that knows how
-                    // to coarsen rather than being handed a value here.
-                    Some(serde_json::json!({ "tokenId": input.token_id })),
-                    user_id,
-                );
-            }
-
-            Ok(scene_id)
-        })
+        // Authority to change what other people know follows the world
+        // role — Owner or Game Master, never a Player. Reuses
+        // `is_dm_of_scene` rather than adding a parallel check.
+        let scene_id = sqlx::query_scalar!(
+            "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            input.token_id
+        )
+        .fetch_one(&mut *conn)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+        .map_err(|_| Error::new("Token not found"))?;
+
+        if !crate::world::twins::is_dm_of_scene(conn, user_id, is_admin, scene_id)
+            .await
+            .map_err(|e| Error::new(format!("Failed to check authority: {e}")))?
+        {
+            return Err(Error::new(
+                "Only the Owner or a Game Master may change what a token discloses",
+            ));
+        }
+        crate::play_pause::gate::refuse_scene_if_paused_pg(conn, scene_id).await?;
+
+        let now = chrono::Utc::now().naive_utc();
+        sqlx::query!(
+            "INSERT INTO token_resource_disclosure
+                     (token_id, resource_id, state, created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $4, $5, $5)
+                 ON CONFLICT (token_id, resource_id) DO UPDATE SET
+                     state = EXCLUDED.state, updated_by = EXCLUDED.updated_by,
+                     updated_at = EXCLUDED.updated_at",
+            input.token_id,
+            input.resource_id,
+            input.state.as_stored(),
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| Error::new(format!("Failed to store disclosure: {e}")))?;
+
+        // Tell connected clients. A player watching this token needs the
+        // change without reloading — a Game Master revealing a boss
+        // mid-fight cannot ask the table to refresh.
+        if let Ok(world_id) = crate::world_events::world_id_for_scene_pg(conn, scene_id).await {
+            let _ = crate::world_events::record_world_event_pg(
+                conn,
+                world_id,
+                crate::world_events::EVENT_CODE_TOKEN_DISCLOSURE_CHANGED,
+                // The payload deliberately carries the token and nothing
+                // else. What *changed* about it depends on who is asking,
+                // so a client re-reads through the resolver that knows how
+                // to coarsen rather than being handed a value here.
+                Some(serde_json::json!({ "tokenId": input.token_id })),
+                user_id,
+            )
+            .await;
+        }
 
         // The GM's own view of the token they just changed.
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let token_id = input.token_id;
-
-        tokio::task::spawn_blocking(move || {
-            resolve_one_token(
-                &mut conn,
-                &systems_dir,
-                user_id,
-                is_admin,
-                resolved,
-                token_id,
-            )
-        })
+        resolve_one_token(
+            conn,
+            &systems_dir,
+            user_id,
+            is_admin,
+            scene_id,
+            input.token_id,
+        )
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
     }
 }

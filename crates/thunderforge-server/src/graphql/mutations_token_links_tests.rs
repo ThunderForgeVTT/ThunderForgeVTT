@@ -9,11 +9,11 @@ use super::*;
 use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change};
 use crate::graphql::GraphQLCreateTokenInput;
 use crate::graphql::mutations_tokens::create_token_impl;
-use crate::schema::{world_combatants, world_combats, world_events};
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
+    test_db,
 };
+use crate::test_support::test_app_state;
 use serde_json::json;
 
 const SYSTEMS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/systems");
@@ -101,16 +101,23 @@ struct Table {
     scene_id: Uuid,
 }
 
-fn table(conn: &mut PgConnection) -> Table {
-    let gm = insert_test_user(conn);
-    let player = insert_test_user(conn);
-    let world_id = insert_test_world(conn, gm);
-    insert_test_world_member(conn, world_id, player, "Player");
-    diesel::update(crate::schema::worlds::table.filter(crate::schema::worlds::id.eq(world_id)))
-        .set(crate::schema::worlds::game_system_id.eq("dnd5e"))
-        .execute(conn)
-        .expect("world system");
-    let scene_id = insert_test_scene(conn, world_id, gm);
+fn table(db: &mut TestDb) -> Table {
+    let gm = insert_test_user(db);
+    let player = insert_test_user(db);
+    let world_id = insert_test_world(db, gm);
+    insert_test_world_member(db, world_id, player, "Player");
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
+                world_id
+            )
+            .execute(c)
+            .await
+            .expect("world system");
+        })
+    });
+    let scene_id = insert_test_scene(db, world_id, gm);
     Table {
         gm,
         player,
@@ -121,38 +128,47 @@ fn table(conn: &mut PgConnection) -> Table {
 
 /// A dnd5e actor with hit points.
 fn creature(
-    conn: &mut PgConnection,
+    db: &mut TestDb,
     t: &Table,
     label: &str,
     is_npc: bool,
     resources: serde_json::Value,
 ) -> Uuid {
     let id = Uuid::now_v7();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(id),
-            world_actors::world_id.eq(t.world_id),
-            world_actors::scene_id.eq(t.scene_id),
-            world_actors::actor_type.eq(if is_npc { "npc" } else { "character" }),
-            world_actors::game_system_id.eq("dnd5e"),
-            world_actors::label.eq(label),
-            world_actors::created_by.eq(t.gm),
-            world_actors::owned_by.eq(t.gm),
-            world_actors::is_npc.eq(is_npc),
-        ))
-        .execute(conn)
-        .expect("actor");
-    diesel::insert_into(world_actor_system_data::table)
-        .values((
-            world_actor_system_data::actor_id.eq(id),
-            world_actor_system_data::game_system_id.eq("dnd5e"),
-            world_actor_system_data::resource_data.eq(resources),
-            world_actor_system_data::created_by.eq(t.gm),
-            world_actor_system_data::updated_by.eq(t.gm),
-        ))
-        .execute(conn)
-        .expect("system data");
+    let (world_id, scene_id, gm) = (t.world_id, t.scene_id, t.gm);
+    let label = label.to_owned();
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_actors
+                     (origin, id, world_id, scene_id, actor_type, game_system_id, label,
+                      created_by, owned_by, is_npc)
+                 VALUES ($1, $2, $3, $4, $5, 'dnd5e', $6, $7, $7, $8)",
+                crate::compendium::origin::ContentOrigin::Authored as _,
+                id,
+                world_id,
+                scene_id,
+                if is_npc { "npc" } else { "character" },
+                label,
+                gm,
+                is_npc,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("actor");
+            sqlx::query!(
+                "INSERT INTO world_actor_system_data
+                     (actor_id, game_system_id, resource_data, created_by, updated_by)
+                 VALUES ($1, 'dnd5e', $2, $3, $3)",
+                id,
+                resources,
+                gm,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("system data");
+        })
+    });
     id
 }
 
@@ -181,23 +197,38 @@ async fn place(state: &AppState, t: &Table, actor_id: Option<Uuid>, linked: Opti
         .id()
 }
 
-fn stored_token(conn: &mut PgConnection, token_id: Uuid) -> Stored {
-    tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select((tokens::linked, tokens::system_data, tokens::token_type))
-        .first(conn)
-        .expect("token")
+fn stored_token(db: &mut TestDb, token_id: Uuid) -> Stored {
+    db.run(move |c| {
+        Box::pin(async move {
+            let row = sqlx::query!(
+                "SELECT linked, system_data, token_type FROM tokens WHERE token_id = $1 LIMIT 1",
+                token_id
+            )
+            .fetch_one(c)
+            .await
+            .expect("token");
+            (row.linked, row.system_data, row.token_type)
+        })
+    })
 }
 
-fn actor_data(conn: &mut PgConnection, actor_id: Uuid) -> serde_json::Value {
-    actor_resource_data(conn, actor_id)
-        .expect("read")
-        .expect("present")
+fn actor_data(db: &mut TestDb, actor_id: Uuid) -> serde_json::Value {
+    db.run(move |c| {
+        Box::pin(async move {
+            actor_resource_data(c, actor_id)
+                .await
+                .expect("read")
+                .expect("present")
+        })
+    })
 }
 
-fn damage(conn: &mut PgConnection, t: &Table, token_id: Uuid, amount: i32) -> i32 {
+/// `combat::hit_points` is another area's, still on Diesel: it is driven on
+/// a Diesel connection of its own until that area converts (spec 109).
+fn damage(t: &Table, token_id: Uuid, amount: i32) -> i32 {
+    let mut conn = crate::test_support::try_test_connection().expect("a test database");
     apply_hit_point_change(
-        conn,
+        &mut conn,
         SYSTEMS_DIR,
         token_id,
         HitPointChangeKind::Damage,
@@ -209,31 +240,47 @@ fn damage(conn: &mut PgConnection, t: &Table, token_id: Uuid, amount: i32) -> i3
     .current
 }
 
+fn count_events(db: &mut TestDb, world_id: Uuid, code: i32) -> i64 {
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT count(*) AS "n!" FROM world_events
+                   WHERE world_id = $1 AND event_code = $2"#,
+                world_id,
+                code
+            )
+            .fetch_one(c)
+            .await
+            .expect("count")
+        })
+    })
+}
+
 #[tokio::test]
 async fn placement_defaults_for_character_npc_unique_npc_and_actorless() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let (aria, goblin, boblin) = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         let aria = creature(
-            &mut conn,
+            &mut db,
             &t,
             "Aria",
             false,
             json!({ "current_hp": 12, "max_hp": 12 }),
         );
         let goblin = creature(
-            &mut conn,
+            &mut db,
             &t,
             "Goblin",
             true,
             json!({ "current_hp": 7, "max_hp": 7 }),
         );
         let boblin = creature(
-            &mut conn,
+            &mut db,
             &t,
             "Boblin",
             true,
@@ -250,13 +297,13 @@ async fn placement_defaults_for_character_npc_unique_npc_and_actorless() {
     let boblin_token = place(&state, &t, Some(boblin), None).await;
     let marker = place(&state, &t, None, None).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut db = test_db();
     assert_eq!(
-        stored_token(&mut conn, aria_token),
+        stored_token(&mut db, aria_token),
         (true, None, "character".into())
     );
     assert_eq!(
-        stored_token(&mut conn, goblin_token),
+        stored_token(&mut db, goblin_token),
         (
             false,
             Some(json!({ "current_hp": 7, "max_hp": 7 })),
@@ -265,12 +312,12 @@ async fn placement_defaults_for_character_npc_unique_npc_and_actorless() {
         "an NPC's token is a copy, seeded from the NPC, and typed npc"
     );
     assert_eq!(
-        stored_token(&mut conn, boblin_token),
+        stored_token(&mut db, boblin_token),
         (true, None, "npc".into()),
         "a unique NPC's token is linked"
     );
     assert_eq!(
-        stored_token(&mut conn, marker),
+        stored_token(&mut db, marker),
         (false, None, "character".into())
     );
 }
@@ -279,11 +326,11 @@ async fn placement_defaults_for_character_npc_unique_npc_and_actorless() {
 async fn a_token_with_no_actor_cannot_be_placed_linked_nor_one_from_another_world() {
     let state = test_app_state();
     let (t, stranger) = {
-        let mut conn = state.db_pool.get().expect("conn");
-        let t = table(&mut conn);
-        let elsewhere = table(&mut conn);
+        let mut db = test_db();
+        let t = table(&mut db);
+        let elsewhere = table(&mut db);
         let stranger = creature(
-            &mut conn,
+            &mut db,
             &elsewhere,
             "Elsewhere",
             true,
@@ -310,8 +357,8 @@ async fn a_token_with_no_actor_cannot_be_placed_linked_nor_one_from_another_worl
 async fn a_client_minted_id_is_the_stored_id_and_cannot_be_reused() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let minted = Uuid::now_v7();
     let named = GraphQLCreateTokenInput {
@@ -334,13 +381,13 @@ async fn a_client_minted_id_is_the_stored_id_and_cannot_be_reused() {
 async fn damage_to_a_copy_changes_that_copy_alone_and_is_announced_as_a_token_change() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let goblin = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         creature(
-            &mut conn,
+            &mut db,
             &t,
             "Goblin",
             true,
@@ -350,40 +397,39 @@ async fn damage_to_a_copy_changes_that_copy_alone_and_is_announced_as_a_token_ch
     let a = place(&state, &t, Some(goblin), None).await;
     let b = place(&state, &t, Some(goblin), None).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let before_events: i64 = world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_ACTOR_SHEET_CHANGED))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let mut db = test_db();
+    let before_events = count_events(&mut db, t.world_id, EVENT_CODE_ACTOR_SHEET_CHANGED);
 
-    assert_eq!(damage(&mut conn, &t, a, 5), 2);
+    assert_eq!(damage(&t, a, 5), 2);
     assert_eq!(
-        stored_token(&mut conn, a).1,
+        stored_token(&mut db, a).1,
         Some(json!({ "current_hp": 2, "max_hp": 7 }))
     );
     assert_eq!(
-        stored_token(&mut conn, b).1,
+        stored_token(&mut db, b).1,
         Some(json!({ "current_hp": 7, "max_hp": 7 }))
     );
-    assert_eq!(actor_data(&mut conn, goblin)["current_hp"], json!(7));
+    assert_eq!(actor_data(&mut db, goblin)["current_hp"], json!(7));
 
-    let token_event = world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_TOKEN_CHANGED))
-        .order(world_events::id.desc())
-        .select(world_events::token_event)
-        .first::<Option<serde_json::Value>>(&mut conn)
-        .expect("event 14")
+    let world_id = t.world_id;
+    let token_event = db
+        .run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT token_event FROM world_events
+                     WHERE world_id = $1 AND event_code = $2
+                     ORDER BY id DESC LIMIT 1",
+                    world_id,
+                    EVENT_CODE_TOKEN_CHANGED
+                )
+                .fetch_one(c)
+                .await
+                .expect("event 14")
+            })
+        })
         .expect("payload");
     assert_eq!(token_event["token_id"], json!(a));
-    let after_events: i64 = world_events::table
-        .filter(world_events::world_id.eq(t.world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_ACTOR_SHEET_CHANGED))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let after_events = count_events(&mut db, t.world_id, EVENT_CODE_ACTOR_SHEET_CHANGED);
     assert_eq!(
         before_events, after_events,
         "a copy's hit is not a sheet change"
@@ -394,13 +440,13 @@ async fn damage_to_a_copy_changes_that_copy_alone_and_is_announced_as_a_token_ch
 async fn damage_to_a_linked_token_changes_its_actors_sheet() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let aria = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         creature(
-            &mut conn,
+            &mut db,
             &t,
             "Aria",
             false,
@@ -408,10 +454,10 @@ async fn damage_to_a_linked_token_changes_its_actors_sheet() {
         )
     };
     let token = place(&state, &t, Some(aria), None).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    assert_eq!(damage(&mut conn, &t, token, 4), 8);
-    assert_eq!(actor_data(&mut conn, aria)["current_hp"], json!(8));
-    assert_eq!(stored_token(&mut conn, token).1, None);
+    let mut db = test_db();
+    assert_eq!(damage(&t, token, 4), 8);
+    assert_eq!(actor_data(&mut db, aria)["current_hp"], json!(8));
+    assert_eq!(stored_token(&mut db, token).1, None);
 }
 
 /// The risk Phase 3 named: a copy's zero must never fall back to the actor.
@@ -421,13 +467,13 @@ async fn damage_to_a_linked_token_changes_its_actors_sheet() {
 async fn a_copy_at_zero_marks_out_its_own_combatant_and_no_other_sharing_its_npc() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let goblin = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         creature(
-            &mut conn,
+            &mut db,
             &t,
             "Goblin",
             true,
@@ -437,51 +483,69 @@ async fn a_copy_at_zero_marks_out_its_own_combatant_and_no_other_sharing_its_npc
     let a = place(&state, &t, Some(goblin), None).await;
     let b = place(&state, &t, Some(goblin), None).await;
 
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut db = test_db();
     let combat_id = Uuid::now_v7();
-    diesel::insert_into(world_combats::table)
-        .values(&crate::models::NewCombat {
-            id: combat_id,
-            world_id: t.world_id,
-            scene_id: Some(t.scene_id),
-            created_by: t.gm,
+    let (world_id, scene_id, gm) = (t.world_id, t.scene_id, t.gm);
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_combats (id, world_id, scene_id, created_by)
+                 VALUES ($1, $2, $3, $4)",
+                combat_id,
+                world_id,
+                Some(scene_id),
+                gm,
+            )
+            .execute(c)
+            .await
+            .expect("combat");
         })
-        .execute(&mut conn)
-        .expect("combat");
+    });
     let mut combatant = |token_id: Option<Uuid>, label: &str| {
         let id = Uuid::now_v7();
-        diesel::insert_into(world_combatants::table)
-            .values(&crate::models::NewCombatant {
-                id,
-                combat_id,
-                actor_id: Some(goblin),
-                token_id,
-                label: label.into(),
-                initiative: 10,
-                tiebreak: 0,
-                is_npc: true,
+        let label = label.to_owned();
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_combatants
+                         (id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc)
+                     VALUES ($1, $2, $3, $4, $5, 10, 0, true)",
+                    id,
+                    combat_id,
+                    Some(goblin),
+                    token_id,
+                    label,
+                )
+                .execute(c)
+                .await
+                .expect("combatant");
             })
-            .execute(&mut conn)
-            .expect("combatant");
+        });
         id
     };
     let ca = combatant(Some(a), "Goblin A");
     let cb = combatant(Some(b), "Goblin B");
     let tokenless = combatant(None, "Goblin (no token)");
 
-    assert_eq!(damage(&mut conn, &t, a, 7), 0);
+    assert_eq!(damage(&t, a, 7), 0);
 
-    let active = |conn: &mut PgConnection, id: Uuid| -> bool {
-        world_combatants::table
-            .filter(world_combatants::id.eq(id))
-            .select(world_combatants::active)
-            .first(conn)
-            .expect("combatant")
+    let active = |db: &mut TestDb, id: Uuid| -> bool {
+        db.run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT active FROM world_combatants WHERE id = $1 LIMIT 1",
+                    id
+                )
+                .fetch_one(c)
+                .await
+                .expect("combatant")
+            })
+        })
     };
-    assert!(!active(&mut conn, ca), "goblin A is out");
-    assert!(active(&mut conn, cb), "goblin B is still in");
+    assert!(!active(&mut db, ca), "goblin A is out");
+    assert!(active(&mut db, cb), "goblin B is still in");
     assert!(
-        active(&mut conn, tokenless),
+        active(&mut db, tokenless),
         "a tokenless combatant sharing the NPC is not the copy that dropped"
     );
 }
@@ -490,13 +554,13 @@ async fn a_copy_at_zero_marks_out_its_own_combatant_and_no_other_sharing_its_npc
 async fn relinking_discards_the_copy_and_unlinking_seeds_one() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let goblin = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         creature(
-            &mut conn,
+            &mut db,
             &t,
             "Goblin",
             true,
@@ -504,10 +568,7 @@ async fn relinking_discards_the_copy_and_unlinking_seeds_one() {
         )
     };
     let a = place(&state, &t, Some(goblin), None).await;
-    {
-        let mut conn = state.db_pool.get().expect("conn");
-        damage(&mut conn, &t, a, 5);
-    }
+    damage(&t, a, 5);
 
     // Unlinking what is already a copy changes nothing — above all, it does
     // not re-seed and quietly heal it.
@@ -515,35 +576,32 @@ async fn relinking_discards_the_copy_and_unlinking_seeds_one() {
         .await
         .expect("no-op");
     {
-        let mut conn = state.db_pool.get().expect("conn");
-        assert_eq!(
-            stored_token(&mut conn, a).1.unwrap()["current_hp"],
-            json!(2)
-        );
+        let mut db = test_db();
+        assert_eq!(stored_token(&mut db, a).1.unwrap()["current_hp"], json!(2));
     }
 
     set_token_link_impl(&state, t.gm, false, a, true)
         .await
         .expect("relinked");
     {
-        let mut conn = state.db_pool.get().expect("conn");
-        assert!(stored_token(&mut conn, a).0);
+        let mut db = test_db();
+        assert!(stored_token(&mut db, a).0);
         assert_eq!(
-            stored_token(&mut conn, a).1,
+            stored_token(&mut db, a).1,
             None,
             "the copy's record is gone"
         );
         // Its hit points are now the NPC's, and damage lands there.
-        assert_eq!(damage(&mut conn, &t, a, 1), 6);
-        assert_eq!(actor_data(&mut conn, goblin)["current_hp"], json!(6));
+        assert_eq!(damage(&t, a, 1), 6);
+        assert_eq!(actor_data(&mut db, goblin)["current_hp"], json!(6));
     }
 
     set_token_link_impl(&state, t.gm, false, a, false)
         .await
         .expect("unlinked");
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut db = test_db();
     assert_eq!(
-        stored_token(&mut conn, a).1,
+        stored_token(&mut db, a).1,
         Some(json!({ "current_hp": 6, "max_hp": 7 })),
         "unlinking starts the copy from the actor as it stands"
     );
@@ -553,13 +611,13 @@ async fn relinking_discards_the_copy_and_unlinking_seeds_one() {
 async fn a_player_may_neither_relink_a_token_nor_mark_an_npc_unique() {
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let goblin = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         creature(
-            &mut conn,
+            &mut db,
             &t,
             "Goblin",
             true,
@@ -585,13 +643,19 @@ async fn a_player_may_neither_relink_a_token_nor_mark_an_npc_unique() {
         refused.message
     );
 
-    let mut conn = state.db_pool.get().expect("conn");
-    assert!(!stored_token(&mut conn, a).0);
-    let unique: bool = world_actors::table
-        .filter(world_actors::id.eq(goblin))
-        .select(world_actors::is_unique)
-        .first(&mut conn)
-        .expect("actor");
+    let mut db = test_db();
+    assert!(!stored_token(&mut db, a).0);
+    let unique = db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT is_unique FROM world_actors WHERE id = $1 LIMIT 1",
+                goblin
+            )
+            .fetch_one(c)
+            .await
+            .expect("actor")
+        })
+    });
     assert!(!unique);
 }
 
@@ -600,36 +664,44 @@ async fn a_player_may_neither_relink_a_token_nor_mark_an_npc_unique() {
 #[tokio::test]
 async fn a_claimed_character_arrives_owned_by_the_player_who_claimed_it() {
     use crate::graphql::mutations_party::{BringPartyToSceneInput, bring_party_to_scene_impl};
-    use crate::schema::{world_actor_claims, world_members};
 
     let state = test_app_state();
     let t = {
-        let mut conn = state.db_pool.get().expect("conn");
-        table(&mut conn)
+        let mut db = test_db();
+        table(&mut db)
     };
     let aria = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut db = test_db();
         let aria = creature(
-            &mut conn,
+            &mut db,
             &t,
             "Aria",
             false,
             json!({ "current_hp": 12, "max_hp": 12 }),
         );
-        let member_id: Uuid = world_members::table
-            .filter(world_members::world_id.eq(t.world_id))
-            .filter(world_members::user_id.eq(t.player))
-            .select(world_members::id)
-            .first(&mut conn)
-            .expect("member");
-        diesel::insert_into(world_actor_claims::table)
-            .values((
-                world_actor_claims::id.eq(Uuid::now_v7()),
-                world_actor_claims::actor_id.eq(aria),
-                world_actor_claims::world_member_id.eq(member_id),
-            ))
-            .execute(&mut conn)
-            .expect("claim");
+        let (world_id, player) = (t.world_id, t.player);
+        db.run(move |c| {
+            Box::pin(async move {
+                let member_id = sqlx::query_scalar!(
+                    "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+                    world_id,
+                    player
+                )
+                .fetch_one(&mut *c)
+                .await
+                .expect("member");
+                sqlx::query!(
+                    "INSERT INTO world_actor_claims (id, actor_id, world_member_id)
+                     VALUES ($1, $2, $3)",
+                    Uuid::now_v7(),
+                    aria,
+                    member_id,
+                )
+                .execute(&mut *c)
+                .await
+                .expect("claim");
+            })
+        });
         aria
     };
 
@@ -645,13 +717,22 @@ async fn a_claimed_character_arrives_owned_by_the_player_who_claimed_it() {
     .await
     .expect("the party arrives");
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let (owner, linked): (Option<Uuid>, bool) = tokens::table
-        .filter(tokens::scene_id.eq(t.scene_id))
-        .filter(tokens::actor_id.eq(aria))
-        .select((tokens::owner_user_id, tokens::linked))
-        .first(&mut conn)
-        .expect("token");
+    let mut db = test_db();
+    let scene_id = t.scene_id;
+    let (owner, linked) = db.run(move |c| {
+        Box::pin(async move {
+            let row = sqlx::query!(
+                "SELECT owner_user_id, linked FROM tokens
+                 WHERE scene_id = $1 AND actor_id = $2 LIMIT 1",
+                scene_id,
+                aria
+            )
+            .fetch_one(c)
+            .await
+            .expect("token");
+            (row.owner_user_id, row.linked)
+        })
+    });
     assert_eq!(owner, Some(t.player));
     assert!(linked);
 }

@@ -14,8 +14,7 @@
 use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::Connection as _;
 
 use crate::graphql::mutations_token_links::{
     actor_resource_data, load_placement_actor, placement_for, token_kind_for_actor,
@@ -23,9 +22,9 @@ use crate::graphql::mutations_token_links::{
 use crate::graphql::{
     GraphQLCreateTokenInput, GraphQLToken, GraphQLUpdateTokenInput, app_state, authenticated_user,
 };
-use crate::play_pause::gate::{refusal_or, refuse_scene_if_paused};
-use crate::scene_fingerprint::refresh_scene_fingerprint;
-use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event, world_id_for_scene};
+use crate::play_pause::gate::{refusal_or_pg, refuse_scene_if_paused_pg};
+use crate::scene_fingerprint::refresh_scene_fingerprint_pg;
+use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event_pg, world_id_for_scene_pg};
 use async_graphql::MaybeUndefined;
 use thunderforge_canvas_core::token_kind::TokenKind;
 
@@ -81,9 +80,8 @@ impl TokenMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let update_data = crate::models::TokenUpdate {
@@ -116,109 +114,101 @@ impl TokenMutation {
         let moved_to = (input.x, input.y);
         let systems_dir = state.directories.systems_dir.clone();
 
-        let updated_token = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
+        let updated_token = async {
+            let mut tx = conn.begin().await?;
+            // 🔐 Authority to author content on a scene follows the
+            // world role — the Owner and any GM, never a Player — not
+            // who happened to create the scene. See
+            // `world_membership::is_dm_of_scene`.
+            //
+            // It is checked once, up front, and the writes below key on
+            // `token_id` alone. Each write used to carry its own "scenes
+            // I own" subquery, which is how one rule came to be enforced
+            // in three places and be wrong in all of them.
+            let existing = sqlx::query!(
+                "SELECT scene_id, owner_user_id, x, y FROM tokens WHERE token_id = $1 LIMIT 1",
+                token_id
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            let (existing_scene, existing_owner, from_x, from_y) = (
+                existing.scene_id,
+                existing.owner_user_id,
+                existing.x,
+                existing.y,
+            );
+            if !crate::world::twins::is_dm_of_scene(&mut tx, user_id, is_admin, existing_scene)
+                .await?
+            {
+                return Err(sqlx::Error::RowNotFound);
+            }
+            refuse_scene_if_paused_pg(&mut tx, existing_scene).await?;
 
-            conn.transaction(|conn| {
-                // 🔐 Authority to author content on a scene follows the
-                // world role — the Owner and any GM, never a Player — not
-                // who happened to create the scene. See
-                // `world_membership::is_dm_of_scene`.
-                //
-                // It is checked once, up front, and the writes below key on
-                // `token_id` alone. Each write used to carry its own "scenes
-                // I own" subquery, which is how one rule came to be enforced
-                // in three places and be wrong in all of them.
-                let (existing_scene, existing_owner, from_x, from_y): (
-                    uuid::Uuid,
-                    Option<uuid::Uuid>,
-                    f64,
-                    f64,
-                ) = tokens::table
-                    .filter(tokens::token_id.eq(token_id))
-                    .select((
-                        tokens::scene_id,
-                        tokens::owner_user_id,
-                        tokens::x,
-                        tokens::y,
-                    ))
-                    .first(conn)?;
-                if !crate::auth::world_membership::is_dm_of_scene(
-                    conn,
-                    user_id,
-                    is_admin,
-                    existing_scene,
-                )? {
-                    return Err(DieselError::NotFound);
-                }
-                refuse_scene_if_paused(conn, existing_scene)?;
+            if setting_primary {
+                // Determine the owner this update will apply to: the
+                // input's owner_user_id if provided, else the token's
+                // current one.
+                let target_owner = input_owner_user_id.or(existing_owner);
 
-                if setting_primary {
-                    // Determine the owner this update will apply to: the
-                    // input's owner_user_id if provided, else the token's
-                    // current one.
-                    let target_owner = input_owner_user_id.or(existing_owner);
-
-                    if let Some(target_owner) = target_owner {
-                        // Clear any other primary token for this
-                        // (scene_id, owner_user_id) before setting this
-                        // one, so the partial unique index never sees two
-                        // primaries at once.
-                        diesel::update(
-                            tokens::table
-                                .filter(tokens::scene_id.eq(existing_scene))
-                                .filter(tokens::owner_user_id.eq(target_owner))
-                                .filter(tokens::is_primary.eq(true))
-                                .filter(tokens::token_id.ne(token_id)),
-                        )
-                        .set(tokens::is_primary.eq(false))
-                        .execute(conn)?;
-                    }
-                }
-
-                let token = diesel::update(tokens::table.filter(tokens::token_id.eq(token_id)))
-                    .set(update_data)
-                    .returning(crate::models::Token::as_returning())
-                    .get_result(conn)?;
-
-                // Spec 046 US5: a Game Master's drag moves the creature, so it
-                // spends the creature's movement — one step, old place to new
-                // (a drag has no route). Shown, never refused (C9).
-                if moved_to.0.is_some() || moved_to.1.is_some() {
-                    crate::combat::budget::spend_for_move_logged(
-                        conn,
-                        &systems_dir,
-                        token.scene_id,
+                if let Some(target_owner) = target_owner {
+                    // Clear any other primary token for this
+                    // (scene_id, owner_user_id) before setting this
+                    // one, so the partial unique index never sees two
+                    // primaries at once.
+                    sqlx::query!(
+                        "UPDATE tokens SET is_primary = false
+                         WHERE scene_id = $1 AND owner_user_id = $2 AND is_primary = true
+                           AND token_id <> $3",
+                        existing_scene,
+                        target_owner,
                         token_id,
-                        (from_x, from_y),
-                        None,
-                        (token.x, token.y),
-                        user_id,
-                    );
+                    )
+                    .execute(&mut *tx)
+                    .await?;
                 }
+            }
 
-                refresh_scene_fingerprint(conn, token.scene_id, user_id);
+            let token = update_token_row(&mut tx, token_id, &update_data).await?;
 
-                if let Ok(world_id) = world_id_for_scene(conn, token.scene_id) {
-                    let _ = record_world_event(
-                        conn,
-                        world_id,
-                        EVENT_CODE_TOKEN_CHANGED,
-                        Some(serde_json::json!({
-                            "action": "updated",
-                            "token_id": token_id,
-                            "scene_id": token.scene_id,
-                        })),
-                        user_id,
-                    );
-                }
+            // Spec 046 US5: a Game Master's drag moves the creature, so it
+            // spends the creature's movement — one step, old place to new
+            // (a drag has no route). Shown, never refused (C9).
+            if moved_to.0.is_some() || moved_to.1.is_some() {
+                combat_pg::spend_for_move_logged(
+                    &mut tx,
+                    &systems_dir,
+                    token.scene_id,
+                    token_id,
+                    (from_x, from_y),
+                    None,
+                    (token.x, token.y),
+                    user_id,
+                )
+                .await;
+            }
 
-                Ok::<_, DieselError>(token)
-            })
-        })
+            refresh_scene_fingerprint_pg(&mut tx, token.scene_id, user_id).await;
+
+            if let Ok(world_id) = world_id_for_scene_pg(&mut tx, token.scene_id).await {
+                let _ = record_world_event_pg(
+                    &mut tx,
+                    world_id,
+                    EVENT_CODE_TOKEN_CHANGED,
+                    Some(serde_json::json!({
+                        "action": "updated",
+                        "token_id": token_id,
+                        "scene_id": token.scene_id,
+                    })),
+                    user_id,
+                )
+                .await;
+            }
+
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(token)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to update token (not found or not owned by you)"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to update token (not found or not owned by you)"))?;
 
         crate::graphql::token_art::token_with_art(state, updated_token, user_id, is_admin).await
     }
@@ -229,28 +219,27 @@ impl TokenMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let deleted = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
-
+        let deleted = async {
             // Look up the scene before deleting so we still have it for the NOTIFY payload.
-            let scene_id = tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select(tokens::scene_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?;
+            let scene_id = sqlx::query_scalar!(
+                "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+                token_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
 
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
             let authorized = match scene_id {
-                Some(scene_id) => crate::auth::world_membership::is_dm_of_scene(
-                    &mut conn, user_id, is_admin, scene_id,
-                )?,
+                Some(scene_id) => {
+                    crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)
+                        .await?
+                }
                 None => false,
             };
             if !authorized {
@@ -260,23 +249,25 @@ impl TokenMutation {
                 return Ok(0);
             }
             if let Some(scene_id) = scene_id {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
             }
 
-            let deleted_count = diesel::delete(tokens::table.filter(tokens::token_id.eq(token_id)))
-                .execute(&mut conn)?;
+            let deleted_count = sqlx::query!("DELETE FROM tokens WHERE token_id = $1", token_id)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
 
             if deleted_count > 0
                 && let Some(scene_id) = scene_id
             {
-                refresh_scene_fingerprint(&mut conn, scene_id, user_id);
+                refresh_scene_fingerprint_pg(&mut conn, scene_id, user_id).await;
             }
 
             if deleted_count > 0
                 && let Some(scene_id) = scene_id
-                && let Ok(world_id) = world_id_for_scene(&mut conn, scene_id)
+                && let Ok(world_id) = world_id_for_scene_pg(&mut conn, scene_id).await
             {
-                let _ = record_world_event(
+                let _ = record_world_event_pg(
                     &mut conn,
                     world_id,
                     EVENT_CODE_TOKEN_CHANGED,
@@ -286,14 +277,14 @@ impl TokenMutation {
                         "scene_id": scene_id,
                     })),
                     user_id,
-                );
+                )
+                .await;
             }
 
-            Ok::<_, DieselError>(deleted_count)
-        })
+            Ok::<_, sqlx::Error>(deleted_count)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to delete token"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to delete token"))?;
 
         Ok(deleted > 0)
     }
@@ -335,50 +326,36 @@ impl TokenMutation {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let existing = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
-            let token = tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select(crate::models::Token::as_select())
-                .first::<crate::models::Token>(&mut conn)
-                .optional()?;
+        let existing = async {
+            let token = select_token(&mut conn, token_id).await?;
             // Before the control check, so a Game Master or admin moving a
             // token they do not control still meets the pause.
             if let Some(token) = &token {
-                refuse_scene_if_paused(&mut conn, token.scene_id)?;
+                refuse_scene_if_paused_pg(&mut conn, token.scene_id).await?;
             }
-            Ok::<_, DieselError>(token)
-        })
+            Ok::<_, sqlx::Error>(token)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to load token"))?
+        .map_err(|e| refusal_or_pg(e, "Failed to load token"))?
         .ok_or_else(|| Error::new("Move token failed (not found or not controlled by you)"))?;
 
         // Spec 046 research R7: the controllers of a token are the users this
         // has always let move it, and `combat::controllers` is where that rule
         // now lives, so the player who moves a token is the one who swings its
         // sword and takes its hits.
-        let may_move = {
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            tokio::task::spawn_blocking(move || {
-                match crate::combat::controllers::token_control(&mut conn, token_id)? {
-                    Some(control) => {
-                        crate::combat::controllers::may_move(&mut conn, user_id, is_admin, &control)
-                    }
-                    None => Ok(false),
+        let may_move = async {
+            match crate::world::twins::token_control(&mut conn, token_id).await? {
+                Some(control) => {
+                    crate::world::twins::may_move(&mut conn, user_id, is_admin, &control).await
                 }
-            })
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .unwrap_or(false)
-        };
+                None => Ok(false),
+            }
+        }
+        .await
+        .unwrap_or(false);
 
         if !may_move {
             return Err(Error::new(
@@ -390,17 +367,10 @@ impl TokenMutation {
         // somebody else's turn is refused whatever route it took, so there is
         // no point judging the route.
         {
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            let scene_id = existing.scene_id;
-            let check = tokio::task::spawn_blocking(move || {
-                crate::combat::turn::turn_check(&mut conn, scene_id, token_id, user_id, is_admin)
-            })
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(|_| Error::new("Failed to check whose turn it is"))?;
+            let check =
+                combat_pg::turn_check(&mut conn, existing.scene_id, token_id, user_id, is_admin)
+                    .await
+                    .map_err(|_| Error::new("Failed to check whose turn it is"))?;
             if let Some(refusal) = check.refusal() {
                 return Err(Error::new(refusal));
             }
@@ -410,28 +380,30 @@ impl TokenMutation {
         // get one for a player. The engine refuses the move first so the stop
         // looks like a wall; this is the refusal that counts, because the
         // engine is a program on somebody else's computer (ADR-095).
-        judge_against_walls(state, &existing, x, y, path.as_deref()).await?;
+        judge_against_walls(&mut conn, &existing, x, y, path.as_deref()).await?;
 
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
         let systems_dir = state.directories.systems_dir.clone();
         let from = (existing.x, existing.y);
         let route: Option<Vec<(f64, f64)>> =
             path.map(|points| points.iter().map(|p| (p.x, p.y)).collect());
 
-        let updated_token = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
-
-            let mut token = diesel::update(tokens::table.filter(tokens::token_id.eq(token_id)))
-                .set((tokens::x.eq(x), tokens::y.eq(y)))
-                .returning(crate::models::Token::as_returning())
-                .get_result(&mut conn)?;
+        let updated_token = async {
+            let mut token = sqlx::query_as!(
+                crate::models::Token,
+                "UPDATE tokens SET x = $2, y = $3 WHERE token_id = $1
+                 RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id",
+                token_id,
+                x,
+                y,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
             // Spec 046 US5: the route the move took spends the creature's
             // movement, shown and never refused (C9).
-            crate::combat::budget::spend_for_move_logged(
+            combat_pg::spend_for_move_logged(
                 &mut conn,
                 &systems_dir,
                 token.scene_id,
@@ -440,12 +412,13 @@ impl TokenMutation {
                 route.as_deref(),
                 (x, y),
                 user_id,
-            );
+            )
+            .await;
 
-            refresh_scene_fingerprint(&mut conn, token.scene_id, user_id);
+            refresh_scene_fingerprint_pg(&mut conn, token.scene_id, user_id).await;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, token.scene_id) {
-                let _ = record_world_event(
+            if let Ok(world_id) = world_id_for_scene_pg(&mut conn, token.scene_id).await {
+                let _ = record_world_event_pg(
                     &mut conn,
                     world_id,
                     EVENT_CODE_TOKEN_CHANGED,
@@ -455,29 +428,26 @@ impl TokenMutation {
                         "scene_id": token.scene_id,
                     })),
                     user_id,
-                );
+                )
+                .await;
             }
 
             // Scene levels: the move stands, and now the stairs get a say.
             // A token that walked into a way between floors is set down at
             // the other end (`level_travel`); the row returned is where it is.
-            let is_gm = crate::auth::world_membership::is_dm_of_scene(
-                &mut conn,
-                user_id,
-                is_admin,
-                token.scene_id,
-            )
-            .unwrap_or(false);
+            let is_gm =
+                crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, token.scene_id)
+                    .await
+                    .unwrap_or(false);
             if let Ok(Some(crate::level_travel::Arrival::Travelled(arrived))) =
-                crate::level_travel::on_entering(&mut conn, &token, from, user_id, is_gm)
+                crate::level_travel::on_entering(&mut conn, &token, from, user_id, is_gm).await
             {
                 token = *arrived;
             }
 
-            Ok::<_, DieselError>(token)
-        })
+            Ok::<_, sqlx::Error>(token)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to move token (not found or not controlled by you)"))?;
 
         crate::graphql::token_art::token_with_art(state, updated_token, user_id, is_admin).await
@@ -495,39 +465,41 @@ impl TokenMutation {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let updated_token = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
-
+        let updated_token = async {
             // Gated before the ownership filter below, so every caller meets
             // the pause, not only the token's owner.
-            if let Some(scene_id) = tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select(tokens::scene_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?
+            if let Some(scene_id) = sqlx::query_scalar!(
+                "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+                token_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
             {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
             }
 
-            let token = diesel::update(
-                tokens::table
-                    .filter(tokens::token_id.eq(token_id))
-                    .filter(tokens::owner_user_id.eq(user_id))
-                    .filter(tokens::is_primary.eq(true)),
+            let token = sqlx::query_as!(
+                crate::models::Token,
+                "UPDATE tokens SET photo_url = $3
+                 WHERE token_id = $1 AND owner_user_id = $2 AND is_primary = true
+                 RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id",
+                token_id,
+                user_id,
+                photo_url,
             )
-            .set(tokens::photo_url.eq(photo_url))
-            .returning(crate::models::Token::as_returning())
-            .get_result(&mut conn)?;
+            .fetch_one(&mut *conn)
+            .await?;
 
-            refresh_scene_fingerprint(&mut conn, token.scene_id, user_id);
+            refresh_scene_fingerprint_pg(&mut conn, token.scene_id, user_id).await;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, token.scene_id) {
-                let _ = record_world_event(
+            if let Ok(world_id) = world_id_for_scene_pg(&mut conn, token.scene_id).await {
+                let _ = record_world_event_pg(
                     &mut conn,
                     world_id,
                     EVENT_CODE_TOKEN_CHANGED,
@@ -537,14 +509,14 @@ impl TokenMutation {
                         "scene_id": token.scene_id,
                     })),
                     user_id,
-                );
+                )
+                .await;
             }
 
-            Ok::<_, DieselError>(token)
-        })
+            Ok::<_, sqlx::Error>(token)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to set photo (not your primary token)"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to set photo (not your primary token)"))?;
 
         crate::graphql::token_art::token_with_art(state, updated_token, user_id, auth_user.is_admin)
             .await
@@ -635,50 +607,56 @@ pub(crate) async fn set_token_name_visibility_impl(
     token_id: uuid::Uuid,
     visible: bool,
 ) -> GraphQLResult<crate::models::Token> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::tokens;
+    async {
+        let mut tx = conn.begin().await?;
+        let scene_id = sqlx::query_scalar!(
+            "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            token_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if !crate::world::twins::is_dm_of_scene(&mut tx, user_id, is_admin, scene_id).await? {
+            return Err(sqlx::Error::RowNotFound);
+        }
+        refuse_scene_if_paused_pg(&mut tx, scene_id).await?;
 
-        conn.transaction(|conn| {
-            let scene_id: uuid::Uuid = tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select(tokens::scene_id)
-                .first(conn)?;
-            if !crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)? {
-                return Err(DieselError::NotFound);
-            }
-            refuse_scene_if_paused(conn, scene_id)?;
+        let token = sqlx::query_as!(
+            crate::models::Token,
+            "UPDATE tokens SET name_visible_to_players = $2 WHERE token_id = $1
+             RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id",
+            token_id,
+            visible,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            let token = diesel::update(tokens::table.filter(tokens::token_id.eq(token_id)))
-                .set(tokens::name_visible_to_players.eq(visible))
-                .returning(crate::models::Token::as_returning())
-                .get_result(conn)?;
-
-            refresh_scene_fingerprint(conn, scene_id, user_id);
-            if let Ok(world_id) = world_id_for_scene(conn, scene_id) {
-                let _ = record_world_event(
-                    conn,
-                    world_id,
-                    EVENT_CODE_TOKEN_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "updated",
-                        "token_id": token_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
-            }
-            Ok::<_, DieselError>(token)
-        })
-    })
+        refresh_scene_fingerprint_pg(&mut tx, scene_id, user_id).await;
+        if let Ok(world_id) = world_id_for_scene_pg(&mut tx, scene_id).await {
+            let _ = record_world_event_pg(
+                &mut tx,
+                world_id,
+                EVENT_CODE_TOKEN_CHANGED,
+                Some(serde_json::json!({
+                    "action": "updated",
+                    "token_id": token_id,
+                    "scene_id": scene_id,
+                })),
+                user_id,
+            )
+            .await;
+        }
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(token)
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| {
-        refusal_or(
+        refusal_or_pg(
             e,
             "Failed to change the token's name visibility (not found or not yours to change)",
         )
@@ -692,9 +670,8 @@ pub(crate) async fn create_token_impl(
     is_admin: bool,
     input: GraphQLCreateTokenInput,
 ) -> GraphQLResult<GraphQLToken> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let now = Utc::now().naive_utc();
 
@@ -723,17 +700,14 @@ pub(crate) async fn create_token_impl(
         return Err(Error::new("A token with no actor cannot be linked"));
     }
 
-    let systems_dir = state.directories.systems_dir.clone();
-    let inserted_token = tokio::task::spawn_blocking(move || {
-        use crate::schema::tokens;
-
+    let inserted_token = async {
         // 🔐 Authority to author content on a scene follows the world
         // role — the Owner and any GM, never a Player — not who happened
         // to create the scene. See `world_membership::is_dm_of_scene`.
-        if !crate::auth::world_membership::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)? {
-            return Err(DieselError::NotFound);
+        if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
+            return Err(sqlx::Error::RowNotFound);
         }
-        refuse_scene_if_paused(&mut conn, scene_id)?;
+        refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
 
         // Spec 046 FR-016 (ADR-102): linked or a copy, decided here from
         // the actor so every client that places a token gets the same
@@ -743,56 +717,66 @@ pub(crate) async fn create_token_impl(
         let placement_actor = match actor_id {
             None => None,
             Some(id) => {
-                let actor = load_placement_actor(&mut conn, id)?.ok_or(DieselError::NotFound)?;
-                let scene_world: uuid::Uuid = crate::schema::scenes::table
-                    .filter(crate::schema::scenes::scene_id.eq(scene_id))
-                    .select(crate::schema::scenes::world_id)
-                    .first(&mut conn)?;
+                let actor = load_placement_actor(&mut conn, id)
+                    .await?
+                    .ok_or(sqlx::Error::RowNotFound)?;
+                let scene_world = sqlx::query_scalar!(
+                    "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+                    scene_id
+                )
+                .fetch_one(&mut *conn)
+                .await?;
                 if scene_world != actor.world_id {
-                    return Err(DieselError::NotFound);
+                    return Err(sqlx::Error::RowNotFound);
                 }
                 Some(actor)
             }
         };
         let placement = placement_for(placement_actor.as_ref(), requested_link)
-            .map_err(|_| DieselError::NotFound)?;
+            .map_err(|_| sqlx::Error::RowNotFound)?;
         let system_data = match (placement.seeds_from_actor, actor_id) {
-            (true, Some(id)) => actor_resource_data(&mut conn, id)?,
+            (true, Some(id)) => actor_resource_data(&mut conn, id).await?,
             _ => None,
         };
         let token_type = requested_type
             .or_else(|| placement_actor.as_ref().map(token_kind_for_actor))
             .unwrap_or_default();
 
-        let token = diesel::insert_into(tokens::table)
-            .values((
-                tokens::token_id.eq(token_id),
-                tokens::scene_id.eq(scene_id),
-                // Left unset, the database puts it on the entry level.
-                level_id.map(|level| tokens::level_id.eq(level)),
-                tokens::actor_id.eq(actor_id),
-                tokens::x.eq(x),
-                tokens::y.eq(y),
-                tokens::rotation.eq(rotation),
-                tokens::scale.eq(scale),
-                tokens::metadata.eq(&metadata),
-                tokens::token_type.eq(token_type.as_stored()),
-                tokens::linked.eq(placement.linked),
-                tokens::system_data.eq(&system_data),
-                tokens::created_at.eq(now),
-                tokens::updated_at.eq(now),
-            ))
-            .returning(crate::models::Token::as_returning())
-            .get_result(&mut conn)?;
+        // Left unset (`level_id` NULL), the database puts it on the entry
+        // level (the `fill_entry_level` trigger).
+        let token = sqlx::query_as!(
+            crate::models::Token,
+            "INSERT INTO tokens (token_id, scene_id, level_id, actor_id, x, y, rotation, scale,
+                                 metadata, token_type, linked, system_data, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)
+             RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id",
+            token_id,
+            scene_id,
+            level_id,
+            actor_id,
+            x,
+            y,
+            rotation,
+            scale,
+            metadata,
+            token_type.as_stored(),
+            placement.linked,
+            system_data,
+            now,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
 
         // Spec 028 FR-006: the scene's fingerprint must move with the
         // change that caused it. A stale one would tell a client its copy
         // is current when it is not — the one failure this feature must
         // never produce.
-        refresh_scene_fingerprint(&mut conn, scene_id, user_id);
+        refresh_scene_fingerprint_pg(&mut conn, scene_id, user_id).await;
 
-        if let Ok(world_id) = world_id_for_scene(&mut conn, scene_id) {
-            let _ = record_world_event(
+        if let Ok(world_id) = world_id_for_scene_pg(&mut conn, scene_id).await {
+            let _ = record_world_event_pg(
                 &mut conn,
                 world_id,
                 EVENT_CODE_TOKEN_CHANGED,
@@ -802,26 +786,31 @@ pub(crate) async fn create_token_impl(
                     "scene_id": scene_id,
                 })),
                 user_id,
-            );
+            )
+            .await;
         }
-
-        // With its character's art, as every token read now carries it —
-        // and its name in full: only a Game Master may create a token.
-        let mut with_art =
-            crate::graphql::token_art::tokens_with_art(&mut conn, vec![token], true, &systems_dir)?;
-        Ok(with_art.remove(0))
-    })
+        Ok::<_, sqlx::Error>(token)
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| match e {
-        DieselError::DatabaseError(diesel::result::DatabaseErrorKind::UniqueViolation, _) => {
-            Error::new("A token with that id already exists")
-        }
-        e => refusal_or(
+    .map_err(|e| match crate::db::Failure::of(&e) {
+        crate::db::Failure::Unique(_) => Error::new("A token with that id already exists"),
+        _ => refusal_or_pg(
             e,
             "Failed to create token (scene not found or not owned by you)",
         ),
     })?;
+    drop(conn);
+
+    // With its character's art, as every token read now carries it — and its
+    // name in full: only a Game Master may create a token, and the creator
+    // passed `is_dm_of_scene` above, which is the viewer test `token_with_art`
+    // makes.
+    let inserted_token =
+        crate::graphql::token_art::token_with_art(state, inserted_token, user_id, is_admin)
+            .await
+            .map_err(|_| {
+                Error::new("Failed to create token (scene not found or not owned by you)")
+            })?;
 
     Ok(inserted_token)
 }
@@ -856,7 +845,7 @@ fn parse_token_kind(raw: Option<&str>) -> GraphQLResult<TokenKind> {
 /// not skipped on a hunch — "this scene probably has no walls" is exactly the
 /// assumption a modified client would like the server to make.
 async fn judge_against_walls(
-    state: &crate::AppState,
+    conn: &mut sqlx::PgConnection,
     existing: &crate::models::Token,
     x: f64,
     y: f64,
@@ -869,20 +858,16 @@ async fn judge_against_walls(
     // Only the walls of the floor the token is on. The cellar's walls are not
     // in the way of somebody crossing the room above it.
     let level_id = existing.level_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let walls = tokio::task::spawn_blocking(move || {
-        use crate::schema::walls;
-        walls::table
-            .filter(walls::scene_id.eq(scene_id))
-            .filter(walls::level_id.eq(level_id))
-            .select(crate::models::Wall::as_select())
-            .load::<crate::models::Wall>(&mut conn)
-    })
+    let walls = sqlx::query_as!(
+        crate::models::Wall,
+        "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement, door_state,
+                metadata, created_by, updated_by, created_at, updated_at, locked, secret, level_id
+         FROM walls WHERE scene_id = $1 AND level_id = $2",
+        scene_id,
+        level_id,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load walls"))?;
 
     if walls.is_empty() {
@@ -912,6 +897,80 @@ async fn judge_against_walls(
         Verdict::Refused(Refusal::MalformedPath) => Err(Error::new("That route could not be read")),
     }
 }
+
+/// One token by id, as the model reads it.
+async fn select_token(
+    conn: &mut sqlx::PgConnection,
+    token_id: uuid::Uuid,
+) -> Result<Option<crate::models::Token>, sqlx::Error> {
+    sqlx::query_as!(
+        crate::models::Token,
+        "SELECT token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id FROM tokens WHERE token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// `UPDATE tokens SET <the fields given>`: each `None` leaves its column as
+/// it is, as the Diesel changeset did, and `photo_url: Some(None)` clears
+/// the art. A changeset with nothing in it is refused, as Diesel refused it.
+async fn update_token_row(
+    conn: &mut sqlx::PgConnection,
+    token_id: uuid::Uuid,
+    update: &crate::models::TokenUpdate,
+) -> Result<crate::models::Token, sqlx::Error> {
+    let nothing = update.actor_id.is_none()
+        && update.x.is_none()
+        && update.y.is_none()
+        && update.rotation.is_none()
+        && update.scale.is_none()
+        && update.metadata.is_none()
+        && update.owner_user_id.is_none()
+        && update.is_primary.is_none()
+        && update.photo_url.is_none()
+        && update.token_type.is_none();
+    if nothing {
+        return Err(sqlx::Error::Protocol("There are no changes to save".into()));
+    }
+    sqlx::query_as!(
+        crate::models::Token,
+        "UPDATE tokens SET
+             actor_id = COALESCE($2, actor_id),
+             x = COALESCE($3, x),
+             y = COALESCE($4, y),
+             rotation = COALESCE($5, rotation),
+             scale = COALESCE($6, scale),
+             metadata = COALESCE($7, metadata),
+             owner_user_id = COALESCE($8, owner_user_id),
+             is_primary = COALESCE($9, is_primary),
+             photo_url = CASE WHEN $10 THEN $11 ELSE photo_url END,
+             token_type = COALESCE($12, token_type)
+         WHERE token_id = $1
+         RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                           updated_at, owner_user_id, is_primary, photo_url, token_type,
+                           name_visible_to_players, linked, system_data, level_id",
+        token_id,
+        update.actor_id,
+        update.x,
+        update.y,
+        update.rotation,
+        update.scale,
+        update.metadata,
+        update.owner_user_id,
+        update.is_primary,
+        update.photo_url.is_some(),
+        update.photo_url.clone().flatten(),
+        update.token_type,
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+#[path = "mutations_tokens_combat.rs"]
+pub(crate) mod combat_pg;
 
 #[cfg(test)]
 #[path = "mutations_tokens_tests.rs"]

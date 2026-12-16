@@ -20,18 +20,16 @@
 //! goblins already on the board are.
 
 use async_graphql::{Error, Result as GraphQLResult};
-use diesel::PgConnection;
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use thunderforge_canvas_core::token_kind::TokenKind;
 
 use crate::graphql::types_scene::{GraphQLToken, GraphQLWorldActor};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{scenes, tokens, world_actor_system_data, world_actors};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 use crate::world_events::{
-    EVENT_CODE_ACTOR_SHEET_CHANGED, EVENT_CODE_TOKEN_CHANGED, record_world_event,
+    EVENT_CODE_ACTOR_SHEET_CHANGED, EVENT_CODE_TOKEN_CHANGED, record_world_event_pg,
 };
 
 /// What placement needs to know about the actor a token is placed for.
@@ -95,44 +93,34 @@ pub(crate) fn token_kind_for_actor(actor: &PlacementActor) -> TokenKind {
 }
 
 /// Load the facts placement needs, or `None` when the actor does not exist.
-pub(crate) fn load_placement_actor(
+pub(crate) async fn load_placement_actor(
     conn: &mut PgConnection,
     actor_id: Uuid,
-) -> QueryResult<Option<PlacementActor>> {
-    world_actors::table
-        .filter(world_actors::id.eq(actor_id))
-        .select((
-            world_actors::world_id,
-            world_actors::actor_type,
-            world_actors::is_npc,
-            world_actors::is_unique,
-        ))
-        .first::<(Uuid, String, bool, bool)>(conn)
-        .optional()
-        .map(|row| {
-            row.map(|(world_id, actor_type, is_npc, is_unique)| PlacementActor {
-                world_id,
-                actor_type,
-                is_npc,
-                is_unique,
-            })
-        })
+) -> Result<Option<PlacementActor>, sqlx::Error> {
+    sqlx::query_as!(
+        PlacementActor,
+        "SELECT world_id, actor_type, is_npc, is_unique FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
 }
 
 /// An actor's `resource_data` as it stands, which is what a copy starts from.
 ///
 /// `None` when the actor has no system data: the copy is then a marker until
 /// it is relinked or given data.
-pub(crate) fn actor_resource_data(
+pub(crate) async fn actor_resource_data(
     conn: &mut PgConnection,
     actor_id: Uuid,
-) -> QueryResult<Option<serde_json::Value>> {
-    world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select(world_actor_system_data::resource_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .optional()
-        .map(Option::flatten)
+) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
 }
 
 /// Change whether a token is its actor. Game Master only.
@@ -143,91 +131,106 @@ pub async fn set_token_link_impl(
     token_id: Uuid,
     linked: bool,
 ) -> GraphQLResult<GraphQLToken> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let token = tokio::task::spawn_blocking(move || -> GraphQLResult<crate::models::Token> {
-        conn.transaction(|conn| {
-            // Locked: a hit landing on this token while it is relinked waits,
-            // and then writes to whichever record the token has by then.
-            let (scene_id, actor_id, was_linked) = tokens::table
-                .filter(tokens::token_id.eq(token_id))
-                .select((tokens::scene_id, tokens::actor_id, tokens::linked))
-                .for_update()
-                .first::<(Uuid, Option<Uuid>, bool)>(conn)
-                .optional()
-                .map_err(|e| Error::new(format!("Failed to load token: {e}")))?
-                .ok_or_else(|| Error::new("Token not found"))?;
-            let world_id = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select(scenes::world_id)
-                .first::<Uuid>(conn)
-                .map_err(|e| Error::new(format!("Failed to load scene: {e}")))?;
-
-            if !crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)
-                .map_err(|e| Error::new(format!("Failed to check authority: {e}")))?
-            {
-                return Err(Error::new(
-                    "Only the Game Master may change whether a token is linked",
-                ));
-            }
-            refuse_if_paused(conn, world_id)?;
-
-            // Asking for what the token already is changes nothing. Above all,
-            // "unlink" on a copy must not re-seed it from its actor and quietly
-            // heal a goblin somebody has just hit.
-            if was_linked == linked {
-                return tokens::table
-                    .filter(tokens::token_id.eq(token_id))
-                    .select(crate::models::Token::as_select())
-                    .first(conn)
-                    .map_err(|e| Error::new(format!("Failed to load token: {e}")));
-            }
-
-            let system_data = match (linked, actor_id) {
-                (true, None) => return Err(Error::new("A token with no actor cannot be linked")),
-                // Linking discards the copy's own record; the actor's is the
-                // one that counts from now on.
-                (true, Some(_)) => None,
-                // Unlinking starts the copy from the actor as it stands.
-                (false, Some(actor_id)) => actor_resource_data(conn, actor_id)
-                    .map_err(|e| Error::new(format!("Failed to read the actor: {e}")))?,
-                // A linked token with no actor (its actor was deleted) has
-                // nothing to copy: it becomes a marker.
-                (false, None) => None,
-            };
-
-            let now = chrono::Utc::now().naive_utc();
-            let token = diesel::update(tokens::table.filter(tokens::token_id.eq(token_id)))
-                .set((
-                    tokens::linked.eq(linked),
-                    tokens::system_data.eq(system_data),
-                    tokens::updated_at.eq(now),
-                ))
-                .returning(crate::models::Token::as_returning())
-                .get_result(conn)
-                .map_err(|e| Error::new(format!("Failed to change the token: {e}")))?;
-
-            crate::scene_fingerprint::refresh_scene_fingerprint(conn, scene_id, user_id);
-            // 14: the token changed, and every client re-reads its bars on it.
-            let _ = record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_TOKEN_CHANGED,
-                Some(serde_json::json!({
-                    "action": "updated",
-                    "token_id": token_id,
-                    "scene_id": scene_id,
-                })),
-                user_id,
-            );
-            Ok(token)
-        })
-    })
+    let mut tx = conn
+        .begin()
+        .await
+        .map_err(|e| Error::new(format!("Failed to load token: {e}")))?;
+    // Locked: a hit landing on this token while it is relinked waits,
+    // and then writes to whichever record the token has by then.
+    let row = sqlx::query!(
+        "SELECT scene_id, actor_id, linked FROM tokens WHERE token_id = $1 LIMIT 1 FOR UPDATE",
+        token_id
+    )
+    .fetch_optional(&mut *tx)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    .map_err(|e| Error::new(format!("Failed to load token: {e}")))?
+    .ok_or_else(|| Error::new("Token not found"))?;
+    let (scene_id, actor_id, was_linked) = (row.scene_id, row.actor_id, row.linked);
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load scene: {e}")))?;
+
+    if !crate::world::twins::is_dm_of_scene(&mut tx, user_id, is_admin, scene_id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to check authority: {e}")))?
+    {
+        return Err(Error::new(
+            "Only the Game Master may change whether a token is linked",
+        ));
+    }
+    refuse_if_paused_pg(&mut tx, world_id).await?;
+
+    // Asking for what the token already is changes nothing. Above all,
+    // "unlink" on a copy must not re-seed it from its actor and quietly
+    // heal a goblin somebody has just hit.
+    let token = if was_linked == linked {
+        sqlx::query_as!(
+            crate::models::Token,
+            "SELECT token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                    updated_at, owner_user_id, is_primary, photo_url, token_type,
+                    name_visible_to_players, linked, system_data, level_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            token_id
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load token: {e}")))?
+    } else {
+        let system_data = match (linked, actor_id) {
+            (true, None) => return Err(Error::new("A token with no actor cannot be linked")),
+            // Linking discards the copy's own record; the actor's is the
+            // one that counts from now on.
+            (true, Some(_)) => None,
+            // Unlinking starts the copy from the actor as it stands.
+            (false, Some(actor_id)) => actor_resource_data(&mut tx, actor_id)
+                .await
+                .map_err(|e| Error::new(format!("Failed to read the actor: {e}")))?,
+            // A linked token with no actor (its actor was deleted) has
+            // nothing to copy: it becomes a marker.
+            (false, None) => None,
+        };
+
+        let now = chrono::Utc::now().naive_utc();
+        let token = sqlx::query_as!(
+            crate::models::Token,
+            "UPDATE tokens SET linked = $2, system_data = $3, updated_at = $4
+             WHERE token_id = $1 RETURNING token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                    updated_at, owner_user_id, is_primary, photo_url, token_type,
+                    name_visible_to_players, linked, system_data, level_id",
+            token_id,
+            linked,
+            system_data,
+            now,
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| Error::new(format!("Failed to change the token: {e}")))?;
+
+        crate::scene_fingerprint::refresh_scene_fingerprint_pg(&mut tx, scene_id, user_id).await;
+        // 14: the token changed, and every client re-reads its bars on it.
+        let _ = record_world_event_pg(
+            &mut tx,
+            world_id,
+            EVENT_CODE_TOKEN_CHANGED,
+            Some(serde_json::json!({
+                "action": "updated",
+                "token_id": token_id,
+                "scene_id": scene_id,
+            })),
+            user_id,
+        )
+        .await;
+        token
+    };
+    tx.commit().await?;
+    drop(conn);
 
     crate::graphql::token_art::token_with_art(state, token, user_id, is_admin).await
 }
@@ -240,23 +243,14 @@ pub async fn set_actor_unique_impl(
     actor_id: Uuid,
     unique: bool,
 ) -> GraphQLResult<GraphQLWorldActor> {
-    let world_id = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select(world_actors::world_id)
-                .first::<Uuid>(&mut conn)
-                .optional()
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load actor"))?
-        .ok_or_else(|| Error::new("Actor not found"))?
-    };
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&state.pg)
+    .await
+    .map_err(|_| Error::new("Failed to load actor"))?
+    .ok_or_else(|| Error::new("Actor not found"))?;
 
     if !crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -264,36 +258,37 @@ pub async fn set_actor_unique_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let actor = tokio::task::spawn_blocking(move || -> GraphQLResult<crate::models::WorldActor> {
-        refuse_if_paused(&mut conn, world_id)?;
-        let actor = diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-            .set((
-                world_actors::is_unique.eq(unique),
-                world_actors::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(crate::models::WorldActor::as_returning())
-            .get_result(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
-        // 26: the actor's sheet moved. Its NPC editor re-reads on it.
-        let _ = record_world_event(
-            &mut conn,
-            world_id,
-            EVENT_CODE_ACTOR_SHEET_CHANGED,
-            Some(serde_json::json!({
-                "action": "changed",
-                "actorId": actor_id,
-                "dataType": "is_unique",
-            })),
-            user_id,
-        );
-        Ok(actor)
-    })
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let actor = sqlx::query_as!(
+        crate::models::WorldActor,
+        r#"UPDATE world_actors SET is_unique = $2, updated_at = $3 WHERE id = $1
+           RETURNING id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                     owned_by, is_public, is_npc, created_at, updated_at, description,
+                     available_for_claim, is_unique, visible_to_players, art_locked,
+                     origin AS "origin: crate::compendium::origin::ContentOrigin""#,
+        actor_id,
+        unique,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    .map_err(|e| Error::new(format!("Failed to change the actor: {e}")))?;
+    // 26: the actor's sheet moved. Its NPC editor re-reads on it.
+    let _ = record_world_event_pg(
+        &mut conn,
+        world_id,
+        EVENT_CODE_ACTOR_SHEET_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "actorId": actor_id,
+            "dataType": "is_unique",
+        })),
+        user_id,
+    )
+    .await;
 
     Ok(actor.into())
 }
