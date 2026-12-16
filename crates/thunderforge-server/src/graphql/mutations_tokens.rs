@@ -19,6 +19,7 @@ use sqlx::Connection as _;
 use crate::graphql::mutations_token_links::{
     actor_resource_data, load_placement_actor, placement_for, token_kind_for_actor,
 };
+use crate::graphql::token_art::token_with_art_on;
 use crate::graphql::{
     GraphQLCreateTokenInput, GraphQLToken, GraphQLUpdateTokenInput, app_state, authenticated_user,
 };
@@ -210,7 +211,7 @@ impl TokenMutation {
         .await
         .map_err(|e| refusal_or_pg(e, "Failed to update token (not found or not owned by you)"))?;
 
-        crate::graphql::token_art::token_with_art(state, updated_token, user_id, is_admin).await
+        token_with_art_on(&mut conn, &systems_dir, updated_token, user_id, is_admin).await
     }
 
     /// Delete a token (scene owner only)
@@ -455,7 +456,7 @@ impl TokenMutation {
         .await
         .map_err(|_| Error::new("Failed to move token (not found or not controlled by you)"))?;
 
-        crate::graphql::token_art::token_with_art(state, updated_token, user_id, is_admin).await
+        token_with_art_on(&mut conn, &systems_dir, updated_token, user_id, is_admin).await
     }
 
     /// Change the photo/avatar of the caller's own primary token. Spec 004
@@ -523,8 +524,15 @@ impl TokenMutation {
         .await
         .map_err(|e| refusal_or_pg(e, "Failed to set photo (not your primary token)"))?;
 
-        crate::graphql::token_art::token_with_art(state, updated_token, user_id, auth_user.is_admin)
-            .await
+        let systems_dir = &state.directories.systems_dir;
+        token_with_art_on(
+            &mut conn,
+            systems_dir,
+            updated_token,
+            user_id,
+            auth_user.is_admin,
+        )
+        .await
     }
 
     /// Playtest 2026-09-10 P7: show or hide a token's name from players. A

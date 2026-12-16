@@ -637,3 +637,111 @@ async fn a_wall_in_the_database_refuses_a_players_move_across_it() {
          between the same two points is not"
     );
 }
+
+/// Spec 109 T043: a token mutation finishes on a pool of one connection.
+///
+/// A mutation that holds its connection and then asks the pool for another
+/// waits on itself once every connection is held the same way: under the
+/// authority storm, moves and Game Master drags came back "Failed to get DB
+/// connection" after the checkout timeout. With one connection that wait is
+/// certain, so a nested checkout fails here rather than under load.
+#[tokio::test]
+async fn token_mutations_finish_on_a_pool_of_one_connection() {
+    use crate::auth_middleware::AuthenticatedUser;
+    use crate::test_support::pg::*;
+    use crate::test_support::{test_app_state, test_database_url};
+    use async_graphql::Request;
+
+    let mut state = test_app_state();
+    state.pg = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .min_connections(0)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .acquire_timeout(std::time::Duration::from_secs(5))
+        .connect_lazy(&test_database_url())
+        .expect("a pool of one");
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, gm);
+    let scene_id = insert_test_scene(&mut db, world_id, gm);
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world_id, player, "Player");
+    let token_id = uuid::Uuid::now_v7();
+    db.run(move |c| {
+        Box::pin(async move {
+            let now = Utc::now().naive_utc();
+            sqlx::query!(
+                "INSERT INTO tokens (token_id, scene_id, x, y, rotation, scale, metadata,
+                                     created_at, updated_at, owner_user_id, is_primary)
+                 VALUES ($1, $2, 0.0, 0.0, 0.0, 1.0, $3, $4, $4, $5, true)",
+                token_id,
+                scene_id,
+                serde_json::json!({ "label": "Aria" }),
+                now,
+                player,
+            )
+            .execute(c)
+            .await
+        })
+    })
+    .expect("a player's token");
+
+    let schema = async_graphql::Schema::build(
+        crate::graphql::QueryRoot::default(),
+        crate::graphql::MutationRoot::default(),
+        crate::graphql::SubscriptionRoot,
+    )
+    .data(state.clone())
+    .finish();
+    let ask = |user: uuid::Uuid, document: String| {
+        schema.execute(Request::new(document).data(AuthenticatedUser {
+            user_id: user,
+            session_id: uuid::Uuid::now_v7(),
+            expires_at: Utc::now().naive_utc() + chrono::Duration::hours(1),
+            is_admin: false,
+            role: "Player".to_string(),
+            disabled: false,
+        }))
+    };
+
+    for (user, document) in [
+        (
+            gm,
+            format!(
+                "mutation {{ updateToken(tokenId: \"{token_id}\", input: {{ x: 50.0, y: 50.0 }}) {{ tokenId }} }}"
+            ),
+        ),
+        (
+            player,
+            format!(
+                "mutation {{ moveOwnToken(tokenId: \"{token_id}\", x: 60.0, y: 60.0) {{ tokenId }} }}"
+            ),
+        ),
+        (
+            player,
+            format!(
+                "mutation {{ setOwnPrimaryTokenPhoto(tokenId: \"{token_id}\", photoUrl: \"/a.webp\") {{ tokenId }} }}"
+            ),
+        ),
+        (
+            gm,
+            format!(
+                "mutation {{ setTokenNameVisibility(tokenId: \"{token_id}\", visible: false) {{ tokenId }} }}"
+            ),
+        ),
+        (
+            gm,
+            format!(
+                "mutation {{ createToken(input: {{ sceneId: \"{scene_id}\", x: 1.0, y: 1.0 }}) {{ tokenId }} }}"
+            ),
+        ),
+    ] {
+        let response = ask(user, document.clone()).await;
+        assert!(
+            response.errors.is_empty(),
+            "{document} on a pool of one: {:?}",
+            response.errors
+        );
+    }
+}

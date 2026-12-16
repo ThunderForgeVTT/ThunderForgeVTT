@@ -179,12 +179,35 @@ pub(crate) async fn token_with_art(
     let mut conn = crate::db::acquire(&state.pg)
         .await
         .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-    let systems_dir = state.directories.systems_dir.clone();
+    token_with_art_on(
+        &mut conn,
+        &state.directories.systems_dir,
+        token,
+        user_id,
+        is_admin,
+    )
+    .await
+}
+
+/// [`token_with_art`] on a connection the caller already holds.
+///
+/// A mutation that still holds its connection must use this rather than
+/// [`token_with_art`]: asking the pool for a second connection while holding
+/// one deadlocks once every connection is held by a request waiting for
+/// another, which is how a busy table had its moves refused with "Failed to
+/// get DB connection" (spec 109 T043).
+pub(crate) async fn token_with_art_on(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    token: crate::models::Token,
+    user_id: Uuid,
+    is_admin: bool,
+) -> async_graphql::Result<GraphQLToken> {
     let runs_the_world =
-        crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, token.scene_id)
+        crate::world::twins::is_dm_of_scene(&mut *conn, user_id, is_admin, token.scene_id)
             .await
             .map_err(|_| async_graphql::Error::new("Failed to load the token's art"))?;
-    tokens_with_art_pg(&mut conn, vec![token], runs_the_world, &systems_dir)
+    tokens_with_art_pg(conn, vec![token], runs_the_world, systems_dir)
         .await
         .map_err(|_| async_graphql::Error::new("Failed to load the token's art"))?
         .pop()
