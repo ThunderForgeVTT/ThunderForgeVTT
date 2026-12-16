@@ -7,9 +7,10 @@
 //! when its world does.
 
 use rand::SeedableRng;
-use thunderforge_server::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use thunderforge_server::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use thunderforge_server::test_support::{db_sync, test_app_state};
 use uuid::Uuid;
 
 use super::graphql::{
@@ -26,30 +27,33 @@ fn seeded() -> rand::rngs::StdRng {
 /// A world, its Game Master, and one player who has joined it.
 fn a_table() -> (thunderforge_server::state::AppState, Uuid, Uuid, Uuid) {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut conn = test_db();
     let gm_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
     (state, world_id, gm_id, player_id)
 }
 
-fn use_mode(state: &thunderforge_server::state::AppState, world_id: Uuid, mode: DifficultyMode) {
-    let mut conn = state.db_pool.get().expect("a test database connection");
-    upsert(
-        &mut conn,
-        UpsertSettings {
-            world_id,
-            difficulty_mode: mode.as_str().to_string(),
-            tie_succeeds: false,
-            statuses_enabled: false,
-            skill_slots_enabled: false,
-            starting_skills: serde_json::json!([]),
-            updated_by: None,
-        },
-    )
-    .expect("the mode stores");
+fn use_mode(_state: &thunderforge_server::state::AppState, world_id: Uuid, mode: DifficultyMode) {
+    db_sync(move |c| {
+        Box::pin(async move {
+            upsert(
+                c,
+                UpsertSettings {
+                    world_id,
+                    difficulty_mode: mode.as_str().to_string(),
+                    tie_succeeds: false,
+                    statuses_enabled: false,
+                    skill_slots_enabled: false,
+                    starting_skills: serde_json::json!([]),
+                    updated_by: None,
+                },
+            )
+            .await
+            .expect("the mode stores");
+        })
+    })
 }
 
 fn named(world_id: Uuid, target: i32) -> SetRollForShoesTableDifficultyInput {
@@ -157,7 +161,7 @@ async fn somebody_outside_the_world_cannot_read_it() {
         .expect("sets");
 
     let outsider_id = {
-        let mut conn = state.db_pool.get().expect("a connection");
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     read_difficulty_impl(&state, outsider_id, false, world_id)
@@ -264,15 +268,6 @@ async fn clearing_hands_the_sheets_back_their_own_entry() {
 /// something changed — never the number.
 #[tokio::test]
 async fn setting_and_clearing_are_announced_without_the_number() {
-    use diesel::sql_query;
-    use diesel::sql_types::{Integer, Nullable, Text, Uuid as SqlUuid};
-
-    #[derive(diesel::QueryableByName)]
-    struct Announced {
-        #[diesel(sql_type = Nullable<Text>)]
-        payload: Option<String>,
-    }
-
     let (state, world_id, gm_id, _) = a_table();
     set_difficulty_impl(&state, gm_id, false, named(world_id, 11), &mut seeded())
         .await
@@ -281,17 +276,17 @@ async fn setting_and_clearing_are_announced_without_the_number() {
         .await
         .expect("clears");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let announced: Vec<Announced> = sql_query(
-        "SELECT token_event::text AS payload FROM world_events \
+    let announced: Vec<Option<String>> = sqlx::query_scalar!(
+        "SELECT token_event::text AS payload FROM world_events
          WHERE world_id = $1 AND event_code = $2 ORDER BY id",
+        world_id,
+        EVENT_CODE_TABLE_DIFFICULTY
     )
-    .bind::<SqlUuid, _>(world_id)
-    .bind::<Integer, _>(EVENT_CODE_TABLE_DIFFICULTY)
-    .load(&mut conn)
+    .fetch_all(&state.pg)
+    .await
     .expect("the events read");
 
-    let payloads: Vec<String> = announced.into_iter().filter_map(|a| a.payload).collect();
+    let payloads: Vec<String> = announced.into_iter().flatten().collect();
     assert_eq!(payloads.len(), 2, "{payloads:?}");
     assert!(payloads[0].contains("set"), "{payloads:?}");
     assert!(payloads[1].contains("cleared"), "{payloads:?}");
@@ -305,32 +300,34 @@ async fn setting_and_clearing_are_announced_without_the_number() {
 /// deletion removes worlds, so this path runs for real.
 #[test]
 fn deleting_a_world_deletes_its_difficulty() {
-    use diesel::sql_query;
-
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
-    set(
-        &mut conn,
-        SetDifficulty {
-            world_id,
-            target: 6,
-            band: Some("moderate".into()),
-            gm_dice: Some(serde_json::json!([2, 4])),
-            set_by: Some(owner_id),
-        },
-    )
-    .expect("stores");
-    let stored = read(&mut conn, world_id).expect("reads").expect("is set");
-    assert_eq!(stored.band, Some(Band::Moderate));
-    assert_eq!(stored.gm_dice, Some(vec![2, 4]));
+    db_sync(move |c| {
+        Box::pin(async move {
+            set(
+                c,
+                SetDifficulty {
+                    world_id,
+                    target: 6,
+                    band: Some("moderate".into()),
+                    gm_dice: Some(serde_json::json!([2, 4])),
+                    set_by: Some(owner_id),
+                },
+            )
+            .await
+            .expect("stores");
+            let stored = read(c, world_id).await.expect("reads").expect("is set");
+            assert_eq!(stored.band, Some(Band::Moderate));
+            assert_eq!(stored.gm_dice, Some(vec![2, 4]));
 
-    sql_query("DELETE FROM worlds WHERE id = $1")
-        .bind::<diesel::sql_types::Uuid, _>(world_id)
-        .execute(&mut conn)
-        .expect("the world deletes");
+            sqlx::query!("DELETE FROM worlds WHERE id = $1", world_id)
+                .execute(&mut *c)
+                .await
+                .expect("the world deletes");
 
-    assert_eq!(read(&mut conn, world_id).expect("reads"), None);
+            assert_eq!(read(c, world_id).await.expect("reads"), None);
+        })
+    })
 }

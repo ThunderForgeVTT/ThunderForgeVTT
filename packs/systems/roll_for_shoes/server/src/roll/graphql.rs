@@ -6,27 +6,26 @@
 //! read off the character here, and the dice are the host's.
 
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
-use diesel::sql_types::{BigInt, Text, Uuid as SqlUuid};
 use rand::SeedableRng;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::system_contribution::{RollFacts, Verdict};
 use thunderforge_server::auth::actor_permissions::require_actor_permission;
 use thunderforge_server::graphql::mutations_roll::{
-    kept_dice, roll_and_settle, roll_value, RollDiceInput,
+    kept_dice, roll_and_settle_pg, roll_value, RollDiceInput,
 };
 use thunderforge_server::graphql::types::{ActorPermissionLevel, GraphQLRollResolution};
 use thunderforge_server::graphql::{app_state, authenticated_user};
-use thunderforge_server::play_pause::gate::refuse_world_if_paused;
+use thunderforge_server::play_pause::gate::refuse_if_paused_pg;
 use thunderforge_server::rolls::facets::RollMeta;
-use thunderforge_server::schema::{world_actor_system_data, world_actors};
 use thunderforge_server::state::AppState;
-use thunderforge_server::world_events::{record_world_event, EVENT_CODE_ACTOR_SHEET_CHANGED};
-use thunderforge_server::world_system_settings::system_of_world;
+use thunderforge_server::world_events::{record_world_event_pg, EVENT_CODE_ACTOR_SHEET_CHANGED};
+use thunderforge_server::world_system_settings::system_of_world_pg;
 
 use super::{adjudicate, modified_total, skills_of, status_modifier, Judging, SKILL_CHECK};
 use crate::settings::read_or_default;
+use crate::table::graphql::acquire;
 use crate::SYSTEM_ID;
 
 /// What a failed roll earns.
@@ -79,49 +78,44 @@ impl RollForShoesRollMutation {
     }
 }
 
-#[derive(QueryableByName)]
-struct XpAfter {
-    #[diesel(sql_type = BigInt)]
-    xp: i64,
-}
-
 /// Add to a character's experience where it is stored, in one statement, so
 /// two rolls landing together both count. A character nobody has saved yet
 /// gets their row here.
-fn award_xp(
+async fn award_xp(
     conn: &mut PgConnection,
     actor_id: Uuid,
     user_id: Uuid,
     amount: i64,
-) -> QueryResult<i64> {
-    diesel::sql_query(
-        "INSERT INTO world_actor_system_data \
-           (actor_id, game_system_id, resource_data, created_by, updated_by) \
-         VALUES ($1, $2, jsonb_build_object('xp', $3), $4, $4) \
-         ON CONFLICT (actor_id) DO UPDATE SET \
-           resource_data = jsonb_set( \
-             coalesce(world_actor_system_data.resource_data, '{}'::jsonb), \
-             '{xp}', \
-             to_jsonb(coalesce((world_actor_system_data.resource_data->>'xp')::bigint, 0) + $3)), \
-           updated_by = $4, \
-           updated_at = now() \
-         RETURNING (resource_data->>'xp')::bigint AS xp",
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"INSERT INTO world_actor_system_data
+             (actor_id, game_system_id, resource_data, created_by, updated_by)
+           VALUES ($1, $2, jsonb_build_object('xp', $3::bigint), $4, $4)
+           ON CONFLICT (actor_id) DO UPDATE SET
+             resource_data = jsonb_set(
+               coalesce(world_actor_system_data.resource_data, '{}'::jsonb),
+               '{xp}',
+               to_jsonb(coalesce((world_actor_system_data.resource_data->>'xp')::bigint, 0) + $3::bigint)),
+             updated_by = $4,
+             updated_at = now()
+           RETURNING (resource_data->>'xp')::bigint AS "xp!""#,
+        actor_id,
+        SYSTEM_ID,
+        amount,
+        user_id
     )
-    .bind::<SqlUuid, _>(actor_id)
-    .bind::<Text, _>(SYSTEM_ID)
-    .bind::<BigInt, _>(amount)
-    .bind::<SqlUuid, _>(user_id)
-    .get_result::<XpAfter>(conn)
-    .map(|after| after.xp)
+    .fetch_one(&mut *conn)
+    .await
 }
 
-fn stored_xp(conn: &mut PgConnection, actor_id: Uuid) -> QueryResult<i64> {
-    let resource_data = world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select(world_actor_system_data::resource_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .optional()?
-        .flatten();
+async fn stored_xp(conn: &mut PgConnection, actor_id: Uuid) -> Result<i64, sqlx::Error> {
+    let resource_data = sqlx::query_scalar!(
+        "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten();
     Ok(resource_data
         .as_ref()
         .and_then(|data| data.get("xp"))
@@ -135,23 +129,26 @@ struct Gathered {
     judging: Judging,
 }
 
-fn gather(
+async fn gather(
     conn: &mut PgConnection,
     world_id: Uuid,
     actor_id: Uuid,
     skill_id: &str,
     typed_opposition: Option<f64>,
 ) -> Result<Gathered, String> {
-    let trait_data = world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select(world_actor_system_data::trait_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .optional()
-        .map_err(|_| "Failed to read this character's sheet".to_string())?
-        .flatten();
+    let trait_data = sqlx::query_scalar!(
+        "SELECT trait_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|_| "Failed to read this character's sheet".to_string())?
+    .flatten();
     let settings = read_or_default(conn, world_id)
+        .await
         .map_err(|_| "Failed to read this world's settings".to_string())?;
     let table = crate::table::read(conn, world_id)
+        .await
         .map_err(|_| "Failed to read what has to be beaten".to_string())?;
 
     let handed: Vec<(String, i64)> = settings
@@ -201,23 +198,17 @@ pub async fn roll_skill_impl<R: rand::Rng>(
 
     // Every refusal before anything is gathered, and the roll last, in the
     // order `rollCheck` uses.
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> Result<(), Error> {
-        let actor_world = world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| Error::new("Actor not found"))?;
-        if actor_world != world_id {
-            return Err(Error::new("That character is not in this world"));
-        }
-        Ok(())
-    })
+    let mut conn = acquire(state).await?;
+    let actor_world = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    .map_err(|_| Error::new("Actor not found"))?;
+    if actor_world != world_id {
+        return Err(Error::new("That character is not in this world"));
+    }
 
     require_actor_permission(
         state,
@@ -227,28 +218,26 @@ pub async fn roll_skill_impl<R: rand::Rng>(
         ActorPermissionLevel::Editor,
     )
     .await?;
-    refuse_world_if_paused(state, world_id).await?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let gathered = tokio::task::spawn_blocking(move || {
+    let gathered = async {
         // After the pause, so a paused world answers with the pause whatever
         // it plays.
-        let system = system_of_world(&mut conn, world_id).map_err(|_| "World not found")?;
+        let system = system_of_world_pg(&mut conn, world_id)
+            .await
+            .map_err(|_| "World not found".to_string())?;
         if system.as_deref() != Some(SYSTEM_ID) {
             return Err("This world is not playing Roll for Shoes".to_string());
         }
-        gather(&mut conn, world_id, actor_id, &skill_id, opposition)
-    })
+        gather(&mut conn, world_id, actor_id, &skill_id, opposition).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
+    drop(conn);
 
     let judging = gathered.judging;
     let context = judging.context();
-    let (roll, (total, xp_awarded, xp)) = roll_and_settle(
+    let (roll, (total, xp_awarded, xp)) = roll_and_settle_pg(
         state,
         user_id,
         RollDiceInput {
@@ -262,29 +251,35 @@ pub async fn roll_skill_impl<R: rand::Rng>(
         RollMeta::default(),
         rng,
         move |conn, resolution| {
-            let dice = kept_dice(resolution);
-            let facts = RollFacts {
-                check: SKILL_CHECK,
-                dice: &dice,
-                total: roll_value(resolution),
-            };
-            let outcome = adjudicate(&facts, &context);
-            let failed = outcome
-                .as_ref()
-                .is_some_and(|outcome| outcome.verdict == Verdict::Failure);
-            // Failure is the only thing that pays, and it is paid here, in
-            // the transaction that records the roll: there is no failed roll
-            // without its experience and no experience without its roll.
-            let (awarded, xp) = if failed {
-                let xp = award_xp(conn, actor_id, user_id, FAILURE_XP)
-                    .map_err(|_| "Failed to record the experience this roll earned".to_string())?;
-                (FAILURE_XP, xp)
-            } else {
-                let xp = stored_xp(conn, actor_id)
-                    .map_err(|_| "Failed to read this character's experience".to_string())?;
-                (0, xp)
-            };
-            Ok((outcome, (modified_total(&facts, &context), awarded, xp)))
+            Box::pin(async move {
+                let dice = kept_dice(resolution);
+                let facts = RollFacts {
+                    check: SKILL_CHECK,
+                    dice: &dice,
+                    total: roll_value(resolution),
+                };
+                let outcome = adjudicate(&facts, &context);
+                let failed = outcome
+                    .as_ref()
+                    .is_some_and(|outcome| outcome.verdict == Verdict::Failure);
+                // Failure is the only thing that pays, and it is paid here, in
+                // the transaction that records the roll: there is no failed roll
+                // without its experience and no experience without its roll.
+                let (awarded, xp) = if failed {
+                    let xp = award_xp(conn, actor_id, user_id, FAILURE_XP)
+                        .await
+                        .map_err(|_| {
+                            "Failed to record the experience this roll earned".to_string()
+                        })?;
+                    (FAILURE_XP, xp)
+                } else {
+                    let xp = stored_xp(conn, actor_id)
+                        .await
+                        .map_err(|_| "Failed to read this character's experience".to_string())?;
+                    (0, xp)
+                };
+                Ok((outcome, (modified_total(&facts, &context), awarded, xp)))
+            })
         },
     )
     .await?;
@@ -292,20 +287,18 @@ pub async fn roll_skill_impl<R: rand::Rng>(
     if xp_awarded > 0 {
         // After the write, and best-effort, like every sheet announcement: a
         // lost one costs another open sheet a read, not the experience.
-        if let Ok(mut conn) = state.db_pool.get() {
-            let _ = tokio::task::spawn_blocking(move || {
-                record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_ACTOR_SHEET_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "changed",
-                        "actorId": actor_id,
-                        "dataType": "resource_data",
-                    })),
-                    user_id,
-                )
-            })
+        if let Ok(mut conn) = thunderforge_server::db::acquire(&state.pg).await {
+            let _ = record_world_event_pg(
+                &mut conn,
+                world_id,
+                EVENT_CODE_ACTOR_SHEET_CHANGED,
+                Some(serde_json::json!({
+                    "action": "changed",
+                    "actorId": actor_id,
+                    "dataType": "resource_data",
+                })),
+                user_id,
+            )
             .await;
         }
     }

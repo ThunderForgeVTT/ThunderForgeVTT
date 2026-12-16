@@ -20,12 +20,16 @@ thunderforge-canvas-core = { path = "../../../../crates/thunderforge-canvas-core
 # ADR-063), so it needs what any code touching the database needs. The server
 # is a library precisely so this dependency can exist.
 thunderforge-server = { path = "../../../../crates/thunderforge-server" }
-diesel = { version = "2.3.12", features = [
+# Spec 109: the same sqlx the server builds with. The checked queries read
+# their metadata from the workspace's `.sqlx/`.
+sqlx = { version = "0.9.1", default-features = false, features = [
+  "runtime-tokio",
+  "tls-rustls-ring",
   "postgres",
-  "r2d2",
+  "macros",
   "chrono",
   "uuid",
-  "serde_json",
+  "json",
 ] }
 async-graphql = { version = "7.2.1", features = [
   "chrono",

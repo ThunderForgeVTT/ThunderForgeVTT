@@ -27,12 +27,16 @@ thunderforge-sheet-import = { path = "../../../../crates/thunderforge-sheet-impo
 thunderforge-system-roll-for-shoes-sheet = { path = "../sheet" }
 
 thunderforge-server = { path = "../../../../crates/thunderforge-server" }
-diesel = { version = "2.3.12", features = [
+# Spec 109: the same sqlx the server builds with. The checked queries read
+# their metadata from the workspace's `.sqlx/`.
+sqlx = { version = "0.9.1", default-features = false, features = [
+  "runtime-tokio",
+  "tls-rustls-ring",
   "postgres",
-  "r2d2",
+  "macros",
   "chrono",
   "uuid",
-  "serde_json",
+  "json",
 ] }
 async-graphql = { version = "7.2.1", features = [
   "chrono",

@@ -15,12 +15,13 @@
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult, SimpleObject};
 use uuid::Uuid;
 
-use thunderforge_server::auth::world_membership::{is_dm_of_world, require_world_member};
+use thunderforge_server::auth::world_membership::{is_dm_of_world, require_world_member_pg};
 use thunderforge_server::graphql::{app_state, authenticated_user};
-use thunderforge_server::play_pause::gate::refuse_world_if_paused;
+use thunderforge_server::play_pause::gate::refuse_if_paused_pg;
 use thunderforge_server::state::AppState;
 
 use super::{read_or_default, upsert, validate, StartingSkill, UpsertSettings, WorldSettings};
+use crate::table::graphql::acquire;
 
 #[derive(SimpleObject, Debug, Clone)]
 pub struct RollForShoesStartingSkill {
@@ -108,19 +109,13 @@ pub async fn read_settings_impl(
     user_id: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<RollForShoesWorldSettings> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let settings = tokio::task::spawn_blocking(move || -> Result<WorldSettings, String> {
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| "You must be a member of this world".to_string())?;
-        read_or_default(&mut conn, world_id).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| Error::new(e.to_string()))?
-    .map_err(Error::new)?;
+    let mut conn = acquire(state).await?;
+    require_world_member_pg(&mut conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+    let settings = read_or_default(&mut conn, world_id)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
 
     Ok(present(world_id, settings))
 }
@@ -152,7 +147,8 @@ pub async fn write_settings_impl(
 
     // Configuring a world's rules is a change to the world, which is what
     // pausing stops. Beside the role check and before any write (ADR-100).
-    refuse_world_if_paused(state, world_id).await?;
+    let mut conn = acquire(state).await?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -183,14 +179,8 @@ pub async fn write_settings_impl(
         updated_by: Some(user_id),
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let settings = tokio::task::spawn_blocking(move || upsert(&mut conn, values))
+    let settings = upsert(&mut conn, values)
         .await
-        .map_err(|e| Error::new(e.to_string()))?
         .map_err(|e| Error::new(e.to_string()))?;
 
     // No world event and no subscription. A settings change reaches other

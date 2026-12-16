@@ -21,7 +21,8 @@ pub mod models;
 pub mod mutations;
 mod play_pause_surface;
 pub mod queries;
-pub mod schema;
+#[cfg(test)]
+mod test_fixtures;
 pub mod wish_log;
 
 pub use mutations::GenieSessionMutation;
@@ -52,24 +53,29 @@ pub const EVENT_CODE_GENIE_SESSION_STATE: i32 = 15;
 /// removed in favour of the session simply existing, and `doom_clock_max: 6`
 /// is that button's old default carried forward — a number that belongs to
 /// this ruleset and now lives in it.
+///
+/// Spec 109: through sqlx, as a `WorldCreatedHookPg`. The server's
+/// world-creation path runs these inside its own transaction.
 fn start_session_for_new_world(
-    conn: &mut diesel::pg::PgConnection,
+    conn: &mut sqlx::PgConnection,
     world: thunderforge_server::world_hooks::WorldCreated,
-) -> diesel::QueryResult<()> {
-    use diesel::prelude::*;
-
-    diesel::insert_into(schema::world_genie_sessions::table)
-        .values(&models::NewGenieSession {
-            world_id: world.world_id,
-            doom_clock_max: 6,
-            created_by: world.created_by,
-        })
-        .execute(conn)?;
-    Ok(())
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), sqlx::Error>> + Send + '_>> {
+    Box::pin(async move {
+        sqlx::query!(
+            "INSERT INTO world_genie_sessions (world_id, doom_clock_max, created_by)
+             VALUES ($1, $2, $3)",
+            world.world_id,
+            6,
+            world.created_by,
+        )
+        .execute(&mut *conn)
+        .await?;
+        Ok(())
+    })
 }
 
 inventory::submit! {
-    thunderforge_server::world_hooks::WorldCreatedHook {
+    thunderforge_server::world_hooks::WorldCreatedHookPg {
         system_id: crate::SYSTEM_ID,
         run: start_session_for_new_world,
     }

@@ -6,7 +6,8 @@
 //! row reads as the defaults rather than failing, and that the upsert both
 //! creates and replaces. Both are properties of the SQL, not of the Rust.
 
-use thunderforge_server::test_support::{insert_test_user, insert_test_world, test_app_state};
+use thunderforge_server::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use thunderforge_server::test_support::test_app_state;
 
 use super::*;
 
@@ -16,16 +17,22 @@ use super::*;
 /// Master has never opened the settings panel, takes this path. If it ever
 /// returns an error instead, Roll for Shoes stops working for every world that
 /// plays the core game — which is all of them by default.
-#[test]
-fn a_world_with_no_row_reads_every_default() {
+#[tokio::test]
+async fn a_world_with_no_row_reads_every_default() {
+    let mut conn = test_db();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut db = state
+        .pg
+        .acquire()
+        .await
+        .expect("a test database connection");
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
-    let settings =
-        read_or_default(&mut conn, world_id).expect("a missing row must not be an error");
+    let settings = read_or_default(&mut *db, world_id)
+        .await
+        .expect("a missing row must not be an error");
 
     assert_eq!(settings, WorldSettings::default());
     assert_eq!(settings.difficulty_mode, DifficultyMode::Free);
@@ -38,16 +45,21 @@ fn a_world_with_no_row_reads_every_default() {
 /// The upsert has to do both halves of its name, and the second half is the
 /// one a plain `INSERT` would get wrong: a Game Master changing a setting
 /// twice must not hit a primary-key violation on the second change.
-#[test]
-fn an_upsert_creates_a_row_and_then_replaces_it() {
+#[tokio::test]
+async fn an_upsert_creates_a_row_and_then_replaces_it() {
+    let mut conn = test_db();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut db = state
+        .pg
+        .acquire()
+        .await
+        .expect("a test database connection");
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
     let first = upsert(
-        &mut conn,
+        &mut *db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Target.as_str().to_string(),
@@ -62,6 +74,7 @@ fn an_upsert_creates_a_row_and_then_replaces_it() {
             updated_by: Some(owner_id),
         },
     )
+    .await
     .expect("the first write creates the row");
 
     assert_eq!(first.difficulty_mode, DifficultyMode::Target);
@@ -73,12 +86,14 @@ fn an_upsert_creates_a_row_and_then_replaces_it() {
     assert_eq!(first.starting_skills[0].level, 2);
 
     // Read it back through the ordinary path: what the panel will see.
-    let read_back = read_or_default(&mut conn, world_id).expect("a stored row reads back");
+    let read_back = read_or_default(&mut *db, world_id)
+        .await
+        .expect("a stored row reads back");
     assert_eq!(read_back, first);
 
     // The second write is the one that would fail on a bare INSERT.
     let second = upsert(
-        &mut conn,
+        &mut *db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Free.as_str().to_string(),
@@ -90,6 +105,7 @@ fn an_upsert_creates_a_row_and_then_replaces_it() {
             updated_by: Some(owner_id),
         },
     )
+    .await
     .expect("the second write replaces the row");
 
     // A whole-row upsert: every field the second call stated now holds, and
@@ -100,7 +116,9 @@ fn an_upsert_creates_a_row_and_then_replaces_it() {
     assert!(second.skill_slots_enabled);
     assert!(second.starting_skills.is_empty());
     assert_eq!(
-        read_or_default(&mut conn, world_id).expect("reads back"),
+        read_or_default(&mut *db, world_id)
+            .await
+            .expect("reads back"),
         second
     );
 }
@@ -109,16 +127,21 @@ fn an_upsert_creates_a_row_and_then_replaces_it() {
 /// not "this world's characters start with nothing". The two are the same
 /// stored value — an empty list — so the distinction lives in how it reads,
 /// and this pins the storage half of it.
-#[test]
-fn an_empty_starting_skill_list_round_trips_as_empty() {
+#[tokio::test]
+async fn an_empty_starting_skill_list_round_trips_as_empty() {
+    let mut conn = test_db();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut db = state
+        .pg
+        .acquire()
+        .await
+        .expect("a test database connection");
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
     upsert(
-        &mut conn,
+        &mut *db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Rolled.as_str().to_string(),
@@ -130,9 +153,10 @@ fn an_empty_starting_skill_list_round_trips_as_empty() {
             updated_by: Some(owner_id),
         },
     )
+    .await
     .expect("stores");
 
-    let settings = read_or_default(&mut conn, world_id).expect("reads");
+    let settings = read_or_default(&mut *db, world_id).await.expect("reads");
     assert!(settings.starting_skills.is_empty());
     // Not the same as a world with no row at all: that one is Free.
     assert_eq!(settings.difficulty_mode, DifficultyMode::Rolled);
@@ -142,18 +166,21 @@ fn an_empty_starting_skill_list_round_trips_as_empty() {
 /// and means nothing without it, so the `ON DELETE CASCADE` is part of the
 /// design rather than an incidental constraint — and account deletion removes
 /// worlds, so this path runs for real.
-#[test]
-fn deleting_a_world_deletes_its_settings() {
-    use diesel::sql_query;
-
+#[tokio::test]
+async fn deleting_a_world_deletes_its_settings() {
+    let mut conn = test_db();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut db = state
+        .pg
+        .acquire()
+        .await
+        .expect("a test database connection");
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
     upsert(
-        &mut conn,
+        &mut *db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Target.as_str().to_string(),
@@ -165,17 +192,20 @@ fn deleting_a_world_deletes_its_settings() {
             updated_by: Some(owner_id),
         },
     )
+    .await
     .expect("stores");
 
-    sql_query("DELETE FROM worlds WHERE id = $1")
-        .bind::<diesel::sql_types::Uuid, _>(world_id)
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM worlds WHERE id = $1", world_id)
+        .execute(&mut *db)
+        .await
         .expect("the world deletes");
 
-    let remaining: i64 = world_roll_for_shoes_settings::table
-        .filter(world_roll_for_shoes_settings::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("counts");
+    let remaining: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_roll_for_shoes_settings WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_one(&mut *db)
+    .await
+    .expect("counts");
     assert_eq!(remaining, 0, "the settings row must not outlive its world");
 }

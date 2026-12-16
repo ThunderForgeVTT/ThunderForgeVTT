@@ -5,11 +5,10 @@
 //! with its own type, its own visibility rule and its own tests.
 
 use async_graphql::{Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use super::schema::world_genie_sessions;
-use thunderforge_server::auth::world_membership::require_world_member;
+use super::mutations::helpers::acquire;
+use thunderforge_server::auth::world_membership::require_world_member_pg;
 use thunderforge_server::state::AppState;
 
 // ============================================================================
@@ -63,89 +62,80 @@ pub async fn genie_wish_log_impl(
     user_id: Uuid,
     session_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLGenieWishEntry>> {
-    use diesel::dsl::sql;
-    use diesel::sql_types::Bool;
-    use thunderforge_server::schema::{users, world_events};
     use thunderforge_server::world_events::EVENT_CODE_GENIE_SESSION_STATE;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = acquire(state).await?;
 
-    tokio::task::spawn_blocking(move || -> Result<Vec<GraphQLGenieWishEntry>, String> {
-        let world_id = world_genie_sessions::table
-            .filter(world_genie_sessions::id.eq(session_id))
-            .select(world_genie_sessions::world_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| "Genie session not found".to_string())?;
-
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| "You must be a member of this world".to_string())?;
-
-        // Narrowed in SQL to this world's wish-spend events; the session is
-        // matched in Rust below, because the payload is a free-form jsonb
-        // column and binding a uuid into a `->>` comparison buys nothing
-        // over comparing the handful of rows this returns.
-        let rows = world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .filter(world_events::event_code.eq(EVENT_CODE_GENIE_SESSION_STATE))
-            .filter(sql::<Bool>(
-                "token_event->>'kind' = 'wish_pool' AND token_event->>'action' = 'wish_spent'",
-            ))
-            .order(world_events::created_at.asc())
-            .select((
-                world_events::id,
-                world_events::token_event,
-                world_events::created_by,
-                world_events::created_at,
-            ))
-            .load::<(i64, Option<serde_json::Value>, Uuid, chrono::NaiveDateTime)>(&mut conn)
-            .map_err(|e| format!("Failed to load the wish log: {e}"))?;
-
-        let mut entries = Vec::new();
-        for (id, payload, created_by, created_at) in rows {
-            let Some(payload) = payload else { continue };
-            // A payload whose session is not this one, or that predates the
-            // field, is skipped rather than rendered blank: an entry that
-            // says nothing about what was asked for is worse than no entry.
-            if payload.get("session_id").and_then(|v| v.as_str())
-                != Some(session_id.to_string().as_str())
-            {
-                continue;
-            }
-            let Some(narrative_effect) = payload.get("narrative_effect").and_then(|v| v.as_str())
-            else {
-                continue;
-            };
-
-            let spent_by_name: Option<String> = users::table
-                .filter(users::id.eq(created_by))
-                .select(users::username)
-                .first(&mut conn)
-                .optional()
-                .ok()
-                .flatten();
-
-            entries.push(GraphQLGenieWishEntry {
-                id: id.to_string(),
-                session_id,
-                narrative_effect: narrative_effect.to_string(),
-                wishes_remaining: payload
-                    .get("wishes_remaining")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0) as i32,
-                spent_by: created_by,
-                spent_by_name,
-                spent_at: created_at,
-            });
-        }
-
-        Ok(entries)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_genie_sessions WHERE id = $1 LIMIT 1",
+        session_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Genie session not found"))?;
+
+    require_world_member_pg(&mut conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+
+    // Narrowed in SQL to this world's wish-spend events; the session is
+    // matched in Rust below, because the payload is a free-form jsonb
+    // column and binding a uuid into a `->>` comparison buys nothing
+    // over comparing the handful of rows this returns.
+    let rows = sqlx::query!(
+        "SELECT id, token_event, created_by, created_at FROM world_events
+         WHERE world_id = $1 AND event_code = $2
+           AND token_event->>'kind' = 'wish_pool' AND token_event->>'action' = 'wish_spent'
+         ORDER BY created_at ASC",
+        world_id,
+        EVENT_CODE_GENIE_SESSION_STATE
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load the wish log: {e}")))?;
+
+    let mut entries = Vec::new();
+    for row in rows {
+        let Some(payload) = row.token_event else {
+            continue;
+        };
+        // A payload whose session is not this one, or that predates the
+        // field, is skipped rather than rendered blank: an entry that
+        // says nothing about what was asked for is worse than no entry.
+        if payload.get("session_id").and_then(|v| v.as_str())
+            != Some(session_id.to_string().as_str())
+        {
+            continue;
+        }
+        let Some(narrative_effect) = payload.get("narrative_effect").and_then(|v| v.as_str())
+        else {
+            continue;
+        };
+
+        let spent_by_name: Option<String> = sqlx::query_scalar!(
+            "SELECT username FROM users WHERE id = $1 LIMIT 1",
+            row.created_by
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .ok()
+        .flatten();
+
+        entries.push(GraphQLGenieWishEntry {
+            id: row.id.to_string(),
+            session_id,
+            narrative_effect: narrative_effect.to_string(),
+            wishes_remaining: payload
+                .get("wishes_remaining")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32,
+            spent_by: row.created_by,
+            spent_by_name,
+            spent_at: row.created_at,
+        });
+    }
+
+    Ok(entries)
 }
 
 #[cfg(test)]
@@ -154,9 +144,10 @@ mod tests {
     use crate::session::mutations::{
         advance_doom_clock_impl, spend_wish_impl, start_genie_session_impl, StartGenieSessionInput,
     };
-    use thunderforge_server::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use thunderforge_server::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use thunderforge_server::test_support::test_app_state;
 
     /// The defect, stated as a test (owner, 2026-09-15): a wish was spent
     /// and the list of what was asked for showed nothing. `spendWish` wrote
@@ -164,10 +155,9 @@ mod tests {
     #[tokio::test]
     async fn a_spent_wish_says_what_was_asked_for() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let session = start_genie_session_impl(
             &state,
@@ -238,13 +228,12 @@ mod tests {
     #[tokio::test]
     async fn the_wish_log_is_readable_by_a_player_and_refused_to_an_outsider() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let stranger_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let session = start_genie_session_impl(
             &state,
@@ -287,10 +276,9 @@ mod tests {
     #[tokio::test]
     async fn a_new_session_starts_with_an_empty_wish_log() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let first = start_genie_session_impl(
             &state,

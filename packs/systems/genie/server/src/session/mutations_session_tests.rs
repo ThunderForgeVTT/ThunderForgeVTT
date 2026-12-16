@@ -1,5 +1,16 @@
 use super::*;
 
+/// Conclude a session as won, as the win check would.
+async fn mark_won(state: &AppState, session_id: Uuid) {
+    sqlx::query!(
+        "UPDATE world_genie_sessions SET status = 'won' WHERE id = $1",
+        session_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn a_world_may_hold_only_one_active_session() {
     // The bug this guards: creating a Genie world already starts a
@@ -50,12 +61,11 @@ async fn a_world_may_hold_only_one_active_session() {
 #[tokio::test]
 async fn only_gm_can_start_a_session() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let denied = start_genie_session_impl(
         &state,
@@ -78,8 +88,9 @@ async fn fresh_session_starts_with_three_wishes_and_zero_doom_segments() {
     let state = test_app_state();
     let (_world_id, _owner_id, _player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
-    let session = load_session_row(&mut conn, session_id).unwrap();
+    let session = load_session_row(&mut *pg(&state).await, session_id)
+        .await
+        .unwrap();
     assert_eq!(
         session.wishes_remaining, 3,
         "FR-013: Session Wish Pool starts at 3"
@@ -194,20 +205,21 @@ async fn win_takes_precedence_over_loss_in_the_same_action_window() {
         .unwrap();
     assert!(resolved.resolved_at.is_some());
 
-    let mut conn = state.db_pool.get().unwrap();
-    let session = load_session_row(&mut conn, session_id).unwrap();
+    let session = load_session_row(&mut *pg(&state).await, session_id)
+        .await
+        .unwrap();
     assert_eq!(
         session.status, "won",
         "resolving the last Puzzle Clock must win the session"
     );
-    drop(conn);
 
     // The Doom Clock is now moot: advancing it must be rejected since
     // the session already concluded (won), never flipping it to lost.
     let result = advance_doom_clock_impl(&state, owner_id, false, session_id, 4).await;
     assert!(result.is_err());
-    let mut conn = state.db_pool.get().unwrap();
-    let session = load_session_row(&mut conn, session_id).unwrap();
+    let session = load_session_row(&mut *pg(&state).await, session_id)
+        .await
+        .unwrap();
     assert_eq!(
         session.status, "won",
         "a win must not be overwritten by a later loss check"
@@ -219,13 +231,14 @@ async fn acceptresourcetrade_rejects_self_accept() {
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let actor_b = insert_test_actor(&mut conn, world_id, scene_id, player_id);
     // Seed actor_a with insight to trade away.
-    set_holding_quantity(&mut conn, session_id, actor_a, "insight", 5).unwrap();
-    drop(conn);
+    set_holding_quantity(&mut *pg(&state).await, session_id, actor_a, "insight", 5)
+        .await
+        .unwrap();
 
     let proposal = propose_resource_trade_impl(
         &state,
@@ -254,11 +267,10 @@ async fn decline_resource_trade_rejects_self_decline_and_succeeds_for_the_counte
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let actor_b = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-    drop(conn);
 
     let proposal = propose_resource_trade_impl(
         &state,
@@ -305,11 +317,10 @@ async fn accept_resource_trade_rejects_insufficient_holding_and_succeeds_when_fu
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let actor_b = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-    drop(conn);
 
     // actor_a proposes a trade it cannot afford (0 insight held).
     let proposal = propose_resource_trade_impl(
@@ -336,19 +347,24 @@ async fn accept_resource_trade_rejects_insufficient_holding_and_succeeds_when_fu
     // Fund actor_a and actor_b, then retry with a fresh proposal
     // (the first attempt's proposal stays 'pending' since it never
     // committed — accept it again now that funds exist).
-    let mut conn = state.db_pool.get().unwrap();
-    set_holding_quantity(&mut conn, session_id, actor_a, "insight", 3).unwrap();
-    set_holding_quantity(&mut conn, session_id, actor_b, "favor", 1).unwrap();
-    drop(conn);
+    set_holding_quantity(&mut *pg(&state).await, session_id, actor_a, "insight", 3)
+        .await
+        .unwrap();
+    set_holding_quantity(&mut *pg(&state).await, session_id, actor_b, "favor", 1)
+        .await
+        .unwrap();
 
     let holdings = accept_resource_trade_impl(&state, player_id, false, proposal.id)
         .await
         .unwrap();
     assert!(!holdings.is_empty());
 
-    let mut conn = state.db_pool.get().unwrap();
-    let a_favor = load_holding_quantity(&mut conn, session_id, actor_a, "favor").unwrap();
-    let b_insight = load_holding_quantity(&mut conn, session_id, actor_b, "insight").unwrap();
+    let a_favor = load_holding_quantity(&mut *pg(&state).await, session_id, actor_a, "favor")
+        .await
+        .unwrap();
+    let b_insight = load_holding_quantity(&mut *pg(&state).await, session_id, actor_b, "insight")
+        .await
+        .unwrap();
     assert_eq!(a_favor, 1, "actor_a should now hold the favor it received");
     assert_eq!(
         b_insight, 3,
@@ -361,10 +377,9 @@ async fn spend_resource_on_puzzle_clock_rejects_insufficient_holding_and_advance
     let state = test_app_state();
     let (world_id, owner_id, _player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-    drop(conn);
 
     let clock =
         create_puzzle_clock_impl(&state, owner_id, false, session_id, "Vault".to_string(), 3)
@@ -386,9 +401,9 @@ async fn spend_resource_on_puzzle_clock_rejects_insufficient_holding_and_advance
         "spending more than held must be rejected"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
-    set_holding_quantity(&mut conn, session_id, actor_a, "essence", 2).unwrap();
-    drop(conn);
+    set_holding_quantity(&mut *pg(&state).await, session_id, actor_a, "essence", 2)
+        .await
+        .unwrap();
 
     let updated = spend_resource_on_puzzle_clock_impl(
         &state,
@@ -403,8 +418,9 @@ async fn spend_resource_on_puzzle_clock_rejects_insufficient_holding_and_advance
     .unwrap();
     assert_eq!(updated.segments_current, 2);
 
-    let mut conn = state.db_pool.get().unwrap();
-    let remaining = load_holding_quantity(&mut conn, session_id, actor_a, "essence").unwrap();
+    let remaining = load_holding_quantity(&mut *pg(&state).await, session_id, actor_a, "essence")
+        .await
+        .unwrap();
     assert_eq!(remaining, 0);
 }
 
@@ -421,19 +437,18 @@ async fn a_player_who_only_claimed_their_character_controls_it_for_session_resou
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     // Owned by the GM, not the player — only a claim will follow.
     let claimed_actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let other_actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-    diesel::update(
-        thunderforge_server::schema::world_actors::table
-            .filter(thunderforge_server::schema::world_actors::id.eq(claimed_actor)),
+    sqlx::query!(
+        "UPDATE world_actors SET available_for_claim = true WHERE id = $1",
+        claimed_actor
     )
-    .set(thunderforge_server::schema::world_actors::available_for_claim.eq(true))
-    .execute(&mut conn)
+    .execute(&state.pg)
+    .await
     .unwrap();
-    drop(conn);
 
     claim_actor_impl(&state, player_id, world_id, claimed_actor)
         .await
@@ -468,10 +483,9 @@ async fn a_player_who_only_claimed_their_character_controls_it_for_session_resou
 async fn grant_session_resource_increases_holding_and_requires_gm_and_active_session() {
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-    drop(conn);
 
     let holding = grant_session_resource_impl(
         &state,
@@ -506,12 +520,11 @@ async fn grant_session_resource_increases_holding_and_requires_gm_and_active_ses
 #[tokio::test]
 async fn grant_session_resource_rejects_when_no_active_session() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-    drop(conn);
 
     // No session started at all — grant must be rejected (Scenario 3).
     let session = start_genie_session_impl(
@@ -526,12 +539,7 @@ async fn grant_session_resource_rejects_when_no_active_session() {
     .await
     .unwrap();
     // Force the session to a concluded state so "no active session" is exercised.
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(world_genie_sessions::table.filter(world_genie_sessions::id.eq(session.id)))
-        .set(world_genie_sessions::status.eq("won"))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    mark_won(&state, session.id).await;
 
     let denied = grant_session_resource_impl(
         &state,
@@ -552,12 +560,11 @@ async fn grant_session_resource_rejects_when_no_active_session() {
 #[tokio::test]
 async fn resource_carryover_copies_holdings_when_enabled_and_resets_when_disabled() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-    drop(conn);
 
     let first_session = start_genie_session_impl(
         &state,
@@ -581,14 +588,7 @@ async fn resource_carryover_copies_holdings_when_enabled_and_resets_when_disable
     )
     .await
     .unwrap();
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(
-        world_genie_sessions::table.filter(world_genie_sessions::id.eq(first_session.id)),
-    )
-    .set(world_genie_sessions::status.eq("won"))
-    .execute(&mut conn)
-    .unwrap();
-    drop(conn);
+    mark_won(&state, first_session.id).await;
 
     // Carryover disabled (default): the new session starts empty.
     let second_session = start_genie_session_impl(
@@ -602,27 +602,23 @@ async fn resource_carryover_copies_holdings_when_enabled_and_resets_when_disable
     )
     .await
     .unwrap();
-    let mut conn = state.db_pool.get().unwrap();
-    let qty = load_holding_quantity(&mut conn, second_session.id, actor, "favor").unwrap();
+    let qty = load_holding_quantity(&mut *pg(&state).await, second_session.id, actor, "favor")
+        .await
+        .unwrap();
     assert_eq!(
         qty, 0,
         "carryover disabled by default — new session should start at 0"
     );
-    diesel::update(
-        world_genie_sessions::table.filter(world_genie_sessions::id.eq(second_session.id)),
-    )
-    .set(world_genie_sessions::status.eq("won"))
-    .execute(&mut conn)
-    .unwrap();
-    drop(conn);
+    mark_won(&state, second_session.id).await;
 
     // Enable carryover, end the second session, start a third — holdings should carry.
-    let mut conn = state.db_pool.get().unwrap();
-    diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-        .set(worlds::genie_resource_carryover_enabled.eq(true))
-        .execute(&mut conn)
-        .unwrap();
-    drop(conn);
+    sqlx::query!(
+        "UPDATE worlds SET genie_resource_carryover_enabled = true WHERE id = $1",
+        world_id
+    )
+    .execute(&state.pg)
+    .await
+    .unwrap();
 
     let third_session = start_genie_session_impl(
         &state,
@@ -635,8 +631,9 @@ async fn resource_carryover_copies_holdings_when_enabled_and_resets_when_disable
     )
     .await
     .unwrap();
-    let mut conn = state.db_pool.get().unwrap();
-    let qty = load_holding_quantity(&mut conn, third_session.id, actor, "favor").unwrap();
+    let qty = load_holding_quantity(&mut *pg(&state).await, third_session.id, actor, "favor")
+        .await
+        .unwrap();
     assert_eq!(
         qty, 0,
         "carryover should only copy the immediately prior session's holdings, which were 0"

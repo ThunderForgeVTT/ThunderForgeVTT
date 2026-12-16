@@ -14,12 +14,13 @@ use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult
 use rand::SeedableRng;
 use uuid::Uuid;
 
-use thunderforge_server::auth::world_membership::{is_dm_of_world, require_world_member};
+use thunderforge_server::auth::world_membership::{is_dm_of_world, require_world_member_pg};
+use thunderforge_server::db;
 use thunderforge_server::graphql::mutations_roll::{roll_dice_impl, RollDiceInput};
 use thunderforge_server::graphql::{app_state, authenticated_user};
-use thunderforge_server::play_pause::gate::refuse_world_if_paused;
+use thunderforge_server::play_pause::gate::refuse_if_paused_pg;
 use thunderforge_server::state::AppState;
-use thunderforge_server::world_events::record_world_event;
+use thunderforge_server::world_events::record_world_event_pg;
 
 use super::EVENT_CODE_TABLE_DIFFICULTY;
 use super::{clear, plan, read, set, Plan, SetDifficulty, TableDifficulty};
@@ -40,6 +41,15 @@ pub struct RollForShoesTableDifficulty {
     /// rather than worked out by the sheet, which is told only who may edit
     /// the character and that is a different question.
     pub can_set: bool,
+}
+
+/// A pooled connection, refused in the words this pack has always used.
+pub(crate) async fn acquire(
+    state: &AppState,
+) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
 fn present(
@@ -100,20 +110,14 @@ pub async fn read_difficulty_impl(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<RollForShoesTableDifficulty> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let difficulty =
-        tokio::task::spawn_blocking(move || -> Result<Option<TableDifficulty>, String> {
-            require_world_member(&mut conn, user_id, world_id)
-                .map_err(|_| "You must be a member of this world".to_string())?;
-            read(&mut conn, world_id).map_err(|e| e.to_string())
-        })
+    let mut conn = acquire(state).await?;
+    require_world_member_pg(&mut conn, user_id, world_id)
         .await
-        .map_err(|e| Error::new(e.to_string()))?
-        .map_err(Error::new)?;
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+    let difficulty: Option<TableDifficulty> = read(&mut conn, world_id)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
+    drop(conn);
 
     let can_set = is_dm_of_world(state, user_id, is_admin, world_id).await?;
     Ok(present(world_id, difficulty, can_set))
@@ -163,7 +167,9 @@ async fn only_the_game_master_of_a_running_world(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<()> {
-    refuse_world_if_paused(state, world_id).await?;
+    let mut conn = acquire(state).await?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    drop(conn);
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
             "Only this world's Game Master can set what has to be beaten",
@@ -182,14 +188,11 @@ pub async fn set_difficulty_impl<R: rand::Rng>(
     let world_id = input.world_id;
     only_the_game_master_of_a_running_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let settings = tokio::task::spawn_blocking(move || read_or_default(&mut conn, world_id))
+    let mut conn = acquire(state).await?;
+    let settings = read_or_default(&mut conn, world_id)
         .await
-        .map_err(|e| Error::new(e.to_string()))?
         .map_err(|e| Error::new(e.to_string()))?;
+    drop(conn);
 
     let planned = plan(
         settings.difficulty_mode,
@@ -232,27 +235,21 @@ pub async fn set_difficulty_impl<R: rand::Rng>(
         set_by: Some(user_id),
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let difficulty = tokio::task::spawn_blocking(move || {
-        let stored = set(&mut conn, values)?;
-        // After the write, and best-effort: a lost announcement costs a
-        // sheet that is one read behind, and each sheet reads again at the
-        // moment it rolls.
-        let _ = record_world_event(
-            &mut conn,
-            world_id,
-            EVENT_CODE_TABLE_DIFFICULTY,
-            Some(serde_json::json!({ "action": "set" })),
-            user_id,
-        );
-        Ok::<_, diesel::result::Error>(stored)
-    })
-    .await
-    .map_err(|e| Error::new(e.to_string()))?
-    .map_err(|e| Error::new(e.to_string()))?;
+    let mut conn = acquire(state).await?;
+    let difficulty = set(&mut conn, values)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
+    // After the write, and best-effort: a lost announcement costs a
+    // sheet that is one read behind, and each sheet reads again at the
+    // moment it rolls.
+    let _ = record_world_event_pg(
+        &mut conn,
+        world_id,
+        EVENT_CODE_TABLE_DIFFICULTY,
+        Some(serde_json::json!({ "action": "set" })),
+        user_id,
+    )
+    .await;
 
     Ok(present(world_id, Some(difficulty), true))
 }
@@ -265,27 +262,22 @@ pub async fn clear_difficulty_impl(
 ) -> GraphQLResult<RollForShoesTableDifficulty> {
     only_the_game_master_of_a_running_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        // Announced only when something was cleared: clearing nothing changes
-        // nothing a sheet could be showing.
-        if clear(&mut conn, world_id)? {
-            let _ = record_world_event(
-                &mut conn,
-                world_id,
-                EVENT_CODE_TABLE_DIFFICULTY,
-                Some(serde_json::json!({ "action": "cleared" })),
-                user_id,
-            );
-        }
-        Ok::<_, diesel::result::Error>(())
-    })
-    .await
-    .map_err(|e| Error::new(e.to_string()))?
-    .map_err(|e| Error::new(e.to_string()))?;
+    let mut conn = acquire(state).await?;
+    // Announced only when something was cleared: clearing nothing changes
+    // nothing a sheet could be showing.
+    if clear(&mut conn, world_id)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?
+    {
+        let _ = record_world_event_pg(
+            &mut conn,
+            world_id,
+            EVENT_CODE_TABLE_DIFFICULTY,
+            Some(serde_json::json!({ "action": "cleared" })),
+            user_id,
+        )
+        .await;
+    }
 
     Ok(present(world_id, None, true))
 }

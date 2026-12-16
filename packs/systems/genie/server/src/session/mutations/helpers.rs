@@ -1,44 +1,78 @@
-//! Small sync DB helpers, run inside `spawn_blocking`, and the
-//! authorization checks every mutation here starts with.
+//! Small DB helpers, and the authorization checks every mutation here
+//! starts with.
 
 use super::*;
 
+/// A pooled connection, refused in the words every resolver here has always
+/// used.
+pub(crate) async fn acquire(
+    state: &AppState,
+) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
+}
+
 // ============================================================================
-// Small sync DB helpers (run inside spawn_blocking, mirroring
-// world_events.rs::world_id_for_scene's pattern for other FK lookups)
+// Small DB helpers (mirroring world_events.rs::world_id_for_scene's pattern
+// for other FK lookups)
 // ============================================================================
 
-pub(crate) fn load_session_row(
+pub(crate) async fn load_session_row(
     conn: &mut PgConnection,
     session_id: Uuid,
 ) -> Result<GenieSession, String> {
-    world_genie_sessions::table
-        .filter(world_genie_sessions::id.eq(session_id))
-        .select(GenieSession::as_select())
-        .first::<GenieSession>(conn)
-        .map_err(|_| "Genie session not found".to_string())
+    sqlx::query_as!(
+        GenieSession,
+        "SELECT id, world_id, wishes_remaining, doom_clock_current, doom_clock_max, status,
+                created_by, created_at, updated_at
+         FROM world_genie_sessions WHERE id = $1 LIMIT 1",
+        session_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| "Genie session not found".to_string())
 }
 
-pub(crate) fn load_puzzle_clock_row(
+pub(crate) async fn load_puzzle_clock_row(
     conn: &mut PgConnection,
     clock_id: Uuid,
 ) -> Result<GeniePuzzleClock, String> {
-    world_genie_puzzle_clocks::table
-        .filter(world_genie_puzzle_clocks::id.eq(clock_id))
-        .select(GeniePuzzleClock::as_select())
-        .first::<GeniePuzzleClock>(conn)
-        .map_err(|_| "Puzzle Clock not found".to_string())
+    sqlx::query_as!(
+        GeniePuzzleClock,
+        "SELECT id, session_id, label, segments_current, segments_max, resolved_at,
+                created_at, updated_at
+         FROM world_genie_puzzle_clocks WHERE id = $1 LIMIT 1",
+        clock_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| "Puzzle Clock not found".to_string())
 }
 
-pub(crate) fn load_puzzle_clocks_for_session(
+/// Every Puzzle Clock of a session, oldest first.
+pub(crate) async fn puzzle_clocks_of_session(
+    conn: &mut PgConnection,
+    session_id: Uuid,
+) -> Result<Vec<GeniePuzzleClock>, sqlx::Error> {
+    sqlx::query_as!(
+        GeniePuzzleClock,
+        "SELECT id, session_id, label, segments_current, segments_max, resolved_at,
+                created_at, updated_at
+         FROM world_genie_puzzle_clocks WHERE session_id = $1
+         ORDER BY created_at ASC",
+        session_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+pub(crate) async fn load_puzzle_clocks_for_session(
     conn: &mut PgConnection,
     session_id: Uuid,
 ) -> Result<Vec<GeniePuzzleClock>, String> {
-    world_genie_puzzle_clocks::table
-        .filter(world_genie_puzzle_clocks::session_id.eq(session_id))
-        .order(world_genie_puzzle_clocks::created_at.asc())
-        .select(GeniePuzzleClock::as_select())
-        .load::<GeniePuzzleClock>(conn)
+    puzzle_clocks_of_session(conn, session_id)
+        .await
         .map_err(|e| format!("Failed to load puzzle clocks: {e}"))
 }
 
@@ -50,21 +84,23 @@ pub(crate) fn all_puzzle_clocks_resolved(clocks: &[GeniePuzzleClock]) -> bool {
     !clocks.is_empty() && clocks.iter().all(|c| c.resolved_at.is_some())
 }
 
-pub(crate) fn load_holding_quantity(
+pub(crate) async fn load_holding_quantity(
     conn: &mut PgConnection,
     session_id: Uuid,
     actor_id: Uuid,
     resource_type: &str,
 ) -> Result<i32, String> {
-    world_genie_resource_holdings::table
-        .filter(world_genie_resource_holdings::session_id.eq(session_id))
-        .filter(world_genie_resource_holdings::actor_id.eq(actor_id))
-        .filter(world_genie_resource_holdings::resource_type.eq(resource_type))
-        .select(world_genie_resource_holdings::quantity)
-        .first::<i32>(conn)
-        .optional()
-        .map_err(|e| format!("Failed to load holding: {e}"))
-        .map(|v| v.unwrap_or(0))
+    sqlx::query_scalar!(
+        "SELECT quantity FROM world_genie_resource_holdings
+         WHERE session_id = $1 AND actor_id = $2 AND resource_type = $3 LIMIT 1",
+        session_id,
+        actor_id,
+        resource_type
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load holding: {e}"))
+    .map(|v| v.unwrap_or(0))
 }
 
 /// Sets a holding row to an absolute `new_quantity` (upsert on the
@@ -72,7 +108,7 @@ pub(crate) fn load_holding_quantity(
 /// data-model.md's validation rule that holdings are incremented/
 /// decremented in place rather than appended as new rows). Caller is
 /// responsible for having already validated `new_quantity >= 0`.
-pub(crate) fn set_holding_quantity(
+pub(crate) async fn set_holding_quantity(
     conn: &mut PgConnection,
     session_id: Uuid,
     actor_id: Uuid,
@@ -80,46 +116,34 @@ pub(crate) fn set_holding_quantity(
     new_quantity: i32,
 ) -> Result<GenieResourceHolding, String> {
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_genie_resource_holdings::table)
-        .values((
-            world_genie_resource_holdings::session_id.eq(session_id),
-            world_genie_resource_holdings::actor_id.eq(actor_id),
-            world_genie_resource_holdings::resource_type.eq(resource_type),
-            world_genie_resource_holdings::quantity.eq(new_quantity),
-            world_genie_resource_holdings::created_at.eq(now),
-            world_genie_resource_holdings::updated_at.eq(now),
-        ))
-        .on_conflict((
-            world_genie_resource_holdings::session_id,
-            world_genie_resource_holdings::actor_id,
-            world_genie_resource_holdings::resource_type,
-        ))
-        .do_update()
-        .set((
-            world_genie_resource_holdings::quantity.eq(new_quantity),
-            world_genie_resource_holdings::updated_at.eq(now),
-        ))
-        .returning(GenieResourceHolding::as_returning())
-        .get_result::<GenieResourceHolding>(conn)
-        .map_err(|e| format!("Failed to update holding: {e}"))
+    sqlx::query_as!(
+        GenieResourceHolding,
+        "INSERT INTO world_genie_resource_holdings
+             (session_id, actor_id, resource_type, quantity, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         ON CONFLICT (session_id, actor_id, resource_type)
+         DO UPDATE SET quantity = EXCLUDED.quantity, updated_at = EXCLUDED.updated_at
+         RETURNING id, session_id, actor_id, resource_type, quantity, created_at, updated_at",
+        session_id,
+        actor_id,
+        resource_type,
+        new_quantity,
+        now
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to update holding: {e}"))
 }
 
 /// The world an actor belongs to.
-pub(crate) async fn actor_world_id(state: &AppState, actor_id: Uuid) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> Result<Uuid, String> {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| "Actor not found".to_string())
-    })
+pub(crate) async fn world_of_actor(conn: &mut PgConnection, actor_id: Uuid) -> GraphQLResult<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Actor not found"))
 }
 
 pub(crate) async fn require_member_of_session_world(
@@ -127,42 +151,35 @@ pub(crate) async fn require_member_of_session_world(
     user_id: Uuid,
     session_id: Uuid,
 ) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> Result<Uuid, String> {
-        let session = load_session_row(&mut conn, session_id)?;
-        require_world_member(&mut conn, user_id, session.world_id)
-            .map_err(|_| "You must be a member of this world".to_string())?;
-        Ok(session.world_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    let mut conn = acquire(state).await?;
+    let session = load_session_row(&mut conn, session_id)
+        .await
+        .map_err(Error::new)?;
+    require_world_member_pg(&mut conn, user_id, session.world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+    Ok(session.world_id)
 }
 
-/// Error type for `conn.transaction(...)` closures that need to reject
-/// with a specific human-readable message (e.g. "insufficient holding")
-/// as well as propagate ordinary Diesel errors via `?`. Diesel's
-/// `Error::RollbackTransaction` variant (unlike some other ORMs' rollback
-/// helpers) is a unit variant with no message payload, so a custom error
-/// type is needed to carry one out of the closure.
+/// Error type for transactions that need to reject with a specific
+/// human-readable message (e.g. "insufficient holding") as well as
+/// propagate ordinary database errors via `?`. Returning it drops the
+/// transaction uncommitted, which rolls it back.
 pub(crate) enum TxError {
-    Diesel(diesel::result::Error),
+    Db(sqlx::Error),
     Msg(String),
 }
 
-impl From<diesel::result::Error> for TxError {
-    fn from(e: diesel::result::Error) -> Self {
-        TxError::Diesel(e)
+impl From<sqlx::Error> for TxError {
+    fn from(e: sqlx::Error) -> Self {
+        TxError::Db(e)
     }
 }
 
 impl From<TxError> for String {
     fn from(e: TxError) -> Self {
         match e {
-            TxError::Diesel(inner) => format!("Database error: {inner}"),
+            TxError::Db(inner) => format!("Database error: {inner}"),
             TxError::Msg(msg) => msg,
         }
     }
@@ -198,36 +215,26 @@ pub(crate) async fn caller_controls_actor(
     is_admin: bool,
     actor_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let (world_id, owned_by, claimed_by_user_id) =
-        tokio::task::spawn_blocking(move || -> Result<(Uuid, Uuid, Option<Uuid>), String> {
-            use thunderforge_server::schema::{world_actor_claims, world_actors, world_members};
+    let mut conn = acquire(state).await?;
+    let actor = sqlx::query!(
+        "SELECT world_id, owned_by FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Actor not found"))?;
+    let (world_id, owned_by) = (actor.world_id, actor.owned_by);
 
-            let (world_id, owned_by) = world_actors::table
-                .filter(world_actors::id.eq(actor_id))
-                .select((world_actors::world_id, world_actors::owned_by))
-                .first::<(Uuid, Uuid)>(&mut conn)
-                .map_err(|_| "Actor not found".to_string())?;
-
-            let claimed_by_user_id = world_actor_claims::table
-                .inner_join(
-                    world_members::table
-                        .on(world_members::id.eq(world_actor_claims::world_member_id)),
-                )
-                .filter(world_actor_claims::actor_id.eq(actor_id))
-                .select(world_members::user_id)
-                .first::<Uuid>(&mut conn)
-                .optional()
-                .map_err(|e| format!("Failed to load actor claim: {e}"))?;
-
-            Ok((world_id, owned_by, claimed_by_user_id))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+    let claimed_by_user_id = sqlx::query_scalar!(
+        "SELECT wm.user_id FROM world_actor_claims c
+         JOIN world_members wm ON wm.id = c.world_member_id
+         WHERE c.actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load actor claim: {e}")))?;
+    drop(conn);
 
     if owned_by == user_id || claimed_by_user_id == Some(user_id) {
         return Ok(true);

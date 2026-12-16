@@ -4,13 +4,12 @@ use super::*;
 async fn purchase_from_shop_resource_priced_happy_path_and_insufficient_funds() {
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let npc = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let buyer = insert_test_actor(&mut conn, world_id, scene_id, player_id);
     let item = insert_test_item(&mut conn, world_id, owner_id, "Rusty Lantern");
     stock_item(&mut conn, npc, item, 1, owner_id);
-    drop(conn);
 
     let listing = create_shop_listing_impl(
         &state,
@@ -55,13 +54,16 @@ async fn purchase_from_shop_resource_priced_happy_path_and_insufficient_funds() 
         "last unit purchased — stock decremented to 0"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
-    let buyer_insight = load_holding_quantity(&mut conn, session_id, buyer, "insight").unwrap();
+    let buyer_insight = load_holding_quantity(&mut *pg(&state).await, session_id, buyer, "insight")
+        .await
+        .unwrap();
     assert_eq!(
         buyer_insight, 0,
         "2 Insight deducted for a 2-Insight purchase"
     );
-    let buyer_stock = load_stock_quantity(&mut conn, buyer, item).unwrap();
+    let buyer_stock = load_stock_quantity(&mut *pg(&state).await, buyer, item)
+        .await
+        .unwrap();
     assert_eq!(
         buyer_stock, 1,
         "purchased item transferred into buyer's inventory"
@@ -72,14 +74,13 @@ async fn purchase_from_shop_resource_priced_happy_path_and_insufficient_funds() 
 async fn purchase_from_shop_barter_happy_path_and_missing_item() {
     let state = test_app_state();
     let (world_id, owner_id, player_id, _session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let npc = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let buyer = insert_test_actor(&mut conn, world_id, scene_id, player_id);
     let lantern = insert_test_item(&mut conn, world_id, owner_id, "Rusty Lantern");
     let flask = insert_test_item(&mut conn, world_id, owner_id, "Sealed Flask");
     stock_item(&mut conn, npc, lantern, 1, owner_id);
-    drop(conn);
 
     let listing = create_shop_listing_impl(
         &state,
@@ -103,27 +104,31 @@ async fn purchase_from_shop_barter_happy_path_and_missing_item() {
         "buyer without the required barter item must be rejected"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     stock_item(&mut conn, buyer, flask, 1, owner_id);
-    drop(conn);
 
     purchase_from_shop_impl(&state, player_id, false, listing.id, buyer)
         .await
         .expect("buyer holding the barter item should be able to purchase");
 
-    let mut conn = state.db_pool.get().unwrap();
     assert_eq!(
-        load_stock_quantity(&mut conn, buyer, flask).unwrap(),
+        load_stock_quantity(&mut *pg(&state).await, buyer, flask)
+            .await
+            .unwrap(),
         0,
         "flask traded away"
     );
     assert_eq!(
-        load_stock_quantity(&mut conn, buyer, lantern).unwrap(),
+        load_stock_quantity(&mut *pg(&state).await, buyer, lantern)
+            .await
+            .unwrap(),
         1,
         "lantern received"
     );
     assert_eq!(
-        load_stock_quantity(&mut conn, npc, flask).unwrap(),
+        load_stock_quantity(&mut *pg(&state).await, npc, flask)
+            .await
+            .unwrap(),
         1,
         "NPC collected the traded-in flask"
     );
@@ -136,7 +141,7 @@ async fn purchase_from_shop_last_unit_race_only_one_buyer_succeeds() {
     // partial state change on the loser.
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let npc = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let player_two = insert_test_user(&mut conn);
@@ -145,7 +150,6 @@ async fn purchase_from_shop_last_unit_race_only_one_buyer_succeeds() {
     let buyer_b = insert_test_actor(&mut conn, world_id, scene_id, player_two);
     let item = insert_test_item(&mut conn, world_id, owner_id, "Sole Survivor Blade");
     stock_item(&mut conn, npc, item, 1, owner_id);
-    drop(conn);
 
     let listing = create_shop_listing_impl(
         &state,
@@ -196,9 +200,10 @@ async fn purchase_from_shop_last_unit_race_only_one_buyer_succeeds() {
         "exactly one of the two concurrent purchases should succeed"
     );
 
-    let mut conn = state.db_pool.get().unwrap();
     assert_eq!(
-        load_stock_quantity(&mut conn, npc, item).unwrap(),
+        load_stock_quantity(&mut *pg(&state).await, npc, item)
+            .await
+            .unwrap(),
         0,
         "stock never goes negative or double-decrements"
     );
@@ -206,16 +211,30 @@ async fn purchase_from_shop_last_unit_race_only_one_buyer_succeeds() {
     // The loser must have no partial state change.
     if result_a.is_err() {
         assert_eq!(
-            load_holding_quantity(&mut conn, session_id, buyer_a, "insight").unwrap(),
+            load_holding_quantity(&mut *pg(&state).await, session_id, buyer_a, "insight")
+                .await
+                .unwrap(),
             1
         );
-        assert_eq!(load_stock_quantity(&mut conn, buyer_a, item).unwrap(), 0);
+        assert_eq!(
+            load_stock_quantity(&mut *pg(&state).await, buyer_a, item)
+                .await
+                .unwrap(),
+            0
+        );
     } else {
         assert_eq!(
-            load_holding_quantity(&mut conn, session_id, buyer_b, "insight").unwrap(),
+            load_holding_quantity(&mut *pg(&state).await, session_id, buyer_b, "insight")
+                .await
+                .unwrap(),
             1
         );
-        assert_eq!(load_stock_quantity(&mut conn, buyer_b, item).unwrap(), 0);
+        assert_eq!(
+            load_stock_quantity(&mut *pg(&state).await, buyer_b, item)
+                .await
+                .unwrap(),
+            0
+        );
     }
 }
 

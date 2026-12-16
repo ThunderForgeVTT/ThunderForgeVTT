@@ -41,13 +41,11 @@
 #[cfg(test)]
 mod db_tests;
 pub mod graphql;
-pub mod schema;
 
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::settings::DifficultyMode;
-use schema::world_roll_for_shoes_difficulty;
 
 /// The world event that says the table's difficulty changed.
 ///
@@ -127,10 +125,8 @@ pub struct TableDifficulty {
     pub gm_dice: Option<Vec<i32>>,
 }
 
-#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
-#[diesel(table_name = world_roll_for_shoes_difficulty)]
-#[diesel(primary_key(world_id))]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+/// The stored row, as `sqlx::query_as!` reads it.
+#[derive(Debug, Clone)]
 pub struct DifficultyRow {
     pub world_id: Uuid,
     pub target: i32,
@@ -155,8 +151,7 @@ impl From<DifficultyRow> for TableDifficulty {
     }
 }
 
-#[derive(Debug, Insertable)]
-#[diesel(table_name = world_roll_for_shoes_difficulty)]
+#[derive(Debug)]
 pub struct SetDifficulty {
     pub world_id: Uuid,
     pub target: i32,
@@ -170,12 +165,18 @@ pub struct SetDifficulty {
 /// Unlike the settings read this keeps its `Option`: whether a row exists
 /// *is* the question — it is the difference between a sheet that shows the
 /// Game Master's number and one that lets its player type their own.
-pub fn read(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<TableDifficulty>> {
-    let row = world_roll_for_shoes_difficulty::table
-        .find(world_id)
-        .select(DifficultyRow::as_select())
-        .first(conn)
-        .optional()?;
+pub async fn read(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+) -> Result<Option<TableDifficulty>, sqlx::Error> {
+    let row = sqlx::query_as!(
+        DifficultyRow,
+        "SELECT world_id, target, band, gm_dice, set_by, set_at
+         FROM world_roll_for_shoes_difficulty WHERE world_id = $1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
     Ok(row.map(TableDifficulty::from))
 }
 
@@ -184,27 +185,41 @@ pub fn read(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<Table
 /// A whole-row replacement: a new difficulty owes nothing to the old one, and
 /// a band or a set of dice left over from the last call would describe a
 /// number that is no longer the one stored.
-pub fn set(conn: &mut PgConnection, values: SetDifficulty) -> QueryResult<TableDifficulty> {
-    let row = diesel::insert_into(world_roll_for_shoes_difficulty::table)
-        .values(&values)
-        .on_conflict(world_roll_for_shoes_difficulty::world_id)
-        .do_update()
-        .set((
-            world_roll_for_shoes_difficulty::target.eq(values.target),
-            world_roll_for_shoes_difficulty::band.eq(&values.band),
-            world_roll_for_shoes_difficulty::gm_dice.eq(&values.gm_dice),
-            world_roll_for_shoes_difficulty::set_by.eq(values.set_by),
-            world_roll_for_shoes_difficulty::set_at.eq(diesel::dsl::now),
-        ))
-        .returning(DifficultyRow::as_select())
-        .get_result(conn)?;
+pub async fn set(
+    conn: &mut PgConnection,
+    values: SetDifficulty,
+) -> Result<TableDifficulty, sqlx::Error> {
+    let row = sqlx::query_as!(
+        DifficultyRow,
+        "INSERT INTO world_roll_for_shoes_difficulty (world_id, target, band, gm_dice, set_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (world_id) DO UPDATE SET
+             target = EXCLUDED.target,
+             band = EXCLUDED.band,
+             gm_dice = EXCLUDED.gm_dice,
+             set_by = EXCLUDED.set_by,
+             set_at = now()
+         RETURNING world_id, target, band, gm_dice, set_by, set_at",
+        values.world_id,
+        values.target,
+        values.band,
+        values.gm_dice,
+        values.set_by
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     Ok(row.into())
 }
 
 /// Clear the difficulty. `true` when there was one to clear.
-pub fn clear(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<bool> {
-    let removed =
-        diesel::delete(world_roll_for_shoes_difficulty::table.find(world_id)).execute(conn)?;
+pub async fn clear(conn: &mut PgConnection, world_id: Uuid) -> Result<bool, sqlx::Error> {
+    let removed = sqlx::query!(
+        "DELETE FROM world_roll_for_shoes_difficulty WHERE world_id = $1",
+        world_id
+    )
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok(removed > 0)
 }
 

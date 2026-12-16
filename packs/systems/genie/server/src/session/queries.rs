@@ -3,24 +3,19 @@
 //! session loop. See `contracts/genie-session-loop.md`.
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::models::{
     GeniePuzzleClock, GeniePuzzleClockReward, GenieResourceHolding, GenieSession, GenieShopListing,
     GenieTradeProposal,
 };
+use super::mutations::helpers::{acquire, puzzle_clocks_of_session, world_of_actor};
 use super::mutations::{
     require_caller_controls_actor, GraphQLGeniePuzzleClockReward, GraphQLGenieResourceHolding,
     GraphQLGenieSession, GraphQLGenieShopListing, GraphQLGenieTradeProposal,
 };
-use super::schema::{
-    world_genie_puzzle_clock_rewards, world_genie_puzzle_clocks, world_genie_resource_holdings,
-    world_genie_sessions, world_genie_shop_listings, world_genie_trade_proposals,
-};
-use thunderforge_server::auth::world_membership::require_world_member;
+use thunderforge_server::auth::world_membership::require_world_member_pg;
 use thunderforge_server::graphql::{app_state, authenticated_user};
-use thunderforge_server::schema::world_actor_inventory;
 use thunderforge_server::state::AppState;
 
 fn build_graphql_session(
@@ -49,6 +44,29 @@ fn build_graphql_session(
     }
 }
 
+/// The world a session belongs to, or the message every read here gives.
+async fn world_of_session(conn: &mut sqlx::PgConnection, session_id: Uuid) -> GraphQLResult<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT world_id FROM world_genie_sessions WHERE id = $1 LIMIT 1",
+        session_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Genie session not found"))
+}
+
+/// Refuse a caller who is not in the world.
+async fn require_member(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> GraphQLResult<()> {
+    require_world_member_pg(conn, user_id, world_id)
+        .await
+        .map_err(|_| Error::new("You must be a member of this world"))?;
+    Ok(())
+}
+
 /// Testable core of `GenieSessionQuery::genie_session`. Returns the
 /// world's active session, if any — any world member may read it (not
 /// GM-only; every connected player needs to see the shared state).
@@ -57,51 +75,38 @@ pub async fn genie_session_impl(
     user_id: Uuid,
     world_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLGenieSession>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = acquire(state).await?;
+    require_member(&mut conn, user_id, world_id).await?;
 
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<Option<(GenieSession, Vec<GeniePuzzleClock>)>, String> {
-            require_world_member(&mut conn, user_id, world_id)
-                .map_err(|_| "You must be a member of this world".to_string())?;
-
-            // The latest session, whatever its status. This used to return
-            // only an *active* one, which made `null` mean both "never
-            // started" and "just won or lost" — and the panel, unable to tell
-            // them apart, offered a Game Master "Start Genie session" after
-            // every ending (playtest 2026-09-10 P5). A concluded session is
-            // still the table's state: its clocks are locked (FR-016) and the
-            // outcome stands until the Game Master resets the clocks, which
-            // starts the next one.
-            let session = world_genie_sessions::table
-                .filter(world_genie_sessions::world_id.eq(world_id))
-                .order(world_genie_sessions::created_at.desc())
-                .select(GenieSession::as_select())
-                .first::<GenieSession>(&mut conn)
-                .optional()
-                .map_err(|e| format!("Failed to load Genie session: {e}"))?;
-
-            let Some(session) = session else {
-                return Ok(None);
-            };
-
-            let clocks = world_genie_puzzle_clocks::table
-                .filter(world_genie_puzzle_clocks::session_id.eq(session.id))
-                .order(world_genie_puzzle_clocks::created_at.asc())
-                .select(GeniePuzzleClock::as_select())
-                .load::<GeniePuzzleClock>(&mut conn)
-                .map_err(|e| format!("Failed to load Puzzle Clocks: {e}"))?;
-
-            Ok(Some((session, clocks)))
-        },
+    // The latest session, whatever its status. This used to return
+    // only an *active* one, which made `null` mean both "never
+    // started" and "just won or lost" — and the panel, unable to tell
+    // them apart, offered a Game Master "Start Genie session" after
+    // every ending (playtest 2026-09-10 P5). A concluded session is
+    // still the table's state: its clocks are locked (FR-016) and the
+    // outcome stands until the Game Master resets the clocks, which
+    // starts the next one.
+    let session = sqlx::query_as!(
+        GenieSession,
+        "SELECT id, world_id, wishes_remaining, doom_clock_current, doom_clock_max, status,
+                created_by, created_at, updated_at
+         FROM world_genie_sessions WHERE world_id = $1
+         ORDER BY created_at DESC LIMIT 1",
+        world_id
     )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|e| Error::new(format!("Failed to load Genie session: {e}")))?;
 
-    Ok(result.map(|(session, clocks)| build_graphql_session(session, clocks)))
+    let Some(session) = session else {
+        return Ok(None);
+    };
+
+    let clocks = puzzle_clocks_of_session(&mut conn, session.id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to load Puzzle Clocks: {e}")))?;
+
+    Ok(Some(build_graphql_session(session, clocks)))
 }
 
 /// Testable core of `GenieSessionQuery::genie_resource_holdings`.
@@ -113,37 +118,23 @@ pub async fn genie_resource_holdings_impl(
     session_id: Uuid,
     actor_id: Option<Uuid>,
 ) -> GraphQLResult<Vec<GraphQLGenieResourceHolding>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let mut conn = acquire(state).await?;
+    let world_id = world_of_session(&mut conn, session_id).await?;
+    require_member(&mut conn, user_id, world_id).await?;
 
-    let holdings =
-        tokio::task::spawn_blocking(move || -> Result<Vec<GenieResourceHolding>, String> {
-            let world_id = world_genie_sessions::table
-                .filter(world_genie_sessions::id.eq(session_id))
-                .select(world_genie_sessions::world_id)
-                .first::<Uuid>(&mut conn)
-                .map_err(|_| "Genie session not found".to_string())?;
-
-            require_world_member(&mut conn, user_id, world_id)
-                .map_err(|_| "You must be a member of this world".to_string())?;
-
-            let mut query = world_genie_resource_holdings::table
-                .filter(world_genie_resource_holdings::session_id.eq(session_id))
-                .into_boxed();
-            if let Some(actor_id) = actor_id {
-                query = query.filter(world_genie_resource_holdings::actor_id.eq(actor_id));
-            }
-
-            query
-                .select(GenieResourceHolding::as_select())
-                .load::<GenieResourceHolding>(&mut conn)
-                .map_err(|e| format!("Failed to load resource holdings: {e}"))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+    // `$2 IS NULL` stands in for the filter Diesel added only when an
+    // actor was given.
+    let holdings = sqlx::query_as!(
+        GenieResourceHolding,
+        "SELECT id, session_id, actor_id, resource_type, quantity, created_at, updated_at
+         FROM world_genie_resource_holdings
+         WHERE session_id = $1 AND ($2::uuid IS NULL OR actor_id = $2)",
+        session_id,
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load resource holdings: {e}")))?;
 
     Ok(holdings
         .into_iter()
@@ -169,24 +160,20 @@ pub async fn genie_trade_proposals_impl(
 ) -> GraphQLResult<Vec<GraphQLGenieTradeProposal>> {
     require_caller_controls_actor(state, user_id, is_admin, actor_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let proposals =
-        tokio::task::spawn_blocking(move || -> Result<Vec<GenieTradeProposal>, String> {
-            world_genie_trade_proposals::table
-                .filter(world_genie_trade_proposals::to_actor_id.eq(actor_id))
-                .filter(world_genie_trade_proposals::status.eq("pending"))
-                .order(world_genie_trade_proposals::created_at.desc())
-                .select(GenieTradeProposal::as_select())
-                .load::<GenieTradeProposal>(&mut conn)
-                .map_err(|e| format!("Failed to load trade proposals: {e}"))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+    let mut conn = acquire(state).await?;
+    let proposals = sqlx::query_as!(
+        GenieTradeProposal,
+        "SELECT id, session_id, from_actor_id, from_resource_type, from_quantity,
+                to_actor_id, to_resource_type, to_quantity, status, created_by,
+                created_at, updated_at
+         FROM world_genie_trade_proposals
+         WHERE to_actor_id = $1 AND status = 'pending'
+         ORDER BY created_at DESC",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load trade proposals: {e}")))?;
 
     Ok(proposals
         .into_iter()
@@ -204,56 +191,30 @@ pub async fn genie_shop_listings_impl(
     user_id: Uuid,
     actor_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLGenieShopListing>> {
-    use thunderforge_server::schema::world_actors;
+    let mut conn = acquire(state).await?;
+    let world_id = world_of_actor(&mut conn, actor_id).await?;
+    require_member(&mut conn, user_id, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || -> Result<Uuid, String> {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| "Actor not found".to_string())
-    })
+    let rows = sqlx::query_as!(
+        GenieShopListing,
+        "SELECT id, actor_id, item_id, price_kind, price_resource_type, price_resource_amount,
+                price_item_id, price_item_quantity, created_by, created_at
+         FROM world_genie_shop_listings WHERE actor_id = $1
+         ORDER BY created_at ASC",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|e| Error::new(format!("Failed to load shop listings: {e}")))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    require_world_member(&mut conn, user_id, world_id)
-        .map_err(|_| Error::new("You must be a member of this world"))?;
-
-    let listings =
-        tokio::task::spawn_blocking(move || -> Result<Vec<(GenieShopListing, i32)>, String> {
-            let rows = world_genie_shop_listings::table
-                .filter(world_genie_shop_listings::actor_id.eq(actor_id))
-                .order(world_genie_shop_listings::created_at.asc())
-                .select(GenieShopListing::as_select())
-                .load::<GenieShopListing>(&mut conn)
-                .map_err(|e| format!("Failed to load shop listings: {e}"))?;
-
-            rows.into_iter()
-                .map(|row| {
-                    let stock = world_actor_inventory::table
-                        .filter(world_actor_inventory::actor_id.eq(row.actor_id))
-                        .filter(world_actor_inventory::item_id.eq(row.item_id))
-                        .select(world_actor_inventory::quantity)
-                        .first::<i32>(&mut conn)
-                        .optional()
-                        .map_err(|e| format!("Failed to load stock: {e}"))?
-                        .unwrap_or(0);
-                    Ok((row, stock))
-                })
-                .collect()
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+    let mut listings = Vec::with_capacity(rows.len());
+    for row in rows {
+        let stock =
+            super::mutations::shop::load_stock_quantity(&mut conn, row.actor_id, row.item_id)
+                .await
+                .map_err(|e| Error::new(format!("Failed to load stock: {e}")))?;
+        listings.push((row, stock));
+    }
 
     Ok(listings
         .into_iter()
@@ -280,45 +241,29 @@ pub async fn genie_puzzle_clock_rewards_impl(
     user_id: Uuid,
     clock_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLGeniePuzzleClockReward>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || -> Result<Uuid, String> {
-        let session_id = world_genie_puzzle_clocks::table
-            .filter(world_genie_puzzle_clocks::id.eq(clock_id))
-            .select(world_genie_puzzle_clocks::session_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| "Puzzle Clock not found".to_string())?;
-        world_genie_sessions::table
-            .filter(world_genie_sessions::id.eq(session_id))
-            .select(world_genie_sessions::world_id)
-            .first::<Uuid>(&mut conn)
-            .map_err(|_| "Genie session not found".to_string())
-    })
+    let mut conn = acquire(state).await?;
+    let session_id = sqlx::query_scalar!(
+        "SELECT session_id FROM world_genie_puzzle_clocks WHERE id = $1 LIMIT 1",
+        clock_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|_| Error::new("Puzzle Clock not found"))?;
+    let world_id = world_of_session(&mut conn, session_id).await?;
+    require_member(&mut conn, user_id, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    require_world_member(&mut conn, user_id, world_id)
-        .map_err(|_| Error::new("You must be a member of this world"))?;
-
-    let rewards =
-        tokio::task::spawn_blocking(move || -> Result<Vec<GeniePuzzleClockReward>, String> {
-            world_genie_puzzle_clock_rewards::table
-                .filter(world_genie_puzzle_clock_rewards::clock_id.eq(clock_id))
-                .order(world_genie_puzzle_clock_rewards::trigger_segment.asc())
-                .select(GeniePuzzleClockReward::as_select())
-                .load::<GeniePuzzleClockReward>(&mut conn)
-                .map_err(|e| format!("Failed to load Puzzle Clock rewards: {e}"))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+    let rewards = sqlx::query_as!(
+        GeniePuzzleClockReward,
+        "SELECT id, clock_id, trigger_segment, reward_resource_type, reward_resource_amount,
+                reward_item_id, reward_item_quantity, recipient_mode, granted_at, created_by,
+                created_at
+         FROM world_genie_puzzle_clock_rewards WHERE clock_id = $1
+         ORDER BY trigger_segment ASC",
+        clock_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load Puzzle Clock rewards: {e}")))?;
 
     Ok(rewards
         .into_iter()
@@ -400,50 +345,18 @@ mod tests {
     use crate::session::mutations::{
         propose_resource_trade_impl, start_genie_session_impl, StartGenieSessionInput,
     };
-    use thunderforge_server::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::session::test_fixtures::{insert_test_actor, insert_test_item, stock_item};
+    use thunderforge_server::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
-
-    fn insert_test_actor(
-        conn: &mut PgConnection,
-        world_id: Uuid,
-        scene_id: Uuid,
-        owner_id: Uuid,
-    ) -> Uuid {
-        use thunderforge_server::schema::world_actors;
-        let now = chrono::Utc::now().naive_utc();
-        let actor_id = Uuid::now_v7();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin
-                    .eq(thunderforge_server::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(actor_id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("character"),
-                world_actors::game_system_id.eq("genie"),
-                world_actors::label.eq("Test Actor"),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(false),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-                world_actors::available_for_claim.eq(false),
-            ))
-            .execute(conn)
-            .expect("failed to insert test actor");
-        actor_id
-    }
+    use thunderforge_server::test_support::test_app_state;
 
     #[tokio::test]
     async fn genie_session_returns_none_when_no_active_session_exists() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = genie_session_impl(&state, owner_id, world_id)
             .await
@@ -458,10 +371,9 @@ mod tests {
     #[tokio::test]
     async fn a_concluded_session_is_still_returned() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         start_genie_session_impl(
             &state,
@@ -475,14 +387,13 @@ mod tests {
         .await
         .unwrap();
 
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(
-            world_genie_sessions::table.filter(world_genie_sessions::world_id.eq(world_id)),
+        sqlx::query!(
+            "UPDATE world_genie_sessions SET status = 'lost' WHERE world_id = $1",
+            world_id
         )
-        .set(world_genie_sessions::status.eq("lost"))
-        .execute(&mut conn)
+        .execute(&state.pg)
+        .await
         .unwrap();
-        drop(conn);
 
         let result = genie_session_impl(&state, owner_id, world_id)
             .await
@@ -497,12 +408,11 @@ mod tests {
     #[tokio::test]
     async fn genie_session_visible_to_any_world_member_not_just_the_gm() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         start_genie_session_impl(
             &state,
@@ -529,7 +439,7 @@ mod tests {
     #[tokio::test]
     async fn genie_trade_proposals_lists_only_pending_proposals_addressed_to_the_actor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -541,7 +451,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let to_actor = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-        drop(conn);
 
         let session = start_genie_session_impl(
             &state,
@@ -604,15 +513,13 @@ mod tests {
         // acceptResourceTrade mutation (which also enforces holdings
         // sufficiency) — irrelevant to what this query's own "pending
         // only" filter is testing.
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(
-            world_genie_trade_proposals::table
-                .filter(world_genie_trade_proposals::id.eq(accepted.id)),
+        sqlx::query!(
+            "UPDATE world_genie_trade_proposals SET status = 'accepted' WHERE id = $1",
+            accepted.id
         )
-        .set(world_genie_trade_proposals::status.eq("accepted"))
-        .execute(&mut conn)
+        .execute(&state.pg)
+        .await
         .unwrap();
-        drop(conn);
 
         let result = genie_trade_proposals_impl(&state, owner_id, false, to_actor)
             .await
@@ -629,14 +536,13 @@ mod tests {
     #[tokio::test]
     async fn genie_trade_proposals_rejects_a_caller_who_does_not_control_the_actor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let to_actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let stranger_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, stranger_id, "Player");
-        drop(conn);
 
         let result = genie_trade_proposals_impl(&state, stranger_id, false, to_actor).await;
         assert!(result.is_err());
@@ -647,7 +553,7 @@ mod tests {
         use crate::session::mutations::{create_shop_listing_impl, GenieShopPriceKind};
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
@@ -655,34 +561,8 @@ mod tests {
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let npc = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
 
-        use thunderforge_server::schema::{world_actor_inventory, world_items};
-        let item_id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_items::table)
-            .values((
-                world_items::origin
-                    .eq(thunderforge_server::compendium::origin::ContentOrigin::Authored),
-                world_items::id.eq(item_id),
-                world_items::world_id.eq(world_id),
-                world_items::name.eq("Test Item"),
-                world_items::created_by.eq(owner_id),
-                world_items::created_at.eq(now),
-                world_items::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        diesel::insert_into(world_actor_inventory::table)
-            .values((
-                world_actor_inventory::actor_id.eq(npc),
-                world_actor_inventory::item_id.eq(item_id),
-                world_actor_inventory::item_name_snapshot.eq("Test Item"),
-                world_actor_inventory::quantity.eq(2),
-                world_actor_inventory::created_by.eq(owner_id),
-                world_actor_inventory::updated_by.eq(owner_id),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        drop(conn);
+        let item_id = insert_test_item(&mut conn, world_id, owner_id, "Test Item");
+        stock_item(&mut conn, npc, item_id, 2, owner_id);
 
         create_shop_listing_impl(
             &state,

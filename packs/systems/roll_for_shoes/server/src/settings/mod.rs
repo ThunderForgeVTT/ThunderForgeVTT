@@ -31,13 +31,10 @@
 mod db_tests;
 pub mod graphql;
 mod play_pause_surface;
-pub mod schema;
 
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
-
-use schema::world_roll_for_shoes_settings;
 
 /// One starting skill a world hands a new character.
 ///
@@ -111,10 +108,8 @@ impl DifficultyMode {
     }
 }
 
-/// The stored row.
-#[derive(Debug, Clone, Queryable, Selectable, Identifiable)]
-#[diesel(table_name = world_roll_for_shoes_settings)]
-#[diesel(primary_key(world_id))]
+/// The stored row, as `sqlx::query_as!` reads it.
+#[derive(Debug, Clone)]
 pub struct SettingsRow {
     pub world_id: Uuid,
     pub difficulty_mode: String,
@@ -143,8 +138,7 @@ impl From<SettingsRow> for WorldSettings {
     }
 }
 
-#[derive(Debug, Insertable, AsChangeset)]
-#[diesel(table_name = world_roll_for_shoes_settings)]
+#[derive(Debug)]
 pub struct UpsertSettings {
     pub world_id: Uuid,
     pub difficulty_mode: String,
@@ -160,12 +154,19 @@ pub struct UpsertSettings {
 /// The `Option` from the query is collapsed here deliberately: no caller ever
 /// needs to know whether a row exists, and one that branched on it would be
 /// asking a question the feature does not have an answer for.
-pub fn read_or_default(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<WorldSettings> {
-    let row = world_roll_for_shoes_settings::table
-        .find(world_id)
-        .select(SettingsRow::as_select())
-        .first(conn)
-        .optional()?;
+pub async fn read_or_default(
+    conn: &mut PgConnection,
+    world_id: Uuid,
+) -> Result<WorldSettings, sqlx::Error> {
+    let row = sqlx::query_as!(
+        SettingsRow,
+        "SELECT world_id, difficulty_mode, tie_succeeds, statuses_enabled, skill_slots_enabled,
+                starting_skills, updated_by, created_at, updated_at
+         FROM world_roll_for_shoes_settings WHERE world_id = $1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
     Ok(row.map(WorldSettings::from).unwrap_or_default())
 }
 
@@ -176,22 +177,36 @@ pub fn read_or_default(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<W
 /// makes "absent" ambiguous between "leave it" and "clear it", and the
 /// guarantee that enabling one setting never silently changes another is
 /// easiest to hold when every call states all five.
-pub fn upsert(conn: &mut PgConnection, values: UpsertSettings) -> QueryResult<WorldSettings> {
-    let row = diesel::insert_into(world_roll_for_shoes_settings::table)
-        .values(&values)
-        .on_conflict(world_roll_for_shoes_settings::world_id)
-        .do_update()
-        .set((
-            world_roll_for_shoes_settings::difficulty_mode.eq(&values.difficulty_mode),
-            world_roll_for_shoes_settings::tie_succeeds.eq(values.tie_succeeds),
-            world_roll_for_shoes_settings::statuses_enabled.eq(values.statuses_enabled),
-            world_roll_for_shoes_settings::skill_slots_enabled.eq(values.skill_slots_enabled),
-            world_roll_for_shoes_settings::starting_skills.eq(&values.starting_skills),
-            world_roll_for_shoes_settings::updated_by.eq(values.updated_by),
-            world_roll_for_shoes_settings::updated_at.eq(diesel::dsl::now),
-        ))
-        .returning(SettingsRow::as_select())
-        .get_result(conn)?;
+pub async fn upsert(
+    conn: &mut PgConnection,
+    values: UpsertSettings,
+) -> Result<WorldSettings, sqlx::Error> {
+    let row = sqlx::query_as!(
+        SettingsRow,
+        "INSERT INTO world_roll_for_shoes_settings
+             (world_id, difficulty_mode, tie_succeeds, statuses_enabled, skill_slots_enabled,
+              starting_skills, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (world_id) DO UPDATE SET
+             difficulty_mode = EXCLUDED.difficulty_mode,
+             tie_succeeds = EXCLUDED.tie_succeeds,
+             statuses_enabled = EXCLUDED.statuses_enabled,
+             skill_slots_enabled = EXCLUDED.skill_slots_enabled,
+             starting_skills = EXCLUDED.starting_skills,
+             updated_by = EXCLUDED.updated_by,
+             updated_at = now()
+         RETURNING world_id, difficulty_mode, tie_succeeds, statuses_enabled,
+                   skill_slots_enabled, starting_skills, updated_by, created_at, updated_at",
+        values.world_id,
+        values.difficulty_mode,
+        values.tie_succeeds,
+        values.statuses_enabled,
+        values.skill_slots_enabled,
+        values.starting_skills,
+        values.updated_by
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     Ok(row.into())
 }
 

@@ -4,11 +4,10 @@ use super::*;
 async fn per_segment_reward_grants_exactly_once_per_advance_not_a_lump_sum() {
     let state = test_app_state();
     let (world_id, owner_id, _player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let smith = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let dagger = insert_test_item(&mut conn, world_id, owner_id, "Dagger");
-    drop(conn);
 
     let clock = create_puzzle_clock_impl(
         &state,
@@ -44,8 +43,9 @@ async fn per_segment_reward_grants_exactly_once_per_advance_not_a_lump_sum() {
             .unwrap();
     }
 
-    let mut conn = state.db_pool.get().unwrap();
-    let dagger_count = load_stock_quantity(&mut conn, smith, dagger).unwrap();
+    let dagger_count = load_stock_quantity(&mut *pg(&state).await, smith, dagger)
+        .await
+        .unwrap();
     assert_eq!(
         dagger_count, 3,
         "one dagger granted per advance, not a lump sum"
@@ -56,11 +56,10 @@ async fn per_segment_reward_grants_exactly_once_per_advance_not_a_lump_sum() {
 async fn single_final_segment_reward_grants_once_split_across_party() {
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let pc_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let pc_b = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-    drop(conn);
 
     let clock = create_puzzle_clock_impl(
         &state,
@@ -91,9 +90,12 @@ async fn single_final_segment_reward_grants_once_split_across_party() {
         .await
         .unwrap();
 
-    let mut conn = state.db_pool.get().unwrap();
-    let a_favor = load_holding_quantity(&mut conn, session_id, pc_a, "favor").unwrap();
-    let b_favor = load_holding_quantity(&mut conn, session_id, pc_b, "favor").unwrap();
+    let a_favor = load_holding_quantity(&mut *pg(&state).await, session_id, pc_a, "favor")
+        .await
+        .unwrap();
+    let b_favor = load_holding_quantity(&mut *pg(&state).await, session_id, pc_b, "favor")
+        .await
+        .unwrap();
     assert_eq!(
         a_favor + b_favor,
         2,
@@ -136,11 +138,10 @@ async fn triggering_actor_reward_falls_back_to_whole_party_when_no_actor_id_supp
     // split rather than failing or crediting no one.
     let state = test_app_state();
     let (world_id, owner_id, player_id, session_id) = setup_active_session(&state).await;
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let pc_a = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
     let pc_b = insert_test_actor(&mut conn, world_id, scene_id, player_id);
-    drop(conn);
 
     let clock = create_puzzle_clock_impl(
         &state,
@@ -172,9 +173,12 @@ async fn triggering_actor_reward_falls_back_to_whole_party_when_no_actor_id_supp
         .await
         .unwrap();
 
-    let mut conn = state.db_pool.get().unwrap();
-    let a_essence = load_holding_quantity(&mut conn, session_id, pc_a, "essence").unwrap();
-    let b_essence = load_holding_quantity(&mut conn, session_id, pc_b, "essence").unwrap();
+    let a_essence = load_holding_quantity(&mut *pg(&state).await, session_id, pc_a, "essence")
+        .await
+        .unwrap();
+    let b_essence = load_holding_quantity(&mut *pg(&state).await, session_id, pc_b, "essence")
+        .await
+        .unwrap();
     assert_eq!(
         a_essence + b_essence,
         2,

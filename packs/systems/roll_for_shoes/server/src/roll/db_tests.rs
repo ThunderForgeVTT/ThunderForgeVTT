@@ -8,16 +8,15 @@
 //! No test here depends on what the dice show: an opposition of nought cannot
 //! be failed and one of a hundred cannot be beaten.
 
-use diesel::prelude::*;
 use rand::SeedableRng;
 use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_server::graphql::types::RollVerdict;
-use thunderforge_server::schema::{world_actor_system_data, world_roll_records, worlds};
 use thunderforge_server::state::AppState;
-use thunderforge_server::test_support::{
+use thunderforge_server::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state,
+    insert_test_world_member, test_db,
 };
+use thunderforge_server::test_support::{db_sync, test_app_state};
 use uuid::Uuid;
 
 use super::graphql::{roll_skill_impl, RollForShoesRollSkillInput};
@@ -44,18 +43,14 @@ struct Table {
 /// of the Game Master's characters with nothing stored on its sheet.
 fn a_table() -> Table {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a test database connection");
+    let mut conn = test_db();
     let gm_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm_id);
-    diesel::update(worlds::table.find(world_id))
-        .set(worlds::game_system_id.eq(SYSTEM_ID))
-        .execute(&mut conn)
-        .expect("the world plays Roll for Shoes");
+    play(world_id, SYSTEM_ID);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
     let scene_id = insert_test_scene(&mut conn, world_id, gm_id);
     let actor_id = insert_test_actor(&mut conn, world_id, scene_id, gm_id);
-    drop(conn);
     Table {
         state,
         world_id,
@@ -65,16 +60,23 @@ fn a_table() -> Table {
     }
 }
 
-impl Table {
-    fn conn(
-        &self,
-    ) -> diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<PgConnection>> {
-        self.state
-            .db_pool
-            .get()
-            .expect("a test database connection")
-    }
+/// Bind the world to `system`.
+fn play(world_id: Uuid, system: &'static str) {
+    db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+                world_id,
+                system
+            )
+            .execute(c)
+            .await
+            .expect("the world changes system");
+        })
+    })
+}
 
+impl Table {
     fn roll(&self, skill_id: &str, opposition: Option<f64>) -> RollForShoesRollSkillInput {
         RollForShoesRollSkillInput {
             world_id: self.world_id,
@@ -85,54 +87,90 @@ impl Table {
     }
 
     fn store(&self, trait_data: serde_json::Value, xp: i64) {
-        diesel::insert_into(world_actor_system_data::table)
-            .values((
-                world_actor_system_data::actor_id.eq(self.actor_id),
-                world_actor_system_data::game_system_id.eq(SYSTEM_ID),
-                world_actor_system_data::trait_data.eq(trait_data),
-                world_actor_system_data::resource_data.eq(serde_json::json!({ "xp": xp })),
-                world_actor_system_data::created_by.eq(self.gm_id),
-                world_actor_system_data::updated_by.eq(self.gm_id),
-            ))
-            .execute(&mut self.conn())
-            .expect("the sheet stores");
+        let (actor_id, gm_id) = (self.actor_id, self.gm_id);
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "INSERT INTO world_actor_system_data
+                         (actor_id, game_system_id, trait_data, resource_data, created_by,
+                          updated_by)
+                     VALUES ($1, $2, $3, $4, $5, $5)",
+                    actor_id,
+                    SYSTEM_ID,
+                    trait_data,
+                    serde_json::json!({ "xp": xp }),
+                    gm_id
+                )
+                .execute(c)
+                .await
+                .expect("the sheet stores");
+            })
+        })
     }
 
     fn settings(&self, tie_succeeds: bool, statuses_enabled: bool) {
-        upsert(
-            &mut self.conn(),
-            UpsertSettings {
-                world_id: self.world_id,
-                difficulty_mode: "free".to_string(),
-                tie_succeeds,
-                statuses_enabled,
-                skill_slots_enabled: false,
-                starting_skills: serde_json::json!([]),
-                updated_by: None,
-            },
-        )
-        .expect("the settings store");
+        let world_id = self.world_id;
+        db_sync(move |c| {
+            Box::pin(async move {
+                upsert(
+                    c,
+                    UpsertSettings {
+                        world_id,
+                        difficulty_mode: "free".to_string(),
+                        tie_succeeds,
+                        statuses_enabled,
+                        skill_slots_enabled: false,
+                        starting_skills: serde_json::json!([]),
+                        updated_by: None,
+                    },
+                )
+                .await
+                .expect("the settings store");
+            })
+        })
+    }
+
+    fn set_difficulty(&self, values: SetDifficulty) {
+        db_sync(move |c| {
+            Box::pin(async move {
+                set(c, values).await.expect("the difficulty stores");
+            })
+        })
     }
 
     /// Every roll recorded in this world, as the outcome stored with it.
     fn recorded_outcomes(&self) -> Vec<Option<serde_json::Value>> {
-        world_roll_records::table
-            .filter(world_roll_records::world_id.eq(self.world_id))
-            .order(world_roll_records::created_at.asc())
-            .select(world_roll_records::outcome)
-            .load(&mut self.conn())
-            .expect("the records read")
+        let world_id = self.world_id;
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT outcome FROM world_roll_records WHERE world_id = $1
+                     ORDER BY created_at ASC",
+                    world_id
+                )
+                .fetch_all(c)
+                .await
+                .expect("the records read")
+            })
+        })
     }
 
     fn stored_xp(&self) -> Option<i64> {
-        world_actor_system_data::table
-            .filter(world_actor_system_data::actor_id.eq(self.actor_id))
-            .select(world_actor_system_data::resource_data)
-            .first::<Option<serde_json::Value>>(&mut self.conn())
-            .optional()
-            .expect("the sheet reads")
-            .flatten()
-            .and_then(|data| data.get("xp").and_then(serde_json::Value::as_i64))
+        let actor_id = self.actor_id;
+        db_sync(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1
+                     LIMIT 1",
+                    actor_id
+                )
+                .fetch_optional(c)
+                .await
+                .expect("the sheet reads")
+                .flatten()
+                .and_then(|data| data.get("xp").and_then(serde_json::Value::as_i64))
+            })
+        })
     }
 }
 
@@ -242,17 +280,13 @@ async fn with_nothing_to_beat_the_roll_is_recorded_unjudged() {
 #[tokio::test]
 async fn the_game_masters_difficulty_wins_over_what_the_player_sends() {
     let table = a_table();
-    set(
-        &mut table.conn(),
-        SetDifficulty {
-            world_id: table.world_id,
-            target: 100,
-            band: None,
-            gm_dice: None,
-            set_by: Some(table.gm_id),
-        },
-    )
-    .expect("the difficulty stores");
+    table.set_difficulty(SetDifficulty {
+        world_id: table.world_id,
+        target: 100,
+        band: None,
+        gm_dice: None,
+        set_by: Some(table.gm_id),
+    });
 
     let rolled = roll_skill_impl(
         &table.state,
@@ -355,10 +389,7 @@ async fn a_player_cannot_roll_a_character_they_may_not_edit() {
 #[tokio::test]
 async fn a_world_playing_something_else_is_refused() {
     let table = a_table();
-    diesel::update(worlds::table.find(table.world_id))
-        .set(worlds::game_system_id.eq("dnd5e"))
-        .execute(&mut table.conn())
-        .expect("the world changes system");
+    play(table.world_id, "dnd5e");
 
     let refused = roll_skill_impl(
         &table.state,
