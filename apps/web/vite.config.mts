@@ -286,7 +286,10 @@ export default defineConfig({
         target: backendOrigin,
         changeOrigin: true,
       },
-      "/oauth": {
+      // Only the server's own OAuth endpoints (mcp/oauth/http.rs). A bare
+      // "/oauth" also caught the client's sign-in page,
+      // /oauth/callback/:providerKey, and sent it to the server's 404.
+      "^/oauth/(register|authorize|token|revoke)(\\?|$)": {
         target: backendOrigin,
         changeOrigin: true,
       },
