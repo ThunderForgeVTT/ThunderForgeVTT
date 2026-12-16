@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT sum(octet_length(name) + octet_length(field_values::text)\n             + coalesce(octet_length(prose_text), 0) + coalesce(octet_length(extras::text), 0))\n         FROM compendium_entries WHERE compendium_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sum",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ec34443effbaee46f4ab56c9d2be9d6408d7cfb2e80d64b9e5a53886209918f6"
+}

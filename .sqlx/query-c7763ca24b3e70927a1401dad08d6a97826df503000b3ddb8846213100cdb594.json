@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT o.world_id FROM world_objective_tasks t JOIN world_objectives o ON o.id = t.objective_id WHERE t.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_objectives",
+            "name": "world_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c7763ca24b3e70927a1401dad08d6a97826df503000b3ddb8846213100cdb594"
+}

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT compendium_id, bytes FROM assistant_import_links WHERE token_hash = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "compendium_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_import_links",
+            "name": "compendium_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "bytes",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "assistant_import_links",
+            "name": "bytes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "8311569e829e166856f5f5b8ee6fdf2a743ff3df251a88bff72acea1652fcad3"
+}

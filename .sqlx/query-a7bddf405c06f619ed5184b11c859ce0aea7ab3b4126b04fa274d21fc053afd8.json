@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET hidden = true, title = $2, slug = $3 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7bddf405c06f619ed5184b11c859ce0aea7ab3b4126b04fa274d21fc053afd8"
+}

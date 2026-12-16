@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.world_id, worlds.name, w.perspective, w.actor_id\n         FROM assistant_connection_worlds w\n         JOIN worlds ON worlds.id = w.world_id\n         WHERE w.connection_id = $1\n         ORDER BY worlds.name ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "perspective",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "perspective"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d80c64644b6e4c7ead9f7f02b3f0caca6a90b6b0519725d543ae7a6b7b7a7238"
+}

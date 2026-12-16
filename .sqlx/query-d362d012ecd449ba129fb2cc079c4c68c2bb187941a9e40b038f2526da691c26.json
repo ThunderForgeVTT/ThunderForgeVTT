@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM assistant_connection_worlds\n                 WHERE connection_id = $1 AND world_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d362d012ecd449ba129fb2cc079c4c68c2bb187941a9e40b038f2526da691c26"
+}

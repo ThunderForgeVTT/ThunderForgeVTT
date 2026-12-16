@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_calls\n               (connection_id, tool, outcome, duration_ms, bytes_in, bytes_out, at)\n             VALUES ($1, $2, 'ok', 1, 0, 0, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "43a059cd68a447bfd07259b06ccde3efb8af954b9f93e272e2fb7bb9d6db2075"
+}

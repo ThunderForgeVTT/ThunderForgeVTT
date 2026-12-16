@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_assistant_capabilities\n           (world_id, players_connect, players_write, game_masters_connect,\n            gm_character_write, updated_by, updated_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7)\n         ON CONFLICT (world_id) DO UPDATE SET\n           players_connect = $2, players_write = $3, game_masters_connect = $4,\n           gm_character_write = $5, updated_by = $6, updated_at = $7",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcf75afa5e31017e96784a01dc249defb85efd2c575d113f0ffa19cfb89a9d7d"
+}

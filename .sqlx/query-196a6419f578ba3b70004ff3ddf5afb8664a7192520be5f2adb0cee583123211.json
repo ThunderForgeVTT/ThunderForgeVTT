@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_ai_provenance\n         SET edited_by = CASE WHEN $3 = ANY(edited_by) THEN edited_by\n                              ELSE array_append(edited_by, $3) END,\n             last_human_edit_at = now()\n         WHERE kind = $1 AND content_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "196a6419f578ba3b70004ff3ddf5afb8664a7192520be5f2adb0cee583123211"
+}

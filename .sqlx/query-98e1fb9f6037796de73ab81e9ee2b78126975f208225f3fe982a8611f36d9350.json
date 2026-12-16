@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT world_event_id FROM content_ai_writes WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_event_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_ai_writes",
+            "name": "world_event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "98e1fb9f6037796de73ab81e9ee2b78126975f208225f3fe982a8611f36d9350"
+}

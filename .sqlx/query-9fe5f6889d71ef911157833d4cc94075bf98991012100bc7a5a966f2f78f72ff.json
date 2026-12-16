@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT perspective, actor_id FROM assistant_connection_worlds WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "perspective",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "perspective"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "actor_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "9fe5f6889d71ef911157833d4cc94075bf98991012100bc7a5a966f2f78f72ff"
+}

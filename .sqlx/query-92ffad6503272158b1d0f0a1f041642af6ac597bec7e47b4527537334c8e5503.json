@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT bytes, world_event_id FROM content_ai_writes WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bytes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "content_ai_writes",
+            "name": "bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_event_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "content_ai_writes",
+            "name": "world_event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "92ffad6503272158b1d0f0a1f041642af6ac597bec7e47b4527537334c8e5503"
+}

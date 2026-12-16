@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT encode(t.tgargs, 'escape') AS \"kind!\" FROM pg_trigger t\n               JOIN pg_proc p ON p.oid = t.tgfoid\n               WHERE t.tgrelid = $1::text::regclass AND p.proname = 'forget_ai_provenance'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "833db17b9e6f58ed5ca98af83d485ae9109a153867d8c1ba2ed675738cc053f8"
+}

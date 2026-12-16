@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.connection_id, w.perspective, c.user_id\n         FROM assistant_connection_worlds w\n         JOIN assistant_connections c ON c.id = w.connection_id\n         WHERE w.world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "perspective",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "assistant_connection_worlds",
+            "name": "perspective"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connections",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "63858ba05679f37aef93eaa8e5763ea9f8c53fe58cf0921f60eb719aa8642d3f"
+}

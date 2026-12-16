@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT kind, content_id, world_id, client_name, assisted_for, last_client_name,\n                  edited_by AS \"edited_by: Vec<Option<Uuid>>\",\n                  first_at, last_assisted_at, last_human_edit_at\n           FROM content_ai_provenance WHERE kind = $1 AND content_id = ANY($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "content_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "client_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "client_name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "assisted_for",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "assisted_for"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_client_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "last_client_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "edited_by: Vec<Option<Uuid>>",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "edited_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "first_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "first_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "last_assisted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "last_assisted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_human_edit_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "content_ai_provenance",
+            "name": "last_human_edit_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8c7ffd86c8f01df4cc1819f85a5ce19a30035efd798801c8d52f700a71424b27"
+}

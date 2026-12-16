@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT players_connect, players_write, game_masters_connect, gm_character_write\n         FROM world_assistant_capabilities WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "players_connect",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_assistant_capabilities",
+            "name": "players_connect"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "players_write",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_assistant_capabilities",
+            "name": "players_write"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "game_masters_connect",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_assistant_capabilities",
+            "name": "game_masters_connect"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gm_character_write",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_assistant_capabilities",
+            "name": "gm_character_write"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "c24fe197a295edbcd8a6e251eaa861d309c9e3552d96e7bdfe784d155a6f2784"
+}

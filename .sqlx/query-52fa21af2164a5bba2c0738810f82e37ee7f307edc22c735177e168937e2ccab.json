@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assistant_import_links SET used_at = $3\n         WHERE token_hash = $1 AND user_id = $2 AND used_at IS NULL AND expires_at > $3\n         RETURNING world_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_import_links",
+            "name": "world_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "52fa21af2164a5bba2c0738810f82e37ee7f307edc22c735177e168937e2ccab"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_objectives (id, world_id, title, body, status, tags, position, created_by, updated_by)\n         VALUES ($1, $2, 'The bell', '', 'active', '{}', 0, $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c6096e0eea8e86c940e9c8ad33e5aa33498c73294be6ec2ea9871820cff444f"
+}

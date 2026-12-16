@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(sum(bytes), 0)::bigint AS \"bytes!\" FROM assistant_import_links\n           WHERE connection_id = $1 AND ($2::timestamptz IS NULL OR used_at >= $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9138a9c63b383b2d53584d46f09a5414ba702999bc581ae3509350e3302bac93"
+}

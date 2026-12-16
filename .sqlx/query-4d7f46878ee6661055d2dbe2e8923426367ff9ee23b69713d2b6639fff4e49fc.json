@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO content_ai_provenance\n           (kind, content_id, world_id, client_name, assisted_for, last_client_name)\n         VALUES ($1, $2, $3, $4, $5, $4)\n         ON CONFLICT (kind, content_id)\n         DO UPDATE SET last_client_name = $4, last_assisted_at = $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d7f46878ee6661055d2dbe2e8923426367ff9ee23b69713d2b6639fff4e49fc"
+}
