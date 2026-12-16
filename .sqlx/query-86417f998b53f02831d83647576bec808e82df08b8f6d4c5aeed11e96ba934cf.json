@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_items (id, world_id, name, description, created_by, created_at,\n                                  updated_at, origin)\n         SELECT id, $2, name, $4, $5, $6, $6, $7\n         FROM UNNEST($1::uuid[], $3::text[]) AS t(id, name)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid",
+        "TextArray",
+        "Text",
+        "Uuid",
+        "Timestamp",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "86417f998b53f02831d83647576bec808e82df08b8f6d4c5aeed11e96ba934cf"
+}

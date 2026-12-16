@@ -176,14 +176,18 @@ async fn measure(conn: &mut PgConnection) -> String {
     let names: Vec<String> = (0..ENTRIES).map(|n| format!("Item number {n}")).collect();
     sqlx::query!(
         "INSERT INTO world_items (id, world_id, name, description, created_by, created_at,
-                                  updated_at)
-         SELECT id, $2, name, $4, $5, $6, $6 FROM UNNEST($1::uuid[], $3::text[]) AS t(id, name)",
+                                  updated_at, origin)
+         SELECT id, $2, name, $4, $5, $6, $6, $7
+         FROM UNNEST($1::uuid[], $3::text[]) AS t(id, name)",
         &ids,
         world,
         &names,
         padding,
         owner,
         now,
+        // A world's own items are authored (spec 049's origin column has no
+        // default: every writer says which it is).
+        ContentOrigin::Authored as ContentOrigin,
     )
     .execute(&mut *conn)
     .await
