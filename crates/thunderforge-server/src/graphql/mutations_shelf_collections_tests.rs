@@ -4,7 +4,8 @@
 
 use super::*;
 use crate::compendium::collections::FILE_FORMAT;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// A system that declares a `creature`, written to disk the way a pack writes
 /// one.
@@ -52,7 +53,7 @@ impl Drop for DeclaredSystem {
 async fn a_collection_is_kept_only_for_a_system_that_declares_its_kinds() {
     let state = test_app_state();
     let system = DeclaredSystem::new();
-    let owner = insert_test_user(&mut state.db_pool.get().unwrap());
+    let owner = insert_test_user(&mut test_db());
 
     let undeclared = create_shelf_collection_impl(
         &state,
@@ -128,7 +129,7 @@ async fn a_collection_is_kept_only_for_a_system_that_declares_its_kinds() {
         "17"
     );
 
-    let stranger = insert_test_user(&mut state.db_pool.get().unwrap());
+    let stranger = insert_test_user(&mut test_db());
     assert!(
         download_shelf_collection_impl(&state, stranger, collection.id)
             .await

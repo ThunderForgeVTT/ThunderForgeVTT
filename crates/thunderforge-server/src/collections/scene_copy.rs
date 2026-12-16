@@ -47,6 +47,10 @@ use uuid::Uuid;
 
 use super::copy::{CopyContext, CopyError};
 
+#[path = "scene_copy_pg.rs"]
+mod pg;
+pub use pg::copy_scene_pg;
+
 pub fn copy_scene(
     conn: &mut PgConnection,
     ctx: &mut CopyContext,

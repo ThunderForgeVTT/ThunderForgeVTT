@@ -104,14 +104,9 @@ fn refusal(e: CollectionError) -> Error {
     Error::new(e.to_string())
 }
 
-fn connection(
-    state: &AppState,
-) -> GraphQLResult<
-    diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<diesel::PgConnection>>,
-> {
-    state
-        .db_pool
-        .get()
+async fn connection(state: &AppState) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
@@ -136,14 +131,11 @@ pub async fn create_shelf_collection_impl(
     system_id: String,
 ) -> GraphQLResult<GraphQLCompendium> {
     declared_patterns(systems_dir, &system_id)?;
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        collections::create_collection(&mut conn, owner, &title, &system_id)
-            .map(GraphQLCompendium::from)
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    collections::create_collection_pg(&mut conn, owner, &title, &system_id)
+        .await
+        .map(GraphQLCompendium::from)
+        .map_err(refusal)
 }
 
 /// Testable core of `writeShelfCollectionEntry`.
@@ -159,28 +151,25 @@ pub async fn write_shelf_collection_entry_impl(
     prose_text: Option<String>,
 ) -> GraphQLResult<GraphQLCompendiumEntry> {
     let content = content_from(field_values, prose_text)?;
-    let systems_dir = systems_dir.to_string();
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        // Ownership first, through the store, so a stranger learns nothing
-        // about the collection's system from the kind check below.
-        let collection = crate::compendium::store::load(&mut conn, caller, collection_id)
-            .map_err(|e| Error::new(e.to_string()))?;
-        if declared_patterns(&systems_dir, &collection.system_id)?
-            .for_kind(&kind)
-            .is_none()
-        {
-            return Err(Error::new(format!(
-                "'{kind}' is not a kind of content {} declares.",
-                collection.system_id
-            )));
-        }
-        collections::write_entry(&mut conn, caller, collection_id, &kind, &name, content)
-            .map(|entry| to_graphql_entry(&entry, &collection.book_title))
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    // Ownership first, through the store, so a stranger learns nothing about
+    // the collection's system from the kind check below.
+    let collection = crate::compendium::store::load_pg(&mut conn, caller, collection_id)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
+    if declared_patterns(systems_dir, &collection.system_id)?
+        .for_kind(&kind)
+        .is_none()
+    {
+        return Err(Error::new(format!(
+            "'{kind}' is not a kind of content {} declares.",
+            collection.system_id
+        )));
+    }
+    collections::write_entry_pg(&mut conn, caller, collection_id, &kind, &name, content)
+        .await
+        .map(|entry| to_graphql_entry(&entry, &collection.book_title))
+        .map_err(refusal)
 }
 
 /// Testable core of `removeShelfCollectionEntry`.
@@ -190,14 +179,11 @@ pub async fn remove_shelf_collection_entry_impl(
     collection_id: Uuid,
     entry_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        collections::remove_entry(&mut conn, caller, collection_id, entry_id)
-            .map(|()| true)
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    collections::remove_entry_pg(&mut conn, caller, collection_id, entry_id)
+        .await
+        .map(|()| true)
+        .map_err(refusal)
 }
 
 /// Testable core of `downloadShelfCollection`.
@@ -206,12 +192,10 @@ pub async fn download_shelf_collection_impl(
     caller: Uuid,
     collection_id: Uuid,
 ) -> GraphQLResult<GraphQLShelfCollectionDownload> {
-    let mut conn = connection(state)?;
-    let file = tokio::task::spawn_blocking(move || {
-        collections::download(&mut conn, caller, collection_id).map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
+    let mut conn = connection(state).await?;
+    let file = collections::download_pg(&mut conn, caller, collection_id)
+        .await
+        .map_err(refusal)?;
 
     let contents = serde_json::to_string_pretty(&file)
         .map_err(|e| Error::new(format!("The collection could not be written out: {e}")))?;
@@ -237,14 +221,11 @@ pub async fn shelf_collection_versions_impl(
     caller: Uuid,
     collection_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLShelfCollectionVersion>> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        versions::history(&mut conn, caller, collection_id)
-            .map(|history| history.into_iter().map(Into::into).collect())
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    versions::history_pg(&mut conn, caller, collection_id)
+        .await
+        .map(|history| history.into_iter().map(Into::into).collect())
+        .map_err(refusal)
 }
 
 /// Testable core of `shelfCollectionVersionEntries`.
@@ -254,14 +235,11 @@ pub async fn shelf_collection_version_entries_impl(
     collection_id: Uuid,
     version: i32,
 ) -> GraphQLResult<Vec<GraphQLVersionEntry>> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        versions::read_at(&mut conn, caller, collection_id, At::Version(version))
-            .map(|entries| entries.into_iter().map(Into::into).collect())
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    versions::read_at_pg(&mut conn, caller, collection_id, At::Version(version))
+        .await
+        .map(|entries| entries.into_iter().map(Into::into).collect())
+        .map_err(refusal)
 }
 
 /// Testable core of `restoreShelfCollectionVersion`.
@@ -271,14 +249,11 @@ pub async fn restore_shelf_collection_version_impl(
     collection_id: Uuid,
     version: i32,
 ) -> GraphQLResult<GraphQLCompendium> {
-    let mut conn = connection(state)?;
-    tokio::task::spawn_blocking(move || {
-        versions::restore(&mut conn, caller, collection_id, version)
-            .map(GraphQLCompendium::from)
-            .map_err(refusal)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let mut conn = connection(state).await?;
+    versions::restore_pg(&mut conn, caller, collection_id, version)
+        .await
+        .map(GraphQLCompendium::from)
+        .map_err(refusal)
 }
 
 /// A file name a person recognises, safe on every file system they might save

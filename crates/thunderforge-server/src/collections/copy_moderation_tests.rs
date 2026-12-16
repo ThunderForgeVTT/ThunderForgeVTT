@@ -6,61 +6,66 @@ use super::*;
 /// these tests are about what a *collection* does with a disabled member, not
 /// about notice validation — and going through the notice path would make them
 /// fail for reasons that belong to spec 015.
-fn disable(conn: &mut PgConnection, entity_type: &str, entity_id: Uuid, world_id: Uuid) -> Uuid {
-    use crate::schema::content_moderation_actions;
+async fn disable(state: &AppState, entity_type: &str, entity_id: Uuid, world_id: Uuid) -> Uuid {
     let case_id = Uuid::now_v7();
-    diesel::insert_into(content_moderation_actions::table)
-        .values((
-            content_moderation_actions::id.eq(Uuid::now_v7()),
-            content_moderation_actions::case_id.eq(case_id),
-            content_moderation_actions::action_type
-                .eq(crate::moderation::action_type::CONTENT_DISABLED),
-            content_moderation_actions::entity_type.eq(entity_type),
-            content_moderation_actions::entity_id.eq(entity_id),
-            content_moderation_actions::world_id.eq(world_id),
-            content_moderation_actions::claimant_name.eq("A Rights Holder"),
-            content_moderation_actions::claimant_contact.eq("rights@example.test"),
-            content_moderation_actions::copyrighted_work_description.eq("The work"),
-            content_moderation_actions::infringing_material_location.eq("here"),
-            content_moderation_actions::good_faith_statement.eq(true),
-            content_moderation_actions::accuracy_statement.eq(true),
-            content_moderation_actions::signature.eq("A Rights Holder"),
-            content_moderation_actions::created_at.eq(chrono::Utc::now()),
-        ))
-        .execute(conn)
-        .expect("record the takedown");
+    record_action(
+        state,
+        case_id,
+        crate::moderation::action_type::CONTENT_DISABLED,
+        entity_type,
+        entity_id,
+        world_id,
+    )
+    .await;
     case_id
 }
 
 /// Undo one, the way a reversed takedown does.
-fn restore(
-    conn: &mut PgConnection,
+async fn restore(
+    state: &AppState,
     case_id: Uuid,
     entity_type: &str,
     entity_id: Uuid,
     world_id: Uuid,
 ) {
-    use crate::schema::content_moderation_actions;
-    diesel::insert_into(content_moderation_actions::table)
-        .values((
-            content_moderation_actions::id.eq(Uuid::now_v7()),
-            content_moderation_actions::case_id.eq(case_id),
-            content_moderation_actions::action_type
-                .eq(crate::moderation::action_type::CONTENT_RESTORED),
-            content_moderation_actions::entity_type.eq(entity_type),
-            content_moderation_actions::entity_id.eq(entity_id),
-            content_moderation_actions::world_id.eq(world_id),
-            content_moderation_actions::claimant_name.eq("A Rights Holder"),
-            content_moderation_actions::claimant_contact.eq("rights@example.test"),
-            content_moderation_actions::copyrighted_work_description.eq("The work"),
-            content_moderation_actions::infringing_material_location.eq("here"),
-            content_moderation_actions::good_faith_statement.eq(true),
-            content_moderation_actions::accuracy_statement.eq(true),
-            content_moderation_actions::signature.eq("A Rights Holder"),
-            content_moderation_actions::created_at.eq(chrono::Utc::now()),
-        ))
-        .execute(conn)
-        .expect("record the restoration");
+    record_action(
+        state,
+        case_id,
+        crate::moderation::action_type::CONTENT_RESTORED,
+        entity_type,
+        entity_id,
+        world_id,
+    )
+    .await;
+}
+
+/// One moderation event on `case_id`, with the notice fields filled in.
+async fn record_action(
+    state: &AppState,
+    case_id: Uuid,
+    action_type: &str,
+    entity_type: &str,
+    entity_id: Uuid,
+    world_id: Uuid,
+) {
+    sqlx::query!(
+        "INSERT INTO content_moderation_actions (id, case_id, action_type, entity_type,
+             entity_id, world_id, claimant_name, claimant_contact, copyrighted_work_description,
+             infringing_material_location, good_faith_statement, accuracy_statement, signature,
+             created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 'A Rights Holder', 'rights@example.test', 'The work',
+             'here', true, true, 'A Rights Holder', $7)",
+        Uuid::now_v7(),
+        case_id,
+        action_type,
+        entity_type,
+        entity_id,
+        world_id,
+        chrono::Utc::now(),
+    )
+    .execute(&state.pg)
+    .await
+    .expect("record the moderation action");
 }
 
 /// T039, FR-021/FR-023: a takedown reaches the copy path, not just the preview.
@@ -72,10 +77,7 @@ fn restore(
 #[tokio::test]
 async fn a_moderated_member_is_withheld_from_the_copy_and_the_rest_still_arrive() {
     let s = source();
-    {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        disable(&mut conn, "world_item", s.item_id, s.world_id);
-    }
+    disable(&s.state, "world_item", s.item_id, s.world_id).await;
 
     let code = share_of(
         &s,
@@ -116,15 +118,10 @@ async fn a_moderated_member_is_withheld_from_the_copy_and_the_rest_still_arrive(
         notes.contains("unavailable"),
         "the withholding must be declared: {notes}"
     );
-    let name = {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        use crate::schema::world_items;
-        world_items::table
-            .filter(world_items::id.eq(s.item_id))
-            .select(world_items::name)
-            .first::<String>(&mut conn)
-            .expect("the item still exists")
-    };
+    let name = sqlx::query_scalar!("SELECT name FROM world_items WHERE id = $1", s.item_id)
+        .fetch_one(&s.state.pg)
+        .await
+        .expect("the item still exists");
     assert!(
         !notes.contains(&name),
         "FR-022 forbids naming the withheld artifact, but the notes say: {notes}"
@@ -140,10 +137,7 @@ async fn a_moderated_member_is_withheld_from_the_copy_and_the_rest_still_arrive(
 #[tokio::test]
 async fn a_reversed_takedown_returns_the_member_without_rebuilding_the_collection() {
     let s = source();
-    let case_id = {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        disable(&mut conn, "world_item", s.item_id, s.world_id)
-    };
+    let case_id = disable(&s.state, "world_item", s.item_id, s.world_id).await;
 
     let code = share_of(&s, &[("item", s.item_id)], "Taken down then restored").await;
 
@@ -158,10 +152,7 @@ async fn a_reversed_takedown_returns_the_member_without_rebuilding_the_collectio
         "FR-024: a collection whose every member is withheld reports nothing available"
     );
 
-    {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        restore(&mut conn, case_id, "world_item", s.item_id, s.world_id);
-    }
+    restore(&s.state, case_id, "world_item", s.item_id, s.world_id).await;
 
     // The same code, the same collection, nothing touched in between.
     let after = crate::graphql::mutations_collection_shares::shared_collection_impl(
@@ -184,15 +175,17 @@ async fn a_reversed_takedown_returns_the_member_without_rebuilding_the_collectio
 /// member row.
 #[tokio::test]
 async fn lifting_a_restriction_returns_the_member_to_the_collection() {
-    use crate::schema::world_abilities;
     let s = source();
 
-    let set_gm_only = |flag: bool| {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(s.ability_id)))
-            .set(world_abilities::gm_only.eq(flag))
-            .execute(&mut conn)
-            .expect("toggle gm_only");
+    let set_gm_only = async |flag: bool| {
+        sqlx::query!(
+            "UPDATE world_abilities SET gm_only = $1 WHERE id = $2",
+            flag,
+            s.ability_id
+        )
+        .execute(&s.state.pg)
+        .await
+        .expect("toggle gm_only");
     };
 
     let code = share_of(
@@ -202,7 +195,7 @@ async fn lifting_a_restriction_returns_the_member_to_the_collection() {
     )
     .await;
 
-    set_gm_only(true);
+    set_gm_only(true).await;
     let restricted = crate::graphql::mutations_collection_shares::shared_collection_impl(
         &s.state,
         "203.0.113.8",
@@ -213,7 +206,7 @@ async fn lifting_a_restriction_returns_the_member_to_the_collection() {
     assert_eq!(restricted.members.len(), 1, "the ability is withheld");
     assert_eq!(restricted.withheld_count, 1);
 
-    set_gm_only(false);
+    set_gm_only(false).await;
     let lifted = crate::graphql::mutations_collection_shares::shared_collection_impl(
         &s.state,
         "203.0.113.8",

@@ -23,7 +23,6 @@
 //! there being nothing to enumerate.
 
 use async_graphql::{Context, Error, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
@@ -32,9 +31,8 @@ use crate::graphql::anonymous::caller_id;
 use crate::graphql::share_codes::generate_link_code;
 use crate::graphql::share_rate_limit as rate_limit;
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{Collection, CollectionMember, CollectionShare, NewCollectionShare};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_collection_members, world_collection_shares, world_collections};
+use crate::models::{Collection, CollectionMember, CollectionShare};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// The one sentence every failed lookup produces.
@@ -90,20 +88,26 @@ impl From<CollectionShare> for GraphQLCollectionShareLink {
 }
 
 /// The active share for this code, or the one refusal sentence.
-pub fn load_active_share(
-    conn: &mut PgConnection,
+pub async fn load_active_share(
+    conn: &mut sqlx::PgConnection,
     share_code: &str,
 ) -> Result<CollectionShare, String> {
-    let share = world_collection_shares::table
-        .filter(world_collection_shares::share_code.eq(share_code))
-        .filter(world_collection_shares::revoked.eq(false))
-        .select(CollectionShare::as_select())
-        .first::<CollectionShare>(conn)
-        .map_err(|_| UNAVAILABLE.to_string())?;
+    let share = sqlx::query_as!(
+        CollectionShare,
+        "SELECT id, collection_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_collection_shares WHERE share_code = $1 AND revoked = false LIMIT 1",
+        share_code,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| UNAVAILABLE.to_string())?;
     // Spec 039 FR-038: a disabled owner's links resolve as dead, with the one
     // sentence every dead link gets. Fails closed — a standing that cannot be
     // read is not a licence to serve.
-    if crate::moderation::standing::is_disabled_sync(conn, share.created_by).unwrap_or(true) {
+    if crate::moderation::standing::is_disabled(conn, share.created_by)
+        .await
+        .unwrap_or(true)
+    {
         return Err(UNAVAILABLE.to_string());
     }
     Ok(share)
@@ -143,19 +147,20 @@ pub async fn collection_share_link_impl(
         return Err(Error::new("Collection not found"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    world_collection_shares::table
-        .filter(world_collection_shares::collection_id.eq(collection_id))
-        .filter(world_collection_shares::revoked.eq(false))
-        .order(world_collection_shares::created_at.desc())
-        .select(CollectionShare::as_select())
-        .first::<CollectionShare>(&mut conn)
-        .optional()
-        .map_err(|e| Error::new(format!("Failed to load the share link: {e}")))
+    sqlx::query_as!(
+        CollectionShare,
+        "SELECT id, collection_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_collection_shares WHERE collection_id = $1 AND revoked = false
+         ORDER BY created_at DESC LIMIT 1",
+        collection_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to load the share link: {e}")))
 }
 
 /// Testable core of `createCollectionShareLink` (FR-006, FR-008).
@@ -188,11 +193,10 @@ pub async fn create_collection_share_link_impl(
         return Err(Error::new("Collection not found"));
     }
     {
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        refuse_if_paused(&mut conn, world_id)?;
+        refuse_if_paused_pg(&mut conn, world_id).await?;
     }
 
     let members = load_members(state, collection_id).await?;
@@ -233,35 +237,35 @@ pub async fn create_collection_share_link_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let new_share = NewCollectionShare {
-        id: Uuid::now_v7(),
-        collection_id,
-        share_code: generate_link_code(),
-        created_by: user_id,
-    };
-
-    tokio::task::spawn_blocking(move || {
-        // One transaction: there is no interleaving in which a share link
-        // exists without its attestation, and none in which an attestation
-        // exists for a share that failed (FR-011).
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let share = diesel::insert_into(world_collection_shares::table)
-                .values(&new_share)
-                .returning(CollectionShare::as_returning())
-                .get_result::<CollectionShare>(conn)?;
-            crate::attestation::record_sync(conn, &pending, share.id)?;
-            Ok(share)
-        })
-        .map_err(|e| format!("Failed to create share link: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    // One transaction: there is no interleaving in which a share link exists
+    // without its attestation, and none in which an attestation exists for a
+    // share that failed (FR-011).
+    let created: Result<CollectionShare, sqlx::Error> = async {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        let share = sqlx::query_as!(
+            CollectionShare,
+            "INSERT INTO world_collection_shares (id, collection_id, share_code, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, collection_id, share_code, created_by, revoked, created_at,
+                       updated_at",
+            Uuid::now_v7(),
+            collection_id,
+            generate_link_code(),
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        crate::attestation::record(&mut tx, &pending, share.id).await?;
+        tx.commit().await?;
+        Ok(share)
+    }
+    .await;
+    created.map_err(|e| Error::new(format!("Failed to create share link: {e}")))
 }
 
 /// Testable core of `revokeCollectionShareLink` (FR-010, FR-011).
@@ -276,25 +280,20 @@ pub async fn revoke_collection_share_link_impl(
     is_admin: bool,
     share_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let (created_by, collection_id) = tokio::task::spawn_blocking(move || {
-        world_collection_shares::table
-            .filter(world_collection_shares::id.eq(share_id))
-            .select((
-                world_collection_shares::created_by,
-                world_collection_shares::collection_id,
-            ))
-            .first::<(Uuid, Uuid)>(&mut conn)
-            .optional()
-    })
+    let share = sqlx::query!(
+        "SELECT created_by, collection_id FROM world_collection_shares WHERE id = $1 LIMIT 1",
+        share_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load share link"))?
     .ok_or_else(|| Error::new("Share link not found"))?;
+    let (created_by, collection_id) = (share.created_by, share.collection_id);
+    drop(conn);
 
     let (world_id, _) = collection_world_and_owner(state, collection_id).await?;
 
@@ -302,27 +301,20 @@ pub async fn revoke_collection_share_link_impl(
         return Err(Error::new("You may not revoke this share link"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::update(
-            world_collection_shares::table.filter(world_collection_shares::id.eq(share_id)),
-        )
-        .set((
-            world_collection_shares::revoked.eq(true),
-            world_collection_shares::updated_at.eq(chrono::Utc::now().naive_utc()),
-        ))
-        .execute(&mut conn)
-        .map(|rows| rows > 0)
-        .map_err(|e| format!("Failed to revoke share link: {e}"))
-    })
+    sqlx::query!(
+        "UPDATE world_collection_shares SET revoked = true, updated_at = $1 WHERE id = $2",
+        chrono::Utc::now().naive_utc(),
+        share_id,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map(|done| done.rows_affected() > 0)
+    .map_err(|e| Error::new(format!("Failed to revoke share link: {e}")))
 }
 
 /// Testable core of `sharedCollection` (FR-009a, FR-009c, FR-009d, FR-022,
@@ -345,22 +337,23 @@ pub async fn shared_collection_impl(
         return Err(Error::new(rate_limit::rate_limited_message()));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let collection = tokio::task::spawn_blocking(move || {
-        let share = load_active_share(&mut conn, &share_code)?;
-        world_collections::table
-            .filter(world_collections::id.eq(share.collection_id))
-            .select(Collection::as_select())
-            .first::<Collection>(&mut conn)
-            .map_err(|_| UNAVAILABLE.to_string())
-    })
+    let share = load_active_share(&mut conn, &share_code)
+        .await
+        .map_err(Error::new)?;
+    let collection = sqlx::query_as!(
+        Collection,
+        "SELECT id, world_id, name, description, created_by, updated_by, created_at, updated_at
+         FROM world_collections WHERE id = $1 LIMIT 1",
+        share.collection_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|_| Error::new(UNAVAILABLE))?;
+    drop(conn);
 
     let members = load_members(state, collection.id).await?;
 
@@ -417,21 +410,14 @@ async fn collection_world_and_owner(
     state: &AppState,
     collection_id: Uuid,
 ) -> GraphQLResult<(Uuid, Uuid)> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_collections::table
-            .filter(world_collections::id.eq(collection_id))
-            .select((world_collections::world_id, world_collections::created_by))
-            .first::<(Uuid, Uuid)>(&mut conn)
-            .optional()
-    })
+    sqlx::query!(
+        "SELECT world_id, created_by FROM world_collections WHERE id = $1 LIMIT 1",
+        collection_id,
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load collection"))?
+    .map(|row| (row.world_id, row.created_by))
     .ok_or_else(|| Error::new("Collection not found"))
 }
 
@@ -440,20 +426,14 @@ pub async fn load_members(
     state: &AppState,
     collection_id: Uuid,
 ) -> GraphQLResult<Vec<CollectionMember>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_collection_members::table
-            .filter(world_collection_members::collection_id.eq(collection_id))
-            .order(world_collection_members::sort_order.asc())
-            .select(CollectionMember::as_select())
-            .load::<CollectionMember>(&mut conn)
-    })
+    sqlx::query_as!(
+        CollectionMember,
+        "SELECT id, collection_id, member_type, member_id, sort_order, added_by, created_at
+         FROM world_collection_members WHERE collection_id = $1 ORDER BY sort_order ASC",
+        collection_id,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load collection members"))
 }
 
@@ -543,11 +523,10 @@ impl CollectionShareMutation {
         // The impl asks this membership again; the gate needs it first so a
         // non-DM learns nothing about the destination.
         if is_dm_of_world(state, user.user_id, user.is_admin, destination_world_id).await? {
-            let mut conn = state
-                .db_pool
-                .get()
+            let mut conn = crate::db::acquire(&state.pg)
+                .await
                 .map_err(|_| Error::new("Failed to get DB connection"))?;
-            refuse_if_paused(&mut conn, destination_world_id)?;
+            refuse_if_paused_pg(&mut conn, destination_world_id).await?;
         }
         crate::collections::copy::copy_shared_collection_to_world_impl(
             state,

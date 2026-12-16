@@ -73,7 +73,6 @@
 //! care not to reveal somebody else's shelf while giving it.
 
 use async_graphql::{Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::compendium::origin::ContentOrigin;
@@ -94,55 +93,43 @@ pub async fn restriction_reason(
     member_type: &str,
     member_id: Uuid,
 ) -> GraphQLResult<Option<String>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let member_type = member_type.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        match member_type.as_str() {
-            "ability" => {
-                use crate::schema::world_abilities;
-                let gm_only: Option<bool> = world_abilities::table
-                    .filter(world_abilities::id.eq(member_id))
-                    .select(world_abilities::gm_only)
-                    .first::<bool>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?;
-                Ok(gm_only.and_then(|flag| {
-                    flag.then(|| {
-                        "This ability is visible only to the Game Master, so it \
+    match member_type {
+        "ability" => {
+            let gm_only: Option<bool> = sqlx::query_scalar!(
+                "SELECT gm_only FROM world_abilities WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+            .map_err(|e| Error::new(e.to_string()))?;
+            Ok(gm_only.and_then(|flag| {
+                flag.then(|| {
+                    "This ability is visible only to the Game Master, so it \
                          cannot be shared in a collection. Anyone holding the \
                          collection's link would be able to read it. Clear the \
                          GM-only setting first if you mean to share it."
-                            .to_string()
-                    })
-                }))
-            }
-            // Scenes are NOT gated on `hidden`. It defaults to true, so
-            // gating on it would refuse nearly every scene, and it is
-            // play-staging state rather than a statement about who may see the
-            // content. The module documentation carries the full argument —
-            // read it before "fixing" this arm.
-            "scene" => Ok(None),
-            // Actors are NOT gated on `visible_to_players`, for the reason
-            // scenes are not gated on `hidden`: every NPC is hidden until its
-            // Game Master shows it, so gating would refuse nearly every NPC,
-            // and a copy carries the flag, so a hidden NPC arrives hidden.
-            "actor" => Ok(None),
-            // The two vacuous arms, written out rather than folded into a
-            // catch-all. Every member of a world can already see every item
-            // and lore entry in it, so there is no subset to publish past. If
-            // that ever changes, the change lands here.
-            "item" | "lore" => Ok(None),
-            other => Err(format!("Unknown member type: {other}")),
+                        .to_string()
+                })
+            }))
         }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+        // Scenes are NOT gated on `hidden`. It defaults to true, so
+        // gating on it would refuse nearly every scene, and it is
+        // play-staging state rather than a statement about who may see the
+        // content. The module documentation carries the full argument —
+        // read it before "fixing" this arm.
+        "scene" => Ok(None),
+        // Actors are NOT gated on `visible_to_players`, for the reason
+        // scenes are not gated on `hidden`: every NPC is hidden until its
+        // Game Master shows it, so gating would refuse nearly every NPC,
+        // and a copy carries the flag, so a hidden NPC arrives hidden.
+        "actor" => Ok(None),
+        // The two vacuous arms, written out rather than folded into a
+        // catch-all. Every member of a world can already see every item
+        // and lore entry in it, so there is no subset to publish past. If
+        // that ever changes, the change lands here.
+        "item" | "lore" => Ok(None),
+        other => Err(Error::new(format!("Unknown member type: {other}"))),
+    }
 }
 
 /// Where the content a caller named came from (049 FR-050), asked through the
@@ -155,18 +142,12 @@ pub async fn origin_of(
     content_type: &str,
     content_id: Uuid,
 ) -> GraphQLResult<Option<ContentOrigin>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let content_type = content_type.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        crate::compendium::origin::origin_of(&mut conn, &content_type, content_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to establish where that content came from"))
+    crate::compendium::origin::origin_of_pg(&mut conn, content_type, content_id)
+        .await
+        .map_err(|_| Error::new("Failed to establish where that content came from"))
 }
 
 /// Whether this world already reads the uploaded content a caller named.
@@ -186,51 +167,50 @@ pub async fn read_by_world(
     content_id: Uuid,
 ) -> GraphQLResult<bool> {
     use crate::compendium::origin::content_type as kinds;
-    use crate::schema::{compendium_entries, world_books};
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let content_type = content_type.to_string();
-
-    tokio::task::spawn_blocking(move || -> QueryResult<bool> {
-        match content_type.as_str() {
-            kinds::COMPENDIUM_ENTRY => diesel::select(diesel::dsl::exists(
-                compendium_entries::table
-                    .inner_join(
-                        world_books::table
-                            .on(world_books::compendium_id.eq(compendium_entries::compendium_id)),
-                    )
-                    .filter(compendium_entries::id.eq(content_id))
-                    .filter(world_books::world_id.eq(world_id)),
-            ))
-            .get_result(&mut conn),
-            kinds::COMPENDIUM => diesel::select(diesel::dsl::exists(
-                world_books::table
-                    .filter(world_books::compendium_id.eq(content_id))
-                    .filter(world_books::world_id.eq(world_id)),
-            ))
-            .get_result(&mut conn),
-            _ => Ok(false),
+    let read = match content_type {
+        kinds::COMPENDIUM_ENTRY => {
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM compendium_entries
+                       INNER JOIN world_books
+                         ON world_books.compendium_id = compendium_entries.compendium_id
+                       WHERE compendium_entries.id = $1 AND world_books.world_id = $2
+                   ) AS "read!""#,
+                content_id,
+                world_id,
+            )
+            .fetch_one(&state.pg)
+            .await
         }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load that content"))
+        kinds::COMPENDIUM => {
+            sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM world_books WHERE compendium_id = $1 AND world_id = $2
+                   ) AS "read!""#,
+                content_id,
+                world_id,
+            )
+            .fetch_one(&state.pg)
+            .await
+        }
+        _ => Ok(false),
+    };
+    read.map_err(|_| Error::new("Failed to load that content"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     /// SC-003a says "verified across every artifact type rather than sampled",
     /// so this walks all five rather than the two that can currently refuse.
     #[tokio::test]
     async fn every_member_type_is_answered_and_unrestricted_content_passes() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
 
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -261,19 +241,20 @@ mod tests {
     /// The ability axis: `gm_only` is a genuine restriction to the DMs.
     #[tokio::test]
     async fn a_gm_only_ability_is_refused_with_a_reason() {
-        use crate::schema::world_abilities;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
 
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
 
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set(world_abilities::gm_only.eq(true))
-            .execute(&mut conn)
-            .expect("hide the ability");
+        sqlx::query!(
+            "UPDATE world_abilities SET gm_only = true WHERE id = $1",
+            ability_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("hide the ability");
 
         let reason = restriction_reason(&state, "ability", ability_id)
             .await
@@ -294,20 +275,18 @@ mod tests {
     /// implementation did gate on it; this test is what found that.
     #[tokio::test]
     async fn a_hidden_scene_is_still_shareable_because_hidden_is_staging_state() {
-        use crate::schema::scenes;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
 
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
 
-        let hidden: bool = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::hidden)
-            .first(&mut conn)
-            .expect("load the scene");
+        let hidden: bool =
+            sqlx::query_scalar!("SELECT hidden FROM scenes WHERE scene_id = $1", scene_id)
+                .fetch_one(&state.pg)
+                .await
+                .expect("load the scene");
         assert!(
             hidden,
             "a freshly created scene is hidden by default — if this ever \

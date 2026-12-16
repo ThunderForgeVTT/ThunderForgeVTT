@@ -365,3 +365,223 @@ async fn copy_actor_pg(
     ctx.record("actor", new_id, &label);
     Ok(())
 }
+
+/// The copy itself (spec 026 FR-012 to FR-019), in one transaction: the share
+/// re-read, the limit re-asserted, every member copied in dependency order,
+/// then attack fields, adoptions and AI provenance carried. A failure
+/// anywhere rolls back everything.
+pub(super) async fn copy_in_transaction(
+    conn: &mut sqlx::PgConnection,
+    share_code: &str,
+    collection_id: Uuid,
+    copyable: &[CollectionMember],
+    mut ctx: CopyContext,
+) -> Result<CopyReceipt, CopyError> {
+    use sqlx::Connection as _;
+
+    let mut tx = conn.begin().await?;
+
+    // Re-validate inside the transaction: the link may have been revoked
+    // between the preview and the confirm.
+    let share = load_active_share(&mut tx, share_code).await?;
+    if share.collection_id != collection_id {
+        return Err(CopyError(UNAVAILABLE.to_string()));
+    }
+
+    // FR-005a re-asserted: a concurrent add must not push a collection past
+    // the limit between the preview and the copy.
+    if copyable.len() as i64 > MAX_MEMBERS {
+        return Err(CopyError(format!(
+            "This collection holds more than the maximum of {MAX_MEMBERS} items"
+        )));
+    }
+
+    // Order matters: abilities and items first, so an actor copied afterwards
+    // can point at the copies rather than the originals (FR-014). A scene is
+    // copied before actors so a copied actor could be placed in it.
+    for member in copyable.iter().filter(|m| m.member_type == "ability") {
+        copy_ability_pg(&mut tx, &mut ctx, member.member_id).await?;
+    }
+    for member in copyable.iter().filter(|m| m.member_type == "item") {
+        copy_item_pg(&mut tx, &mut ctx, member.member_id).await?;
+    }
+    for member in copyable.iter().filter(|m| m.member_type == "scene") {
+        crate::collections::scene_copy::copy_scene_pg(&mut tx, &mut ctx, member.member_id).await?;
+    }
+    for member in copyable.iter().filter(|m| m.member_type == "actor") {
+        copy_actor_pg(&mut tx, &mut ctx, member.member_id).await?;
+    }
+    for member in copyable.iter().filter(|m| m.member_type == "lore") {
+        copy_lore_pg(&mut tx, &mut ctx, member.member_id).await?;
+    }
+
+    // Spec 046: what each copied ability and item is as an attack, its
+    // multiattack pointing at the copies made above.
+    crate::combat::attack_fields::carry_copied_attack_fields_pg(
+        &mut tx,
+        &ctx.ability_map,
+        &ctx.item_map,
+    )
+    .await?;
+
+    record_adoptions_pg(&mut tx, &ctx).await?;
+    carry_ai_provenance_pg(&mut tx, &ctx).await?;
+
+    tx.commit().await?;
+    Ok(CopyReceipt {
+        created: ctx.created,
+        fidelity_notes: ctx.notes,
+    })
+}
+
+/// Spec 107 (FR-010): a copy of AI-assisted content is tagged as the original
+/// was. From the maps, so dependents count too.
+async fn carry_ai_provenance_pg(
+    conn: &mut sqlx::PgConnection,
+    ctx: &CopyContext,
+) -> Result<(), CopyError> {
+    use crate::mcp::provenance::Kind;
+    let maps = [
+        (Kind::Ability, &ctx.ability_map),
+        (Kind::Item, &ctx.item_map),
+        (Kind::Actor, &ctx.actor_map),
+        (Kind::LoreEntry, &ctx.lore_map),
+    ];
+    for (kind, map) in maps {
+        for (from, to) in map {
+            copy_provenance_pg(&mut *conn, kind, *from, *to, Some(ctx.destination_world_id))
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// `mcp::provenance::copy_provenance` (area G) through sqlx, as a private
+/// twin: it has none of its own yet, and it runs inside this transaction.
+async fn copy_provenance_pg(
+    conn: &mut sqlx::PgConnection,
+    kind: crate::mcp::provenance::Kind,
+    from: Uuid,
+    to: Uuid,
+    to_world: Option<Uuid>,
+) -> Result<u64, sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO content_ai_provenance
+           (kind, content_id, world_id, client_name, assisted_for, last_client_name,
+            edited_by, first_at, last_assisted_at, last_human_edit_at)
+         SELECT kind, $3, $4, client_name, assisted_for, last_client_name,
+                edited_by, first_at, last_assisted_at, last_human_edit_at
+         FROM content_ai_provenance WHERE kind = $1 AND content_id = $2
+         ON CONFLICT (kind, content_id) DO NOTHING",
+        kind.as_str(),
+        from,
+        to,
+        to_world,
+    )
+    .execute(conn)
+    .await
+    .map(|done| done.rows_affected())
+}
+
+/// ADR-079: one adoption per copied entity, in the copy's transaction, so a
+/// takedown of the source reaches the copy. From the maps, so dependents
+/// count too; scenes included.
+async fn record_adoptions_pg(
+    conn: &mut sqlx::PgConnection,
+    ctx: &CopyContext,
+) -> Result<(), CopyError> {
+    let maps = [
+        ("ability", &ctx.ability_map),
+        ("item", &ctx.item_map),
+        ("actor", &ctx.actor_map),
+        ("lore", &ctx.lore_map),
+        ("scene", &ctx.scene_map),
+    ];
+    for (member_type, map) in maps {
+        let Some(entity_type) = crate::collections::moderation_entity_type(member_type) else {
+            continue;
+        };
+        for (source, copy) in map {
+            crate::moderation::reach::record_adoption(
+                &mut *conn,
+                entity_type,
+                *source,
+                *copy,
+                ctx.destination_world_id,
+                ctx.user_id,
+            )
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// One lore entry, as a new root document in the destination world. The
+/// revision history stays with the original.
+async fn copy_lore_pg(
+    conn: &mut sqlx::PgConnection,
+    ctx: &mut CopyContext,
+    source_id: Uuid,
+) -> Result<(), CopyError> {
+    let source = sqlx::query!(
+        "SELECT title, slug, content FROM world_lore_entries WHERE id = $1 LIMIT 1",
+        source_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+
+    // `UNIQUE (world_id, slug)`: copying twice into one world, or into the
+    // world it came from, must produce two entries rather than a conflict.
+    let slug = unique_lore_slug_pg(&mut *conn, ctx.destination_world_id, &source.slug).await?;
+
+    let new_id = Uuid::now_v7();
+    let now = chrono::Utc::now().naive_utc();
+    sqlx::query!(
+        "INSERT INTO world_lore_entries (id, world_id, title, slug, content,
+             current_revision_id, created_by, created_at, updated_at, parent_id)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $7, NULL)",
+        new_id,
+        ctx.destination_world_id,
+        source.title,
+        slug,
+        source.content,
+        ctx.user_id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    ctx.lore_map.insert(source_id, new_id);
+    ctx.record("lore", new_id, &source.title);
+    Ok(())
+}
+
+/// A slug free in this world, derived from the source's.
+async fn unique_lore_slug_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    desired: &str,
+) -> Result<String, CopyError> {
+    let mut candidate = desired.to_string();
+    let mut suffix = 1;
+    loop {
+        let taken = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM world_lore_entries
+               WHERE world_id = $1 AND slug = $2"#,
+            world_id,
+            candidate,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if taken == 0 {
+            return Ok(candidate);
+        }
+        suffix += 1;
+        candidate = format!("{desired}-{suffix}");
+        if suffix > 1000 {
+            return Err(CopyError(
+                "Could not find a free name for a copied lore entry".to_string(),
+            ));
+        }
+    }
+}

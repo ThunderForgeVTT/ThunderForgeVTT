@@ -1,5 +1,6 @@
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 struct Fixture {
     state: AppState,
@@ -17,7 +18,7 @@ struct Fixture {
 fn fixture() -> Fixture {
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
 
     let owner_id = insert_test_user(&mut conn);
     let player_id = insert_test_user(&mut conn);
@@ -119,10 +120,9 @@ async fn a_collection_holds_every_member_type() {
 #[tokio::test]
 async fn an_artifact_from_another_world_is_refused() {
     let f = fixture();
-    let mut conn = f.state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let other_world = insert_test_world(&mut conn, f.owner_id);
     let foreign_item = insert_test_item(&mut conn, other_world, f.owner_id);
-    drop(conn);
 
     let collection = a_collection(&f, "Cross-world attempt").await;
 
@@ -149,15 +149,14 @@ async fn an_artifact_from_another_world_is_refused() {
 /// rather than reading as a generic failure.
 #[tokio::test]
 async fn a_restricted_artifact_is_refused_with_its_reason() {
-    use crate::schema::world_abilities;
-
     let f = fixture();
-    let mut conn = f.state.db_pool.get().expect("connection");
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(f.ability_id)))
-        .set(world_abilities::gm_only.eq(true))
-        .execute(&mut conn)
-        .expect("hide the ability");
-    drop(conn);
+    sqlx::query!(
+        "UPDATE world_abilities SET gm_only = true WHERE id = $1",
+        f.ability_id
+    )
+    .execute(&f.state.pg)
+    .await
+    .expect("hide the ability");
 
     let collection = a_collection(&f, "Restricted attempt").await;
 
@@ -183,8 +182,6 @@ async fn a_restricted_artifact_is_refused_with_its_reason() {
 /// FR-004: removing a member deletes the membership, never the artifact.
 #[tokio::test]
 async fn removing_a_member_leaves_the_artifact_alone() {
-    use crate::schema::world_items;
-
     let f = fixture();
     let collection = a_collection(&f, "Removable").await;
 
@@ -207,12 +204,7 @@ async fn removing_a_member_leaves_the_artifact_alone() {
             .expect("removed")
     );
 
-    let mut conn = f.state.db_pool.get().expect("connection");
-    let still_there: i64 = world_items::table
-        .filter(world_items::id.eq(f.item_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let still_there = items_with_id(&f, f.item_id).await;
     assert_eq!(still_there, 1, "the artifact must survive being removed");
 }
 
@@ -226,12 +218,11 @@ async fn the_hundred_and_first_member_is_refused_with_the_limit_named() {
     let f = fixture();
     let collection = a_collection(&f, "At the limit").await;
 
-    let mut conn = f.state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let mut ids = Vec::new();
     for _ in 0..(MAX_MEMBERS + 1) {
         ids.push(insert_test_item(&mut conn, f.world_id, f.owner_id));
     }
-    drop(conn);
 
     for (index, item_id) in ids.iter().enumerate().take(MAX_MEMBERS as usize) {
         add_collection_member_impl(
@@ -313,8 +304,6 @@ async fn a_non_dm_cannot_see_or_touch_a_collection() {
 /// US2 scenario 4: deleting a collection deletes no artifacts.
 #[tokio::test]
 async fn deleting_a_collection_deletes_no_artifacts() {
-    use crate::schema::world_items;
-
     let f = fixture();
     let collection = a_collection(&f, "Doomed").await;
     add_collection_member_impl(
@@ -336,12 +325,7 @@ async fn deleting_a_collection_deletes_no_artifacts() {
             .expect("deleted")
     );
 
-    let mut conn = f.state.db_pool.get().expect("connection");
-    let item_survives: i64 = world_items::table
-        .filter(world_items::id.eq(f.item_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let item_survives = items_with_id(&f, f.item_id).await;
     assert_eq!(item_survives, 1, "the artifact must survive the collection");
 }
 
@@ -412,13 +396,13 @@ fn the_collection_surface_is_reachable_under_the_names_the_client_uses() {
 }
 
 /// A book read onto `owner`'s shelf as `system`, and the id of its one entry.
-fn an_uploaded_entry(conn: &mut PgConnection, owner: Uuid, system: &str) -> (Uuid, Uuid) {
-    use crate::compendium::store::{NewBook, import_book};
+async fn an_uploaded_entry(state: &AppState, owner: Uuid, system: &str) -> (Uuid, Uuid) {
+    use crate::compendium::store::{NewBook, import_book_pg};
     use crate::content::{Entry, NameState};
-    use crate::schema::compendium_entries;
 
-    let book = import_book(
-        conn,
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let book = import_book_pg(
+        &mut conn,
         owner,
         NewBook {
             book_title: "Monster Manual".to_string(),
@@ -439,32 +423,52 @@ fn an_uploaded_entry(conn: &mut PgConnection, owner: Uuid, system: &str) -> (Uui
             extras: None,
         }],
     )
+    .await
     .expect("import");
-    let entry = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(book.id))
-        .select(compendium_entries::id)
-        .first::<Uuid>(conn)
-        .expect("entry");
+    let entry = sqlx::query_scalar!(
+        "SELECT id FROM compendium_entries WHERE compendium_id = $1 LIMIT 1",
+        book.id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("entry");
     (book.id, entry)
 }
 
 /// The book list row, written directly: this is about what a collection will
 /// accept from a world that reads a book, not about how the book got there.
-fn switch_on_directly(conn: &mut PgConnection, world: Uuid, book: Uuid, owner: Uuid) {
-    diesel::sql_query(format!(
-        "UPDATE worlds SET game_system_id = 'test-system' WHERE id = '{world}'"
-    ))
-    .execute(conn)
+async fn switch_on_directly(state: &AppState, world: Uuid, book: Uuid, owner: Uuid) {
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'test-system' WHERE id = $1",
+        world
+    )
+    .execute(&state.pg)
+    .await
     .expect("give the world the book's system");
-    diesel::sql_query(format!(
-        "INSERT INTO world_books (id, world_id, compendium_id, base_source_hash, \
-             base_parser_version, switched_on_by) \
-         SELECT '{}', '{world}', id, source_hash, parser_version, '{owner}' \
-           FROM compendiums WHERE id = '{book}'",
-        Uuid::now_v7()
-    ))
-    .execute(conn)
+    sqlx::query!(
+        "INSERT INTO world_books (id, world_id, compendium_id, base_source_hash,
+             base_parser_version, switched_on_by)
+         SELECT $1, $2, id, source_hash, parser_version, $3
+           FROM compendiums WHERE id = $4",
+        Uuid::now_v7(),
+        world,
+        owner,
+        book,
+    )
+    .execute(&state.pg)
+    .await
     .expect("switch the book on");
+}
+
+/// How many items have this id: 1 while it exists, 0 once deleted.
+async fn items_with_id(f: &Fixture, item_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_items WHERE id = $1"#,
+        item_id
+    )
+    .fetch_one(&f.state.pg)
+    .await
+    .expect("count")
 }
 
 /// 049 FR-053, FR-056a: an entry from a book this world reads is refused
@@ -474,12 +478,8 @@ fn switch_on_directly(conn: &mut PgConnection, world: Uuid, book: Uuid, owner: U
 async fn uploaded_content_is_refused_by_origin_with_the_routes_that_remain() {
     let f = fixture();
     let collection = a_collection(&f, "The Haunted Manor").await;
-    let (book, entry) = {
-        let mut conn = f.state.db_pool.get().unwrap();
-        let (book, entry) = an_uploaded_entry(&mut conn, f.owner_id, "test-system");
-        switch_on_directly(&mut conn, f.world_id, book, f.owner_id);
-        (book, entry)
-    };
+    let (book, entry) = an_uploaded_entry(&f.state, f.owner_id, "test-system").await;
+    switch_on_directly(&f.state, f.world_id, book, f.owner_id).await;
 
     for (member_type, member_id) in [
         (
@@ -538,9 +538,8 @@ async fn an_entry_this_world_does_not_read_is_simply_not_found() {
     let f = fixture();
     let collection = a_collection(&f, "The Haunted Manor").await;
     let strangers_entry = {
-        let mut conn = f.state.db_pool.get().unwrap();
-        let stranger = insert_test_user(&mut conn);
-        an_uploaded_entry(&mut conn, stranger, "test-system").1
+        let stranger = insert_test_user(&mut test_db());
+        an_uploaded_entry(&f.state, stranger, "test-system").await.1
     };
 
     let attempt = |member_id| {

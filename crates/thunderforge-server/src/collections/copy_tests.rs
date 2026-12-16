@@ -8,8 +8,8 @@ use crate::graphql::mutations_collections::{
     create_collection_impl,
 };
 use crate::publishing::an_agreement;
-use crate::test_support::*;
-use diesel::expression_methods::AggregateExpressionMethods;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 struct Source {
     /// Every fixture here shares a collection, and spec 040 FR-026 refuses
@@ -34,7 +34,7 @@ fn source() -> Source {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);

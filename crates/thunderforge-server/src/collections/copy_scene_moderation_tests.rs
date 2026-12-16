@@ -48,26 +48,23 @@ async fn counter_notice(state: &AppState, owner: Uuid, case_id: Uuid) {
 }
 
 /// The waiting period, elapsed, on a case and every copy's child case.
-fn elapse(state: &AppState, case_id: Uuid) {
-    use crate::schema::content_moderation_actions as cma;
-    let mut conn = state.db_pool.get().expect("connection");
-    diesel::update(
-        cma::table
-            .filter(cma::case_id.eq(case_id).or(cma::parent_case_id.eq(case_id)))
-            .filter(cma::action_type.eq(action_type::COUNTER_NOTICE_FORWARDED)),
+async fn elapse(state: &AppState, case_id: Uuid) {
+    sqlx::query!(
+        "UPDATE content_moderation_actions SET restoration_due_at = $1
+         WHERE (case_id = $2 OR parent_case_id = $2) AND action_type = $3",
+        chrono::Utc::now() - chrono::Duration::days(1),
+        case_id,
+        action_type::COUNTER_NOTICE_FORWARDED,
     )
-    .set(cma::restoration_due_at.eq(Some(chrono::Utc::now() - chrono::Duration::days(1))))
-    .execute(&mut conn)
+    .execute(&state.pg)
+    .await
     .expect("waiting period moved");
 }
 
-fn scene_name(state: &AppState, scene_id: Uuid) -> String {
-    use crate::schema::scenes;
-    let mut conn = state.db_pool.get().expect("connection");
-    scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::name)
-        .first(&mut conn)
+async fn scene_name(state: &AppState, scene_id: Uuid) -> String {
+    sqlx::query_scalar!("SELECT name FROM scenes WHERE scene_id = $1", scene_id)
+        .fetch_one(&state.pg)
+        .await
         .expect("the scene still exists — disabled, never deleted")
 }
 
@@ -83,7 +80,7 @@ async fn a_taken_down_scene_is_withheld_from_the_link_and_the_copy_until_restore
         "A map and a relic",
     )
     .await;
-    let name = scene_name(&s.state, s.scene_id);
+    let name = scene_name(&s.state, s.scene_id).await;
 
     let before = shared_collection_impl(&s.state, "203.0.113.20", code.clone())
         .await
@@ -135,7 +132,7 @@ async fn a_taken_down_scene_is_withheld_from_the_link_and_the_copy_until_restore
         "withheld through the waiting period"
     );
 
-    elapse(&s.state, case.case_id);
+    elapse(&s.state, case.case_id).await;
     let after = shared_collection_impl(&s.state, "203.0.113.20", code)
         .await
         .expect("opens");
@@ -198,6 +195,8 @@ async fn a_scene_copied_before_its_takedown_goes_dark_with_it_and_returns_with_i
         "the adopter cannot read the disabled copy"
     );
     {
+        // `moderation::strikes_of` is area F's and has no sqlx twin yet, so
+        // it is asked on a Diesel connection of its own (spec 109).
         let mut conn = s.state.db_pool.get().expect("connection");
         assert!(
             crate::moderation::strikes_of(&mut conn, s.recipient_id, 365)
@@ -214,7 +213,7 @@ async fn a_scene_copied_before_its_takedown_goes_dark_with_it_and_returns_with_i
     }
 
     counter_notice(&s.state, s.owner_id, case.case_id).await;
-    elapse(&s.state, case.case_id);
+    elapse(&s.state, case.case_id).await;
     assert_eq!(
         crate::moderation::effective_status(&s.state, "scene", copy)
             .await

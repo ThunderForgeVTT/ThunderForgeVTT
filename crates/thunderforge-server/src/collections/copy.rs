@@ -3,7 +3,7 @@
 //! One transaction, all-or-nothing. A failure part-way leaves nothing behind
 //! (FR-013, SC-006), and that is a property of the shape rather than of
 //! remembering to clean up: every step is a `?` inside
-//! `conn.transaction::<_, CopyError, _>`.
+//! one `conn.begin()` … `tx.commit()`.
 //!
 //! # What "independent" means here
 //!
@@ -12,7 +12,7 @@
 //! who copied and then forgotten. That much of spec 026 FR-012 still holds.
 //!
 //! A copy is traceable **to moderation** (ADR-079, accepted 2026-09-10). Each
-//! copied entity is recorded through `moderation::reach::record_adoption_sync`,
+//! copied entity is recorded through `moderation::reach::record_adoption`,
 //! inside this transaction, so a takedown of the source reaches the copy. That
 //! record is read by a takedown's walk and by nothing else — no user, no
 //! administrator, no API — and `graphql/adoption_surface_tests.rs` fails if
@@ -98,19 +98,14 @@ pub async fn copy_shared_collection_to_world_impl(
     // Resolve membership outside the transaction, because moderation and
     // restriction checks are async. The transaction re-reads the share, so a
     // revocation between here and there still stops the copy.
-    let collection_id = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let code = share_code.clone();
-        tokio::task::spawn_blocking(move || {
-            load_active_share(&mut conn, &code).map(|s| s.collection_id)
-        })
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?
-    };
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let collection_id = load_active_share(&mut conn, &share_code)
+        .await
+        .map(|s| s.collection_id)
+        .map_err(Error::new)?;
+    drop(conn);
 
     let members = load_members(state, collection_id).await?;
 
@@ -141,135 +136,28 @@ pub async fn copy_shared_collection_to_world_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, CopyError, _>(|conn| {
-            // Re-validate inside the transaction: the link may have been
-            // revoked between the preview and the confirm. The shipped copy
-            // paths do this and say why.
-            let share = load_active_share(conn, &share_code)?;
-            if share.collection_id != collection_id {
-                return Err(CopyError(UNAVAILABLE.to_string()));
-            }
-
-            // FR-005a re-asserted: a concurrent add must not push a collection
-            // past the limit between the preview and the copy.
-            if copyable.len() as i64 > MAX_MEMBERS {
-                return Err(CopyError(format!(
-                    "This collection holds more than the maximum of {MAX_MEMBERS} items"
-                )));
-            }
-
-            let mut ctx = CopyContext {
-                destination_world_id,
-                user_id,
-                ability_map: HashMap::new(),
-                item_map: HashMap::new(),
-                actor_map: HashMap::new(),
-                lore_map: HashMap::new(),
-                scene_map: HashMap::new(),
-                created: Vec::new(),
-                notes: fidelity_notes,
-            };
-
-            // Order matters: abilities and items first, so an actor copied
-            // afterwards can point at the copies rather than the originals
-            // (FR-014). A scene is copied before actors so a copied actor
-            // could be placed in it, though actors are not re-parented today.
-            for member in copyable.iter().filter(|m| m.member_type == "ability") {
-                copy_ability(conn, &mut ctx, member.member_id)?;
-            }
-            for member in copyable.iter().filter(|m| m.member_type == "item") {
-                copy_item(conn, &mut ctx, member.member_id)?;
-            }
-            for member in copyable.iter().filter(|m| m.member_type == "scene") {
-                super::scene_copy::copy_scene(conn, &mut ctx, member.member_id)?;
-            }
-            for member in copyable.iter().filter(|m| m.member_type == "actor") {
-                copy_actor(conn, &mut ctx, member.member_id)?;
-            }
-            for member in copyable.iter().filter(|m| m.member_type == "lore") {
-                copy_lore(conn, &mut ctx, member.member_id)?;
-            }
-
-            // Spec 046: what each copied ability and item is as an attack,
-            // its multiattack pointing at the copies made above.
-            crate::combat::attack_fields::carry_copied_attack_fields(
-                conn,
-                &ctx.ability_map,
-                &ctx.item_map,
-            )?;
-
-            record_adoptions(conn, &ctx)?;
-            carry_ai_provenance(conn, &ctx)?;
-
-            Ok(CopyReceipt {
-                created: ctx.created,
-                fidelity_notes: ctx.notes,
-            })
-        })
-    })
+    pg::copy_in_transaction(
+        &mut conn,
+        &share_code,
+        collection_id,
+        &copyable,
+        CopyContext {
+            destination_world_id,
+            user_id,
+            ability_map: HashMap::new(),
+            item_map: HashMap::new(),
+            actor_map: HashMap::new(),
+            lore_map: HashMap::new(),
+            scene_map: HashMap::new(),
+            created: Vec::new(),
+            notes: fidelity_notes,
+        },
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(e.0))
-}
-
-/// Spec 107 (FR-010): a copy of AI-assisted content is tagged as the
-/// original was. From the maps, so dependents count too.
-fn carry_ai_provenance(conn: &mut PgConnection, ctx: &CopyContext) -> Result<(), CopyError> {
-    use crate::mcp::provenance::{Kind, copy_provenance};
-    let maps = [
-        (Kind::Ability, &ctx.ability_map),
-        (Kind::Item, &ctx.item_map),
-        (Kind::Actor, &ctx.actor_map),
-        (Kind::LoreEntry, &ctx.lore_map),
-    ];
-    for (kind, map) in maps {
-        for (from, to) in map {
-            copy_provenance(conn, kind, *from, *to, Some(ctx.destination_world_id))?;
-        }
-    }
-    Ok(())
-}
-
-/// ADR-079: one adoption per copied entity, in the copy's transaction, so a
-/// takedown of the source reaches the copy.
-///
-/// From the maps rather than the member list, so dependents count too — an
-/// ability that came along inside an actor is as much a copy as one that was a
-/// member. Scenes included, since spec 015 T042 made a scene a moderated
-/// entity: the `let ... else` below skips nothing for a real member type, and
-/// `collections::tests` fails if one is ever added that it would. Not called
-/// by `rescue_actors_sync`: a character moved out of a deleted world was not
-/// adopted from anybody.
-fn record_adoptions(conn: &mut PgConnection, ctx: &CopyContext) -> Result<(), CopyError> {
-    let maps = [
-        ("ability", &ctx.ability_map),
-        ("item", &ctx.item_map),
-        ("actor", &ctx.actor_map),
-        ("lore", &ctx.lore_map),
-        ("scene", &ctx.scene_map),
-    ];
-    for (member_type, map) in maps {
-        let Some(entity_type) = crate::collections::moderation_entity_type(member_type) else {
-            continue;
-        };
-        for (source, copy) in map {
-            crate::moderation::reach::record_adoption_sync(
-                conn,
-                entity_type,
-                *source,
-                *copy,
-                ctx.destination_world_id,
-                ctx.user_id,
-            )?;
-        }
-    }
-    Ok(())
 }
 
 /// Move one player's characters into a world of theirs, on a connection the
@@ -724,83 +612,6 @@ fn copy_actor(
     ctx.actor_map.insert(source_id, new_id);
     ctx.record("actor", new_id, &label);
     Ok(())
-}
-
-fn copy_lore(
-    conn: &mut PgConnection,
-    ctx: &mut CopyContext,
-    source_id: Uuid,
-) -> Result<(), CopyError> {
-    use crate::schema::world_lore_entries;
-
-    let (title, slug, content) = world_lore_entries::table
-        .filter(world_lore_entries::id.eq(source_id))
-        .select((
-            world_lore_entries::title,
-            world_lore_entries::slug,
-            world_lore_entries::content,
-        ))
-        .first::<(String, String, String)>(conn)?;
-
-    // `UNIQUE (world_id, slug)`: copying twice into one world, or into the
-    // world it came from, must produce two entries rather than a conflict
-    // (FR-017, and the "copied into its own world" edge case).
-    let slug = unique_lore_slug(conn, ctx.destination_world_id, &slug)?;
-
-    let new_id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_lore_entries::table)
-        .values((
-            world_lore_entries::id.eq(new_id),
-            world_lore_entries::world_id.eq(ctx.destination_world_id),
-            world_lore_entries::title.eq(&title),
-            world_lore_entries::slug.eq(&slug),
-            world_lore_entries::content.eq(&content),
-            // The revision history stays with the original. A copy is a new
-            // document, not a fork of an edit history that belongs to someone
-            // else's world.
-            world_lore_entries::current_revision_id.eq(None::<Uuid>),
-            world_lore_entries::created_by.eq(ctx.user_id),
-            world_lore_entries::created_at.eq(now),
-            world_lore_entries::updated_at.eq(now),
-            // A copied entry is a root: its parent belongs to the source
-            // world's tree.
-            world_lore_entries::parent_id.eq(None::<Uuid>),
-        ))
-        .execute(conn)?;
-
-    ctx.lore_map.insert(source_id, new_id);
-    ctx.record("lore", new_id, &title);
-    Ok(())
-}
-
-/// A slug free in this world, derived from the source's.
-fn unique_lore_slug(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    desired: &str,
-) -> Result<String, CopyError> {
-    use crate::schema::world_lore_entries;
-
-    let mut candidate = desired.to_string();
-    let mut suffix = 1;
-    loop {
-        let taken: i64 = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .filter(world_lore_entries::slug.eq(&candidate))
-            .count()
-            .get_result(conn)?;
-        if taken == 0 {
-            return Ok(candidate);
-        }
-        suffix += 1;
-        candidate = format!("{desired}-{suffix}");
-        if suffix > 1000 {
-            return Err(CopyError(
-                "Could not find a free name for a copied lore entry".to_string(),
-            ));
-        }
-    }
 }
 
 #[cfg(test)]

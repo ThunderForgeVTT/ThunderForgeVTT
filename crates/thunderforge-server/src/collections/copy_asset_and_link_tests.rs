@@ -9,31 +9,32 @@ use crate::publishing::an_agreement;
 /// "the picture is there" and quietly double the stored bytes.
 #[tokio::test]
 async fn a_copy_carries_its_imagery_and_shares_the_stored_bytes() {
-    use crate::schema::{world_actor_images, world_items};
-
     let s = source();
     let portrait = Uuid::now_v7();
     let icon = Uuid::now_v7();
     {
-        let mut conn = s.state.db_pool.get().expect("connection");
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actor_images::table)
-            .values((
-                world_actor_images::id.eq(Uuid::now_v7()),
-                world_actor_images::actor_id.eq(s.actor_id),
-                world_actor_images::role.eq("portrait"),
-                world_actor_images::asset_id.eq(portrait),
-                world_actor_images::created_by.eq(s.owner_id),
-                world_actor_images::updated_by.eq(s.owner_id),
-                world_actor_images::created_at.eq(now),
-                world_actor_images::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("a portrait");
-        diesel::update(world_items::table.filter(world_items::id.eq(s.item_id)))
-            .set(world_items::icon_asset_id.eq(Some(icon)))
-            .execute(&mut conn)
-            .expect("an icon");
+        sqlx::query!(
+            "INSERT INTO world_actor_images (id, actor_id, role, asset_id, created_by,
+                 updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'portrait', $3, $4, $4, $5, $5)",
+            Uuid::now_v7(),
+            s.actor_id,
+            portrait,
+            s.owner_id,
+            now,
+        )
+        .execute(&s.state.pg)
+        .await
+        .expect("a portrait");
+        sqlx::query!(
+            "UPDATE world_items SET icon_asset_id = $1 WHERE id = $2",
+            icon,
+            s.item_id
+        )
+        .execute(&s.state.pg)
+        .await
+        .expect("an icon");
     }
 
     let code = share_of(
@@ -67,23 +68,29 @@ async fn a_copy_carries_its_imagery_and_shares_the_stored_bytes() {
         .find(|c| c.member_type == "item")
         .expect("an item");
 
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let carried: Vec<(String, Uuid)> = world_actor_images::table
-        .filter(world_actor_images::actor_id.eq(copied_actor.id))
-        .select((world_actor_images::role, world_actor_images::asset_id))
-        .load(&mut conn)
-        .expect("the copy's imagery");
+    let carried: Vec<(String, Uuid)> = sqlx::query!(
+        "SELECT role, asset_id FROM world_actor_images WHERE actor_id = $1",
+        copied_actor.id
+    )
+    .fetch_all(&s.state.pg)
+    .await
+    .expect("the copy's imagery")
+    .into_iter()
+    .map(|row| (row.role, row.asset_id))
+    .collect();
     assert_eq!(
         carried,
         vec![("portrait".to_string(), portrait)],
         "the portrait must travel, pointing at the same stored object"
     );
 
-    let carried_icon: Option<Uuid> = world_items::table
-        .filter(world_items::id.eq(copied_item.id))
-        .select(world_items::icon_asset_id)
-        .first(&mut conn)
-        .expect("the copy's icon");
+    let carried_icon: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT icon_asset_id FROM world_items WHERE id = $1",
+        copied_item.id
+    )
+    .fetch_one(&s.state.pg)
+    .await
+    .expect("the copy's icon");
     assert_eq!(
         carried_icon,
         Some(icon),
@@ -103,24 +110,25 @@ async fn a_copy_carries_its_imagery_and_shares_the_stored_bytes() {
 /// FR-015a: a displaced actor lands in the destination world's active scene.
 #[tokio::test]
 async fn a_displaced_actor_lands_in_the_destination_worlds_active_scene() {
-    use crate::schema::{world_actors, worlds};
-
     let s = source();
     // A second scene, made active. The world already has one from `source()`,
     // so "the active scene" and "whichever comes first" are different answers
     // — which is the whole point of the requirement.
     let active_scene = {
-        let mut conn = s.state.db_pool.get().expect("connection");
         let scene = insert_test_scene_named(
-            &mut conn,
+            &mut test_db(),
             s.destination_world_id,
             s.recipient_id,
             "The scene they are looking at",
         );
-        diesel::update(worlds::table.filter(worlds::id.eq(s.destination_world_id)))
-            .set(worlds::active_scene_id.eq(Some(scene)))
-            .execute(&mut conn)
-            .expect("launch it");
+        sqlx::query!(
+            "UPDATE worlds SET active_scene_id = $1 WHERE id = $2",
+            scene,
+            s.destination_world_id
+        )
+        .execute(&s.state.pg)
+        .await
+        .expect("launch it");
         scene
     };
 
@@ -142,12 +150,11 @@ async fn a_displaced_actor_lands_in_the_destination_worlds_active_scene() {
         .find(|c| c.member_type == "actor")
         .expect("an actor");
 
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let landed: Uuid = world_actors::table
-        .filter(world_actors::id.eq(copied.id))
-        .select(world_actors::scene_id)
-        .first(&mut conn)
-        .expect("its scene");
+    let landed: Uuid =
+        sqlx::query_scalar!("SELECT scene_id FROM world_actors WHERE id = $1", copied.id)
+            .fetch_one(&s.state.pg)
+            .await
+            .expect("its scene");
     assert_eq!(
         landed, active_scene,
         "FR-015a: a displaced actor lands in the world's current scene"
@@ -246,29 +253,27 @@ async fn an_owner_can_retrieve_their_own_share_link_and_a_stranger_cannot() {
 #[tokio::test]
 async fn a_copy_carries_each_images_hero_spec_and_then_owns_its_own() {
     use crate::graphql::mutations_actor_images::{ROLE_PORTRAIT, upload_actor_image_impl};
-    use crate::schema::world_actor_images;
-
     let s = source();
     let asset = Uuid::now_v7();
     let spec = serde_json::json!({ "name": "Sir Pip", "headgear": "helm", "prop": "sword" });
     {
-        let mut conn = s.state.db_pool.get().expect("connection");
         let now = chrono::Utc::now().naive_utc();
         for role in ["portrait", "token"] {
-            diesel::insert_into(world_actor_images::table)
-                .values((
-                    world_actor_images::id.eq(Uuid::now_v7()),
-                    world_actor_images::actor_id.eq(s.actor_id),
-                    world_actor_images::role.eq(role),
-                    world_actor_images::asset_id.eq(asset),
-                    world_actor_images::hero_spec.eq(Some(spec.clone())),
-                    world_actor_images::created_by.eq(s.owner_id),
-                    world_actor_images::updated_by.eq(s.owner_id),
-                    world_actor_images::created_at.eq(now),
-                    world_actor_images::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .expect("a built image");
+            sqlx::query!(
+                "INSERT INTO world_actor_images (id, actor_id, role, asset_id, hero_spec,
+                     created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $7)",
+                Uuid::now_v7(),
+                s.actor_id,
+                role,
+                asset,
+                spec.clone(),
+                s.owner_id,
+                now,
+            )
+            .execute(&s.state.pg)
+            .await
+            .expect("a built image");
         }
     }
 
@@ -289,14 +294,17 @@ async fn a_copy_carries_each_images_hero_spec_and_then_owns_its_own() {
         .expect("an actor")
         .id;
 
-    let specs_of = |actor_id: Uuid| -> Vec<(String, Option<serde_json::Value>)> {
-        let mut conn = s.state.db_pool.get().expect("connection");
-        world_actor_images::table
-            .filter(world_actor_images::actor_id.eq(actor_id))
-            .order(world_actor_images::role.asc())
-            .select((world_actor_images::role, world_actor_images::hero_spec))
-            .load(&mut conn)
-            .expect("imagery")
+    let specs_of = async |actor_id: Uuid| -> Vec<(String, Option<serde_json::Value>)> {
+        sqlx::query!(
+            "SELECT role, hero_spec FROM world_actor_images WHERE actor_id = $1 ORDER BY role ASC",
+            actor_id
+        )
+        .fetch_all(&s.state.pg)
+        .await
+        .expect("imagery")
+        .into_iter()
+        .map(|row| (row.role, row.hero_spec))
+        .collect()
     };
     let both = |value: &serde_json::Value| {
         vec![
@@ -304,7 +312,11 @@ async fn a_copy_carries_each_images_hero_spec_and_then_owns_its_own() {
             ("token".to_string(), Some(value.clone())),
         ]
     };
-    assert_eq!(specs_of(copy_id), both(&spec), "every role's spec travels");
+    assert_eq!(
+        specs_of(copy_id).await,
+        both(&spec),
+        "every role's spec travels"
+    );
 
     // The recipient rebuilds the copy's portrait in their own world.
     let rebuilt = serde_json::json!({ "name": "Sir Pip", "headgear": "wizard" });
@@ -321,19 +333,20 @@ async fn a_copy_carries_each_images_hero_spec_and_then_owns_its_own() {
     .expect("the recipient may change their copy's look");
 
     assert_eq!(
-        specs_of(copy_id),
+        specs_of(copy_id).await,
         vec![
             ("portrait".to_string(), Some(rebuilt)),
             ("token".to_string(), Some(spec.clone())),
         ]
     );
     assert_eq!(
-        specs_of(s.actor_id),
+        specs_of(s.actor_id).await,
         both(&spec),
         "the original is untouched"
     );
 
-    // FR-040: the personal export carries it.
+    // FR-040: the personal export carries it. `load_content_sync` is area
+    // A's and has no sqlx twin yet, so it runs on a Diesel connection (spec 109).
     let mut conn = s.state.db_pool.get().expect("connection");
     let exported =
         crate::users::export_content::load_content_sync(&mut conn, s.owner_id).expect("export");

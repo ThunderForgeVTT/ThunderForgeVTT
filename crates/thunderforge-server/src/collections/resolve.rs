@@ -20,7 +20,6 @@
 //! takedown.
 
 use async_graphql::Result as GraphQLResult;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::collections::{membership, moderation_entity_type};
@@ -88,73 +87,61 @@ async fn load_name(
     member_type: &str,
     member_id: Uuid,
 ) -> GraphQLResult<Option<String>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-
-    let member_type = member_type.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        let found: Option<String> = match member_type.as_str() {
-            "actor" => {
-                use crate::schema::world_actors;
-                world_actors::table
-                    .filter(world_actors::id.eq(member_id))
-                    .select(world_actors::label)
-                    .first::<String>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "item" => {
-                use crate::schema::world_items;
-                world_items::table
-                    .filter(world_items::id.eq(member_id))
-                    .select(world_items::name)
-                    .first::<String>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "ability" => {
-                use crate::schema::world_abilities;
-                world_abilities::table
-                    .filter(world_abilities::id.eq(member_id))
-                    .select(world_abilities::name)
-                    .first::<String>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "lore" => {
-                use crate::schema::world_lore_entries;
-                world_lore_entries::table
-                    .filter(world_lore_entries::id.eq(member_id))
-                    .select(world_lore_entries::title)
-                    .first::<String>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "scene" => {
-                use crate::schema::scenes;
-                scenes::table
-                    .filter(scenes::scene_id.eq(member_id))
-                    .select(scenes::name)
-                    .first::<String>(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            other => return Err(format!("Unknown member type: {other}")),
-        };
-        Ok::<_, String>(found)
-    })
-    .await
-    .map_err(|_| async_graphql::Error::new("Failed to spawn blocking task"))?
-    .map_err(async_graphql::Error::new)
+    let found = match member_type {
+        "actor" => {
+            sqlx::query_scalar!(
+                "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "item" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "ability" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_abilities WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "lore" => {
+            sqlx::query_scalar!(
+                "SELECT title FROM world_lore_entries WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "scene" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM scenes WHERE scene_id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        other => {
+            return Err(async_graphql::Error::new(format!(
+                "Unknown member type: {other}"
+            )));
+        }
+    };
+    found.map_err(|e| async_graphql::Error::new(e.to_string()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     fn member_row(collection_id: Uuid, member_type: &str, member_id: Uuid) -> CollectionMember {
         CollectionMember {
@@ -171,7 +158,7 @@ mod tests {
     #[tokio::test]
     async fn a_present_unmoderated_member_resolves_visible() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let item_id = insert_test_item(&mut conn, world_id, owner_id);
@@ -199,10 +186,8 @@ mod tests {
     /// time — which is the obvious way to write it.
     #[tokio::test]
     async fn an_ability_restricted_after_being_added_is_withheld() {
-        use crate::schema::world_abilities;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
@@ -216,10 +201,13 @@ mod tests {
             "unrestricted to begin with"
         );
 
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set(world_abilities::gm_only.eq(true))
-            .execute(&mut conn)
-            .expect("restrict it");
+        sqlx::query!(
+            "UPDATE world_abilities SET gm_only = true WHERE id = $1",
+            ability_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("restrict it");
 
         assert_eq!(
             resolve_member(&state, &member).await.expect("resolves"),
@@ -230,10 +218,13 @@ mod tests {
         // And the reverse, which FR-025's sibling edge case requires: lifting
         // the restriction returns the member without the owner rebuilding
         // anything.
-        diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability_id)))
-            .set(world_abilities::gm_only.eq(false))
-            .execute(&mut conn)
-            .expect("unrestrict it");
+        sqlx::query!(
+            "UPDATE world_abilities SET gm_only = false WHERE id = $1",
+            ability_id
+        )
+        .execute(&state.pg)
+        .await
+        .expect("unrestrict it");
 
         assert!(
             resolve_member(&state, &member)

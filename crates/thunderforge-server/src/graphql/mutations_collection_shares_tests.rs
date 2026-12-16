@@ -13,7 +13,8 @@ use crate::graphql::mutations_collections::{
     create_collection_impl, delete_collection_impl,
 };
 use crate::publishing::an_agreement;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 struct Fixture {
     /// Every test in this module mints a share link, and spec 040 FR-026
@@ -34,7 +35,7 @@ fn fixture() -> Fixture {
     let _publishing = publishable_instance();
     crate::test_support::load_dotenv();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
 
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
@@ -42,11 +43,14 @@ fn fixture() -> Fixture {
     let item_id = insert_test_item(&mut conn, world_id, owner_id);
     let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
 
-    let world_name: String = crate::schema::worlds::table
-        .filter(crate::schema::worlds::id.eq(world_id))
-        .select(crate::schema::worlds::name)
-        .first(&mut conn)
-        .expect("world name");
+    let world_name: String = crate::test_support::db_sync(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+                .fetch_one(c)
+                .await
+                .expect("world name")
+        })
+    });
 
     Fixture {
         _publishing,
@@ -80,8 +84,6 @@ fn fixture() -> Fixture {
 /// still pass, and the symptom would be a live share link nobody agreed to.
 #[tokio::test]
 async fn an_unknown_version_refuses_and_mints_nothing() {
-    use crate::schema::world_collection_shares;
-
     let f = fixture();
     let collection = create_collection_impl(
         &f.state,
@@ -138,12 +140,13 @@ async fn an_unknown_version_refuses_and_mints_nothing() {
         "nor anything shaped like one: {message}",
     );
 
-    let mut conn = f.state.db_pool.get().expect("conn");
-    let links: i64 = world_collection_shares::table
-        .filter(world_collection_shares::collection_id.eq(collection.id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let links: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_collection_shares WHERE collection_id = $1"#,
+        collection.id
+    )
+    .fetch_one(&f.state.pg)
+    .await
+    .expect("count");
     assert_eq!(
         links, 0,
         "a refused publish must leave no share link — the gate runs before \
@@ -370,8 +373,6 @@ async fn a_deleted_collection_reads_the_same_as_an_unknown_code() {
 /// Revocation ends the link, not the content.
 #[tokio::test]
 async fn revoking_touches_neither_the_collection_nor_its_artifacts() {
-    use crate::schema::world_items;
-
     let f = fixture();
     let (collection_id, share) = shared_fixture(&f).await;
 
@@ -379,19 +380,22 @@ async fn revoking_touches_neither_the_collection_nor_its_artifacts() {
         .await
         .expect("revoked");
 
-    let mut conn = f.state.db_pool.get().expect("connection");
-    let collection_survives: i64 = world_collections::table
-        .filter(world_collections::id.eq(collection_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let collection_survives: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_collections WHERE id = $1"#,
+        collection_id
+    )
+    .fetch_one(&f.state.pg)
+    .await
+    .expect("count");
     assert_eq!(collection_survives, 1);
 
-    let item_survives: i64 = world_items::table
-        .filter(world_items::id.eq(f.item_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let item_survives: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_items WHERE id = $1"#,
+        f.item_id
+    )
+    .fetch_one(&f.state.pg)
+    .await
+    .expect("count");
     assert_eq!(item_survives, 1);
 }
 
@@ -429,8 +433,6 @@ async fn a_collection_can_be_shared_again_after_revocation() {
 /// share, and says which one.
 #[tokio::test]
 async fn a_member_restricted_after_being_added_blocks_a_new_share() {
-    use crate::schema::world_abilities;
-
     let f = fixture();
     let collection = create_collection_impl(
         &f.state,
@@ -458,12 +460,13 @@ async fn a_member_restricted_after_being_added_blocks_a_new_share() {
     .await
     .expect("added while unrestricted");
 
-    let mut conn = f.state.db_pool.get().expect("connection");
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(f.ability_id)))
-        .set(world_abilities::gm_only.eq(true))
-        .execute(&mut conn)
-        .expect("restrict it");
-    drop(conn);
+    sqlx::query!(
+        "UPDATE world_abilities SET gm_only = true WHERE id = $1",
+        f.ability_id
+    )
+    .execute(&f.state.pg)
+    .await
+    .expect("restrict it");
 
     let error = create_collection_share_link_impl(
         &f.state,
@@ -485,22 +488,21 @@ async fn a_member_restricted_after_being_added_blocks_a_new_share() {
 /// than presenting an empty collection as complete.
 #[tokio::test]
 async fn a_collection_whose_members_all_vanished_says_nothing_is_available() {
-    use crate::schema::{scenes, world_abilities, world_items};
-
     let f = fixture();
     let (_, share) = shared_fixture(&f).await;
 
-    let mut conn = f.state.db_pool.get().expect("connection");
-    diesel::delete(world_items::table.filter(world_items::id.eq(f.item_id)))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM world_items WHERE id = $1", f.item_id)
+        .execute(&f.state.pg)
+        .await
         .expect("delete the item");
-    diesel::delete(world_abilities::table.filter(world_abilities::id.eq(f.ability_id)))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM world_abilities WHERE id = $1", f.ability_id)
+        .execute(&f.state.pg)
+        .await
         .expect("delete the ability");
-    diesel::delete(scenes::table.filter(scenes::scene_id.eq(f.scene_id)))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM scenes WHERE scene_id = $1", f.scene_id)
+        .execute(&f.state.pg)
+        .await
         .expect("delete the scene");
-    drop(conn);
 
     let error = shared_collection_impl(&f.state, &a_caller(), share.share_code)
         .await
@@ -512,20 +514,17 @@ async fn a_collection_whose_members_all_vanished_says_nothing_is_available() {
 /// rather than a name.
 #[tokio::test]
 async fn one_missing_member_is_counted_never_named() {
-    use crate::schema::world_items;
-
     let f = fixture();
     let (_, share) = shared_fixture(&f).await;
 
     let item_name: String = {
-        let mut conn = f.state.db_pool.get().expect("connection");
-        let name = world_items::table
-            .filter(world_items::id.eq(f.item_id))
-            .select(world_items::name)
-            .first::<String>(&mut conn)
+        let name = sqlx::query_scalar!("SELECT name FROM world_items WHERE id = $1", f.item_id)
+            .fetch_one(&f.state.pg)
+            .await
             .expect("item name");
-        diesel::delete(world_items::table.filter(world_items::id.eq(f.item_id)))
-            .execute(&mut conn)
+        sqlx::query!("DELETE FROM world_items WHERE id = $1", f.item_id)
+            .execute(&f.state.pg)
+            .await
             .expect("delete the item");
         name
     };

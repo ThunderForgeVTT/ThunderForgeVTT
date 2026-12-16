@@ -15,17 +15,15 @@
 //!   feature its owner cannot undo.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
 use crate::collections::{MAX_MEMBERS, is_known_member_type, membership};
-use crate::compendium::origin::{ContentOrigin, LeaveRefusal, refusal_from_database};
+use crate::compendium::origin::{ContentOrigin, LeaveRefusal, refusal_from_database_pg};
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{Collection, CollectionMember, NewCollection, NewCollectionMember};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{world_collection_members, world_collections};
+use crate::models::{Collection, CollectionMember};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -92,20 +90,12 @@ async fn require_collection_authority(
     is_admin: bool,
     collection_id: Uuid,
 ) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_collections::table
-            .filter(world_collections::id.eq(collection_id))
-            .select(world_collections::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_collections WHERE id = $1 LIMIT 1",
+        collection_id,
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load collection"))?
     // "Not found" rather than "not permitted": a caller with no authority over
     // the world must not learn that a collection with this id exists.
@@ -136,31 +126,26 @@ pub async fn create_collection_impl(
         return Err(Error::new("A collection needs a name"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, input.world_id)?;
+    refuse_if_paused_pg(&mut conn, input.world_id).await?;
 
-    let new_collection = NewCollection {
-        id: Uuid::now_v7(),
-        world_id: input.world_id,
+    sqlx::query_as!(
+        Collection,
+        "INSERT INTO world_collections (id, world_id, name, description, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         RETURNING id, world_id, name, description, created_by, updated_by, created_at,
+                   updated_at",
+        Uuid::now_v7(),
+        input.world_id,
         name,
-        description: input.description,
-        created_by: user_id,
-        updated_by: user_id,
-    };
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_collections::table)
-            .values(&new_collection)
-            .returning(Collection::as_returning())
-            .get_result::<Collection>(&mut conn)
-            .map_err(|e| format!("Failed to create collection: {e}"))
-    })
+        input.description,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to create collection: {e}")))
 }
 
 /// Testable core of `updateCollection` (FR-005).
@@ -179,33 +164,30 @@ pub async fn update_collection_impl(
         return Err(Error::new("A collection needs a name"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::update(
-            world_collections::table.filter(world_collections::id.eq(input.collection_id)),
-        )
-        .set((
-            input
-                .name
-                .map(|n| world_collections::name.eq(n.trim().to_string())),
-            input
-                .description
-                .map(|d| world_collections::description.eq(d)),
-            world_collections::updated_by.eq(user_id),
-            world_collections::updated_at.eq(chrono::Utc::now().naive_utc()),
-        ))
-        .returning(Collection::as_returning())
-        .get_result::<Collection>(&mut conn)
-        .map_err(|e| format!("Failed to update collection: {e}"))
-    })
+    // A field left out keeps its value: COALESCE per optional field, as the
+    // Diesel changeset skipped a `None`.
+    sqlx::query_as!(
+        Collection,
+        "UPDATE world_collections
+         SET name = COALESCE($1, name), description = COALESCE($2, description),
+             updated_by = $3, updated_at = $4
+         WHERE id = $5
+         RETURNING id, world_id, name, description, created_by, updated_by, created_at,
+                   updated_at",
+        input.name.map(|n| n.trim().to_string()),
+        input.description,
+        user_id,
+        chrono::Utc::now().naive_utc(),
+        input.collection_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to update collection: {e}")))
 }
 
 /// Testable core of `deleteCollection` (US2 scenario 4).
@@ -222,21 +204,16 @@ pub async fn delete_collection_impl(
 ) -> GraphQLResult<bool> {
     let world_id = require_collection_authority(state, user_id, is_admin, collection_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_collections::table.filter(world_collections::id.eq(collection_id)))
-            .execute(&mut conn)
-            .map(|rows| rows > 0)
-            .map_err(|e| format!("Failed to delete collection: {e}"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    sqlx::query!("DELETE FROM world_collections WHERE id = $1", collection_id)
+        .execute(&mut *conn)
+        .await
+        .map(|done| done.rows_affected() > 0)
+        .map_err(|e| Error::new(format!("Failed to delete collection: {e}")))
 }
 
 /// Testable core of `addCollectionMember` (FR-001a, FR-003, FR-005a).
@@ -296,65 +273,71 @@ pub async fn add_collection_member_impl(
         return Err(Error::new(reason));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let collection_id = input.collection_id;
-    let member_type = input.member_type.clone();
-    let member_id = input.member_id;
-
-    tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            // FR-005a, inside the transaction: two concurrent adds must not
-            // both see 99 and both succeed.
-            let current: i64 = world_collection_members::table
-                .filter(world_collection_members::collection_id.eq(collection_id))
-                .count()
-                .get_result(conn)?;
-
-            if current >= MAX_MEMBERS {
-                // Refused at add time with the limit named — never silently
-                // truncated, and never accepted here to fail at copy time.
-                return Err(diesel::result::Error::RollbackTransaction);
-            }
-
-            let next_sort: i32 = current as i32;
-
-            diesel::insert_into(world_collection_members::table)
-                .values(&NewCollectionMember {
-                    id: Uuid::now_v7(),
-                    collection_id,
-                    member_type,
-                    member_id,
-                    sort_order: next_sort,
-                    added_by: user_id,
-                })
-                .returning(CollectionMember::as_returning())
-                .get_result::<CollectionMember>(conn)
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| match e {
-        diesel::result::Error::RollbackTransaction => Error::new(format!(
+    let full = || {
+        Error::new(format!(
             "This collection already holds the maximum of {MAX_MEMBERS} items. \
              Remove something before adding more."
-        )),
-        diesel::result::Error::DatabaseError(
-            diesel::result::DatabaseErrorKind::UniqueViolation,
-            _,
-        ) => Error::new("That content is already in this collection"),
+        ))
+    };
+    let added: Result<Option<CollectionMember>, sqlx::Error> = async {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        // FR-005a, inside the transaction: two concurrent adds must not both
+        // see 99 and both succeed.
+        let current = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM world_collection_members
+               WHERE collection_id = $1"#,
+            input.collection_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+
+        if current >= MAX_MEMBERS {
+            // Refused at add time with the limit named — never silently
+            // truncated, and never accepted here to fail at copy time. The
+            // transaction rolls back as it drops.
+            return Ok(None);
+        }
+
+        let member = sqlx::query_as!(
+            CollectionMember,
+            "INSERT INTO world_collection_members (id, collection_id, member_type, member_id,
+                 sort_order, added_by)
+             VALUES ($1, $2, $3, $4, $5, $6)
+             RETURNING id, collection_id, member_type, member_id, sort_order, added_by,
+                       created_at",
+            Uuid::now_v7(),
+            input.collection_id,
+            input.member_type,
+            input.member_id,
+            current as i32,
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(member))
+    }
+    .await;
+    match added {
+        Ok(Some(member)) => Ok(member),
+        Ok(None) => Err(full()),
+        Err(e) if crate::db::Failure::of(&e).is_unique() => {
+            Err(Error::new("That content is already in this collection"))
+        }
         // The guard's own refusal. Reached when something moved between the
         // questions above and this write — the artifact deleted, say — and
         // phrased for a person all the same.
-        other => match refusal_from_database(&other) {
-            Some(refusal) => Error::new(refusal.message()),
-            None => Error::new(format!("Failed to add to collection: {other}")),
+        Err(other) => match refusal_from_database_pg(&other) {
+            Some(refusal) => Err(Error::new(refusal.message())),
+            None => Err(Error::new(format!("Failed to add to collection: {other}"))),
         },
-    })
+    }
 }
 
 /// Testable core of `removeCollectionMember` (FR-004).
@@ -369,25 +352,20 @@ pub async fn remove_collection_member_impl(
 ) -> GraphQLResult<bool> {
     let world_id = require_collection_authority(state, user_id, is_admin, collection_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(
-            world_collection_members::table
-                .filter(world_collection_members::collection_id.eq(collection_id))
-                .filter(world_collection_members::member_id.eq(member_id)),
-        )
-        .execute(&mut conn)
-        .map(|rows| rows > 0)
-        .map_err(|e| format!("Failed to remove from collection: {e}"))
-    })
+    sqlx::query!(
+        "DELETE FROM world_collection_members WHERE collection_id = $1 AND member_id = $2",
+        collection_id,
+        member_id,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map(|done| done.rows_affected() > 0)
+    .map_err(|e| Error::new(format!("Failed to remove from collection: {e}")))
 }
 
 /// Which world an artifact belongs to, or `None` if it does not exist.
@@ -396,67 +374,50 @@ pub async fn artifact_world(
     member_type: &str,
     member_id: Uuid,
 ) -> GraphQLResult<Option<Uuid>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let member_type = member_type.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        let found: Option<Uuid> = match member_type.as_str() {
-            "actor" => {
-                use crate::schema::world_actors;
-                world_actors::table
-                    .filter(world_actors::id.eq(member_id))
-                    .select(world_actors::world_id)
-                    .first(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "item" => {
-                use crate::schema::world_items;
-                world_items::table
-                    .filter(world_items::id.eq(member_id))
-                    .select(world_items::world_id)
-                    .first(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "ability" => {
-                use crate::schema::world_abilities;
-                world_abilities::table
-                    .filter(world_abilities::id.eq(member_id))
-                    .select(world_abilities::world_id)
-                    .first(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "lore" => {
-                use crate::schema::world_lore_entries;
-                world_lore_entries::table
-                    .filter(world_lore_entries::id.eq(member_id))
-                    .select(world_lore_entries::world_id)
-                    .first(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            "scene" => {
-                use crate::schema::scenes;
-                scenes::table
-                    .filter(scenes::scene_id.eq(member_id))
-                    .select(scenes::world_id)
-                    .first(&mut conn)
-                    .optional()
-                    .map_err(|e| e.to_string())?
-            }
-            other => return Err(format!("Unknown member type: {other}")),
-        };
-        Ok::<_, String>(found)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    let found = match member_type {
+        "actor" => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "item" => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "ability" => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "lore" => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_lore_entries WHERE id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        "scene" => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+                member_id
+            )
+            .fetch_optional(&state.pg)
+            .await
+        }
+        other => return Err(Error::new(format!("Unknown member type: {other}"))),
+    };
+    found.map_err(|e| Error::new(e.to_string()))
 }
 
 /// Testable core of `worldCollections` (FR-020's permitted exception).
@@ -477,26 +438,30 @@ pub async fn world_collections_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let rows = world_collections::table
-            .filter(world_collections::world_id.eq(world_id))
-            .order(world_collections::created_at.desc())
-            .select(Collection::as_select())
-            .load::<Collection>(&mut conn)
-            .map_err(|e| e.to_string())?;
+    let listed: Result<Vec<GraphQLCollection>, sqlx::Error> = async {
+        let rows = sqlx::query_as!(
+            Collection,
+            "SELECT id, world_id, name, description, created_by, updated_by, created_at,
+                    updated_at
+             FROM world_collections WHERE world_id = $1 ORDER BY created_at DESC",
+            world_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
-            let count: i64 = world_collection_members::table
-                .filter(world_collection_members::collection_id.eq(row.id))
-                .count()
-                .get_result(&mut conn)
-                .map_err(|e| e.to_string())?;
+            let count = sqlx::query_scalar!(
+                r#"SELECT count(*) AS "count!" FROM world_collection_members
+                   WHERE collection_id = $1"#,
+                row.id,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
             out.push(GraphQLCollection {
                 id: row.id,
                 world_id: row.world_id,
@@ -507,11 +472,10 @@ pub async fn world_collections_impl(
                 updated_at: row.updated_at,
             });
         }
-        Ok::<_, String>(out)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+        Ok(out)
+    }
+    .await;
+    listed.map_err(|e| Error::new(e.to_string()))
 }
 
 /// Testable core of `collectionMembers`.
@@ -523,23 +487,16 @@ pub async fn collection_members_impl(
 ) -> GraphQLResult<Vec<GraphQLCollectionMember>> {
     require_collection_authority(state, user_id, is_admin, collection_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_collection_members::table
-            .filter(world_collection_members::collection_id.eq(collection_id))
-            .order(world_collection_members::sort_order.asc())
-            .select(CollectionMember::as_select())
-            .load::<CollectionMember>(&mut conn)
-            .map(|rows| rows.into_iter().map(Into::into).collect())
-            .map_err(|e| e.to_string())
-    })
+    sqlx::query_as!(
+        CollectionMember,
+        "SELECT id, collection_id, member_type, member_id, sort_order, added_by, created_at
+         FROM world_collection_members WHERE collection_id = $1 ORDER BY sort_order ASC",
+        collection_id,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map(|rows| rows.into_iter().map(Into::into).collect())
+    .map_err(|e| Error::new(e.to_string()))
 }
 
 #[derive(Default)]
