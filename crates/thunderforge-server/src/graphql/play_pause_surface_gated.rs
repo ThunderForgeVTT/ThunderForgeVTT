@@ -584,6 +584,82 @@ pub const GATED: &[(&str, &str)] = &[
         "removeLoreTag",
         r#"mutation { removeLoreTag(input: { loreEntryId: "{lore}", tag: "x" }) }"#,
     ),
+    // --- spec 108: the lore wiki --------------------------------------------
+    (
+        "setLoreEntryImagery",
+        r#"mutation { setLoreEntryImagery(input: { loreEntryId: "{lore}" }) { __typename } }"#,
+    ),
+    (
+        "createLoreKind",
+        r#"mutation { createLoreKind(worldId: "{world}", name: "x", fields: []) { __typename } }"#,
+    ),
+    (
+        "updateLoreKind",
+        r#"mutation { updateLoreKind(id: "{loreKind}", name: "y") { __typename } }"#,
+    ),
+    (
+        "deleteLoreKind",
+        r#"mutation { deleteLoreKind(id: "{loreKind}") }"#,
+    ),
+    (
+        "setLoreEntryKind",
+        r#"mutation { setLoreEntryKind(input: { loreEntryId: "{lore}", kind: "location" }) { __typename } }"#,
+    ),
+    (
+        "createSessionRecap",
+        r#"mutation { createSessionRecap(worldId: "{world}", title: "x", body: "x") { __typename } }"#,
+    ),
+    (
+        "updateSessionRecap",
+        r#"mutation { updateSessionRecap(id: "{recap}", title: "y", body: "y") { __typename } }"#,
+    ),
+    (
+        "deleteSessionRecap",
+        r#"mutation { deleteSessionRecap(id: "{recap}") }"#,
+    ),
+    (
+        // The pause is checked before the key is, so no secret is seeded.
+        "revealLoreSecret",
+        r#"mutation { revealLoreSecret(loreEntryId: "{lore}", secretKey: "x") { __typename } }"#,
+    ),
+    (
+        // A player's own note, but on a world's entry: written while paused
+        // it is a write to the world, as moving one's own token is.
+        "setMyLoreNote",
+        r#"mutation { setMyLoreNote(loreEntryId: "{lore}", body: "x") { __typename } }"#,
+    ),
+    (
+        "setWorldCalendar",
+        r#"mutation { setWorldCalendar(worldId: "{world}", input: { months: [{ name: "x", days: 1 }] }) { __typename } }"#,
+    ),
+    (
+        "setLoreEntryDate",
+        r#"mutation { setLoreEntryDate(loreEntryId: "{lore}", start: { year: 1 }) { __typename } }"#,
+    ),
+    (
+        "setLoreMapPin",
+        r#"mutation { setLoreMapPin(loreEntryId: "{lore}", x: 0.5, y: 0.5) { __typename } }"#,
+    ),
+    (
+        // A pin is keyed by its entry, and the pause is checked before the
+        // pin is looked for, so none is seeded.
+        "removeLoreMapPin",
+        r#"mutation { removeLoreMapPin(loreEntryId: "{lore}") }"#,
+    ),
+    (
+        "addLoreAlias",
+        r#"mutation { addLoreAlias(loreEntryId: "{lore}", alias: "x") { __typename } }"#,
+    ),
+    (
+        "removeLoreAlias",
+        r#"mutation { removeLoreAlias(aliasId: "{loreAlias}") }"#,
+    ),
+    (
+        // The pause is checked beside the role check, before the mention is
+        // looked for, so an entry naming itself reaches it.
+        "linkLoreMention",
+        r#"mutation { linkLoreMention(input: { sourceEntryId: "{lore}", targetEntryId: "{lore}", occurrence: 0 }) { __typename } }"#,
+    ),
     // --- spec 106: objectives ----------------------------------------------
     (
         "createObjective",

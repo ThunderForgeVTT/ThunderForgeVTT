@@ -641,6 +641,7 @@ pub async fn link_lore_mention_impl(
                 &Viewer::caller(user_id, is_admin),
                 source.world_id,
             )?;
+            refuse_if_paused(&mut conn, source.world_id).map_err(Error::from)?;
             let names = entry_names(&mut conn, &target).map_err(database)?;
             Ok((source, names))
         })

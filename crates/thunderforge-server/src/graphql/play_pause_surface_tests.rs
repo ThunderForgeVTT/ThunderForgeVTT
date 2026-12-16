@@ -455,6 +455,26 @@ async fn seed(
         r#"mutation { reveal(worldId: "{world}", target: LORE_ENTRY, targetId: "{lore}") { id } }"#,
         |v| &v[0]["id"]
     );
+    // Spec 108: a kind, a session's recap and an alias, each looked up
+    // before the pause is checked.
+    make!(
+        "loreKind",
+        "createLoreKind",
+        r#"mutation { createLoreKind(worldId: "{world}", name: "Seeded", fields: [{ label: "Ruler" }]) { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
+        "recap",
+        "createSessionRecap",
+        r#"mutation { createSessionRecap(worldId: "{world}", title: "Seeded", body: "x") { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
+        "loreAlias",
+        "addLoreAlias",
+        r#"mutation { addLoreAlias(loreEntryId: "{lore}", alias: "Seedling") { id } }"#,
+        |v| &v["id"]
+    );
     make!(
         "objective",
         "createObjective",

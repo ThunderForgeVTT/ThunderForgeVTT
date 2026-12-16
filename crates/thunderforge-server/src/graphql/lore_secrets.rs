@@ -348,6 +348,8 @@ pub fn set_my_lore_note_sync(
     {
         return Err(Error::new("lore entry not found"));
     }
+    let (world_id, _) = entry_world(conn, lore_entry_id)?;
+    refuse_if_paused(conn, world_id).map_err(Error::from)?;
     if body.trim().is_empty() {
         diesel::delete(world_lore_player_notes::table.find((lore_entry_id, viewer.user_id)))
             .execute(conn)
