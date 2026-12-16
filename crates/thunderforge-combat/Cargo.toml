@@ -13,7 +13,7 @@ crate-type = ["cdylib", "rlib"]
 
 # Spec 079 / ADR-113: the rules of a fight, once. The server calls these
 # between its loads and its writes; the demo calls the same functions compiled
-# to wasm. Deliberately no diesel, network, bevy or tokio: nothing here reads a
+# to wasm. Deliberately no database, network, bevy or tokio: nothing here reads a
 # database or owns entropy. Dice come from `thunderforge-dice`, which takes an
 # injected RNG, so a fight is deterministic under a fixed one (FR-007).
 [features]

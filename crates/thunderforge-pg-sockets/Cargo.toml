@@ -14,7 +14,7 @@ crate-type = ["rlib"]
 # Real-time world-event delivery: who gets woken, and when the cursor may
 # move.
 #
-# Deliberately depends on neither `diesel` nor the server crate. Everything
+# Deliberately depends on neither a database driver nor the server crate. Everything
 # here is either a pure decision over plain values or a router over a payload
 # type the caller chooses, which is what makes the whole surface testable with
 # `cargo test` and no database. The Postgres I/O that feeds it stays in the

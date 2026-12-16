@@ -11,7 +11,7 @@ license.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-# Deliberately no `axum`, `diesel` or `reqwest` dependency, following the
+# Deliberately no `axum`, database or `reqwest` dependency, following the
 # precedent `thunderforge-axum-oauth` states in its own manifest.
 #
 # Arranging access to a repository host is a sequence of pure transformations —

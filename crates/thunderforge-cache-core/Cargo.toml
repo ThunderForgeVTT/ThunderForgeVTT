@@ -11,7 +11,7 @@ license.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-# Deliberately no `web-sys`/`wasm-bindgen`/`diesel`/network dependency
+# Deliberately no `web-sys`/`wasm-bindgen`/database/network dependency
 # (spec 028 contracts/cache-core-api.md, ADR-052). This crate holds the
 # rules the server and the browser must agree on, and it holds them
 # *without* I/O so they run under plain `cargo test` on either side. The

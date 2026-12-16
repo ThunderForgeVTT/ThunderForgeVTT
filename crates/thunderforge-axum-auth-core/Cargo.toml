@@ -11,7 +11,7 @@ license.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-# Deliberately no `axum`, `diesel`, `tower-cookies` or `reqwest` dependency.
+# Deliberately no `axum`, database, `tower-cookies` or `reqwest` dependency.
 # This crate holds the credential and session *rules* — what counts as a
 # usable password, whether a TOTP code matches, what attributes a session
 # cookie must carry — and holds them without any of the state they are

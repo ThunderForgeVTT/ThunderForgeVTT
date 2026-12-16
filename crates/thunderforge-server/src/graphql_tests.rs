@@ -441,7 +441,7 @@ async fn a_stale_acknowledgement_is_refused() {
     insert_test_ability(&mut conn, world_id, owner_id);
 
     let taken = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
@@ -486,7 +486,7 @@ async fn a_matching_acknowledgement_applies_the_change() {
     insert_test_ability(&mut conn, world_id, owner_id);
 
     let inventory = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
@@ -527,7 +527,7 @@ async fn a_system_change_alters_no_authored_content() {
     insert_test_item(&mut conn, world_id, owner_id);
 
     let before = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         None,
@@ -535,7 +535,7 @@ async fn a_system_change_alters_no_authored_content() {
     .await
     .expect("counting should work");
     let digest = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
@@ -558,7 +558,7 @@ async fn a_system_change_alters_no_authored_content() {
     .expect("the change should apply");
 
     let after = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         None,
@@ -594,7 +594,7 @@ async fn an_empty_world_needs_no_acknowledgement() {
     let world_id = insert_test_world(&mut conn, owner_id);
 
     let inventory = inventory_of_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         None,
@@ -919,7 +919,7 @@ async fn a_trusted_player_is_refused_what_a_game_master_may_do() {
     // Walls, lights and shapes all ask this one question.
     assert!(
         !crate::auth::world_membership::is_dm_of_scene_pg(
-            &mut *state.pg.acquire().await.unwrap(),
+            &mut state.pg.acquire().await.unwrap(),
             trusted_id,
             false,
             scene_id
@@ -930,7 +930,7 @@ async fn a_trusted_player_is_refused_what_a_game_master_may_do() {
     );
     assert!(
         crate::auth::world_membership::is_dm_of_scene_pg(
-            &mut *state.pg.acquire().await.unwrap(),
+            &mut state.pg.acquire().await.unwrap(),
             gm_id,
             false,
             scene_id

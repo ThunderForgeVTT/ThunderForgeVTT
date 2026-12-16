@@ -89,22 +89,11 @@ async-graphql = { version = "7.2.1", features = [
   "uuid",
 ] }
 async-graphql-axum = "7.2.1"
-diesel = { version = "2.3.12", features = [
-  "postgres",
-  "r2d2",
-  "chrono",
-  "uuid",
-  "serde_json",
-] }
 chrono = { version = "0.4.45", features = ["serde"] }
-# `test_support` creates and migrates the test database on demand, from the
-# migration files on disk (no embedding, so a new migration needs no rebuild).
-# A normal dependency because `test_support` is public to the app's and the
-# packs' tests.
-diesel_migrations = { version = "2.3.1", features = ["postgres"] }
-diesel-derive-enum = { version = "2.1.0", features = ["postgres"] }
-# Spec 109: replaces diesel, diesel_migrations and diesel-derive-enum in one
-# cutover. Both are present only while the branch converts area by area.
+# The database driver: checked queries, the pool and the migrator. With
+# `migrate`, `test_support` also creates and migrates the test database on
+# demand, from the migration files on disk (no embedding, so a new migration
+# needs no rebuild).
 sqlx = { version = "0.9.1", default-features = false, features = [
   "runtime-tokio",
   "tls-rustls-ring",
@@ -138,7 +127,7 @@ thunderforge-pg-sockets = { path = "../../crates/thunderforge-pg-sockets" }
 thunderforge-presence = { path = "../../crates/thunderforge-presence" }
 # The authentication rules, extracted so they can be tested (and proptested)
 # without a database, a request or a provider account behind them. The
-# handlers below stay here — they own `AppState`, Diesel and the cookie jar —
+# handlers below stay here — they own `AppState`, the database and the cookie jar —
 # and call into these crates for every decision they make. Same reasoning as
 # the cache-core split, docs/CLIENT_WORLD_CACHE.md.
 thunderforge-axum-auth-core = { path = "../../crates/thunderforge-axum-auth-core" }

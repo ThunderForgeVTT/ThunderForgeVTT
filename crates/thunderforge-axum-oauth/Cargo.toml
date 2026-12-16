@@ -11,7 +11,7 @@ license.workspace = true
 [lib]
 crate-type = ["rlib"]
 
-# Deliberately no `axum`, `diesel` or `reqwest` dependency. The
+# Deliberately no `axum`, database or `reqwest` dependency. The
 # authorization-code + PKCE flow is a sequence of pure transformations —
 # build a URL, compare a `state`, derive a challenge, parse a token response
 # — and every one of them is reachable here without a network round trip or
