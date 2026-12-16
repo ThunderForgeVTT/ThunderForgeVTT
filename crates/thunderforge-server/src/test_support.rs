@@ -316,13 +316,17 @@ pub fn test_app_state() -> AppState {
     // No idle timeout, no lifetime and no minimum, so building it spawns no
     // maintenance task: plain `#[test]`s call this outside any runtime, and
     // sqlx needs one only to spawn that task. A test's pool lives seconds.
-    let pg = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(4)
-        .min_connections(0)
-        .idle_timeout(None)
-        .max_lifetime(None)
-        .connect_lazy(&test_database_url())
-        .expect("failed to build the test sqlx pool");
+    //
+    // `THUNDERFORGE_TEST_POOL_MAX` and `THUNDERFORGE_TEST_POOL_ACQUIRE_SECS`
+    // override the size and the checkout timeout. Run the suite with a pool
+    // of 1 and a short timeout to find a request that holds a connection
+    // and then asks the pool for another: that waits on itself under load
+    // (spec 109 T043), and on a pool of one it fails at once.
+    let max = std::env::var("THUNDERFORGE_TEST_POOL_MAX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
+    let pg = test_pool_of(max);
 
     let (presence_sender, _) = tokio::sync::broadcast::channel(16);
 
@@ -350,6 +354,55 @@ pub fn test_app_state() -> AppState {
         // gives it some (`base_maps::BaseMaps::for_tests`).
         base_maps: std::sync::Arc::default(),
     }
+}
+
+/// A lazy test pool of at most `max` connections, built like
+/// [`test_app_state`]'s. The checkout timeout is sqlx's default unless
+/// `THUNDERFORGE_TEST_POOL_ACQUIRE_SECS` sets one.
+///
+/// A test that proves a request uses only the connection it holds swaps
+/// `test_pool_of(1)` into its state: any second checkout then waits out the
+/// timeout and fails with "Failed to get DB connection".
+pub fn test_pool_of(max: u32) -> sqlx::PgPool {
+    let mut options = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(max)
+        .min_connections(0)
+        .idle_timeout(None)
+        .max_lifetime(None);
+    if let Some(secs) = std::env::var("THUNDERFORGE_TEST_POOL_ACQUIRE_SECS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        options = options.acquire_timeout(std::time::Duration::from_secs(secs));
+    }
+    options
+        .connect_lazy(&test_database_url())
+        .expect("failed to build the test sqlx pool")
+}
+
+/// A pool of one connection with a short checkout timeout, for the tests
+/// that prove a request never asks the pool for a second connection while
+/// it holds one (spec 109 T043).
+pub fn pool_of_one() -> sqlx::PgPool {
+    sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .min_connections(0)
+        .idle_timeout(None)
+        .max_lifetime(None)
+        .acquire_timeout(std::time::Duration::from_secs(3))
+        .connect_lazy(&test_database_url())
+        .expect("a pool of one")
+}
+
+/// A connection of the test's own, from a pool apart from the app state's.
+///
+/// For a test that holds a connection to arrange or inspect rows while it
+/// calls the code under test: taken from `state.pg`, it would be one the
+/// code under test cannot have, and on a pool of one (see
+/// [`test_app_state`]) the call would wait on the test rather than on
+/// itself.
+pub async fn own_connection() -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, sqlx::Error> {
+    test_pool_of(1).acquire().await
 }
 
 /// The fixtures (`test_support::pg`).
