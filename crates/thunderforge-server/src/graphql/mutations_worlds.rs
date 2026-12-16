@@ -7,8 +7,14 @@
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
 
 use super::*;
-use crate::play_pause::gate::{carried, refusal_or, refuse_if_paused};
+use crate::graphql::helpers::world_write_error_pg;
+use crate::play_pause::gate::{carried_pg, refusal_or_pg, refuse_if_paused_pg};
 use crate::state::AppState;
+
+#[path = "mutations_worlds_support.rs"]
+mod support;
+pub(crate) use support::insert_world;
+use support::world_by_id;
 
 /// Spec 008 (US1, FR-004/FR-006): creates a world and its one default
 /// scene in a single DB transaction — both succeed or both fail, so a
@@ -100,80 +106,6 @@ pub(crate) fn insert_world_sync(
     )
 }
 
-/// [`insert_world_sync`] through sqlx (spec 109): the world, its starter
-/// scene, the scene made active and the system's hooks, in that order, on
-/// the caller's transaction.
-pub(crate) async fn insert_world(
-    conn: &mut sqlx::PgConnection,
-    world: &World,
-    starter_scene_id: uuid::Uuid,
-    now: chrono::NaiveDateTime,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "INSERT INTO worlds (id, name, description, game_system_id, interface_pack_id,
-             created_by, updated_by, created_at, updated_at, session_notes,
-             allow_player_created_actors, genie_resource_carryover_enabled,
-             default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
-             allow_player_actor_art, rolls_cleared_at, players_recap,
-             players_recap_updated_at, link_previews)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, $20)",
-        world.id,
-        world.name,
-        world.description,
-        world.game_system_id,
-        world.interface_pack_id,
-        world.created_by,
-        world.updated_by,
-        world.created_at,
-        world.updated_at,
-        world.session_notes,
-        world.allow_player_created_actors,
-        world.genie_resource_carryover_enabled,
-        world.default_scene_grid_type,
-        world.active_scene_id,
-        world.auto_apply_npc_damage,
-        world.allow_player_actor_art,
-        world.rolls_cleared_at,
-        world.players_recap,
-        world.players_recap_updated_at,
-        world.link_previews,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query!(
-        r#"INSERT INTO scenes (scene_id, world_id, name, description, "type", grid_size,
-               grid_type, width, height, metadata, owner_id, created_at, updated_at)
-           VALUES ($1, $2, $3, NULL, 'battlemap', 5, 'square', 100, 100, NULL, $4, $5, $5)"#,
-        starter_scene_id,
-        world.id,
-        STARTER_SCENE_NAME,
-        world.created_by,
-        now,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    sqlx::query!(
-        "UPDATE worlds SET active_scene_id = $2 WHERE id = $1",
-        world.id,
-        starter_scene_id,
-    )
-    .execute(&mut *conn)
-    .await?;
-
-    crate::world_hooks::run_world_created_pg(
-        conn,
-        world.game_system_id.as_deref(),
-        crate::world_hooks::WorldCreated {
-            world_id: world.id,
-            created_by: world.created_by,
-        },
-    )
-    .await
-}
-
 /// What `createWorld` made: the world, and whether its map failed to go on.
 pub struct CreatedWorld {
     pub world: GraphQLWorld,
@@ -223,9 +155,8 @@ pub async fn create_world_impl(
         input,
         crate::admin::default_game_system_id(state).as_deref(),
     )?;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let now = Utc::now().naive_utc();
 
@@ -275,12 +206,14 @@ pub async fn create_world_impl(
     // stays null for a world where nothing has ever been created/launched
     // (not reachable via normal world creation).
     let default_scene_id = uuid::Uuid::now_v7();
-    tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| insert_world_sync(conn, &inserted_world, default_scene_id, now))
-    })
+    async {
+        use sqlx::Connection as _;
+        let mut tx = conn.begin().await?;
+        insert_world(&mut tx, &inserted_world, default_scene_id, now).await?;
+        tx.commit().await
+    }
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|error| world_write_error(error, "Failed to create world").message)?;
+    .map_err(|error| world_write_error_pg(&error, "Failed to create world").message)?;
 
     // NOTE: world creation does not insert a world_members owner row.
     // require_world_member() (crates/thunderforge-server/src/auth/world_membership.rs,
@@ -322,21 +255,23 @@ pub async fn update_world_session_notes_impl(
 
     let world_id = input.world_id;
     let notes = input.notes;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::session_notes.eq(notes))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET session_notes = $1 WHERE id = $2",
+            notes,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update session notes"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update session notes"))?;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -406,37 +341,38 @@ pub async fn update_world_interface_pack_impl(
         })?;
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let stored = requested.clone();
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::interface_pack_id.eq(stored))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET interface_pack_id = $1 WHERE id = $2",
+            stored,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update world"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update world"))?;
 
     // Everyone in the world re-resolves on receipt, so the table sees the
     // change without reloading (SC-001).
-    if let Ok(mut conn) = state.db_pool.get() {
-        let _ = crate::world_events::record_world_event(
-            &mut conn,
-            world_id,
-            crate::world_events::EVENT_CODE_WORLD_APPEARANCE_CHANGED,
-            Some(serde_json::json!({
-                "action": "changed",
-                "interfacePackId": requested,
-            })),
-            user_id,
-        );
-    }
+    let _ = crate::world_events::record_world_event_pg(
+        &mut conn,
+        world_id,
+        crate::world_events::EVENT_CODE_WORLD_APPEARANCE_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "interfacePackId": requested,
+        })),
+        user_id,
+    )
+    .await;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -461,9 +397,8 @@ pub async fn update_world_game_system_impl(
         return Err(Error::new("gameSystemId must not be empty"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let packs_dir = state.directories.interface_packs_dir.clone();
@@ -472,41 +407,41 @@ pub async fn update_world_game_system_impl(
     let acknowledged = input.acknowledged_digest.clone();
     let target_for_counting = game_system_id.clone();
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
         // FR-030: selecting the system already in force changes nothing and
         // asks nothing. Checked before the counts, so a no-op never presents a
         // warning about content it is not going to affect.
-        let current_system: Option<String> = worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)
-            .ok()
-            .flatten();
+        let current_system: Option<String> = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .ok()
+        .flatten();
 
         if current_system.as_deref() == Some(system_for_pairing.as_str()) {
-            return worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(World::as_select())
-                .first::<World>(&mut conn);
+            return world_by_id(&mut conn, world_id).await;
         }
 
         // FR-028. The server recomputes rather than trusting what it was
         // handed: the digest says *which* numbers were acknowledged, and a
         // world that gained content while the dialog was open is re-confirmed
         // rather than switched behind the Game Master's back.
-        let inventory = crate::graphql::queries::world_content::inventory_of(
+        let inventory = support::inventory_of(
             &mut conn,
             &systems_dir,
             world_id,
             Some(&target_for_counting),
-        )?;
+        )
+        .await?;
 
         if !inventory.is_empty && acknowledged.as_deref() != Some(inventory.digest.as_str()) {
-            // Rolled back into an error message by the caller below. Diesel's
-            // error type is what this closure can carry, and `NotFound` is the
-            // one the caller maps to a refusal rather than a database fault.
-            return Err(diesel::result::Error::NotFound);
+            // Rolled back into an error message by the caller below. A
+            // missing row is the one error the caller maps to a refusal
+            // rather than a database fault.
+            return Err(sqlx::Error::RowNotFound);
         }
 
         // The pack binding is repaired in the same statement that changes the
@@ -514,12 +449,14 @@ pub async fn update_world_game_system_impl(
         // for a ruleset it no longer plays — and the settings picker only
         // offers packs targeting the current system, so that state is not
         // merely wrong but invisible from the screen that owns it.
-        let current: Option<String> = worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(worlds::interface_pack_id)
-            .first::<Option<String>>(&mut conn)
-            .ok()
-            .flatten();
+        let current: Option<String> = sqlx::query_scalar!(
+            "SELECT interface_pack_id FROM worlds WHERE id = $1 LIMIT 1",
+            world_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .ok()
+        .flatten();
 
         let interface_pack_id = crate::interface_packs::pack_after_system_change(
             &packs_dir,
@@ -527,18 +464,20 @@ pub async fn update_world_game_system_impl(
             &system_for_pairing,
         );
 
-        let updated = diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set((
-                worlds::game_system_id.eq(Some(game_system_id.clone())),
-                worlds::interface_pack_id.eq(interface_pack_id),
-            ))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)?;
+        sqlx::query!(
+            "UPDATE worlds SET game_system_id = $1, interface_pack_id = $2 WHERE id = $3",
+            Some(game_system_id.clone()),
+            interface_pack_id,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        let updated = world_by_id(&mut conn, world_id).await?;
 
         // Announced like every other cross-participant change. A world's
         // ruleset changing is at least as worth telling the table about as its
         // palette, which has been announced since spec 032.
-        let _ = crate::world_events::record_world_event(
+        let _ = crate::world_events::record_world_event_pg(
             &mut conn,
             world_id,
             crate::world_events::EVENT_CODE_WORLD_SYSTEM_CHANGED,
@@ -547,17 +486,17 @@ pub async fn update_world_game_system_impl(
                 "gameSystemId": game_system_id,
             })),
             user_id,
-        );
+        )
+        .await;
 
         Ok(updated)
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|error| match error {
-        diesel::result::Error::NotFound => Error::new(
+    .map_err(|error| match crate::db::Failure::of(&error) {
+        crate::db::Failure::NotFound => Error::new(
             "This world holds authored content. Confirm what the change affects before applying it.",
         ),
-        error => refusal_or(error, "Failed to update game system"),
+        _ => refusal_or_pg(error, "Failed to update game system"),
     })?;
 
     Ok(GraphQLWorld::from(updated))
@@ -590,21 +529,23 @@ pub async fn update_world_allow_player_created_actors_impl(
 
     let world_id = input.world_id;
     let allow = input.allow;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::allow_player_created_actors.eq(allow))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET allow_player_created_actors = $1 WHERE id = $2",
+            allow,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update allow_player_created_actors"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update allow_player_created_actors"))?;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -636,21 +577,23 @@ pub async fn update_world_allow_player_actor_art_impl(
 
     let world_id = input.world_id;
     let allow = input.allow;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::allow_player_actor_art.eq(allow))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET allow_player_actor_art = $1 WHERE id = $2",
+            allow,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update allow_player_actor_art"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update allow_player_actor_art"))?;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -683,21 +626,23 @@ pub async fn update_world_genie_resource_carryover_impl(
 
     let world_id = input.world_id;
     let enabled = input.enabled;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::genie_resource_carryover_enabled.eq(enabled))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET genie_resource_carryover_enabled = $1 WHERE id = $2",
+            enabled,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update genie_resource_carryover_enabled"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update genie_resource_carryover_enabled"))?;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -738,21 +683,23 @@ pub async fn update_world_default_scene_grid_type_impl(
 
     let world_id = input.world_id;
     let grid_type = input.grid_type;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::default_scene_grid_type.eq(grid_type))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    let updated = async {
+        refuse_if_paused_pg(&mut conn, world_id).await?;
+        sqlx::query!(
+            "UPDATE worlds SET default_scene_grid_type = $1 WHERE id = $2",
+            grid_type,
+            world_id,
+        )
+        .execute(&mut *conn)
+        .await?;
+        world_by_id(&mut conn, world_id).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update default_scene_grid_type"))?;
+    .map_err(|e| refusal_or_pg(e, "Failed to update default_scene_grid_type"))?;
 
     Ok(GraphQLWorld::from(updated))
 }
@@ -893,48 +840,46 @@ impl WorldMutation {
         let world_name = normalize_world_name(&world_name);
         validate_world_name(&world_name).map_err(Error::new)?;
         let now = Utc::now().naive_utc();
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let updated = tokio::task::spawn_blocking(move || {
+        let updated = async {
             // Ownership is asked first, so only the owner learns the world is
             // paused. A non-owner is refused here rather than handed the
             // unrenamed world, which the read below used to do for anyone.
-            let owns = diesel::select(diesel::dsl::exists(
-                worlds::table
-                    .filter(worlds::id.eq(world_id))
-                    .filter(worlds::created_by.eq(user_id)),
-            ))
-            .get_result::<bool>(&mut conn)?;
+            let owns = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM worlds WHERE id = $1 AND created_by = $2) AS "owns!""#,
+                world_id,
+                user_id,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
             if !owns {
                 return Ok(None);
             }
-            refuse_if_paused(&mut conn, world_id)?;
-            diesel::update(
-                worlds::table
-                    .filter(worlds::id.eq(world_id))
-                    .filter(worlds::created_by.eq(user_id)),
+            refuse_if_paused_pg(&mut conn, world_id).await?;
+            sqlx::query!(
+                "UPDATE worlds SET name = $1, updated_by = $2, updated_at = $3
+                 WHERE id = $4 AND created_by = $2",
+                world_name,
+                user_id,
+                now,
+                world_id,
             )
-            .set((
-                worlds::name.eq(world_name),
-                worlds::updated_by.eq(user_id),
-                worlds::updated_at.eq(now),
-            ))
-            .execute(&mut conn)?;
+            .execute(&mut *conn)
+            .await?;
 
-            worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(World::as_select())
-                .first::<World>(&mut conn)
-                .optional()
-        })
+            match world_by_id(&mut conn, world_id).await {
+                Ok(world) => Ok(Some(world)),
+                Err(sqlx::Error::RowNotFound) => Ok(None),
+                Err(e) => Err(e),
+            }
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|error| match carried(&error) {
+        .map_err(|error| match carried_pg(&error) {
             Some(refused) => Error::from(refused),
-            None => world_write_error(error, "Failed to rename world"),
+            None => world_write_error_pg(&error, "Failed to rename world"),
         })?;
 
         match updated {
@@ -977,17 +922,10 @@ impl WorldMutation {
             return Err(Error::new("World not found"));
         };
 
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-        tokio::task::spawn_blocking(move || {
-            diesel::delete(worlds::table.filter(worlds::id.eq(id))).execute(&mut conn)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to delete world"))?;
+        sqlx::query!("DELETE FROM worlds WHERE id = $1", id)
+            .execute(&state.pg)
+            .await
+            .map_err(|_| Error::new("Failed to delete world"))?;
 
         Ok(GraphQLDeleteWorldPayload {
             id: world.id,

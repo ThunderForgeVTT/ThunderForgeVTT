@@ -3,7 +3,18 @@
 use async_graphql::{Context, Error, Result as GraphQLResult};
 
 use super::*;
-use crate::play_pause::gate::{refusal_or, refuse_if_paused, refuse_scene_if_paused};
+use crate::play_pause::gate::{refusal_or_pg, refuse_if_paused_pg, refuse_scene_if_paused_pg};
+
+/// The world a scene belongs to, or "Scene not found".
+async fn world_of_scene(state: &AppState, scene_id: uuid::Uuid) -> GraphQLResult<uuid::Uuid> {
+    sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .map_err(|_| Error::new("Scene not found"))
+}
 use crate::state::AppState;
 
 /// Testable core of `SceneMutation::update_scene_hidden` (spec 022,
@@ -18,22 +29,7 @@ pub async fn update_scene_hidden_impl(
     scene_id: uuid::Uuid,
     hidden: bool,
 ) -> GraphQLResult<GraphQLScene> {
-    use crate::schema::scenes;
-    use diesel::prelude::*;
-
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<uuid::Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Scene not found"))?;
+    let world_id = world_of_scene(state, scene_id).await?;
 
     if !crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -41,19 +37,23 @@ pub async fn update_scene_hidden_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
-    let updated_scene = tokio::task::spawn_blocking(move || {
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-            .set(scenes::hidden.eq(hidden))
-            .returning(crate::models::Scene::as_returning())
-            .get_result(&mut conn)
-    })
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let updated_scene = sqlx::query_as!(
+        crate::models::Scene,
+        r#"UPDATE scenes SET hidden = $1 WHERE scene_id = $2
+           RETURNING scene_id, world_id, name, description, type AS type_, grid_size,
+                         grid_type, width, height, metadata, owner_id, created_at, updated_at,
+                         background_image_path, background_asset_id, summary_markdown,
+                         summary_rendered_html, hidden, preview_asset_id, ambient_light,
+                         time_of_day"#,
+        hidden,
+        scene_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to update scene visibility"))?;
 
     Ok(GraphQLScene::from(updated_scene))
@@ -79,27 +79,14 @@ pub async fn update_scene_ambient_light_impl(
     scene_id: uuid::Uuid,
     ambient_light: String,
 ) -> GraphQLResult<GraphQLScene> {
-    use crate::schema::scenes;
-    use diesel::prelude::*;
+    use sqlx::Connection as _;
 
     let level = ambient_light.trim().to_ascii_lowercase();
     if !AMBIENT_LEVELS.contains(&level.as_str()) {
         return Err(Error::new("A scene's light is bright, dim or dark"));
     }
 
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<uuid::Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Scene not found"))?;
+    let world_id = world_of_scene(state, scene_id).await?;
 
     if !crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -107,34 +94,42 @@ pub async fn update_scene_ambient_light_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
-    let updated_scene = tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let scene = diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-                .set(scenes::ambient_light.eq(&level))
-                .returning(crate::models::Scene::as_returning())
-                .get_result(conn)?;
-            crate::world_events::record_world_event(
-                conn,
-                world_id,
-                crate::world_events::EVENT_CODE_SCENE_LIGHTING_CHANGED,
-                Some(serde_json::json!({
-                    "action": "changed",
-                    "sceneId": scene_id.to_string(),
-                    "ambientLight": level,
-                })),
-                user_id,
-            )
-            .map_err(|_| diesel::result::Error::RollbackTransaction)?;
-            Ok(scene)
-        })
-    })
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let updated_scene = async {
+        let mut tx = conn.begin().await?;
+        let scene = sqlx::query_as!(
+            crate::models::Scene,
+            r#"UPDATE scenes SET ambient_light = $1 WHERE scene_id = $2
+               RETURNING scene_id, world_id, name, description, type AS type_, grid_size,
+                         grid_type, width, height, metadata, owner_id, created_at, updated_at,
+                         background_image_path, background_asset_id, summary_markdown,
+                         summary_rendered_html, hidden, preview_asset_id, ambient_light,
+                         time_of_day"#,
+            level,
+            scene_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        crate::world_events::record_world_event_pg(
+            &mut tx,
+            world_id,
+            crate::world_events::EVENT_CODE_SCENE_LIGHTING_CHANGED,
+            Some(serde_json::json!({
+                "action": "changed",
+                "sceneId": scene_id.to_string(),
+                "ambientLight": level,
+            })),
+            user_id,
+        )
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.message))?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(scene)
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to change the scene's light"))?;
 
     Ok(GraphQLScene::from(updated_scene))
@@ -152,51 +147,59 @@ pub async fn launch_scene_impl(
     world_id: uuid::Uuid,
     scene_id: uuid::Uuid,
 ) -> GraphQLResult<GraphQLWorld> {
-    use crate::schema::{scenes, worlds};
-    use diesel::prelude::*;
-
     if !crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the DM (Owner or GM) may launch a scene"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     // Spec 051: launching a scene is play.
-    crate::play_pause::gate::refuse_if_paused(&mut conn, world_id)?;
+    crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let updated_world = tokio::task::spawn_blocking(move || {
+    let updated_world = async {
         // The scene must belong to this world — a GM of world A must
         // not be able to point world B's active scene at one of A's
         // scenes (FR-002b implicitly assumes same-world).
-        let scene_world_id = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<uuid::Uuid>(&mut conn)?;
+        let scene_world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            scene_id
+        )
+        .fetch_one(&mut *conn)
+        .await?;
 
         if scene_world_id != world_id {
-            return Err(diesel::result::Error::RollbackTransaction);
+            return Err(sqlx::Error::RowNotFound);
         }
 
-        let world = diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::active_scene_id.eq(scene_id))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)?;
+        let world = sqlx::query_as!(
+            World,
+            "UPDATE worlds SET active_scene_id = $1 WHERE id = $2
+             RETURNING id, name, description, game_system_id, interface_pack_id, created_by,
+                       updated_by, created_at, updated_at, session_notes,
+                       allow_player_created_actors, genie_resource_carryover_enabled,
+                       default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                       allow_player_actor_art, rolls_cleared_at, players_recap,
+                       players_recap_updated_at, link_previews",
+            scene_id,
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
 
-        crate::world_events::record_world_event(
+        crate::world_events::record_world_event_pg(
             &mut conn,
             world_id,
             crate::world_events::EVENT_CODE_SCENE_LAUNCHED,
             Some(serde_json::json!({ "sceneId": scene_id.to_string() })),
             user_id,
         )
-        .map_err(|_| diesel::result::Error::RollbackTransaction)?;
+        .await
+        .map_err(|e| sqlx::Error::Protocol(e.message))?;
 
         Ok(world)
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to launch scene — it may not belong to this world"))?;
 
     Ok(GraphQLWorld::from(updated_world))
@@ -227,18 +230,18 @@ async fn apply_scene_base_map(
         return Ok(GraphQLScene::from(scene));
     }
 
-    let pool = state.db_pool.clone();
-    let reloaded = tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        use diesel::prelude::*;
-        let mut conn = pool.get().map_err(|_| diesel::result::Error::NotFound)?;
-        scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(crate::models::Scene::as_select())
-            .first(&mut conn)
-    })
+    let reloaded = sqlx::query_as!(
+        crate::models::Scene,
+        r#"SELECT scene_id, world_id, name, description, type AS type_, grid_size,
+                         grid_type, width, height, metadata, owner_id, created_at, updated_at,
+                         background_image_path, background_asset_id, summary_markdown,
+                         summary_rendered_html, hidden, preview_asset_id, ambient_light,
+                         time_of_day
+           FROM scenes WHERE scene_id = $1 LIMIT 1"#,
+        scene_id
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to read the new scene"))?;
     Ok(GraphQLScene::from(reloaded))
 }
@@ -278,11 +281,10 @@ impl SceneMutation {
             crate::base_maps::apply::choose_for_scene(&state.base_maps, input.base_map_id.as_ref())
                 .map_err(Error::new)?;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        refuse_if_paused(&mut conn, input.world_id)?;
+        refuse_if_paused_pg(&mut conn, input.world_id).await?;
         let now = Utc::now().naive_utc();
 
         let scene_id = uuid::Uuid::now_v7();
@@ -296,24 +298,38 @@ impl SceneMutation {
         let height = input.height.unwrap_or(100);
         let metadata = input.metadata.map(|j| j.0);
 
-        let inserted_scene = tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, worlds};
-            use diesel::prelude::*;
-
+        let inserted_scene = async {
             // Spec 022 (FR-015): a scene that doesn't explicitly choose a
             // grid type inherits the world's configured default instead of
             // always defaulting to "square" — the world row is already the
             // source of truth for this, no separate lookup table needed.
             let grid_type = match explicit_grid_type {
                 Some(gt) => gt,
-                None => worlds::table
-                    .filter(worlds::id.eq(world_id))
-                    .select(worlds::default_scene_grid_type)
-                    .first::<String>(&mut conn)
-                    .unwrap_or_else(|_| "square".to_string()),
+                None => sqlx::query_scalar!(
+                    "SELECT default_scene_grid_type FROM worlds WHERE id = $1 LIMIT 1",
+                    world_id
+                )
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap_or_else(|_| "square".to_string()),
             };
 
-            let new_scene = crate::models::Scene {
+            // Spec 022 (FR-003, Clarifications): every newly created scene
+            // starts hidden regardless of caller input — there is no `hidden`
+            // field on this input type by design, so a GM must explicitly
+            // un-hide via `updateSceneHidden`. The columns not written here
+            // keep their defaults: a new scene is lit as every scene always
+            // has been, until a Game Master says otherwise.
+            sqlx::query_as!(
+                crate::models::Scene,
+                r#"INSERT INTO scenes (scene_id, world_id, name, description, "type", grid_size,
+                       grid_type, width, height, metadata, owner_id, created_at, updated_at)
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)
+                   RETURNING scene_id, world_id, name, description, type AS type_, grid_size,
+                         grid_type, width, height, metadata, owner_id, created_at, updated_at,
+                         background_image_path, background_asset_id, summary_markdown,
+                         summary_rendered_html, hidden, preview_asset_id, ambient_light,
+                         time_of_day"#,
                 scene_id,
                 world_id,
                 name,
@@ -324,48 +340,13 @@ impl SceneMutation {
                 width,
                 height,
                 metadata,
-                owner_id: user_id,
-                created_at: now,
-                updated_at: now,
-                background_image_path: None,
-                background_asset_id: None,
-                summary_markdown: None,
-                summary_rendered_html: None,
-                // Spec 022 (FR-003, Clarifications): every newly created
-                // scene starts hidden regardless of caller input — there is
-                // no `hidden` field on this input type by design, so a
-                // GM must explicitly un-hide via `updateSceneHidden`.
-                hidden: true,
-                preview_asset_id: None,
-                // The column's default: a new scene is lit as every scene
-                // always has been, until a Game Master says otherwise.
-                ambient_light: "bright".to_string(),
-                time_of_day: None,
-            };
-
-            let values = (
-                scenes::scene_id.eq(new_scene.scene_id),
-                scenes::world_id.eq(new_scene.world_id),
-                scenes::name.eq(&new_scene.name),
-                scenes::description.eq(&new_scene.description),
-                scenes::type_.eq(&new_scene.type_),
-                scenes::grid_size.eq(new_scene.grid_size),
-                scenes::grid_type.eq(&new_scene.grid_type),
-                scenes::width.eq(new_scene.width),
-                scenes::height.eq(new_scene.height),
-                scenes::metadata.eq(&new_scene.metadata),
-                scenes::owner_id.eq(new_scene.owner_id),
-                scenes::created_at.eq(new_scene.created_at),
-                scenes::updated_at.eq(new_scene.updated_at),
-            );
-
-            diesel::insert_into(scenes::table)
-                .values(values)
-                .returning(crate::models::Scene::as_returning())
-                .get_result(&mut conn)
-        })
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to create scene"))?;
 
         let Some(base_map_id) = base_map else {
@@ -384,27 +365,20 @@ impl SceneMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let _now = Utc::now().naive_utc();
 
-        let updated_scene = tokio::task::spawn_blocking(move || {
-            use crate::schema::scenes;
-            use diesel::prelude::*;
-
+        let updated_scene = async {
             // 🔐 A scene is content, so editing one follows the world role:
             // the Owner and any GM, not just whoever created the scene.
             // `updateSceneHidden` and `launchScene` next door already gate
             // this way — a GM who could hide and launch a scene but not
             // rename it was the inconsistency, not the fix.
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )? {
-                return Err(diesel::result::Error::NotFound);
+            if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
+                return Err(sqlx::Error::RowNotFound);
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
 
             // Spec 022 (FR-006): summaryRenderedHtml is derived from
             // summaryMarkdown at write time (not on read, unlike lore
@@ -415,42 +389,51 @@ impl SceneMutation {
                 .as_deref()
                 .map(crate::markdown::render_to_safe_html);
             // Spec 105 (T062): the summary's `[[links]]`, as its writer sees.
-            if let Some(text) = input.summary_markdown.as_deref() {
-                let world_id: uuid::Uuid = scenes::table
-                    .find(scene_id)
-                    .select(scenes::world_id)
-                    .first(&mut conn)?;
-                crate::markdown::links::save_links(
-                    &mut conn,
-                    world_id,
-                    crate::markdown::links::LinkSource::Scene(scene_id),
-                    text,
-                    crate::auth::viewer::Viewer::caller(user_id, is_admin),
-                )?;
+            if let Some(text) = input.summary_markdown.clone() {
+                let world_id: uuid::Uuid = sqlx::query_scalar!(
+                    "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+                    scene_id
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                save_scene_links(state, world_id, scene_id, text, user_id, is_admin).await?;
             }
 
-            let update_data = crate::models::SceneUpdate {
-                name: input.name,
-                description: input.description,
-                grid_size: input.grid_size,
-                grid_type: input.grid_type,
-                width: input.width,
-                height: input.height,
-                metadata: input.metadata.map(|j| j.0),
-                summary_markdown: input.summary_markdown,
+            // `None` leaves a column as it is, as `SceneUpdate` always did.
+            sqlx::query_as!(
+                crate::models::Scene,
+                r#"UPDATE scenes SET
+                       name = COALESCE($1, name),
+                       description = COALESCE($2, description),
+                       grid_size = COALESCE($3, grid_size),
+                       grid_type = COALESCE($4, grid_type),
+                       width = COALESCE($5, width),
+                       height = COALESCE($6, height),
+                       metadata = COALESCE($7, metadata),
+                       summary_markdown = COALESCE($8, summary_markdown),
+                       summary_rendered_html = COALESCE($9, summary_rendered_html)
+                   WHERE scene_id = $10
+                   RETURNING scene_id, world_id, name, description, type AS type_, grid_size,
+                         grid_type, width, height, metadata, owner_id, created_at, updated_at,
+                         background_image_path, background_asset_id, summary_markdown,
+                         summary_rendered_html, hidden, preview_asset_id, ambient_light,
+                         time_of_day"#,
+                input.name,
+                input.description,
+                input.grid_size,
+                input.grid_type,
+                input.width,
+                input.height,
+                input.metadata.map(|j| j.0),
+                input.summary_markdown,
                 summary_rendered_html,
-                hidden: None,
-                preview_asset_id: None,
-            };
-
-            diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-                .set(update_data)
-                .returning(crate::models::Scene::as_returning())
-                .get_result(&mut conn)
-        })
+                scene_id,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to update scene"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to update scene"))?;
 
         Ok(GraphQLScene::from(updated_scene))
     }
@@ -518,34 +501,30 @@ impl SceneMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let deleted = tokio::task::spawn_blocking(move || {
-            use crate::schema::scenes;
-            use diesel::prelude::*;
-
+        let deleted = async {
             // 🔐 Deleting a *scene* is a content act and follows the world
             // role. Deleting the *world* — and every other world-level
             // right — stays Owner-only and is gated elsewhere; a GM gains
             // nothing here beyond authority over the content of the world
             // they are running.
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )? {
+            if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
                 // Same answer an unauthorized caller got before: nothing
                 // was deleted.
                 return Ok(0);
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
 
-            diesel::delete(scenes::table.filter(scenes::scene_id.eq(scene_id))).execute(&mut conn)
-        })
+            sqlx::query!("DELETE FROM scenes WHERE scene_id = $1", scene_id)
+                .execute(&mut *conn)
+                .await
+                .map(|done| done.rows_affected())
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to delete scene"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to delete scene"))?;
 
         Ok(deleted > 0)
     }
@@ -572,29 +551,17 @@ impl SceneMutation {
         // scene built around a secret, the whole session.
         let scene_id = input.scene_id;
         let is_admin = auth_user.is_admin;
-        {
-            let mut gate = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            let permitted = tokio::task::spawn_blocking(move || {
-                crate::auth::world_membership::is_dm_of_scene(
-                    &mut gate, user_id, is_admin, scene_id,
-                )
-            })
+        let mut conn = crate::db::acquire(&state.pg)
             .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let permitted = crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)
+            .await
             .unwrap_or(false);
-            if !permitted {
-                return Err(Error::new("Forbidden"));
-            }
+        if !permitted {
+            return Err(Error::new("Forbidden"));
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        refuse_scene_if_paused(&mut conn, scene_id)?;
+        refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
         let now = Utc::now().naive_utc();
 
         let scene_id = input.scene_id;
@@ -603,58 +570,93 @@ impl SceneMutation {
         let width = input.width;
         let height = input.height;
 
-        let updated_fog_mask = tokio::task::spawn_blocking(move || {
-            use crate::schema::fog_masks;
-            use diesel::prelude::*;
-
+        let updated_fog_mask = async {
             let bitmap_bytes = base64::engine::general_purpose::STANDARD
                 .decode(&bitmap_data_base64)
-                .map_err(|_| DieselError::NotFound)?;
+                .map_err(|_| sqlx::Error::RowNotFound)?;
 
             // Fog is one mask per level. A level named here must be one of
             // this scene's; none named means the entry level, which is what
             // every scene's fog was before a scene had more than one floor.
             let level_id = match requested_level {
-                Some(level) => crate::schema::scene_levels::table
-                    .filter(crate::schema::scene_levels::level_id.eq(level))
-                    .filter(crate::schema::scene_levels::scene_id.eq(scene_id))
-                    .select(crate::schema::scene_levels::level_id)
-                    .first::<uuid::Uuid>(&mut conn)?,
-                None => crate::auth::level_visibility::entry_level(&mut conn, scene_id)?,
+                Some(level) => {
+                    sqlx::query_scalar!(
+                        "SELECT level_id FROM scene_levels
+                         WHERE level_id = $1 AND scene_id = $2 LIMIT 1",
+                        level,
+                        scene_id,
+                    )
+                    .fetch_one(&mut *conn)
+                    .await?
+                }
+                None => crate::world::twins::entry_level(&mut conn, scene_id).await?,
             };
 
-            diesel::insert_into(fog_masks::table)
-                .values((
-                    fog_masks::fog_id.eq(uuid::Uuid::now_v7()),
-                    fog_masks::scene_id.eq(scene_id),
-                    fog_masks::level_id.eq(level_id),
-                    fog_masks::bitmap_data.eq(&bitmap_bytes),
-                    fog_masks::version.eq(1),
-                    fog_masks::width.eq(width),
-                    fog_masks::height.eq(height),
-                    fog_masks::updated_by.eq(user_id),
-                    fog_masks::created_at.eq(now),
-                    fog_masks::updated_at.eq(now),
-                ))
-                .on_conflict((fog_masks::scene_id, fog_masks::level_id))
-                .do_update()
-                .set((
-                    fog_masks::bitmap_data.eq(&bitmap_bytes),
-                    fog_masks::version.eq(fog_masks::version + 1),
-                    fog_masks::width.eq(width),
-                    fog_masks::height.eq(height),
-                    fog_masks::updated_by.eq(user_id),
-                    fog_masks::updated_at.eq(now),
-                ))
-                .returning(crate::models::FogMask::as_returning())
-                .get_result(&mut conn)
-        })
+            sqlx::query_as!(
+                crate::models::FogMask,
+                "INSERT INTO fog_masks (fog_id, scene_id, level_id, bitmap_data, version, width,
+                     height, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, 1, $5, $6, $7, $8, $8)
+                 ON CONFLICT (scene_id, level_id) DO UPDATE SET
+                     bitmap_data = EXCLUDED.bitmap_data,
+                     version = fog_masks.version + 1,
+                     width = EXCLUDED.width,
+                     height = EXCLUDED.height,
+                     updated_by = EXCLUDED.updated_by,
+                     updated_at = EXCLUDED.updated_at
+                 RETURNING fog_id, scene_id, bitmap_data, version, width, height, updated_by,
+                           created_at, updated_at, level_id",
+                uuid::Uuid::now_v7(),
+                scene_id,
+                level_id,
+                bitmap_bytes,
+                width,
+                height,
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to update fog mask"))?;
 
         Ok(GraphQLFogMask::from(updated_fog_mask))
     }
+}
+
+/// Stores a scene summary's `[[links]]` as its writer sees them.
+///
+/// Through `markdown::links::save_links`, which is area C's and has no sqlx
+/// twin yet: it resolves titles against the writer's whole view of the world
+/// (reveals, secrets, held characters), and a copy of that here would be a
+/// second implementation of who sees what. So it keeps a Diesel connection
+/// of its own. It was never inside a transaction with the scene's update
+/// (TODO(109): switch to area C's twin when it lands, T031).
+async fn save_scene_links(
+    state: &AppState,
+    world_id: uuid::Uuid,
+    scene_id: uuid::Uuid,
+    text: String,
+    user_id: uuid::Uuid,
+    is_admin: bool,
+) -> Result<(), sqlx::Error> {
+    let mut conn = state
+        .db_pool
+        .get()
+        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+    tokio::task::spawn_blocking(move || {
+        crate::markdown::links::save_links(
+            &mut conn,
+            world_id,
+            crate::markdown::links::LinkSource::Scene(scene_id),
+            &text,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        )
+    })
+    .await
+    .map_err(|e| sqlx::Error::Protocol(e.to_string()))?
+    .map_err(|e| sqlx::Error::Protocol(e.to_string()))
 }
 
 // Query structs moved to queries modules (Phase 4.9.Z Step 5)

@@ -4,84 +4,95 @@ use super::*;
 use crate::combat::fixtures::{FightTable, table};
 use crate::test_support::test_app_state;
 
+/// The combat fight table (area D's fixture, which has no sqlx twin yet:
+/// TODO(109) switch to it when area D adds one). Set up on a Diesel
+/// connection; everything the tests assert runs through sqlx.
+fn fight_table(state: &AppState) -> FightTable {
+    let mut conn = state.db_pool.get().expect("connection");
+    table(&mut conn)
+}
+
 /// Gives `user` a player character called `label`, owned outright.
-fn own_character(conn: &mut PgConnection, t: &FightTable, user: Uuid, label: &str) -> Uuid {
+async fn own_character(conn: &mut PgConnection, t: &FightTable, user: Uuid, label: &str) -> Uuid {
     let id = Uuid::now_v7();
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_actors::table)
-        .values((
-            world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-            world_actors::id.eq(id),
-            world_actors::world_id.eq(t.world_id),
-            world_actors::scene_id.eq(t.scene_id),
-            world_actors::actor_type.eq("character"),
-            world_actors::game_system_id.eq("dnd5e"),
-            world_actors::label.eq(label),
-            world_actors::created_by.eq(user),
-            world_actors::owned_by.eq(user),
-            world_actors::is_public.eq(false),
-            world_actors::is_npc.eq(false),
-            world_actors::created_at.eq(now),
-            world_actors::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("insert character");
+    sqlx::query!(
+        "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type, game_system_id,
+             label, created_by, owned_by, is_public, is_npc, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'character', 'dnd5e', $5, $6, $6, false, false, $7, $7)",
+        crate::compendium::origin::ContentOrigin::Authored
+            as crate::compendium::origin::ContentOrigin,
+        id,
+        t.world_id,
+        t.scene_id,
+        label,
+        user,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("insert character");
     id
 }
 
-fn claim(conn: &mut PgConnection, t: &FightTable, user: Uuid, actor: Uuid) {
-    let member: Uuid = world_members::table
-        .filter(world_members::world_id.eq(t.world_id))
-        .filter(world_members::user_id.eq(user))
-        .select(world_members::id)
-        .first(conn)
-        .expect("member");
-    diesel::insert_into(world_actor_claims::table)
-        .values((
-            world_actor_claims::id.eq(Uuid::now_v7()),
-            world_actor_claims::actor_id.eq(actor),
-            world_actor_claims::world_member_id.eq(member),
-            world_actor_claims::claimed_at.eq(Utc::now()),
-        ))
-        .execute(conn)
-        .expect("claim");
+async fn claim(conn: &mut PgConnection, t: &FightTable, user: Uuid, actor: Uuid) {
+    let member: Uuid = sqlx::query_scalar!(
+        "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+        t.world_id,
+        user,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("member");
+    sqlx::query!(
+        "INSERT INTO world_actor_claims (id, actor_id, world_member_id, claimed_at)
+         VALUES ($1, $2, $3, $4)",
+        Uuid::now_v7(),
+        actor,
+        member,
+        Utc::now(),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("claim");
 }
 
-fn grant_owner(conn: &mut PgConnection, user: Uuid, actor: Uuid) {
+async fn grant_owner(conn: &mut PgConnection, user: Uuid, actor: Uuid) {
     let now = Utc::now().naive_utc();
-    diesel::insert_into(world_actor_permissions::table)
-        .values((
-            world_actor_permissions::id.eq(Uuid::now_v7()),
-            world_actor_permissions::actor_id.eq(actor),
-            world_actor_permissions::user_id.eq(user),
-            world_actor_permissions::level.eq("Owner"),
-            world_actor_permissions::created_at.eq(now),
-            world_actor_permissions::updated_at.eq(now),
-            world_actor_permissions::granted_by_claim.eq(false),
-        ))
-        .execute(conn)
-        .expect("grant");
+    sqlx::query!(
+        "INSERT INTO world_actor_permissions
+             (id, actor_id, user_id, level, created_at, updated_at, granted_by_claim)
+         VALUES ($1, $2, $3, 'Owner', $4, $4, false)",
+        Uuid::now_v7(),
+        actor,
+        user,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("grant");
 }
 
 fn labels(rows: &[WorldActor]) -> Vec<&str> {
     rows.iter().map(|a| a.label.as_str()).collect()
 }
 
-#[test]
-fn the_claimed_character_comes_first_then_the_others_by_name() {
+#[tokio::test]
+async fn the_claimed_character_comes_first_then_the_others_by_name() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let zed = own_character(&mut conn, &t, t.player, "Zed");
-    own_character(&mut conn, &t, t.player, "Bram");
-    own_character(&mut conn, &t, t.stranger, "Not Mine");
-    grant_owner(&mut conn, t.player, t.aria_actor);
+    let t = fight_table(&state);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let zed = own_character(&mut conn, &t, t.player, "Zed").await;
+    own_character(&mut conn, &t, t.player, "Bram").await;
+    own_character(&mut conn, &t, t.stranger, "Not Mine").await;
+    grant_owner(&mut conn, t.player, t.aria_actor).await;
     // Owner of an NPC is not holding a character.
-    grant_owner(&mut conn, t.player, t.goblin_actor);
-    claim(&mut conn, &t, t.player, zed);
+    grant_owner(&mut conn, t.player, t.goblin_actor).await;
+    claim(&mut conn, &t, t.player, zed).await;
 
-    let mine =
-        my_characters_sync(&mut conn, Viewer::caller(t.player, false), t.world_id).expect("query");
+    let mine = my_characters(&mut conn, Viewer::caller(t.player, false), t.world_id)
+        .await
+        .expect("query");
     assert_eq!(labels(&mine), ["Zed", "Aria", "Bram"]);
 
     // The Game Master seeing the world as this player gets the same.
@@ -92,14 +103,20 @@ fn the_claimed_character_comes_first_then_the_others_by_name() {
         as_character: None,
     };
     assert_eq!(
-        labels(&my_characters_sync(&mut conn, as_player, t.world_id).expect("query")),
+        labels(
+            &my_characters(&mut conn, as_player, t.world_id)
+                .await
+                .expect("query")
+        ),
         ["Zed", "Aria", "Bram"]
     );
 
     // Someone outside the world holds nothing in it.
-    let outsider = crate::test_support::insert_test_user(&mut conn);
+    let outsider =
+        crate::test_support::pg::insert_test_user(&mut crate::test_support::pg::test_db());
     assert!(
-        my_characters_sync(&mut conn, Viewer::caller(outsider, false), t.world_id)
+        my_characters(&mut conn, Viewer::caller(outsider, false), t.world_id)
+            .await
             .expect("query")
             .is_empty()
     );
@@ -108,9 +125,7 @@ fn the_claimed_character_comes_first_then_the_others_by_name() {
 #[tokio::test]
 async fn only_the_game_master_writes_the_recap_and_an_empty_one_clears_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = fight_table(&state);
 
     assert!(
         update_world_players_recap_impl(&state, t.player, false, t.world_id, "Hi".into())

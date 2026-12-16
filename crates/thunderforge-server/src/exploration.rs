@@ -69,6 +69,37 @@ pub fn state_for(
     })
 }
 
+/// [`state_for`] through sqlx (spec 109). The Diesel version stays for
+/// `graphql::exploration`, which has not converted yet.
+pub async fn state_for_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+    user_id: Uuid,
+) -> Result<ExplorationState, sqlx::Error> {
+    let scene = sqlx::query!(
+        "SELECT exploration_enabled, exploration_epoch FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let (enabled, epoch) = (scene.exploration_enabled, scene.exploration_epoch);
+
+    let mine: Option<i32> = sqlx::query_scalar!(
+        "SELECT epoch FROM scene_exploration_resets
+         WHERE scene_id = $1 AND user_id = $2 LIMIT 1",
+        scene_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    Ok(ExplorationState {
+        enabled,
+        epoch,
+        mine: mine.unwrap_or(epoch).max(epoch),
+    })
+}
+
 /// Turn a scene's memory on or off (Game Master only).
 pub async fn set_enabled(
     state: &AppState,
@@ -80,21 +111,103 @@ pub async fn set_enabled(
     let world_id = require_game_master(state, user_id, is_admin, scene_id).await?;
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-            .set(scenes::exploration_enabled.eq(enabled))
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "UPDATE scenes SET exploration_enabled = $1 WHERE scene_id = $2",
+        enabled,
+        scene_id,
+    )
+    .execute(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to set exploration: {e}")))?;
 
     Ok(enabled)
+}
+
+/// The epoch writes of [`reset`], on one connection.
+async fn write_reset(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+    for_user: Option<Uuid>,
+) -> Result<i32, sqlx::Error> {
+    match for_user {
+        // Everyone: the scene's epoch must end up greater than every
+        // number any client is holding — including a player who was reset
+        // on their own and is holding *their row's* number, which is
+        // already above the scene's.
+        //
+        // Simply incrementing the scene does not do that. A player reset
+        // alone holds 1 while the scene holds 0; incrementing takes the
+        // scene to 1, they take the greater of the two, and it is still 1
+        // — so the reset for everyone reaches everyone except the player
+        // who was reset most recently, which is precisely backwards.
+        None => {
+            let highest_row: Option<i32> = sqlx::query_scalar!(
+                "SELECT max(epoch) FROM scene_exploration_resets WHERE scene_id = $1",
+                scene_id
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            let scene_epoch: i32 = sqlx::query_scalar!(
+                "SELECT exploration_epoch FROM scenes WHERE scene_id = $1 LIMIT 1",
+                scene_id
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            let next = scene_epoch.max(highest_row.unwrap_or(0)) + 1;
+
+            sqlx::query!(
+                "UPDATE scenes SET exploration_epoch = $1 WHERE scene_id = $2",
+                next,
+                scene_id,
+            )
+            .execute(&mut *conn)
+            .await?;
+            // The rows are subsumed: every one of them is now below the
+            // scene's own number and can only be noise for the next
+            // per-player reset to reason about.
+            sqlx::query!(
+                "DELETE FROM scene_exploration_resets WHERE scene_id = $1",
+                scene_id
+            )
+            .execute(&mut *conn)
+            .await?;
+            Ok(next)
+        }
+        Some(target) => {
+            // One player: their row goes past the scene's epoch, so it is
+            // the greater of the two and only they drop their map.
+            let scene_epoch: i32 = sqlx::query_scalar!(
+                "SELECT exploration_epoch FROM scenes WHERE scene_id = $1 LIMIT 1",
+                scene_id
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            let existing: Option<i32> = sqlx::query_scalar!(
+                "SELECT epoch FROM scene_exploration_resets
+                 WHERE scene_id = $1 AND user_id = $2 LIMIT 1",
+                scene_id,
+                target,
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
+            let next = existing.unwrap_or(scene_epoch).max(scene_epoch) + 1;
+
+            sqlx::query!(
+                "INSERT INTO scene_exploration_resets (scene_id, user_id, epoch)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (scene_id, user_id) DO UPDATE SET epoch = EXCLUDED.epoch",
+                scene_id,
+                target,
+                next,
+            )
+            .execute(&mut *conn)
+            .await?;
+            Ok(next)
+        }
+    }
 }
 
 /// Reset what has been explored — for one player, or for everyone.
@@ -110,94 +223,19 @@ pub async fn reset(
     let world_id = require_game_master(state, user_id, is_admin, scene_id).await?;
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let epoch = tokio::task::spawn_blocking(move || {
-        use crate::schema::{scene_exploration_resets, scenes};
-
-        match for_user {
-            // Everyone: the scene's epoch must end up greater than every
-            // number any client is holding — including a player who was reset
-            // on their own and is holding *their row's* number, which is
-            // already above the scene's.
-            //
-            // Simply incrementing the scene does not do that. A player reset
-            // alone holds 1 while the scene holds 0; incrementing takes the
-            // scene to 1, they take the greater of the two, and it is still 1
-            // — so the reset for everyone reaches everyone except the player
-            // who was reset most recently, which is precisely backwards.
-            None => {
-                let highest_row: Option<i32> = scene_exploration_resets::table
-                    .filter(scene_exploration_resets::scene_id.eq(scene_id))
-                    .select(diesel::dsl::max(scene_exploration_resets::epoch))
-                    .first(&mut conn)?;
-                let scene_epoch: i32 = scenes::table
-                    .filter(scenes::scene_id.eq(scene_id))
-                    .select(scenes::exploration_epoch)
-                    .first(&mut conn)?;
-                let next = scene_epoch.max(highest_row.unwrap_or(0)) + 1;
-
-                diesel::update(scenes::table.filter(scenes::scene_id.eq(scene_id)))
-                    .set(scenes::exploration_epoch.eq(next))
-                    .execute(&mut conn)?;
-                // The rows are subsumed: every one of them is now below the
-                // scene's own number and can only be noise for the next
-                // per-player reset to reason about.
-                diesel::delete(
-                    scene_exploration_resets::table
-                        .filter(scene_exploration_resets::scene_id.eq(scene_id)),
-                )
-                .execute(&mut conn)?;
-                Ok::<i32, diesel::result::Error>(next)
-            }
-            Some(target) => {
-                // One player: their row goes past the scene's epoch, so it is
-                // the greater of the two and only they drop their map.
-                let scene_epoch: i32 = scenes::table
-                    .filter(scenes::scene_id.eq(scene_id))
-                    .select(scenes::exploration_epoch)
-                    .first(&mut conn)?;
-                let existing: Option<i32> = scene_exploration_resets::table
-                    .filter(scene_exploration_resets::scene_id.eq(scene_id))
-                    .filter(scene_exploration_resets::user_id.eq(target))
-                    .select(scene_exploration_resets::epoch)
-                    .first(&mut conn)
-                    .optional()?;
-                let next = existing.unwrap_or(scene_epoch).max(scene_epoch) + 1;
-
-                diesel::insert_into(scene_exploration_resets::table)
-                    .values((
-                        scene_exploration_resets::scene_id.eq(scene_id),
-                        scene_exploration_resets::user_id.eq(target),
-                        scene_exploration_resets::epoch.eq(next),
-                    ))
-                    .on_conflict((
-                        scene_exploration_resets::scene_id,
-                        scene_exploration_resets::user_id,
-                    ))
-                    .do_update()
-                    .set(scene_exploration_resets::epoch.eq(next))
-                    .execute(&mut conn)?;
-                Ok::<i32, diesel::result::Error>(next)
-            }
-        }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| Error::new(format!("Failed to reset exploration: {e}")))?;
+    let epoch = write_reset(&mut conn, scene_id, for_user)
+        .await
+        .map_err(|e| Error::new(format!("Failed to reset exploration: {e}")))?;
 
     // Announced as a scene change, so a client that is watching drops its map
     // without waiting to be asked. A client that was away finds out by
     // comparing epochs when it next opens the scene, which is what the epoch
     // is for — the announcement is the fast path, not the mechanism.
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    if let Ok(world_id) = crate::world_events::world_id_for_scene(&mut conn, scene_id) {
-        let _ = crate::world_events::record_world_event(
+    if let Ok(world_id) = crate::world_events::world_id_for_scene_pg(&mut conn, scene_id).await {
+        let _ = crate::world_events::record_world_event_pg(
             &mut conn,
             world_id,
             crate::world_events::EVENT_CODE_SCENE_EXPLORATION_RESET,
@@ -208,7 +246,8 @@ pub async fn reset(
                 "epoch": epoch,
             })),
             user_id,
-        );
+        )
+        .await;
     }
 
     Ok(epoch)
@@ -225,19 +264,12 @@ async fn require_game_master(
     is_admin: bool,
     scene_id: Uuid,
 ) -> GraphQLResult<Uuid> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .select(scenes::world_id)
-            .first::<Uuid>(&mut conn)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Scene not found"))?;
 
     if !crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await? {

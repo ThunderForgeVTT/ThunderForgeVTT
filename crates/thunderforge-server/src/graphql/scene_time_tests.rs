@@ -1,12 +1,13 @@
 use super::set_scene_time_of_day_impl;
-use crate::schema::world_events;
-use crate::test_support::*;
-use diesel::prelude::*;
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
+use crate::test_support::test_app_state;
 
 #[tokio::test]
 async fn only_the_dm_sets_the_time_and_every_client_is_told() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -40,14 +41,15 @@ async fn only_the_dm_sets_the_time_and_every_client_is_told() {
     let stopped = set(owner_id, None, None).await.expect("the clock stops");
     assert_eq!(stopped.time_of_day, None);
 
-    let mut conn = state.db_pool.get().unwrap();
-    let payloads: Vec<Option<serde_json::Value>> = world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_SCENE_TIME_CHANGED))
-        .order(world_events::id.asc())
-        .select(world_events::token_event)
-        .load(&mut conn)
-        .expect("world events should load");
+    let payloads: Vec<Option<serde_json::Value>> = sqlx::query_scalar!(
+        "SELECT token_event FROM world_events
+         WHERE world_id = $1 AND event_code = $2 ORDER BY id ASC",
+        world_id,
+        crate::world_events::EVENT_CODE_SCENE_TIME_CHANGED,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("world events should load");
     assert_eq!(
         payloads.len(),
         3,

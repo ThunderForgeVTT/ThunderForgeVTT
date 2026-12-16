@@ -40,25 +40,19 @@ pub async fn scenes_impl(
     let is_dm =
         crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        let mut query = scenes::table
-            .filter(scenes::world_id.eq(world_id))
-            .into_boxed();
-        if !is_dm {
-            query = query.filter(scenes::hidden.eq(false));
-        }
-        query
-            .select(crate::models::Scene::as_select())
-            .load::<crate::models::Scene>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        crate::models::Scene,
+        r#"SELECT scene_id, world_id, name, description, type AS type_, grid_size, grid_type,
+                width, height, metadata, owner_id, created_at, updated_at,
+                background_image_path, background_asset_id, summary_markdown,
+                summary_rendered_html, hidden, preview_asset_id, ambient_light, time_of_day
+           FROM scenes
+           WHERE world_id = $1 AND ($2 OR hidden = false)"#,
+        world_id,
+        is_dm,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load scenes"))?;
 
     // Spec 015 T042: a list excludes a taken-down scene entirely, DM or not.
@@ -99,11 +93,6 @@ pub async fn scene_impl(
     let is_dm =
         crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     // ...with one carve-out: the scene the world is *currently playing*.
     //
     // `hidden` is a rule about the scene table (FR-008's own words) — it
@@ -120,41 +109,30 @@ pub async fn scene_impl(
     //
     // Scoped to exactly one scene per world, chosen by the GM. Guessing a
     // different hidden scene's id still gets nothing.
-    let active_scene_id = {
-        use crate::schema::worlds;
-        let mut lookup_conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            worlds::table
-                .filter(worlds::id.eq(world_id))
-                .select(worlds::active_scene_id)
-                .first::<Option<uuid::Uuid>>(&mut lookup_conn)
-                .optional()
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load world"))?
-        .flatten()
-    };
+    let active_scene_id = sqlx::query_scalar!(
+        "SELECT active_scene_id FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&state.pg)
+    .await
+    .map_err(|_| Error::new("Failed to load world"))?
+    .flatten();
     let is_active_scene = active_scene_id == Some(scene_id);
 
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::scenes;
-        let mut query = scenes::table
-            .filter(scenes::scene_id.eq(scene_id))
-            .into_boxed();
-        if !is_dm && !is_active_scene {
-            query = query.filter(scenes::hidden.eq(false));
-        }
-        query
-            .select(crate::models::Scene::as_select())
-            .first::<crate::models::Scene>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        crate::models::Scene,
+        r#"SELECT scene_id, world_id, name, description, type AS type_, grid_size, grid_type,
+                width, height, metadata, owner_id, created_at, updated_at,
+                background_image_path, background_asset_id, summary_markdown,
+                summary_rendered_html, hidden, preview_asset_id, ambient_light, time_of_day
+           FROM scenes
+           WHERE scene_id = $1 AND ($2 OR hidden = false)
+           LIMIT 1"#,
+        scene_id,
+        is_dm || is_active_scene,
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load scene"))
 }
 
@@ -189,42 +167,36 @@ pub async fn shapes_impl(
     let is_dm =
         crate::auth::world_membership::is_dm_of_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::schema::shapes;
-
+    async {
         // One level at a time, and only one this viewer may read.
-        let Some(level_id) = crate::auth::level_visibility::level_for_read(
-            &mut conn, user_id, is_dm, scene_id, level_id,
-        )?
+        let Some(level_id) =
+            crate::world::twins::level_for_read(&mut conn, user_id, is_dm, scene_id, level_id)
+                .await?
         else {
             return Ok(Vec::new());
         };
 
         // The DM (world Owner or GM) sees every shape; anyone else only
         // sees shapes explicitly flagged visible to players.
-        if is_dm {
-            shapes::table
-                .filter(shapes::scene_id.eq(scene_id))
-                .filter(shapes::level_id.eq(level_id))
-                .select(crate::models::Shape::as_select())
-                .load::<crate::models::Shape>(&mut conn)
-        } else {
-            shapes::table
-                .filter(shapes::scene_id.eq(scene_id))
-                .filter(shapes::level_id.eq(level_id))
-                .filter(shapes::visible_to_players.eq(true))
-                .select(crate::models::Shape::as_select())
-                .load::<crate::models::Shape>(&mut conn)
-        }
-    })
+        sqlx::query_as!(
+            crate::models::Shape,
+            "SELECT shape_id, scene_id, kind, geometry, text, style, visible_to_players,
+                    metadata, created_by, updated_by, created_at, updated_at, level_id
+             FROM shapes
+             WHERE scene_id = $1 AND level_id = $2 AND ($3 OR visible_to_players = true)",
+            scene_id,
+            level_id,
+            is_dm,
+        )
+        .fetch_all(&mut *conn)
+        .await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load shapes"))
+    .map_err(|_: sqlx::Error| Error::new("Failed to load shapes"))
 }
 
 #[derive(Default)]
@@ -279,44 +251,67 @@ impl SceneQuery {
             return Ok(Vec::new());
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let systems_dir = state.directories.systems_dir.clone();
-        let tokens = tokio::task::spawn_blocking(move || {
-            use crate::schema::tokens;
-            let runs_the_world = crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )?;
+        let read = async {
+            let runs_the_world =
+                crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await?;
             // One level at a time, and for a player only a level their own
             // token stands on: who is upstairs is not downstairs' business.
-            let Some(level_id) = crate::auth::level_visibility::level_for_read(
+            let Some(level_id) = crate::world::twins::level_for_read(
                 &mut conn,
                 user_id,
                 runs_the_world,
                 scene_id,
                 level_id,
-            )?
+            )
+            .await?
             else {
-                return Ok(Vec::new());
+                return Ok(None);
             };
-            let rows = tokens::table
-                .filter(tokens::scene_id.eq(scene_id))
-                .filter(tokens::level_id.eq(level_id))
-                .select(crate::models::Token::as_select())
-                .load::<crate::models::Token>(&mut conn)?;
-            // Playtest 2026-09-10 P1: a token with no photo of its own shows
-            // its character's token art. This is the read the engine syncs
-            // from, so it is the one that has to carry it.
-            //
-            // P7: and the read a player's canvas draws names from, so it is
-            // the one that must not carry a name hidden from them.
+            let rows = sqlx::query_as!(
+                crate::models::Token,
+                "SELECT token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                        updated_at, owner_user_id, is_primary, photo_url, token_type,
+                        name_visible_to_players, linked, system_data, level_id
+                 FROM tokens
+                 WHERE scene_id = $1 AND level_id = $2",
+                scene_id,
+                level_id,
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+            Ok::<_, sqlx::Error>(Some((rows, runs_the_world)))
+        }
+        .await
+        .map_err(|_| Error::new("Failed to load tokens"))?;
+        drop(conn);
+        let Some((rows, runs_the_world)) = read else {
+            return Ok(Vec::new());
+        };
+
+        // Playtest 2026-09-10 P1: a token with no photo of its own shows
+        // its character's token art. This is the read the engine syncs
+        // from, so it is the one that has to carry it.
+        //
+        // P7: and the read a player's canvas draws names from, so it is
+        // the one that must not carry a name hidden from them.
+        //
+        // Spec 109: `token_art::tokens_with_art` is area E's and still
+        // Diesel (it reads conditions and NPC visibility too), so it keeps a
+        // Diesel connection of its own. TODO(109): its sqlx twin (T031).
+        let mut art_conn = state
+            .db_pool
+            .get()
+            .map_err(|_| Error::new("Failed to get DB connection"))?;
+        let systems_dir = state.directories.systems_dir.clone();
+        let tokens = tokio::task::spawn_blocking(move || {
             crate::graphql::token_art::tokens_with_art(
-                &mut conn,
+                &mut art_conn,
                 rows,
                 runs_the_world,
                 &systems_dir,
@@ -353,33 +348,37 @@ impl SceneQuery {
             return Ok(None);
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let fog_mask = tokio::task::spawn_blocking(move || {
-            use crate::schema::fog_masks;
+        let fog_mask = async {
             // Fog is kept per level: what was explored upstairs says nothing
             // about the cellar.
-            let Some(level_id) = crate::auth::level_visibility::level_for_viewer(
+            let Some(level_id) = crate::world::twins::level_for_viewer(
                 &mut conn, user_id, is_admin, scene_id, level_id,
-            )?
+            )
+            .await?
             else {
                 return Ok(None);
             };
-            fog_masks::table
-                .filter(fog_masks::scene_id.eq(scene_id))
-                .filter(fog_masks::level_id.eq(level_id))
-                .select(crate::models::FogMask::as_select())
-                .first::<crate::models::FogMask>(&mut conn)
-                .optional()
-        })
+            sqlx::query_as!(
+                crate::models::FogMask,
+                "SELECT fog_id, scene_id, bitmap_data, version, width, height, updated_by,
+                        created_at, updated_at, level_id
+                 FROM fog_masks
+                 WHERE scene_id = $1 AND level_id = $2
+                 LIMIT 1",
+                scene_id,
+                level_id,
+            )
+            .fetch_optional(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load fog mask"))?;
+        .map_err(|_: sqlx::Error| Error::new("Failed to load fog mask"))?;
 
         Ok(fog_mask.map(GraphQLFogMask::from))
     }
@@ -403,30 +402,35 @@ impl SceneQuery {
             return Ok(Vec::new());
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let walls = tokio::task::spawn_blocking(move || {
-            use crate::schema::walls;
-            let Some(level_id) = crate::auth::level_visibility::level_for_viewer(
+        let walls = async {
+            let Some(level_id) = crate::world::twins::level_for_viewer(
                 &mut conn, user_id, is_admin, scene_id, level_id,
-            )?
+            )
+            .await?
             else {
                 return Ok(Vec::new());
             };
-            walls::table
-                .filter(walls::scene_id.eq(scene_id))
-                .filter(walls::level_id.eq(level_id))
-                .select(crate::models::Wall::as_select())
-                .load::<crate::models::Wall>(&mut conn)
-        })
+            sqlx::query_as!(
+                crate::models::Wall,
+                "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                        door_state, metadata, created_by, updated_by, created_at, updated_at,
+                        locked, secret, level_id
+                 FROM walls
+                 WHERE scene_id = $1 AND level_id = $2",
+                scene_id,
+                level_id,
+            )
+            .fetch_all(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load walls"))?;
+        .map_err(|_: sqlx::Error| Error::new("Failed to load walls"))?;
 
         Ok(walls.into_iter().map(GraphQLWall::from).collect())
     }
@@ -453,30 +457,35 @@ impl SceneQuery {
             return Ok(Vec::new());
         }
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let lights = tokio::task::spawn_blocking(move || {
-            use crate::schema::light_sources;
-            let Some(level_id) = crate::auth::level_visibility::level_for_viewer(
+        let lights = async {
+            let Some(level_id) = crate::world::twins::level_for_viewer(
                 &mut conn, user_id, is_admin, scene_id, level_id,
-            )?
+            )
+            .await?
             else {
                 return Ok(Vec::new());
             };
-            light_sources::table
-                .filter(light_sources::scene_id.eq(scene_id))
-                .filter(light_sources::level_id.eq(level_id))
-                .select(crate::models::LightSource::as_select())
-                .load::<crate::models::LightSource>(&mut conn)
-        })
+            sqlx::query_as!(
+                crate::models::LightSource,
+                "SELECT light_id, scene_id, x, y, radius, intensity, color, attached_token_id,
+                        casts_shadows, metadata, created_by, updated_by, created_at, updated_at,
+                        bright_radius, level_id
+                 FROM light_sources
+                 WHERE scene_id = $1 AND level_id = $2",
+                scene_id,
+                level_id,
+            )
+            .fetch_all(&mut *conn)
+            .await
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load light sources"))?;
+        .map_err(|_: sqlx::Error| Error::new("Failed to load light sources"))?;
 
         Ok(lights.into_iter().map(GraphQLLightSource::from).collect())
     }
@@ -513,41 +522,76 @@ impl SceneQuery {
 #[cfg(test)]
 mod tests {
     use super::{scene_impl, scenes_impl, shapes_impl};
-    use crate::schema::shapes;
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
-    use diesel::prelude::*;
+    use crate::test_support::test_app_state;
 
-    fn insert_test_shape(
-        conn: &mut diesel::PgConnection,
+    async fn insert_test_shape(
+        pg: &sqlx::PgPool,
         scene_id: uuid::Uuid,
         owner_id: uuid::Uuid,
         visible_to_players: bool,
     ) -> uuid::Uuid {
         let id = uuid::Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(shapes::table)
-            .values((
-                shapes::shape_id.eq(id),
-                shapes::scene_id.eq(scene_id),
-                shapes::kind.eq("rect"),
-                shapes::geometry.eq(serde_json::json!({})),
-                shapes::visible_to_players.eq(visible_to_players),
-                shapes::created_by.eq(owner_id),
-                shapes::updated_by.eq(owner_id),
-                shapes::created_at.eq(now),
-                shapes::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test shape");
+        sqlx::query!(
+            "INSERT INTO shapes (shape_id, scene_id, kind, geometry, visible_to_players,
+                 created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'rect', $3, $4, $5, $5, $6, $6)",
+            id,
+            scene_id,
+            serde_json::json!({}),
+            visible_to_players,
+            owner_id,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("failed to insert test shape");
         id
+    }
+
+    /// A second scene in `world_id`: `insert_test_scene` always names its
+    /// scene "Test Scene", which is unique per world.
+    async fn insert_named_scene(
+        pg: &sqlx::PgPool,
+        world_id: uuid::Uuid,
+        owner_id: uuid::Uuid,
+        name: &str,
+        hidden: bool,
+    ) -> uuid::Uuid {
+        let id = uuid::Uuid::now_v7();
+        sqlx::query!(
+            r#"INSERT INTO scenes (scene_id, world_id, name, "type", grid_size, grid_type,
+                   width, height, owner_id, hidden)
+               VALUES ($1, $2, $3, 'battlemap', 5, 'square', 100, 100, $4, $5)"#,
+            id,
+            world_id,
+            name,
+            owner_id,
+            hidden,
+        )
+        .execute(pg)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn hide_scene(pg: &sqlx::PgPool, scene_id: uuid::Uuid) {
+        sqlx::query!(
+            "UPDATE scenes SET hidden = true WHERE scene_id = $1",
+            scene_id
+        )
+        .execute(pg)
+        .await
+        .unwrap();
     }
 
     #[tokio::test]
     async fn scenes_rejects_non_member_non_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -564,7 +608,7 @@ mod tests {
     #[tokio::test]
     async fn scenes_returns_rows_for_the_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
@@ -580,7 +624,7 @@ mod tests {
     #[tokio::test]
     async fn scene_returns_none_for_non_member_non_owner_instead_of_erroring() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
@@ -601,41 +645,22 @@ mod tests {
 
     #[tokio::test]
     async fn scenes_excludes_hidden_scenes_for_a_non_dm_but_not_for_the_owner() {
-        use crate::schema::scenes;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
-        crate::test_support::insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
 
         // insert_test_scene's raw insert relies on the `hidden` column's
         // DB default (true) — explicit here for clarity. It also always
         // names the scene "Test Scene" (unique per world), so the second
         // scene is inserted directly with a distinct name.
         let hidden_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(hidden_scene_id)))
-            .set(scenes::hidden.eq(true))
-            .execute(&mut conn)
-            .unwrap();
-        let visible_scene_id = uuid::Uuid::now_v7();
-        diesel::insert_into(scenes::table)
-            .values((
-                scenes::scene_id.eq(visible_scene_id),
-                scenes::world_id.eq(world_id),
-                scenes::name.eq("Second Test Scene"),
-                scenes::type_.eq("battlemap"),
-                scenes::grid_size.eq(5),
-                scenes::grid_type.eq("square"),
-                scenes::width.eq(100),
-                scenes::height.eq(100),
-                scenes::owner_id.eq(owner_id),
-                scenes::hidden.eq(false),
-            ))
-            .execute(&mut conn)
-            .unwrap();
         drop(conn);
+        hide_scene(&state.pg, hidden_scene_id).await;
+        let visible_scene_id =
+            insert_named_scene(&state.pg, world_id, owner_id, "Second Test Scene", false).await;
 
         let owner_scenes = scenes_impl(&state, owner_id, false, world_id)
             .await
@@ -659,20 +684,15 @@ mod tests {
 
     #[tokio::test]
     async fn scene_by_id_is_hidden_from_a_non_dm_but_visible_to_the_owner() {
-        use crate::schema::scenes;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
-        crate::test_support::insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let hidden_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(hidden_scene_id)))
-            .set(scenes::hidden.eq(true))
-            .execute(&mut conn)
-            .unwrap();
         drop(conn);
+        hide_scene(&state.pg, hidden_scene_id).await;
 
         let owner_result = scene_impl(&state, owner_id, false, hidden_scene_id)
             .await
@@ -701,43 +721,28 @@ mod tests {
     /// first half would pass on a change that removed the filter entirely.
     #[tokio::test]
     async fn a_player_may_read_the_scene_being_played_but_no_other_hidden_one() {
-        use crate::schema::{scenes, worlds};
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
-        crate::test_support::insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
 
         // Hidden is the default for a newly created scene (FR-003), which is
         // why this is the ordinary case rather than an exotic one.
         let played_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let prep_scene_id = uuid::Uuid::now_v7();
-        diesel::insert_into(scenes::table)
-            .values((
-                scenes::scene_id.eq(prep_scene_id),
-                scenes::world_id.eq(world_id),
-                scenes::name.eq("Unfinished Prep"),
-                scenes::type_.eq("battlemap"),
-                scenes::grid_size.eq(5),
-                scenes::grid_type.eq("square"),
-                scenes::width.eq(100),
-                scenes::height.eq(100),
-                scenes::owner_id.eq(owner_id),
-                scenes::hidden.eq(true),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        diesel::update(scenes::table.filter(scenes::scene_id.eq(played_scene_id)))
-            .set(scenes::hidden.eq(true))
-            .execute(&mut conn)
-            .unwrap();
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::active_scene_id.eq(Some(played_scene_id)))
-            .execute(&mut conn)
-            .unwrap();
         drop(conn);
+        let prep_scene_id =
+            insert_named_scene(&state.pg, world_id, owner_id, "Unfinished Prep", true).await;
+        hide_scene(&state.pg, played_scene_id).await;
+        sqlx::query!(
+            "UPDATE worlds SET active_scene_id = $1 WHERE id = $2",
+            played_scene_id,
+            world_id,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         let played = scene_impl(&state, player_id, false, played_scene_id)
             .await
@@ -762,12 +767,12 @@ mod tests {
     #[tokio::test]
     async fn shapes_returns_every_shape_to_the_worlds_owner() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        insert_test_shape(&mut conn, scene_id, owner_id, true);
-        insert_test_shape(&mut conn, scene_id, owner_id, false);
+        insert_test_shape(&state.pg, scene_id, owner_id, true).await;
+        insert_test_shape(&state.pg, scene_id, owner_id, false).await;
         drop(conn);
 
         let shapes = shapes_impl(&state, owner_id, false, scene_id, None)
@@ -789,14 +794,14 @@ mod tests {
     #[tokio::test]
     async fn shapes_returns_every_shape_to_a_gm_who_did_not_create_the_scene() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let gm_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        crate::test_support::insert_test_world_member(&mut conn, world_id, gm_id, "GM");
+        insert_test_world_member(&mut conn, world_id, gm_id, "GM");
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        insert_test_shape(&mut conn, scene_id, owner_id, true);
-        insert_test_shape(&mut conn, scene_id, owner_id, false);
+        insert_test_shape(&state.pg, scene_id, owner_id, true).await;
+        insert_test_shape(&state.pg, scene_id, owner_id, false).await;
         drop(conn);
 
         let shapes = shapes_impl(&state, gm_id, false, scene_id, None)
@@ -816,14 +821,14 @@ mod tests {
     #[tokio::test]
     async fn shapes_hides_gm_only_shapes_from_players() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let player_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        crate::test_support::insert_test_world_member(&mut conn, world_id, player_id, "Player");
+        insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        insert_test_shape(&mut conn, scene_id, owner_id, true);
-        insert_test_shape(&mut conn, scene_id, owner_id, false);
+        insert_test_shape(&state.pg, scene_id, owner_id, true).await;
+        insert_test_shape(&state.pg, scene_id, owner_id, false).await;
         drop(conn);
 
         let shapes = shapes_impl(&state, player_id, false, scene_id, None)

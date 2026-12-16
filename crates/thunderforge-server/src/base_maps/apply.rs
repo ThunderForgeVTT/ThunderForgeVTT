@@ -133,6 +133,11 @@ pub async fn apply(
         // carry their mark from `maps.json`.
         replace_perimeter: false,
     };
+    // Spec 109: still Diesel, deliberately. Both writes here are area E's
+    // (`map_import`): `store_background_webp` takes the Diesel pool, and the
+    // transaction is `write_map`'s from end to end. Neither has a sqlx twin
+    // yet, and a copy of the map import's write here would be a second one to
+    // keep in step. TODO(109): switch when `map_import` converts (T031).
     let pool = state.db_pool.clone();
     tokio::task::spawn_blocking(move || -> Result<(), MapImportError> {
         let mut conn = pool

@@ -135,20 +135,14 @@ impl GraphQLScene {
             return Ok(None);
         };
         let state = app_state(ctx)?;
-        let pool = state.db_pool.clone();
-        let base_map_id = tokio::task::spawn_blocking(move || {
-            use crate::schema::canvas_image_assets;
-            use diesel::prelude::*;
-            let mut conn = pool.get().ok()?;
-            canvas_image_assets::table
-                .filter(canvas_image_assets::asset_id.eq(asset_id))
-                .select(canvas_image_assets::base_map_id)
-                .first::<Option<String>>(&mut conn)
-                .ok()
-                .flatten()
-        })
+        let base_map_id = sqlx::query_scalar!(
+            "SELECT base_map_id FROM canvas_image_assets WHERE asset_id = $1 LIMIT 1",
+            asset_id
+        )
+        .fetch_optional(&state.pg)
         .await
         .ok()
+        .flatten()
         .flatten();
         Ok(crate::base_maps::graphql::credit_for(
             &state.base_maps,

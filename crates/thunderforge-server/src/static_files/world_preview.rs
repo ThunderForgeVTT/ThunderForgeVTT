@@ -17,7 +17,6 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::state::AppState;
@@ -90,38 +89,39 @@ async fn serve_world_page(
 /// The card for `world_id`, or `None` when previews are off or there is no
 /// such world: the two must look the same from outside.
 async fn load_card(state: &AppState, world_id: Uuid) -> Option<WorldCard> {
-    let mut conn = state.db_pool.get().ok()?;
-    tokio::task::spawn_blocking(move || card_for(&mut conn, world_id).ok().flatten())
-        .await
-        .ok()
-        .flatten()
+    let mut conn = crate::db::acquire(&state.pg).await.ok()?;
+    card_for(&mut conn, world_id).await.ok().flatten()
 }
 
-pub fn card_for(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<WorldCard>> {
-    use crate::schema::{world_images, worlds};
-
-    let Some((name, description, previews)) = worlds::table
-        .find(world_id)
-        .select((worlds::name, worlds::description, worlds::link_previews))
-        .first::<(String, Option<String>, bool)>(conn)
-        .optional()?
+pub async fn card_for(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<WorldCard>, sqlx::Error> {
+    let Some(world) = sqlx::query!(
+        "SELECT name, description, link_previews FROM worlds WHERE id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
     else {
         return Ok(None);
     };
+    let (name, description, previews) = (world.name, world.description, world.link_previews);
     if !previews {
         return Ok(None);
     }
 
-    let images = world_images::table
-        .filter(world_images::world_id.eq(world_id))
-        .filter(world_images::role.eq_any(["header", "icon"]))
-        .select((
-            world_images::role,
-            world_images::id,
-            world_images::width,
-            world_images::height,
-        ))
-        .load::<(String, Uuid, i32, i32)>(conn)?;
+    let images: Vec<(String, Uuid, i32, i32)> = sqlx::query!(
+        "SELECT role, id, width, height FROM world_images
+         WHERE world_id = $1 AND role = ANY($2)",
+        world_id,
+        &["header", "icon"] as &[&str],
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.role, row.id, row.width, row.height))
+    .collect();
     let pick = |role: &str| images.iter().find(|(r, ..)| r == role);
     let image = pick("header")
         .or_else(|| pick("icon"))

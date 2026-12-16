@@ -1,7 +1,8 @@
 //! Spec 105 T041: a world link's card.
 
 use super::*;
-use crate::test_support::*;
+use crate::test_support::pg::{TestDb, insert_test_user, insert_test_world, test_db};
+use crate::test_support::{db_sync, test_app_state};
 
 const PAGE: &str = r#"<!doctype html>
 <html><head>
@@ -18,54 +19,66 @@ const PAGE: &str = r#"<!doctype html>
     <title>ThunderForge</title>
 </head><body></body></html>"#;
 
-fn set(conn: &mut PgConnection, world_id: Uuid, name: &str, description: &str, previews: bool) {
-    use crate::schema::worlds;
-    diesel::update(worlds::table.find(world_id))
-        .set((
-            worlds::name.eq(name),
-            worlds::description.eq(Some(description)),
-            worlds::link_previews.eq(previews),
-        ))
-        .execute(conn)
-        .expect("update world");
+fn set(db: &mut TestDb, world_id: Uuid, name: &str, description: &str, previews: bool) {
+    let (name, description) = (name.to_owned(), description.to_owned());
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET name = $1, description = $2, link_previews = $3 WHERE id = $4",
+                name,
+                Some(description),
+                previews,
+                world_id,
+            )
+            .execute(c)
+            .await
+            .expect("update world");
+        })
+    })
 }
 
-fn add_image(conn: &mut PgConnection, world_id: Uuid, by: Uuid, role: &str) -> Uuid {
-    use crate::schema::world_images;
+fn add_image(db: &mut TestDb, world_id: Uuid, by: Uuid, role: &str) -> Uuid {
     let id = Uuid::now_v7();
-    diesel::insert_into(world_images::table)
-        .values((
-            world_images::id.eq(id),
-            world_images::world_id.eq(world_id),
-            world_images::role.eq(role),
-            world_images::uploaded_by.eq(by),
-            world_images::content_type.eq("image/png"),
-            world_images::byte_size.eq(10_i64),
-            world_images::width.eq(1600),
-            world_images::height.eq(400),
-        ))
-        .execute(conn)
-        .expect("insert image");
+    let role = role.to_owned();
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO world_images
+                     (id, world_id, role, uploaded_by, content_type, byte_size, width, height)
+                 VALUES ($1, $2, $3, $4, 'image/png', 10, 1600, 400)",
+                id,
+                world_id,
+                role,
+                by,
+            )
+            .execute(c)
+            .await
+            .expect("insert image");
+        })
+    });
     id
+}
+
+/// [`card_for`], from synchronous test code.
+fn card(world_id: Uuid) -> Option<WorldCard> {
+    db_sync(move |c| Box::pin(async move { card_for(c, world_id).await.expect("query") }))
 }
 
 #[test]
 fn previews_off_or_an_unknown_world_give_no_card() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
     set(&mut conn, world_id, "Ravenhold", "A cold keep", false);
     add_image(&mut conn, world_id, gm, "header");
 
-    assert_eq!(card_for(&mut conn, world_id).expect("query"), None);
-    assert_eq!(card_for(&mut conn, Uuid::now_v7()).expect("query"), None);
+    assert_eq!(card(world_id), None);
+    assert_eq!(card(Uuid::now_v7()), None);
 }
 
 #[test]
 fn previews_on_give_the_name_description_and_header() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
     let long = format!("A cold   keep\non the {}", "north ".repeat(60));
@@ -74,7 +87,7 @@ fn previews_on_give_the_name_description_and_header() {
     let header = add_image(&mut conn, world_id, gm, "header");
     add_image(&mut conn, world_id, gm, "map");
 
-    let card = card_for(&mut conn, world_id).expect("query").expect("card");
+    let card = card(world_id).expect("card");
     assert_eq!(card.title, "Ravenhold");
     assert_eq!(card.description.chars().count(), DESCRIPTION_CHARS);
     assert!(card.description.starts_with("A cold keep on the north"));
@@ -86,14 +99,13 @@ fn previews_on_give_the_name_description_and_header() {
 
 #[test]
 fn the_card_falls_back_to_the_icon() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, gm);
     set(&mut conn, world_id, "Ravenhold", "", true);
     let icon = add_image(&mut conn, world_id, gm, "icon");
 
-    let card = card_for(&mut conn, world_id).expect("query").expect("card");
+    let card = card(world_id).expect("card");
     assert_eq!(
         card.image.map(|(path, ..)| path),
         Some(format!("/api/world-assets/{icon}"))
@@ -149,7 +161,7 @@ async fn the_route_serves_the_card_only_when_on_and_noindex_always() {
     use tower::ServiceExt;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let off = insert_test_world(&mut conn, gm);
     set(

@@ -3,15 +3,14 @@
 //! real RustFS (`docker compose up -d rustfs`).
 
 use async_graphql::{Request, Variables};
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{BaseMap, BaseMaps, MapCredit};
 use crate::auth_middleware::AuthenticatedUser;
 use crate::map_import::{LightInsert, WallInsert};
-use crate::schema::{canvas_image_assets, light_sources, scenes, walls, world_events, worlds};
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 use crate::world_events::EVENT_CODE_MAP_IMPORTED;
 
 const MAP: &str = "grassy-path-ambush";
@@ -108,9 +107,7 @@ fn instance(with_image: bool) -> Instance {
     let (dir, maps) = maps(with_image);
     let mut state = test_app_state();
     state.base_maps = std::sync::Arc::new(maps);
-    let mut conn = state.db_pool.get().expect("conn");
-    let gm = insert_test_user(&mut conn);
-    drop(conn);
+    let gm = insert_test_user(&mut test_db());
     let schema = async_graphql::Schema::build(
         crate::graphql::QueryRoot::default(),
         crate::graphql::MutationRoot::default(),
@@ -162,46 +159,55 @@ struct Scene {
     imported_events: i64,
 }
 
-fn scene(instance: &Instance, world_id: Uuid, scene_id: Uuid) -> Scene {
-    let mut conn = instance.state.db_pool.get().expect("conn");
-    let background: Option<Uuid> = scenes::table
-        .find(scene_id)
-        .select(scenes::background_asset_id)
-        .first(&mut conn)
-        .expect("the scene");
-    let base_map_id = background.and_then(|asset_id| {
-        canvas_image_assets::table
-            .filter(canvas_image_assets::asset_id.eq(asset_id))
-            .select(canvas_image_assets::base_map_id)
-            .first::<Option<String>>(&mut conn)
-            .expect("the background's asset row")
-    });
-    let count_walls = |doors: bool, conn: &mut PgConnection| -> i64 {
-        let query = walls::table
-            .filter(walls::scene_id.eq(scene_id))
-            .into_boxed();
-        let query = if doors {
-            query.filter(walls::door_state.ne("none"))
-        } else {
-            query.filter(walls::door_state.eq("none"))
-        };
-        query.count().get_result(conn).expect("walls")
+async fn scene(instance: &Instance, world_id: Uuid, scene_id: Uuid) -> Scene {
+    let pg = &instance.state.pg;
+    let background: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT background_asset_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_one(pg)
+    .await
+    .expect("the scene");
+    let base_map_id = match background {
+        Some(asset_id) => sqlx::query_scalar!(
+            "SELECT base_map_id FROM canvas_image_assets WHERE asset_id = $1 LIMIT 1",
+            asset_id
+        )
+        .fetch_one(pg)
+        .await
+        .expect("the background's asset row"),
+        None => None,
+    };
+    let count_walls = |doors: bool| async move {
+        sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM walls
+               WHERE scene_id = $1 AND (door_state <> 'none') = $2"#,
+            scene_id,
+            doors,
+        )
+        .fetch_one(pg)
+        .await
+        .expect("walls")
     };
     Scene {
         base_map_id,
-        walls: count_walls(false, &mut conn),
-        doors: count_walls(true, &mut conn),
-        lights: light_sources::table
-            .filter(light_sources::scene_id.eq(scene_id))
-            .count()
-            .get_result(&mut conn)
-            .expect("lights"),
-        imported_events: world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .filter(world_events::event_code.eq(EVENT_CODE_MAP_IMPORTED))
-            .count()
-            .get_result(&mut conn)
-            .expect("events"),
+        walls: count_walls(false).await,
+        doors: count_walls(true).await,
+        lights: sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM light_sources WHERE scene_id = $1"#,
+            scene_id
+        )
+        .fetch_one(pg)
+        .await
+        .expect("lights"),
+        imported_events: sqlx::query_scalar!(
+            r#"SELECT count(*) AS "n!" FROM world_events WHERE world_id = $1 AND event_code = $2"#,
+            world_id,
+            EVENT_CODE_MAP_IMPORTED,
+        )
+        .fetch_one(pg)
+        .await
+        .expect("events"),
     }
 }
 
@@ -218,7 +224,7 @@ async fn an_absent_base_map_opens_the_world_on_the_default() {
     no_errors(&response);
     let (world_id, scene_id) = created(&response);
 
-    let scene = scene(&instance, world_id, scene_id);
+    let scene = scene(&instance, world_id, scene_id).await;
     assert_eq!(scene.base_map_id.as_deref(), Some(MAP));
     assert_eq!((scene.walls, scene.doors, scene.lights), (1, 1, 1));
     assert_eq!(scene.imported_events, 1);
@@ -232,7 +238,7 @@ async fn a_null_base_map_leaves_the_scene_blank() {
     no_errors(&response);
     let (world_id, scene_id) = created(&response);
 
-    let scene = scene(&instance, world_id, scene_id);
+    let scene = scene(&instance, world_id, scene_id).await;
     assert_eq!(scene.base_map_id, None);
     assert_eq!((scene.walls, scene.doors, scene.lights), (0, 0, 0));
     assert_eq!(scene.imported_events, 0);
@@ -246,12 +252,13 @@ async fn an_unknown_base_map_is_refused_and_creates_nothing() {
     assert_eq!(response.errors.len(), 1, "{:?}", response.errors);
     assert_eq!(response.errors[0].message, super::apply::UNKNOWN_MAP);
 
-    let mut conn = instance.state.db_pool.get().expect("conn");
-    let made: i64 = worlds::table
-        .filter(worlds::created_by.eq(instance.gm))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let made: i64 = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM worlds WHERE created_by = $1"#,
+        instance.gm
+    )
+    .fetch_one(&instance.state.pg)
+    .await
+    .expect("count");
     assert_eq!(made, 0);
 }
 
@@ -275,7 +282,7 @@ async fn a_map_that_fails_to_apply_leaves_the_world_and_says_so() {
         ))
     );
 
-    let scene = scene(&instance, world_id, scene_id);
+    let scene = scene(&instance, world_id, scene_id).await;
     assert_eq!(scene.base_map_id, None);
     assert_eq!(scene.walls + scene.doors + scene.lights, 0);
 }
@@ -284,29 +291,34 @@ async fn a_map_that_fails_to_apply_leaves_the_world_and_says_so() {
 /// instance that has one (FR-026).
 #[tokio::test]
 async fn a_rescued_characters_world_opens_blank() {
-    use crate::test_support::{insert_test_actor, insert_test_scene, insert_test_world};
+    use crate::test_support::pg::{insert_test_actor, insert_test_scene, insert_test_world};
+    use sqlx::Connection as _;
 
     let instance = instance(true);
-    let mut conn = instance.state.db_pool.get().expect("conn");
-    let campaign = insert_test_world(&mut conn, instance.gm);
-    let campaign_scene = insert_test_scene(&mut conn, campaign, instance.gm);
-    let player = insert_test_user(&mut conn);
-    insert_test_actor(&mut conn, campaign, campaign_scene, player);
+    let mut db = test_db();
+    let campaign = insert_test_world(&mut db, instance.gm);
+    let campaign_scene = insert_test_scene(&mut db, campaign, instance.gm);
+    let player = insert_test_user(&mut db);
+    insert_test_actor(&mut db, campaign, campaign_scene, player);
 
-    let moved = conn
-        .transaction(|conn| {
-            crate::collections::rescue::rescue_characters_sync(conn, instance.gm, &[campaign])
-        })
+    let mut conn = crate::db::acquire(&instance.state.pg).await.expect("conn");
+    let mut tx = conn.begin().await.expect("begin");
+    let moved = crate::collections::rescue::rescue_characters(&mut tx, instance.gm, &[campaign])
+        .await
         .expect("rescue");
+    tx.commit().await.expect("commit");
     assert_eq!(moved, 1);
 
-    let (home, home_scene): (Uuid, Option<Uuid>) = worlds::table
-        .filter(worlds::created_by.eq(player))
-        .select((worlds::id, worlds::active_scene_id))
-        .first(&mut conn)
-        .expect("the player's new world");
+    let home_row = sqlx::query!(
+        "SELECT id, active_scene_id FROM worlds WHERE created_by = $1 LIMIT 1",
+        player
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the player's new world");
+    let (home, home_scene) = (home_row.id, home_row.active_scene_id);
     drop(conn);
-    let scene = scene(&instance, home, home_scene.expect("a Starting Scene"));
+    let scene = scene(&instance, home, home_scene.expect("a Starting Scene")).await;
     assert_eq!(scene.base_map_id, None);
     assert_eq!(scene.imported_events, 0);
 }
@@ -397,13 +409,14 @@ fn new_scene_id(response: &async_graphql::Response) -> Uuid {
         .expect("uuid")
 }
 
-fn scenes_in(instance: &Instance, world_id: Uuid) -> i64 {
-    let mut conn = instance.state.db_pool.get().expect("conn");
-    scenes::table
-        .filter(scenes::world_id.eq(world_id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count")
+async fn scenes_in(instance: &Instance, world_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM scenes WHERE world_id = $1"#,
+        world_id
+    )
+    .fetch_one(&instance.state.pg)
+    .await
+    .expect("count")
 }
 
 /// A scene started from a map has its picture, size, walls, doors and
@@ -420,7 +433,7 @@ async fn a_new_scene_can_start_from_a_base_map() {
     assert_eq!(data["createScene"]["width"], json!(SIZE));
     assert_eq!(data["createScene"]["height"], json!(SIZE));
 
-    let scene = scene(&instance, world_id, scene_id);
+    let scene = scene(&instance, world_id, scene_id).await;
     assert_eq!(scene.base_map_id.as_deref(), Some(MAP));
     assert_eq!((scene.walls, scene.doors, scene.lights), (1, 1, 1));
     assert_eq!(scene.imported_events, 1);
@@ -434,7 +447,7 @@ async fn a_new_scene_without_a_base_map_is_blank() {
 
     let response = create_scene(&instance, world_id, None).await;
     no_errors(&response);
-    let scene = scene(&instance, world_id, new_scene_id(&response));
+    let scene = scene(&instance, world_id, new_scene_id(&response)).await;
     assert_eq!(scene.base_map_id, None);
     assert_eq!((scene.walls, scene.doors, scene.lights), (0, 0, 0));
 }
@@ -444,12 +457,12 @@ async fn a_new_scene_without_a_base_map_is_blank() {
 async fn a_new_scene_on_an_unknown_map_is_refused_and_not_made() {
     let instance = instance(true);
     let world_id = blank_world(&instance).await;
-    let before = scenes_in(&instance, world_id);
+    let before = scenes_in(&instance, world_id).await;
 
     let response = create_scene(&instance, world_id, Some(json!("../etc/passwd"))).await;
     assert_eq!(response.errors.len(), 1, "{:?}", response.errors);
     assert_eq!(response.errors[0].message, super::apply::UNKNOWN_MAP);
-    assert_eq!(scenes_in(&instance, world_id), before);
+    assert_eq!(scenes_in(&instance, world_id).await, before);
 }
 
 /// A map that cannot go on leaves the scene, blank, with `SCENE_MAP_FAILED`
@@ -472,7 +485,7 @@ async fn a_new_scene_whose_map_fails_stays_and_says_so() {
         Some(async_graphql::Value::from(super::apply::SCENE_MAP_FAILED))
     );
 
-    let scene = scene(&instance, world_id, scene_id);
+    let scene = scene(&instance, world_id, scene_id).await;
     assert_eq!(scene.base_map_id, None);
     assert_eq!(scene.walls + scene.doors + scene.lights, 0);
 }

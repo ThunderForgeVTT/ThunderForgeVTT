@@ -10,56 +10,67 @@
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::auth::viewer::{Viewer, viewer_for};
-use crate::auth::world_membership::{is_dm_of_world, require_world_member};
+use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::GraphQLWorld;
 use crate::graphql::{GraphQLWorldActor, app_state, authenticated_user};
 use crate::models::{World, WorldActor};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::{
-    world_actor_claims, world_actor_permissions, world_actors, world_members, worlds,
-};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// The characters `viewer` holds in `world_id`: the claimed one first, then
 /// the player characters they own, by name. Empty for a non-member.
-pub fn my_characters_sync(
+pub async fn my_characters(
     conn: &mut PgConnection,
     viewer: Viewer,
     world_id: Uuid,
-) -> QueryResult<Vec<WorldActor>> {
-    if !viewer.is_admin && require_world_member(conn, viewer.user_id, world_id).is_err() {
+) -> Result<Vec<WorldActor>, sqlx::Error> {
+    if !viewer.is_admin
+        && crate::world::twins::require_world_member(conn, viewer.user_id, world_id)
+            .await
+            .is_err()
+    {
         return Ok(Vec::new());
     }
 
-    let claimed: Option<WorldActor> = world_actor_claims::table
-        .inner_join(world_actors::table)
-        .inner_join(world_members::table)
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(viewer.user_id))
-        .select(WorldActor::as_select())
-        .first(conn)
-        .optional()?;
+    let claimed: Option<WorldActor> = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT a.id, a.world_id, a.scene_id, a.actor_type, a.game_system_id, a.label,
+                  a.created_by, a.owned_by, a.is_public, a.is_npc, a.created_at, a.updated_at,
+                  a.description, a.available_for_claim, a.is_unique, a.visible_to_players,
+                  a.art_locked, a.origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actor_claims c
+           JOIN world_actors a ON a.id = c.actor_id
+           JOIN world_members m ON m.id = c.world_member_id
+           WHERE m.world_id = $1 AND m.user_id = $2
+           LIMIT 1"#,
+        world_id,
+        viewer.user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
 
     // Owned either way the app records it: made by the player (`owned_by`),
     // or granted Owner on the actor.
-    let granted = world_actor_permissions::table
-        .filter(world_actor_permissions::user_id.eq(viewer.user_id))
-        .filter(world_actor_permissions::level.eq("Owner"))
-        .select(world_actor_permissions::actor_id);
-    let mut owned: Vec<WorldActor> = world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .filter(world_actors::is_npc.eq(false))
-        .filter(
-            world_actors::owned_by
-                .eq(viewer.user_id)
-                .or(world_actors::id.eq_any(granted)),
-        )
-        .select(WorldActor::as_select())
-        .load(conn)?;
+    let mut owned: Vec<WorldActor> = sqlx::query_as!(
+        WorldActor,
+        r#"SELECT id, world_id, scene_id, actor_type, game_system_id, label, created_by,
+                  owned_by, is_public, is_npc, created_at, updated_at, description,
+                  available_for_claim, is_unique, visible_to_players, art_locked,
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_actors
+           WHERE world_id = $1 AND is_npc = false
+             AND (owned_by = $2 OR id IN (
+                 SELECT actor_id FROM world_actor_permissions
+                 WHERE user_id = $2 AND level = 'Owner'))"#,
+        world_id,
+        viewer.user_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     owned.sort_by_key(|actor| actor.label.to_lowercase());
 
     let mut out = Vec::with_capacity(owned.len() + 1);
@@ -76,14 +87,13 @@ pub async fn my_characters_impl(
     viewer: Viewer,
     world_id: Uuid,
 ) -> GraphQLResult<Vec<WorldActor>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let rows = tokio::task::spawn_blocking(move || my_characters_sync(&mut conn, viewer, world_id))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let rows = my_characters(&mut conn, viewer, world_id)
+        .await
         .map_err(|e| Error::new(format!("Failed to load characters: {e}")))?;
+    drop(conn);
     // A moderation-disabled actor is out of every list, as everywhere.
     crate::moderation::filter_visible(state, "world_actor", rows, |a| a.id).await
 }
@@ -99,24 +109,30 @@ pub async fn update_world_players_recap_impl(
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the Game Master writes the players' recap"));
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let recap = (!recap.trim().is_empty()).then_some(recap);
-    tokio::task::spawn_blocking(move || -> GraphQLResult<World> {
-        refuse_if_paused(&mut conn, world_id).map_err(Error::from)?;
-        diesel::update(worlds::table.find(world_id))
-            .set((
-                worlds::players_recap_updated_at.eq(recap.as_ref().map(|_| Utc::now())),
-                worlds::players_recap.eq(recap),
-            ))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-            .map_err(|e| Error::new(format!("Failed to save the recap: {e}")))
-    })
+    refuse_if_paused_pg(&mut conn, world_id)
+        .await
+        .map_err(Error::from)?;
+    let recap_updated_at = recap.as_ref().map(|_| Utc::now());
+    sqlx::query_as!(
+        World,
+        "UPDATE worlds SET players_recap_updated_at = $1, players_recap = $2 WHERE id = $3
+         RETURNING id, name, description, game_system_id, interface_pack_id, created_by,
+                   updated_by, created_at, updated_at, session_notes,
+                   allow_player_created_actors, genie_resource_carryover_enabled,
+                   default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                   allow_player_actor_art, rolls_cleared_at, players_recap,
+                   players_recap_updated_at, link_previews",
+        recap_updated_at,
+        recap,
+        world_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map_err(|e| Error::new(format!("Failed to save the recap: {e}")))
 }
 
 #[derive(Default)]

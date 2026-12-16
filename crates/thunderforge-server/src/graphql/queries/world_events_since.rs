@@ -33,14 +33,14 @@
 //! Centrifugo history would be a second log that can disagree with this one.
 
 use async_graphql::{Context, ErrorExtensions, Object, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::WorldMembershipError;
 use crate::graphql::types::GraphQLWorldEvent;
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::WorldEvent;
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::refuse_if_paused_pg;
+use crate::world::twins::require_world_member;
 
 /// The most events one catch-up will return.
 ///
@@ -102,28 +102,27 @@ impl WorldEventsSinceQuery {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("database unavailable"))?;
 
-        let result = tokio::task::spawn_blocking(move || {
-            require_world_member(&mut conn, user_id, world_id)?;
+        let result = async {
+            require_world_member(&mut conn, user_id, world_id).await?;
             // Spec 051: catching up is how a table rejoins play, so a paused
             // world refuses it. Asked after membership, so a non-member learns
             // nothing about whether it is paused.
-            if let Err(refusal) = refuse_if_paused(&mut conn, world_id) {
+            if let Err(refusal) = refuse_if_paused_pg(&mut conn, world_id).await {
                 return Ok(Err(refusal));
             }
 
             let (rows, truncated, latest_id) =
                 catch_up(&mut conn, user_id, is_admin, world_id, after_id)
+                    .await
                     .map_err(|e| WorldMembershipError::Database(e.to_string()))?;
 
             Ok::<_, WorldMembershipError>(Ok((rows, truncated, latest_id)))
-        })
-        .await
-        .map_err(|_| async_graphql::Error::new("catch-up task failed"))?;
+        }
+        .await;
 
         let (rows, truncated, latest_id) = result.map_err(|err| match err {
             // Refused exactly like every other non-member access, so the
@@ -150,65 +149,79 @@ impl WorldEventsSinceQuery {
 /// Spec 081 FR-005a: a player catches up on everything but a GM only roll,
 /// and the cursor it is handed is the newest event it may see, so a hidden
 /// one cannot show up as a gap at the end.
-pub(crate) fn catch_up(
-    conn: &mut PgConnection,
+pub(crate) async fn catch_up(
+    conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     is_admin: bool,
     world_id: Uuid,
     after_id: i64,
-) -> QueryResult<(Vec<WorldEvent>, bool, i64)> {
-    use crate::schema::world_events;
-
-    let withheld =
-        !crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id)
-            .runs_the_world();
-    // Spec 088 FR-042: a roll event recorded at or before the GM's last clear
-    // is caught up by no one, the GM included.
-    let cleared_at = crate::graphql::queries::roll::rolls_cleared_at(conn, world_id)?;
-    let visible = move || {
-        let mut query = world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .into_boxed();
-        if let Some(cleared_at) = cleared_at {
-            query = query.filter(
-                world_events::event_code
-                    .ne_all(vec![
-                        crate::world_events::EVENT_CODE_ROLL_MADE,
-                        crate::world_events::EVENT_CODE_ROLL_REVEALED,
-                    ])
-                    .or(world_events::created_at.gt(cleared_at.naive_utc())),
-            );
-        }
-        if withheld {
-            // Spec 107: nor an assistant's write. Live, one reaches a player
-            // who may read what was written; in catch-up it is only a nudge
-            // to read again, which reconnecting already does, so a player
-            // catches up on none rather than on a per-event check.
-            query.filter(diesel::dsl::sql::<diesel::sql_types::Bool>(&format!(
-                "NOT (event_code = {} AND token_event->>'visibility' = 'gm_only') AND event_code <> {}",
-                crate::world_events::EVENT_CODE_ROLL_MADE,
-                crate::world_events::EVENT_CODE_ASSISTANT_WROTE
-            )))
-        } else {
-            query
-        }
+) -> Result<(Vec<WorldEvent>, bool, i64), sqlx::Error> {
+    use crate::world_events::{
+        EVENT_CODE_ASSISTANT_WROTE, EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED,
     };
 
+    let withheld = !crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world();
+    // Spec 088 FR-042: a roll event recorded at or before the GM's last clear
+    // is caught up by no one, the GM included.
+    let cleared_at = crate::graphql::queries::roll::rolls_cleared_at_pg(conn, world_id)
+        .await?
+        .map(|at| at.naive_utc());
+    let roll_codes = [EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED];
+
+    // The same visibility in both statements below. A clear hides the roll
+    // events at or before it ($2 null: never cleared). A withheld reader
+    // ($3) sees no GM only roll — nor an assistant's write (spec 107): live,
+    // one reaches a player who may read what was written; in catch-up it is
+    // only a nudge to read again, which reconnecting already does, so a
+    // player catches up on none rather than on a per-event check.
+    //
     // One more than the limit, so "there is more" is answered by the same
     // query rather than by a second count.
-    let mut rows = visible()
-        .filter(world_events::id.gt(after_id))
-        .order(world_events::id.asc())
-        .limit(CATCH_UP_LIMIT + 1)
-        .load::<WorldEvent>(conn)?;
+    let mut rows = sqlx::query_as!(
+        WorldEvent,
+        "SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                updated_at, created_by, updated_by
+         FROM world_events
+         WHERE world_id = $1
+           AND ($2::timestamp IS NULL OR event_code <> ALL($4) OR created_at > $2)
+           AND (NOT $3 OR (NOT (event_code = $5 AND token_event->>'visibility' = 'gm_only')
+                           AND event_code <> $6))
+           AND id > $7
+         ORDER BY id ASC
+         LIMIT $8",
+        world_id,
+        cleared_at,
+        withheld,
+        &roll_codes[..],
+        EVENT_CODE_ROLL_MADE,
+        EVENT_CODE_ASSISTANT_WROTE,
+        after_id,
+        CATCH_UP_LIMIT + 1,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     let truncated = rows.len() as i64 > CATCH_UP_LIMIT;
     rows.truncate(CATCH_UP_LIMIT as usize);
 
-    let latest_id = visible()
-        .select(diesel::dsl::max(world_events::id))
-        .first::<Option<i64>>(conn)?
-        .unwrap_or(0);
+    let latest_id = sqlx::query_scalar!(
+        "SELECT max(id) FROM world_events
+         WHERE world_id = $1
+           AND ($2::timestamp IS NULL OR event_code <> ALL($4) OR created_at > $2)
+           AND (NOT $3 OR (NOT (event_code = $5 AND token_event->>'visibility' = 'gm_only')
+                           AND event_code <> $6))",
+        world_id,
+        cleared_at,
+        withheld,
+        &roll_codes[..],
+        EVENT_CODE_ROLL_MADE,
+        EVENT_CODE_ASSISTANT_WROTE,
+    )
+    .fetch_one(&mut *conn)
+    .await?
+    .unwrap_or(0);
     Ok((rows, truncated, latest_id))
 }
 
@@ -218,23 +231,30 @@ mod tests {
     //! in this tree.
 
     use super::*;
-    use crate::test_support::*;
-    use crate::world_events::record_world_event;
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
+    };
+    use crate::test_support::test_app_state;
+    use crate::world_events::record_world_event_pg as record_world_event;
+    use sqlx::PgConnection;
 
     /// Write `n` events and hand back their ids in order.
-    fn record_events(
+    async fn record_events(
         state: &crate::state::AppState,
         world_id: Uuid,
         user_id: Uuid,
         n: i64,
     ) -> Vec<i64> {
-        let mut conn = state.db_pool.get().unwrap();
-        (0..n)
-            .map(|i| {
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let mut ids = Vec::new();
+        for i in 0..n {
+            ids.push(
                 record_world_event(&mut conn, world_id, 900 + i as i32, None, user_id)
-                    .expect("recording an event should succeed")
-            })
-            .collect()
+                    .await
+                    .expect("recording an event should succeed"),
+            );
+        }
+        ids
     }
 
     /// The client hand-writes this query text, so the names and argument
@@ -272,15 +292,15 @@ mod tests {
     #[tokio::test]
     async fn a_catch_up_returns_exactly_what_came_after_the_cursor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
-        let ids = record_events(&state, world_id, owner_id, 5);
+        let ids = record_events(&state, world_id, owner_id, 5).await;
 
-        let mut conn = state.db_pool.get().unwrap();
-        let seen = world_events_after(&mut conn, world_id, ids[1]);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let seen = world_events_after(&mut conn, world_id, ids[1]).await;
 
         assert_eq!(
             seen,
@@ -294,16 +314,18 @@ mod tests {
     #[tokio::test]
     async fn a_current_client_catches_up_on_nothing() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
-        let ids = record_events(&state, world_id, owner_id, 3);
+        let ids = record_events(&state, world_id, owner_id, 3).await;
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         assert!(
-            world_events_after(&mut conn, world_id, *ids.last().unwrap()).is_empty(),
+            world_events_after(&mut conn, world_id, *ids.last().unwrap())
+                .await
+                .is_empty(),
             "a client already at the newest id has nothing to replay"
         );
     }
@@ -313,22 +335,22 @@ mod tests {
     #[tokio::test]
     async fn a_catch_up_is_scoped_to_its_own_world() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_a = insert_test_world(&mut conn, owner_id);
         let world_b = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
         let before = {
-            let mut conn = state.db_pool.get().unwrap();
-            world_high_water(&mut conn, world_a)
+            let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+            world_high_water(&mut conn, world_a).await
         };
-        record_events(&state, world_b, owner_id, 4);
-        let a_ids = record_events(&state, world_a, owner_id, 2);
+        record_events(&state, world_b, owner_id, 4).await;
+        let a_ids = record_events(&state, world_a, owner_id, 2).await;
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         assert_eq!(
-            world_events_after(&mut conn, world_a, before),
+            world_events_after(&mut conn, world_a, before).await,
             a_ids,
             "world B's events must not appear in world A's catch-up"
         );
@@ -340,19 +362,19 @@ mod tests {
     #[tokio::test]
     async fn an_oversized_gap_is_reported_as_truncated() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         drop(conn);
 
         let before = {
-            let mut conn = state.db_pool.get().unwrap();
-            world_high_water(&mut conn, world_id)
+            let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+            world_high_water(&mut conn, world_id).await
         };
-        record_events(&state, world_id, owner_id, CATCH_UP_LIMIT + 5);
+        record_events(&state, world_id, owner_id, CATCH_UP_LIMIT + 5).await;
 
-        let mut conn = state.db_pool.get().unwrap();
-        let (rows, truncated) = world_events_after_paged(&mut conn, world_id, before);
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let (rows, truncated) = world_events_after_paged(&mut conn, world_id, before).await;
 
         assert!(truncated, "a gap larger than the ceiling must say so");
         assert_eq!(
@@ -364,41 +386,43 @@ mod tests {
 
     // --- the query's own SQL, exercised without standing up a Schema ---
 
-    fn world_events_after(
-        conn: &mut diesel::PgConnection,
+    async fn world_events_after(
+        conn: &mut PgConnection,
         world_id: Uuid,
         after_id: i64,
     ) -> Vec<i64> {
-        world_events_after_paged(conn, world_id, after_id).0
+        world_events_after_paged(conn, world_id, after_id).await.0
     }
 
-    fn world_events_after_paged(
-        conn: &mut diesel::PgConnection,
+    async fn world_events_after_paged(
+        conn: &mut PgConnection,
         world_id: Uuid,
         after_id: i64,
     ) -> (Vec<i64>, bool) {
-        use crate::schema::world_events;
-        let mut rows = world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .filter(world_events::id.gt(after_id))
-            .order(world_events::id.asc())
-            .limit(CATCH_UP_LIMIT + 1)
-            .select(world_events::id)
-            .load::<i64>(conn)
-            .unwrap();
+        let mut rows = sqlx::query_scalar!(
+            "SELECT id FROM world_events WHERE world_id = $1 AND id > $2
+             ORDER BY id ASC LIMIT $3",
+            world_id,
+            after_id,
+            CATCH_UP_LIMIT + 1,
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
         let truncated = rows.len() as i64 > CATCH_UP_LIMIT;
         rows.truncate(CATCH_UP_LIMIT as usize);
         (rows, truncated)
     }
 
-    fn world_high_water(conn: &mut diesel::PgConnection, world_id: Uuid) -> i64 {
-        use crate::schema::world_events;
-        world_events::table
-            .filter(world_events::world_id.eq(world_id))
-            .select(diesel::dsl::max(world_events::id))
-            .first::<Option<i64>>(conn)
-            .unwrap()
-            .unwrap_or(0)
+    async fn world_high_water(conn: &mut PgConnection, world_id: Uuid) -> i64 {
+        sqlx::query_scalar!(
+            "SELECT max(id) FROM world_events WHERE world_id = $1",
+            world_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap()
+        .unwrap_or(0)
     }
 
     /// Spec 081 T013: a GM only roll is caught up by the GM and not by a
@@ -409,14 +433,15 @@ mod tests {
         use crate::world_events::{EVENT_CODE_ROLL_MADE, roll_event_payload};
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner = insert_test_user(&mut conn);
-        let player = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
-        insert_test_world_member(&mut conn, world, player, "Player");
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let player = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
+        insert_test_world_member(&mut db, world, player, "Player");
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
 
-        let start = world_high_water(&mut conn, world);
-        let roll = |conn: &mut diesel::PgConnection, v: Visibility| {
+        let start = world_high_water(&mut conn, world).await;
+        async fn roll(conn: &mut PgConnection, world: Uuid, owner: Uuid, v: Visibility) -> i64 {
             record_world_event(
                 conn,
                 world,
@@ -424,15 +449,18 @@ mod tests {
                 Some(roll_event_payload(Uuid::now_v7(), v)),
                 owner,
             )
+            .await
             .unwrap()
-        };
-        let open = roll(&mut conn, Visibility::Everyone);
-        let eyes = roll(&mut conn, Visibility::GmEyes);
-        let hidden = roll(&mut conn, Visibility::GmOnly);
+        }
+        let open = roll(&mut conn, world, owner, Visibility::Everyone).await;
+        let eyes = roll(&mut conn, world, owner, Visibility::GmEyes).await;
+        let hidden = roll(&mut conn, world, owner, Visibility::GmOnly).await;
 
         let ids = |rows: Vec<WorldEvent>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
 
-        let (rows, _, latest) = catch_up(&mut conn, player, false, world, start).unwrap();
+        let (rows, _, latest) = catch_up(&mut conn, player, false, world, start)
+            .await
+            .unwrap();
         assert_eq!(
             ids(rows),
             vec![open, eyes],
@@ -440,13 +468,17 @@ mod tests {
         );
         assert_eq!(latest, eyes, "and its cursor never points past what it saw");
 
-        let (rows, _, latest) = catch_up(&mut conn, owner, false, world, start).unwrap();
+        let (rows, _, latest) = catch_up(&mut conn, owner, false, world, start)
+            .await
+            .unwrap();
         assert_eq!(ids(rows), vec![open, eyes, hidden]);
         assert_eq!(latest, hidden);
 
         // An operator who is not at the table still sees everything.
-        let admin = insert_test_user(&mut conn);
-        let (rows, _, _) = catch_up(&mut conn, admin, true, world, start).unwrap();
+        let admin = insert_test_user(&mut db);
+        let (rows, _, _) = catch_up(&mut conn, admin, true, world, start)
+            .await
+            .unwrap();
         assert_eq!(ids(rows), vec![open, eyes, hidden]);
     }
 
@@ -456,21 +488,21 @@ mod tests {
     #[tokio::test]
     async fn a_catch_up_after_a_clear_brings_back_no_cleared_roll() {
         use crate::rolls::visibility::Visibility;
-        use crate::schema::worlds;
         use crate::world_events::{
             EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED, EVENT_CODE_ROLLS_CLEARED,
             roll_event_payload,
         };
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner = insert_test_user(&mut conn);
-        let player = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
-        insert_test_world_member(&mut conn, world, player, "Player");
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let player = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
+        insert_test_world_member(&mut db, world, player, "Player");
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
 
-        let start = world_high_water(&mut conn, world);
-        let roll = |conn: &mut diesel::PgConnection, code: i32| {
+        let start = world_high_water(&mut conn, world).await;
+        async fn roll(conn: &mut PgConnection, world: Uuid, owner: Uuid, code: i32) -> i64 {
             record_world_event(
                 conn,
                 world,
@@ -478,16 +510,23 @@ mod tests {
                 Some(roll_event_payload(Uuid::now_v7(), Visibility::Everyone)),
                 owner,
             )
+            .await
             .unwrap()
-        };
-        let made = roll(&mut conn, EVENT_CODE_ROLL_MADE);
-        let revealed = roll(&mut conn, EVENT_CODE_ROLL_REVEALED);
-        let other = record_world_event(&mut conn, world, 29, None, owner).unwrap();
-        let cleared_at = chrono::Utc::now();
-        diesel::update(worlds::table.find(world))
-            .set(worlds::rolls_cleared_at.eq(Some(cleared_at)))
-            .execute(&mut conn)
+        }
+        let made = roll(&mut conn, world, owner, EVENT_CODE_ROLL_MADE).await;
+        let revealed = roll(&mut conn, world, owner, EVENT_CODE_ROLL_REVEALED).await;
+        let other = record_world_event(&mut conn, world, 29, None, owner)
+            .await
             .unwrap();
+        let cleared_at = chrono::Utc::now();
+        sqlx::query!(
+            "UPDATE worlds SET rolls_cleared_at = $1 WHERE id = $2",
+            cleared_at,
+            world,
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
         let clear = record_world_event(
             &mut conn,
             world,
@@ -495,12 +534,13 @@ mod tests {
             Some(serde_json::json!({ "clearedAt": cleared_at.to_rfc3339() })),
             owner,
         )
+        .await
         .unwrap();
-        let after = roll(&mut conn, EVENT_CODE_ROLL_MADE);
+        let after = roll(&mut conn, world, owner, EVENT_CODE_ROLL_MADE).await;
 
         let ids = |rows: Vec<WorldEvent>| rows.into_iter().map(|e| e.id).collect::<Vec<_>>();
         for who in [player, owner] {
-            let (rows, _, latest) = catch_up(&mut conn, who, false, world, start).unwrap();
+            let (rows, _, latest) = catch_up(&mut conn, who, false, world, start).await.unwrap();
             let seen = ids(rows);
             assert_eq!(seen, vec![other, clear, after]);
             assert!(!seen.contains(&made) && !seen.contains(&revealed));
