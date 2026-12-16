@@ -171,12 +171,19 @@ gc-target:
 # Docker there. Never fails the job: the cache is only a cache, and a trim
 # that errors costs disk, not correctness.
 #
+# Age only, no per-crate caps: one CI run builds a dependency in a dozen
+# configurations (host and wasm, build and clippy, each feature set, and the
+# proc-macros and build scripts for each), so keeping the newest few, as a
+# laptop wants, deletes what the next job needs (serde had 11 after one run).
+# The cluster's cache-volume alert covers size.
+#
 # Not `pnpm store prune`: the checkout and the store are on different
 # filesystems in the pod, so pnpm copies rather than hard-links, every
 # package looks unreferenced, and a prune empties the store after each job.
 gc-cache:
 	-cargo sweep --time $(GC_DAYS)
-	-@$(MAKE) --no-print-directory gc-target
+	-@GC_DAYS=$(GC_DAYS) GC_INCREMENTAL_KEEP=1000 GC_INCREMENTAL_MAX_MB=1000000 scripts/gc-incremental.sh
+	-@GC_DAYS=$(GC_DAYS) GC_BUILD_KEEP=1000 scripts/gc-build-dir.sh
 
 # The maps a new world can open on (spec 088), written where .env.example's
 # THUNDERFORGE_BASE_MAPS_DIR points: each example map as the server serves it,
