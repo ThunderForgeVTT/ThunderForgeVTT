@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scenes (scene_id, world_id, name, type, grid_size, grid_type,\n                                     width, height, owner_id, hidden)\n                 VALUES ($1, $2, $3, 'battlemap', 5, 'square', 100, 100, $4, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "35b1593217066779a5b5c05aaa3f6d07aa3c2945893171183b294d520e8f54a1"
+}

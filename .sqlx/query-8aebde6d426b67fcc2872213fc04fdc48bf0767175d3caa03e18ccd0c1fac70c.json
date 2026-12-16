@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT movement_spent FROM world_combatant_budgets WHERE combatant_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "movement_spent",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_combatant_budgets",
+            "name": "movement_spent"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8aebde6d426b67fcc2872213fc04fdc48bf0767175d3caa03e18ccd0c1fac70c"
+}

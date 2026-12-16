@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scene_preview_images (id, scene_id, byte_size, created_at)\n             VALUES ($1, $2, 4096, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fed9d24641d513f1a7217420fe342926416d69b86faa5d93e811ce2937c8a8cf"
+}

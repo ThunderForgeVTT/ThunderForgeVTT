@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT origin AS \"origin: ContentOrigin\" FROM world_entry_deltas WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "origin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "141217a3ea68ce0bb5aa4a6091cf5d9548d29cb249755f9d4a781adf353491e1"
+}

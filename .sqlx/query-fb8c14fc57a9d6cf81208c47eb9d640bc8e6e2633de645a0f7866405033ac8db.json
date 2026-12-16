@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_items SET origin = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fb8c14fc57a9d6cf81208c47eb9d640bc8e6e2633de645a0f7866405033ac8db"
+}

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_abilities (world_id, name, classification, created_by, updated_by,\n                                      origin)\n         VALUES ($1, 'Read from a sheet', 'spell', $2, $2, 'Uploaded')\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4d3ef47f2ca774d95f2e5b2b8bef36e74c8bc39015acf2ce76d4ddb3cd1ca97f"
+}

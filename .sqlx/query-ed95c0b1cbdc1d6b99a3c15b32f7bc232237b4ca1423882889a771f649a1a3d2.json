@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT world_id, storage_path FROM canvas_image_assets WHERE asset_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "storage_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ed95c0b1cbdc1d6b99a3c15b32f7bc232237b4ca1423882889a771f649a1a3d2"
+}

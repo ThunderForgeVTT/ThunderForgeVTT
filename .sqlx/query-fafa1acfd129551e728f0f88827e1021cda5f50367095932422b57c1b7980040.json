@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT asset_id, storage_path FROM canvas_image_assets\n         WHERE content_hash IS NULL AND ($1::uuid IS NULL OR asset_id > $1)\n         ORDER BY asset_id ASC\n         LIMIT $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "storage_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "fafa1acfd129551e728f0f88827e1021cda5f50367095932422b57c1b7980040"
+}

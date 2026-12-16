@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT label, origin AS \"origin: ContentOrigin\"\n                       FROM world_actors WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "origin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "044fc119111fb299b4be5bbcfe9ec2841664e412ae77d2faa1b34075a16f402a"
+}

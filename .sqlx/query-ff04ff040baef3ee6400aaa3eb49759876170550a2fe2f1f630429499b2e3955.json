@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT token_event FROM world_events\n         WHERE event_code = $1 AND token_event IS NOT NULL\n         ORDER BY id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_event",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "token_event"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ff04ff040baef3ee6400aaa3eb49759876170550a2fe2f1f630429499b2e3955"
+}

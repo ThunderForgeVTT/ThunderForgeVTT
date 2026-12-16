@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT gm_only FROM world_abilities WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "gm_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "gm_only"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f039676f6648e1bc4946a2ecbf2e00e63fba7dbc2271b0612d8c67a196cf3b05"
+}

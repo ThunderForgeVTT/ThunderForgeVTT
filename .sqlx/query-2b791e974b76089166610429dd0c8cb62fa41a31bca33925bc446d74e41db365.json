@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_entry_deltas (id, world_id, compendium_id, kind, name, form, origin)\n         VALUES ($1, $2, $3, 'creature', 'Goblin', 'Hidden', 'Uploaded')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2b791e974b76089166610429dd0c8cb62fa41a31bca33925bc446d74e41db365"
+}

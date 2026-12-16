@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_unique FROM world_actors WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_unique",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_unique"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5689925669e4db1849da078212a90623ac85c1942f4bfcac587021cfb6583eea"
+}

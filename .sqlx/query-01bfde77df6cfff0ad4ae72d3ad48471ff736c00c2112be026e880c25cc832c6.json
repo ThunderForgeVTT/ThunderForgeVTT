@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_items (id, world_id, name, created_by)\n             VALUES ($1, $2, 'No origin', $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "01bfde77df6cfff0ad4ae72d3ad48471ff736c00c2112be026e880c25cc832c6"
+}

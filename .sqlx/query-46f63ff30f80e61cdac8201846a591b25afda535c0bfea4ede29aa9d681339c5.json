@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_members (id, world_id, user_id, role)\n         VALUES ($1, $2, $3, 'trustedplayer')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46f63ff30f80e61cdac8201846a591b25afda535c0bfea4ede29aa9d681339c5"
+}

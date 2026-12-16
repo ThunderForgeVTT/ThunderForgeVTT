@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO canvas_image_assets (asset_id, world_id, scene_id, owner_user_id,\n             storage_path, original_format, width_px, height_px, byte_size, kind, created_by,\n             updated_by, created_at, updated_at, content_hash)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $4, $4, $11, $11, $12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int8",
+        {
+          "Custom": {
+            "name": "\"CanvasImageAssetKind\"",
+            "kind": {
+              "Enum": [
+                "Background",
+                "Pasted"
+              ]
+            }
+          }
+        },
+        "Timestamp",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "72514b8705219966cc21cafdf4eaa1d00351be04174162707f634a924f4a1e53"
+}

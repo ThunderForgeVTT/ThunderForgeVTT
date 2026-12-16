@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT character_id, version_no FROM sheet_import_versions\n         WHERE id = ANY($1) ORDER BY version_no ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "character_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "character_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "version_no",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "version_no"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "d594eea2a6233641083bd4ac672f275c740d6a770cdede0d7df2054aee6e87c5"
+}

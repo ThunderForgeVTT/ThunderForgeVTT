@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT origin AS \"origin: ContentOrigin\", book_title FROM compendiums WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "book_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "book_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "51cf2fe30aafbb6269ae1f456a6652a698ef30817d2c51effa0b8fa0ef45ab48"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ANALYZE world_entry_deltas",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "600e6f258d6c41fff0be39dcf8696f92ff22337ff61cebdc3404e6f9f34326e8"
+}

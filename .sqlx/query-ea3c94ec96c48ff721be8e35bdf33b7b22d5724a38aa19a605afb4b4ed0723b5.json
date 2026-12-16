@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT form AS \"form: DeltaForm\" FROM world_entry_deltas WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "form: DeltaForm",
+        "type_info": {
+          "Custom": {
+            "name": "\"DeltaForm\"",
+            "kind": {
+              "Enum": [
+                "Changed",
+                "Hidden",
+                "Added"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "form"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ea3c94ec96c48ff721be8e35bdf33b7b22d5724a38aa19a605afb4b4ed0723b5"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT visible_to_players FROM world_actors WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "visible_to_players",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "visible_to_players"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f7f173589f213265acd7398327dde31ec911323ba4f8e0e247c41e7944294402"
+}

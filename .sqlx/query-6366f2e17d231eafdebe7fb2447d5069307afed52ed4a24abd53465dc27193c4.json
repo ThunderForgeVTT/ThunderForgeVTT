@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_staged_content SET state = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"StagedState\"",
+            "kind": {
+              "Enum": [
+                "pending",
+                "adopted",
+                "declined"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6366f2e17d231eafdebe7fb2447d5069307afed52ed4a24abd53465dc27193c4"
+}

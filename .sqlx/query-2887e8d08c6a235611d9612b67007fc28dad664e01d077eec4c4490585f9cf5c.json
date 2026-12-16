@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                       SELECT 1 FROM compendium_entries\n                       INNER JOIN world_books\n                         ON world_books.compendium_id = compendium_entries.compendium_id\n                       WHERE compendium_entries.id = $1 AND world_books.world_id = $2\n                   ) AS \"read!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "read!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2887e8d08c6a235611d9612b67007fc28dad664e01d077eec4c4490585f9cf5c"
+}

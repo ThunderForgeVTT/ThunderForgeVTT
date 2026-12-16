@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO brought_characters (id, owner_user_id, system_id, name, created_by,\n                 updated_by)\n             VALUES ($1, $2, $3, $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7d5fb2a1a5fc04b8b210740e66b18fe61b71829b57e6bae0e84f8018be40803b"
+}

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT content_origin('world_entry_delta', $1)::text AS \"origin?\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "origin?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "57b971d2ec2ecfd306f2c28987dc9f1376f2521531d140deae27c7ecaf5a5b50"
+}

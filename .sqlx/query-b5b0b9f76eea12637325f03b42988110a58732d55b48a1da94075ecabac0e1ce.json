@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene_id, x, y, owner_user_id FROM tokens WHERE token_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "x",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "x"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "y",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "y"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "owner_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "owner_user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b5b0b9f76eea12637325f03b42988110a58732d55b48a1da94075ecabac0e1ce"
+}

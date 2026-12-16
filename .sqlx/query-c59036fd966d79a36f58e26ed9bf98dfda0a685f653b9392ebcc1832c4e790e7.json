@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_images (id, actor_id, role, asset_id, created_by,\n                 updated_by, created_at, updated_at)\n             VALUES ($1, $2, 'portrait', $3, $4, $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c59036fd966d79a36f58e26ed9bf98dfda0a685f653b9392ebcc1832c4e790e7"
+}

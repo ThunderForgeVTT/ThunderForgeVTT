@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT name FROM world_staged_content\n         WHERE id = $1 AND world_id = $2 AND state <> $3\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"StagedState\"",
+            "kind": {
+              "Enum": [
+                "pending",
+                "adopted",
+                "declined"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "970595ce0e33530e3685917cc7ca23ef40beef2f47e5633cecb97937d826c3e8"
+}

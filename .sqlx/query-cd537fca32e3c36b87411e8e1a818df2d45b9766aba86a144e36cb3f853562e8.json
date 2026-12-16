@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET hidden = $2 WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cd537fca32e3c36b87411e8e1a818df2d45b9766aba86a144e36cb3f853562e8"
+}

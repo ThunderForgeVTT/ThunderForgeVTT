@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_entry_deltas SET written_beside_title = 'Volo''s Guide'\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b2d36983e4b45e5b10342dc62ecd839a2395ce292f8a26bfabe48b9e3495e2fb"
+}

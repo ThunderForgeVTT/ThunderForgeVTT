@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,\n               normalized_name, content_hash, field_values, origin, differs_from,\n               first_actor_id, created_by, updated_by)\n           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $2, $2)\n           ON CONFLICT (world_id, kind, normalized_name, content_hash)\n           DO UPDATE SET updated_by = $2\n           RETURNING id, state AS \"state: StagedState\", adopted_ability_id, adopted_item_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "state: StagedState",
+        "type_info": {
+          "Custom": {
+            "name": "\"StagedState\"",
+            "kind": {
+              "Enum": [
+                "pending",
+                "adopted",
+                "declined"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "adopted_ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "adopted_ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "adopted_item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "adopted_item_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Varchar",
+        "Varchar",
+        "Bpchar",
+        "Jsonb",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "3d5f7ce83cbac4c53b86fd6e16692c0f891ea22ade9c04fcb6c21b185e37f195"
+}

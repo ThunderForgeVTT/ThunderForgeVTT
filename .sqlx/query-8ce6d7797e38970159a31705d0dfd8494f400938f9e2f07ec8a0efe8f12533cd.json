@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_collection_members (id, collection_id, member_type, member_id, added_by)\n         VALUES ($1, $2, 'world_entry_delta', $3, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8ce6d7797e38970159a31705d0dfd8494f400938f9e2f07ec8a0efe8f12533cd"
+}

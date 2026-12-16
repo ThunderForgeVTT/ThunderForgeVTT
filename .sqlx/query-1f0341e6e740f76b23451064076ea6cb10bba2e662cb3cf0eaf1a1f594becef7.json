@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE content_moderation_actions SET restoration_due_at = $1\n         WHERE (case_id = $2 OR parent_case_id = $2) AND action_type = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1f0341e6e740f76b23451064076ea6cb10bba2e662cb3cf0eaf1a1f594becef7"
+}

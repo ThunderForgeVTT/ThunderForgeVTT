@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actors SET label = 'Boblin the goblin', is_unique = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2fa0a73e42434f019fe298cc2d72917626be53a4abd22564740c13b3ea5f6991"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_books (id, world_id, compendium_id, base_source_hash,\n             base_parser_version, switched_on_by)\n         SELECT $1, $2, id, source_hash, parser_version, $3\n           FROM compendiums WHERE id = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "491cd3fb8c764a3ff618f8458e8d93fb4de2b1e5edd63a5600302cc55d5cc207"
+}

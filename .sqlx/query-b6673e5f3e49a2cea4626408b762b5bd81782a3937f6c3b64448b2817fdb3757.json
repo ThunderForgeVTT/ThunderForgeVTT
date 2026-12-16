@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET preview_asset_id = $2 WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6673e5f3e49a2cea4626408b762b5bd81782a3937f6c3b64448b2817fdb3757"
+}

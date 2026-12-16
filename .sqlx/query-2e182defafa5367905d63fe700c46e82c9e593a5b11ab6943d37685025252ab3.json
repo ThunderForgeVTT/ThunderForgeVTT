@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_collections (id, world_id, name, created_by, updated_by)\n         VALUES ($1, $2, 'A haunted manor', $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2e182defafa5367905d63fe700c46e82c9e593a5b11ab6943d37685025252ab3"
+}

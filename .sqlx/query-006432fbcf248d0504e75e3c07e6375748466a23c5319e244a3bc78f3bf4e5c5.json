@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ability_name_snapshot FROM world_actor_abilities WHERE actor_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ability_name_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "ability_name_snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "006432fbcf248d0504e75e3c07e6375748466a23c5319e244a3bc78f3bf4e5c5"
+}

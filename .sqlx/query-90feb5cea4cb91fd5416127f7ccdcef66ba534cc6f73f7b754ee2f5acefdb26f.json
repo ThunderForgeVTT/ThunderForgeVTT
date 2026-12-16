@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.hidden, w.active_scene_id\n         FROM scenes s INNER JOIN worlds w ON w.id = s.world_id\n         WHERE s.scene_id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "hidden",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "hidden"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "active_scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "active_scene_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "90feb5cea4cb91fd5416127f7ccdcef66ba534cc6f73f7b754ee2f5acefdb26f"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET ambient_light = 'dark' WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6e8c95153c2869c68eb636c4b66a77488bab7bb7fc5747b53fa56dc13021b8a3"
+}

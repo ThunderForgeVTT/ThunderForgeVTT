@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT entries FROM shelf_collection_versions\n                 WHERE compendium_id = $1 AND version = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entries",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "shelf_collection_versions",
+            "name": "entries"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5e280591d95742387acca74a92c1f4a7a46bea0892c6e6cebf7467a7f0756bda"
+}

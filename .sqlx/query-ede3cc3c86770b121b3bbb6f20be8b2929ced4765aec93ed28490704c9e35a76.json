@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET name = 'Renamed copy' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ede3cc3c86770b121b3bbb6f20be8b2929ced4765aec93ed28490704c9e35a76"
+}

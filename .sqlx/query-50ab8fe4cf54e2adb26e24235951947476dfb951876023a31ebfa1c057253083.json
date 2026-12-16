@@ -1,0 +1,206 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, owner_user_id, book_title, source_hash, system_id,\n                  origin AS \"origin: ContentOrigin\", parser_version, page_count,\n                  silent_page_count, entry_counts, created_by, updated_by,\n                  created_at, updated_at, base_version\n           FROM compendiums WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "owner_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "book_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "book_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "source_hash",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "source_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "parser_version",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "parser_version"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "page_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "page_count"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "silent_page_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "silent_page_count"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "entry_counts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "entry_counts"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "base_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "base_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "50ab8fe4cf54e2adb26e24235951947476dfb951876023a31ebfa1c057253083"
+}

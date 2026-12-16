@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO walls (wall_id, scene_id, level_id, x1, y1, x2, y2, blocks_vision,\n                 blocks_movement, metadata, created_by, updated_by, created_at, updated_at,\n                 door_state, locked, secret)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11, $12, $12, $13, $14, $15)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Bool",
+        "Bool",
+        "Jsonb",
+        "Uuid",
+        "Timestamp",
+        "Text",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "294bccebbb14e8e5464beda8bf14678fcb36796f1d40d9f810e53088ad43b6fa"
+}

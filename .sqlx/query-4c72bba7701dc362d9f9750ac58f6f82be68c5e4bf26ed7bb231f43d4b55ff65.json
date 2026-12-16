@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT storage_path FROM canvas_image_assets\n         WHERE content_hash = $1\n         ORDER BY created_at ASC\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "storage_path"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c72bba7701dc362d9f9750ac58f6f82be68c5e4bf26ed7bb231f43d4b55ff65"
+}

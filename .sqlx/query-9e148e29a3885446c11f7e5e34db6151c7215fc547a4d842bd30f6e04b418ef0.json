@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_entry_deltas SET compendium_id = $2, written_beside_title = NULL\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9e148e29a3885446c11f7e5e34db6151c7215fc547a4d842bd30f6e04b418ef0"
+}

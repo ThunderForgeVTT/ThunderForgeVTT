@@ -1,0 +1,188 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO sheet_import_versions (character_id, version_no, file_key, file_sha256,\n             file_bytes, file_pages, reader_id, reader_version, reading, corrections,\n             created_by, updated_by)\n         VALUES ($1, 1, $2, $3, 1, 1, 'ddb-pdf', '1', $4, $4, $5, $5)\n         RETURNING id, character_id, version_no, file_key, file_sha256, file_bytes, file_pages,\n                   reader_id, reader_version, reading, corrections, created_at, created_by,\n                   updated_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "character_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "character_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "version_no",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "version_no"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "file_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_key"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "file_sha256",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "file_bytes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "file_pages",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_pages"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "reader_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "reader_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "reader_version",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "reader_version"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "reading",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "reading"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "corrections",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "corrections"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bpchar",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "3585f751fd65ea219eb730edf3a5a1b9d410c02a4ffc8a3b43a01ebba0f8fd83"
+}

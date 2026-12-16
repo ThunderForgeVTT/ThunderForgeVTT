@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE compendiums SET origin = 'Authored' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "961f8748a57a8eb74cfd6188546080bcc370ff9c4cdb03be7153cfd03e7ba389"
+}

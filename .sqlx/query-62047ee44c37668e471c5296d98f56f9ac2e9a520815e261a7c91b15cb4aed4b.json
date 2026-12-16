@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_images\n                 (id, world_id, role, uploaded_by, content_type, byte_size, width, height)\n             VALUES ($1, $2, $3, $4, 'image/png', 10, 1, 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "62047ee44c37668e471c5296d98f56f9ac2e9a520815e261a7c91b15cb4aed4b"
+}

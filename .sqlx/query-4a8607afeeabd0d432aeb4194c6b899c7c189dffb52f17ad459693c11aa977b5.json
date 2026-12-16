@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, staged_id AS \"staged_id!\", item_name_snapshot\n           FROM world_actor_inventory WHERE actor_id = $1 AND staged_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "staged_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "staged_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "item_name_snapshot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "item_name_snapshot"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "4a8607afeeabd0d432aeb4194c6b899c7c189dffb52f17ad459693c11aa977b5"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET reach = 10.0, range_normal = 30.0, range_long = 120.0,\n             needs_line_of_sight = false, action_cost = 'bonus_action', legendary_cost = 2,\n             multiattack = $1\n         WHERE id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1958e8f73bd58e3f699da9bdc8bd7703ce02b61608402d96430d9c9980a1ff09"
+}

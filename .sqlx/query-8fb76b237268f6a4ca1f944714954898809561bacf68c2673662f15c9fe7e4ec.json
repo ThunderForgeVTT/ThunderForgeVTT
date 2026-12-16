@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reading, corrections FROM sheet_import_versions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reading",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "reading"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "corrections",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "corrections"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8fb76b237268f6a4ca1f944714954898809561bacf68c2673662f15c9fe7e4ec"
+}

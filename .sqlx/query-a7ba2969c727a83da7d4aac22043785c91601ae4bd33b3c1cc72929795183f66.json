@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_abilities (world_id, name, classification, created_by, updated_by)\n             VALUES ($1, 'No origin', 'spell', $2, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7ba2969c727a83da7d4aac22043785c91601ae4bd33b3c1cc72929795183f66"
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT original_format, storage_path, content_hash\n             FROM canvas_image_assets WHERE asset_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "original_format",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "original_format"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "storage_path"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "content_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "content_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "6b4e2038e85e1c8d9535f869bbf9d762f8d1ea8e624c433ebb50f5db509df081"
+}

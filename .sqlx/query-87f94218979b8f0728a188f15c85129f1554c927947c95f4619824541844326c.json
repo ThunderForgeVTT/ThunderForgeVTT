@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.id\n         FROM actor_imports AS i\n         INNER JOIN sheet_import_versions AS v ON v.id = i.version_id\n         INNER JOIN brought_characters AS c ON c.id = v.character_id\n         WHERE i.actor_id = $1 AND c.owner_user_id = $2\n         ORDER BY i.applied_at DESC\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "brought_characters",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "87f94218979b8f0728a188f15c85129f1554c927947c95f4619824541844326c"
+}

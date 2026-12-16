@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_abilities WHERE actor_id = $1 AND id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "687a0cba7371b3c46ee8f63b6f99f1de3eb3ddbc4b6da01804ab40008e5cd980"
+}

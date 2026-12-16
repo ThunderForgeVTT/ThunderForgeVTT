@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT wall_id, x1, y1, x2, y2, door_state, metadata FROM walls WHERE scene_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "wall_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "wall_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "x1",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "x1"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "y1",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "y1"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "x2",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "x2"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "y2",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "y2"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "door_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "door_state"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "metadata",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "walls",
+            "name": "metadata"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4f8da71081d823a51a9a789af427e24773fcd7d510363df35071de36758ea16f"
+}

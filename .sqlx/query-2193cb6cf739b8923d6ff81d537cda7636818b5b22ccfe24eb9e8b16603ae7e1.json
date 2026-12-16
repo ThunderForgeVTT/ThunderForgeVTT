@@ -1,0 +1,278 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,\n               normalized_name, content_hash, field_values, origin, differs_from,\n               first_actor_id, created_by, updated_by)\n           VALUES ($1, $2, 'spell', 'Invented Bolt', 'invented bolt',\n                   'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',\n                   $3, $4, NULL, NULL, $2, $2)\n           RETURNING id, world_id, player_user_id, kind, name, normalized_name, content_hash,\n                     field_values, origin AS \"origin: ContentOrigin\",\n                     state AS \"state: StagedState\", differs_from, first_actor_id,\n                     adopted_ability_id, adopted_item_id, decided_by, decided_at, created_at,\n                     created_by, updated_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "player_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "player_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "normalized_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "normalized_name"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "content_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "content_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "field_values",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "field_values"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "state: StagedState",
+        "type_info": {
+          "Custom": {
+            "name": "\"StagedState\"",
+            "kind": {
+              "Enum": [
+                "pending",
+                "adopted",
+                "declined"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "differs_from",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "differs_from"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "first_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "first_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "adopted_ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "adopted_ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "adopted_item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "adopted_item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "decided_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "decided_by"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "decided_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "decided_at"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2193cb6cf739b8923d6ff81d537cda7636818b5b22ccfe24eb9e8b16603ae7e1"
+}

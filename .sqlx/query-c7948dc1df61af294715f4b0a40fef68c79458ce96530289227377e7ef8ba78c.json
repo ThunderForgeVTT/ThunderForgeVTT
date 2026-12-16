@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO compendium_entries (id, compendium_id, kind, name, page)\n             VALUES ($1, $2, 'creature', 'Imp', $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7948dc1df61af294715f4b0a40fef68c79458ce96530289227377e7ef8ba78c"
+}

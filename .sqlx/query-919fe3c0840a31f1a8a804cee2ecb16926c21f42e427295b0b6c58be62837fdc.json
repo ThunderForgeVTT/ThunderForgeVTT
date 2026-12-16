@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT role, hero_spec FROM world_actor_images WHERE actor_id = $1 ORDER BY role ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_images",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "hero_spec",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_images",
+            "name": "hero_spec"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "919fe3c0840a31f1a8a804cee2ecb16926c21f42e427295b0b6c58be62837fdc"
+}

@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,\n                     item_name_snapshot = $4, quantity = $5, equipped = $6, attuned = $7,\n                     updated_by = $8, updated_at = $9\n                 WHERE id = $1\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Bool",
+        "Bool",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "410d711c00b29c19e2fb8288bb39cd665f6640ef81e90c02d9da30c50a875492"
+}

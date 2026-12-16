@@ -1,0 +1,193 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, compendium_id, kind, name,\n                  form AS \"form: DeltaForm\", origin AS \"origin: crate::compendium::ContentOrigin\",\n                  field_values, prose_text, changed_by, created_at, updated_at,\n                  written_beside_title\n           FROM world_entry_deltas WHERE compendium_id = $1 ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "compendium_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "compendium_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "form: DeltaForm",
+        "type_info": {
+          "Custom": {
+            "name": "\"DeltaForm\"",
+            "kind": {
+              "Enum": [
+                "Changed",
+                "Hidden",
+                "Added"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "form"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "origin: crate::compendium::ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "origin"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "field_values",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "field_values"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "prose_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "prose_text"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "changed_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "changed_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "written_beside_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "written_beside_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "47ebeb0a86c8f96d662162a075f9b43386bfaacb4ea23944345c0d7611b3716c"
+}

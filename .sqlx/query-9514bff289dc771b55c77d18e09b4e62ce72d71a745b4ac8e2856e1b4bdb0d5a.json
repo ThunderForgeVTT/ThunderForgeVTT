@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET content = 'Rewritten by the recipient'\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9514bff289dc771b55c77d18e09b4e62ce72d71a745b4ac8e2856e1b4bdb0d5a"
+}

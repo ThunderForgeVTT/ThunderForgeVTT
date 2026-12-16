@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT c.relname::TEXT AS \"table_name!\"\n           FROM pg_trigger t\n           JOIN pg_class c ON c.oid = t.tgrelid\n           JOIN pg_proc p ON p.oid = t.tgfoid\n          WHERE p.proname = 'refuse_content_that_may_not_leave'\n            AND NOT t.tgisinternal\n            AND t.tgenabled <> 'D'\n          ORDER BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "table_name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d1419c54b0914236ce688e3ee33bfd7449a5c9fa1149ecb0675276831729e427"
+}

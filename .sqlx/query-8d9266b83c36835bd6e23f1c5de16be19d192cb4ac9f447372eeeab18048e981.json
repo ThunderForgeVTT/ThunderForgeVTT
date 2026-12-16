@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE compendium_entries SET field_values = $2, prose_text = $3\n                     WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8d9266b83c36835bd6e23f1c5de16be19d192cb4ac9f447372eeeab18048e981"
+}

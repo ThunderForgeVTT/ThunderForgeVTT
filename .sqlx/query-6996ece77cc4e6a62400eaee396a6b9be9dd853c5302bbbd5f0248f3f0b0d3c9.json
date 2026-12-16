@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO light_sources (light_id, scene_id, level_id, x, y, radius, bright_radius,\n                 intensity, color, attached_token_id, casts_shadows, metadata, created_by,\n                 updated_by, created_at, updated_at)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $11, $12, $12, $13, $13)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Text",
+        "Bool",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6996ece77cc4e6a62400eaee396a6b9be9dd853c5302bbbd5f0248f3f0b0d3c9"
+}

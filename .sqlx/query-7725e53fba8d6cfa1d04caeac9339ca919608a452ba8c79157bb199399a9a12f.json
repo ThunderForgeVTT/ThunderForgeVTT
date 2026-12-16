@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,\n                     ability_name_snapshot = $4, prepared = $5, granted_by = $6,\n                     uses_max = $7, recharge = $8, updated_at = $9\n                 WHERE id = $1\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bool",
+        "Varchar",
+        "Int2",
+        "Varchar",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7725e53fba8d6cfa1d04caeac9339ca919608a452ba8c79157bb199399a9a12f"
+}

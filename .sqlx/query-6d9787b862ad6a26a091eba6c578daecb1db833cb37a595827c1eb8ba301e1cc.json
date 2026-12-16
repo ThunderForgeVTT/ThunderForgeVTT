@@ -1,0 +1,257 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET link_previews = $2 WHERE id = $1\n         RETURNING id, name, description, game_system_id, interface_pack_id, created_by,\n                   updated_by, created_at, updated_at, session_notes,\n                   allow_player_created_actors, genie_resource_carryover_enabled,\n                   default_scene_grid_type, active_scene_id, auto_apply_npc_damage,\n                   allow_player_actor_art, rolls_cleared_at, players_recap,\n                   players_recap_updated_at, link_previews",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "game_system_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "interface_pack_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "interface_pack_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "session_notes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "session_notes"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "allow_player_created_actors",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_created_actors"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "genie_resource_carryover_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "genie_resource_carryover_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "default_scene_grid_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "default_scene_grid_type"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "active_scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "active_scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "auto_apply_npc_damage",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "auto_apply_npc_damage"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "allow_player_actor_art",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_actor_art"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "rolls_cleared_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "rolls_cleared_at"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "players_recap",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "players_recap"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "players_recap_updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "players_recap_updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "link_previews",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "link_previews"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "6d9787b862ad6a26a091eba6c578daecb1db833cb37a595827c1eb8ba301e1cc"
+}

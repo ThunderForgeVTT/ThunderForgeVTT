@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_unadopted_use_attempts (world_id, actor_id, staged_id, user_id,\n             operation, reported, chat_message_id, created_by, updated_by)\n         VALUES ($1, $2, $3, $4, $5, true, $6, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a2f2229057b46e847f2fefe53b9dc47ead23a032642228fae4a056c637588749"
+}

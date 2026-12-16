@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE tokens\n         SET x = COALESCE($2, x), y = COALESCE($3, y),\n             rotation = COALESCE($4, rotation), scale = COALESCE($5, scale)\n         WHERE token_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb016734b74da38292dcaa068eeb587fb50453a8044f0aae00b4ba2285590180"
+}

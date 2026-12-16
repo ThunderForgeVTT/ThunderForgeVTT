@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO scene_levels (level_id, scene_id, name, sort_order, is_entry, hidden,\n                 background_image_path, width, height, ambient_light, created_by, updated_by,\n                 created_at, updated_at)\n             VALUES ($1, $2, $3, $4, false, $5, $6, $7, $8, $9, $10, $10, $11, $11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Bool",
+        "Text",
+        "Int4",
+        "Int4",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9195995061bcf0c5a15a0c93a4a3397564818824cf3efe947929d6ba4a3a281"
+}

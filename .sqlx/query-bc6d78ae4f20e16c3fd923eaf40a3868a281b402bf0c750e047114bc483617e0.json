@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_entry_deltas SET form = 'Added', origin = 'Authored' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc6d78ae4f20e16c3fd923eaf40a3868a281b402bf0c750e047114bc483617e0"
+}

@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                         (SELECT count(*) FROM actor_imports WHERE actor_id = $1) AS \"imports!\",\n                         (SELECT count(*) FROM world_actor_abilities WHERE actor_id = $1)\n                             AS \"abilities!\",\n                         (SELECT count(*) FROM world_actor_inventory WHERE actor_id = $1)\n                             AS \"items!\",\n                         (SELECT count(*) FROM world_staged_content WHERE world_id = $2)\n                             AS \"staged!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "imports!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "abilities!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "items!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "staged!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "05420c00614bb938fc72c800217bddee4ad7379e77b3593281f960c0a945be0c"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actors SET label = 'Shown NPC', visible_to_players = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3b756ea1ab367277205336b55c13fd92111e5f2f98cd3da342c7a2db7aafaefb"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_inventory\n             WHERE actor_id = $1 AND (item_id = $2 OR staged_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "232b0cccbb4f21c42d698f354f8020ff08258d8d6fb7562e0f0073981a8e06fc"
+}

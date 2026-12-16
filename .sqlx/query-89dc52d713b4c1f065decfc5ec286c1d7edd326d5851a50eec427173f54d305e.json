@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actors (id, world_id, scene_id, actor_type, game_system_id, label,\n                                       created_by, owned_by, is_public, is_npc)\n             VALUES ($1, $2, $3, 'npc', 'dnd5e', 'No origin', $4, $4, false, true)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "89dc52d713b4c1f065decfc5ec286c1d7edd326d5851a50eec427173f54d305e"
+}

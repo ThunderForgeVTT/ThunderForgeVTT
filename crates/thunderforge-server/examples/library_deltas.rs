@@ -39,13 +39,12 @@
 
 use std::time::{Duration, Instant};
 
-use diesel::prelude::*;
+use sqlx::{Connection as _, PgConnection};
 use thunderforge_server::compendium::ContentOrigin;
 use thunderforge_server::compendium::store::{self, NewBook};
 use thunderforge_server::content::{Entry, NameState, ReadValue};
 use thunderforge_server::library::{book_list, deltas};
-use thunderforge_server::schema::{world_items, worlds};
-use thunderforge_server::test_support::{insert_test_user, insert_test_world, test_app_state};
+use thunderforge_server::test_support::test_app_state;
 use uuid::Uuid;
 
 /// A large real book, as `library_storage` sizes one.
@@ -63,21 +62,40 @@ const CHANGED: [usize; 4] = [0, 15, 150, 1_500];
 
 const SYSTEM: &str = "delta-measurement";
 
-fn main() {
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a database connection");
+    let mut conn = state.pg.acquire().await.expect("a database connection");
 
-    let mut measured = None;
-    let outcome = conn.transaction::<(), diesel::result::Error, _>(|conn| {
-        measured = Some(measure(conn));
-        Err(diesel::result::Error::RollbackTransaction)
-    });
-    assert!(
-        matches!(outcome, Err(diesel::result::Error::RollbackTransaction)),
-        "the measurement transaction must roll back and nothing else"
-    );
+    // One transaction, never committed: dropping it rolls everything back.
+    let mut tx = conn.begin().await.expect("the measurement transaction");
+    let measured = measure(&mut tx).await;
+    tx.rollback()
+        .await
+        .expect("the measurement transaction must roll back");
 
-    print!("{}", measured.expect("the measurement ran"));
+    print!("{measured}");
+}
+
+/// [`time`] for a read that has to be awaited: `$read` is evaluated afresh
+/// for every run, so it may borrow the connection each time.
+macro_rules! time_async {
+    ($read:expr) => {{
+        for _ in 0..WARM {
+            std::hint::black_box($read);
+        }
+        let mut runs = Vec::with_capacity(RUNS);
+        for _ in 0..RUNS {
+            let started = Instant::now();
+            std::hint::black_box($read);
+            runs.push(started.elapsed());
+        }
+        runs.sort();
+        Timing {
+            median: runs[RUNS / 2],
+            p95: runs[(RUNS * 95) / 100],
+        }
+    }};
 }
 
 #[derive(Clone, Copy)]
@@ -113,55 +131,71 @@ struct Row {
     timing: Timing,
 }
 
-fn measure(conn: &mut PgConnection) -> String {
-    let owner = insert_test_user(conn);
-    let world = insert_test_world(conn, owner);
-    diesel::update(worlds::table.filter(worlds::id.eq(world)))
-        .set(worlds::game_system_id.eq(Some(SYSTEM.to_string())))
-        .execute(conn)
-        .expect("the world to declare a system");
+async fn measure(conn: &mut PgConnection) -> String {
+    let owner = Uuid::now_v7();
+    let suffix = owner.simple().to_string();
+    sqlx::query!(
+        "INSERT INTO users (id, username, password_hash, email) VALUES ($1, $2, $3, $4)",
+        owner,
+        format!("delta_measure_{suffix}"),
+        "not-a-real-hash",
+        format!("delta_measure_{suffix}@example.test"),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("the owner");
+    let world = Uuid::now_v7();
+    // As `insert_test_world`: the creator, with no `world_members` row.
+    let now = chrono::Utc::now().naive_utc();
+    sqlx::query!(
+        "INSERT INTO worlds (id, name, created_at, updated_at, created_by, updated_by,
+                             game_system_id)
+         VALUES ($1, $2, $3, $3, $4, $4, $5)",
+        world,
+        format!("Delta measurement {suffix}"),
+        now,
+        owner,
+        SYSTEM,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a world that declares a system");
 
     let book_entries = entries(ENTRIES);
-    let book = store::import_book(conn, owner, a_book(), &book_entries).expect("the book");
-    book_list::switch_on(conn, owner, world, book.id).expect("the book to switch on");
+    let book = store::import_book_pg(conn, owner, a_book(), &book_entries)
+        .await
+        .expect("the book");
+    book_list::switch_on_pg(conn, owner, world, book.id)
+        .await
+        .expect("the book to switch on");
 
     // World-owned content of the same size, so the bar is not lower merely
     // because its rows are thinner.
     let padding = serde_json::to_string(&book_entries[0].values).expect("fields serialise");
-    let now = chrono::Utc::now().naive_utc();
-    let items: Vec<_> = (0..ENTRIES)
-        .map(|n| {
-            (
-                world_items::id.eq(Uuid::now_v7()),
-                world_items::world_id.eq(world),
-                world_items::name.eq(format!("Item number {n}")),
-                world_items::description.eq(Some(padding.clone())),
-                world_items::created_by.eq(owner),
-                world_items::created_at.eq(now),
-                world_items::updated_at.eq(now),
-            )
-        })
-        .collect();
-    for chunk in items.chunks(500) {
-        diesel::insert_into(world_items::table)
-            .values(chunk)
-            .execute(conn)
-            .expect("world items");
-    }
-    diesel::sql_query("ANALYZE world_items, compendium_entries, world_entry_deltas")
-        .execute(conn)
+    let ids: Vec<Uuid> = (0..ENTRIES).map(|_| Uuid::now_v7()).collect();
+    let names: Vec<String> = (0..ENTRIES).map(|n| format!("Item number {n}")).collect();
+    sqlx::query!(
+        "INSERT INTO world_items (id, world_id, name, description, created_by, created_at,
+                                  updated_at)
+         SELECT id, $2, name, $4, $5, $6, $6 FROM UNNEST($1::uuid[], $3::text[]) AS t(id, name)",
+        &ids,
+        world,
+        &names,
+        padding,
+        owner,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("world items");
+    sqlx::query!("ANALYZE world_items, compendium_entries, world_entry_deltas")
+        .execute(&mut *conn)
+        .await
         .expect("fresh statistics");
 
     let mut rows = Vec::new();
 
-    let world_owned = time(|| {
-        world_items::table
-            .filter(world_items::world_id.eq(world))
-            .order(world_items::name.asc())
-            .select((world_items::id, world_items::name, world_items::description))
-            .load::<(Uuid, String, Option<String>)>(conn)
-            .expect("world items read")
-    });
+    let world_owned = time_async!(world_items_of(conn, world).await);
     rows.push(Row {
         label: format!("World-owned: {ENTRIES} of a world's own items, as text"),
         timing: world_owned,
@@ -172,13 +206,9 @@ fn measure(conn: &mut PgConnection) -> String {
     // tagged field map that has to become a value before it can be handed
     // out. Without this row the comparison would charge the delta model for
     // the difference between a string and a map.
-    let world_owned_decoded = time(|| {
-        world_items::table
-            .filter(world_items::world_id.eq(world))
-            .order(world_items::name.asc())
-            .select((world_items::id, world_items::name, world_items::description))
-            .load::<(Uuid, String, Option<String>)>(conn)
-            .expect("world items read")
+    let world_owned_decoded = time_async!(
+        world_items_of(conn, world)
+            .await
             .into_iter()
             .map(|(id, name, description)| {
                 let fields: serde_json::Value =
@@ -187,22 +217,27 @@ fn measure(conn: &mut PgConnection) -> String {
                 (id, name, fields)
             })
             .collect::<Vec<_>>()
-    });
+    );
     rows.push(Row {
         label: format!("World-owned: the same {ENTRIES}, fields decoded as a book's are"),
         timing: world_owned_decoded,
     });
 
-    let query_alone = time(|| {
-        store::entries_for(conn, owner, book.id, None).expect("the entries, from the shelf")
-    });
+    let query_alone = time_async!(
+        store::entries_for_pg(conn, owner, book.id, None)
+            .await
+            .expect("the entries, from the shelf")
+    );
     rows.push(Row {
         label: "Inherited: the entries query alone, no book-list checks".to_string(),
         timing: query_alone,
     });
 
-    let unresolved =
-        time(|| book_list::entries_served_by(conn, world, book.id, None).expect("the fetch"));
+    let unresolved = time_async!(
+        book_list::entries_served_by(conn, world, book.id, None)
+            .await
+            .expect("the fetch")
+    );
     rows.push(Row {
         label: "Inherited: Phase 9's fetch, no delta model".to_string(),
         timing: unresolved,
@@ -212,7 +247,7 @@ fn measure(conn: &mut PgConnection) -> String {
     let mut changed_so_far = 0;
     for target in CHANGED {
         for n in changed_so_far..target {
-            deltas::change_entry(
+            deltas::change_entry_pg(
                 conn,
                 owner,
                 world,
@@ -228,16 +263,19 @@ fn measure(conn: &mut PgConnection) -> String {
                     .collect(),
                 ),
             )
+            .await
             .expect("a change");
         }
         changed_so_far = target;
-        diesel::sql_query("ANALYZE world_entry_deltas")
-            .execute(conn)
+        sqlx::query!("ANALYZE world_entry_deltas")
+            .execute(&mut *conn)
+            .await
             .expect("fresh statistics");
 
-        let timing = time(|| {
-            let (_, read) =
-                deltas::world_reads(conn, world, book.id, None, false).expect("the resolution");
+        let timing = time_async!({
+            let (_, read) = deltas::world_reads_pg(conn, world, book.id, None, false)
+                .await
+                .expect("the resolution");
             assert_eq!(read.entries.len(), ENTRIES);
             read
         });
@@ -254,8 +292,12 @@ fn measure(conn: &mut PgConnection) -> String {
     // The rule alone, on lists already in memory. `resolve` consumes its
     // inputs, so a fresh copy is made for every run *before* the clock starts
     // — timing the copy would charge the rule for work a real read does not do.
-    let (_, base) = book_list::entries_served_by(conn, world, book.id, None).expect("the fetch");
-    let held = deltas::deltas_over(conn, world, book.id, None).expect("the deltas");
+    let (_, base) = book_list::entries_served_by(conn, world, book.id, None)
+        .await
+        .expect("the fetch");
+    let held = deltas::deltas_over(conn, world, book.id, None)
+        .await
+        .expect("the deltas");
     let mut inputs: Vec<_> = (0..WARM + RUNS)
         .map(|_| (base.clone(), held.clone()))
         .collect();
@@ -277,6 +319,23 @@ fn measure(conn: &mut PgConnection) -> String {
         resolved,
         in_memory,
     })
+}
+
+/// A world's own items, as the world-owned rows are read.
+async fn world_items_of(
+    conn: &mut PgConnection,
+    world: Uuid,
+) -> Vec<(Uuid, String, Option<String>)> {
+    sqlx::query!(
+        "SELECT id, name, description FROM world_items WHERE world_id = $1 ORDER BY name ASC",
+        world
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .expect("world items read")
+    .into_iter()
+    .map(|row| (row.id, row.name, row.description))
+    .collect()
 }
 
 struct Measured {

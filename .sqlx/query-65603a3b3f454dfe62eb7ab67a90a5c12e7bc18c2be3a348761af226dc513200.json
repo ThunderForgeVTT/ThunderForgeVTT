@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE compendiums\n         SET entry_counts = $2, parser_version = $3, base_version = base_version + 1,\n             updated_by = $4, updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Varchar",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65603a3b3f454dfe62eb7ab67a90a5c12e7bc18c2be3a348761af226dc513200"
+}

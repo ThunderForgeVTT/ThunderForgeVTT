@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes\n         SET background_asset_id = $2, grid_size = $3, grid_type = 'square', width = $4,\n             height = $5, ambient_light = $6, updated_at = $7, metadata = $8\n         WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Int4",
+        "Text",
+        "Timestamp",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "514689a7520e8e67b6276c229ca31ee8124f72f0d8d0b500d076ed60acc65a8a"
+}

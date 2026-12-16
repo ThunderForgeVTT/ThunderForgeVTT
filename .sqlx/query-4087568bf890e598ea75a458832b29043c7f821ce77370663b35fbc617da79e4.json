@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT result_value FROM world_roll_records WHERE id = $1 AND world_id = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "result_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "result_value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4087568bf890e598ea75a458832b29043c7f821ce77370663b35fbc617da79e4"
+}

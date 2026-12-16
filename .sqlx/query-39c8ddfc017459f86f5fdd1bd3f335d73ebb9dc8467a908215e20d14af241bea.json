@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_collections (id, world_id, name, created_by, updated_by)\n         VALUES ($1, $2, 'Fen Folk', $3, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "39c8ddfc017459f86f5fdd1bd3f335d73ebb9dc8467a908215e20d14af241bea"
+}

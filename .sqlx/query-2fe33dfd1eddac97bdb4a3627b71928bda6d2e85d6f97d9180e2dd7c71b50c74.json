@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_collection_members SET sort_order = 7 WHERE collection_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2fe33dfd1eddac97bdb4a3627b71928bda6d2e85d6f97d9180e2dd7c71b50c74"
+}

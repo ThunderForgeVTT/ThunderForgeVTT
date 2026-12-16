@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_entry_deltas SET name = 'Orc' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "743a174b2713999e1bc2f931c94d4e063a59a7eb2f9c908914e1ae8e1bbd792d"
+}

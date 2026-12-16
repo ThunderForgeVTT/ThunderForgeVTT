@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT entry_counts FROM compendiums WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "entry_counts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "entry_counts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9bd074185c0223021a3c4d6ad9f342e8bf199ea1d8acdc7a966988ed1eb63014"
+}

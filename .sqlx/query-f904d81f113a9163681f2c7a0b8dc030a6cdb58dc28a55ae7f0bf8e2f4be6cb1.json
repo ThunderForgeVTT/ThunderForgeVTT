@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_system_data SET resource_data = $2, spell_data = $3\n                     WHERE actor_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f904d81f113a9163681f2c7a0b8dc030a6cdb58dc28a55ae7f0bf8e2f4be6cb1"
+}

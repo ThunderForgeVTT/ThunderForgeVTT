@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scene_levels SET background_asset_id = $1 WHERE level_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84ab4c851acdc24bf1e378ebda659d43e0e31881bee4dcfe54ff5deccced4e50"
+}

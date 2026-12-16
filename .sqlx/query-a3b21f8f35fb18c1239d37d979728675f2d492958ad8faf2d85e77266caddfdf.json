@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM compendium_entries WHERE id = $1 AND compendium_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3b21f8f35fb18c1239d37d979728675f2d492958ad8faf2d85e77266caddfdf"
+}

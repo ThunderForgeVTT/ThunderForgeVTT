@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_system_data SET ability_data = $2, resource_data = $3,\n             proficiency_data = $4, trait_data = $5, spell_data = $6, updated_by = $7,\n             updated_at = $8\n         WHERE actor_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "340968cc3db987f52f14081b798273613848b7c3186efd6b79f32ad6d2005e3e"
+}

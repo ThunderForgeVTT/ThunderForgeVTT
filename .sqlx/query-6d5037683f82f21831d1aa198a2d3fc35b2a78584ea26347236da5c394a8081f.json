@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_entry_deltas\n                   (id, world_id, compendium_id, kind, name, form, origin, field_values,\n                    prose_text)\n               VALUES ($1, $2, $3, 'creature', 'Goblin', CAST($4::text AS \"DeltaForm\"),\n                       'Uploaded', CAST($5::text AS jsonb), $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6d5037683f82f21831d1aa198a2d3fc35b2a78584ea26347236da5c394a8081f"
+}

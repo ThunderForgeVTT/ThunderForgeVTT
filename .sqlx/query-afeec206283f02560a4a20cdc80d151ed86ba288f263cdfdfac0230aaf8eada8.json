@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "ANALYZE world_items, compendium_entries, world_entry_deltas",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "afeec206283f02560a4a20cdc80d151ed86ba288f263cdfdfac0230aaf8eada8"
+}

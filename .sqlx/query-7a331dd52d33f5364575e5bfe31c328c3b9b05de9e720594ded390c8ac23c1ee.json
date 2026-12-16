@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT content_origin($1, $2) AS \"origin?: ContentOrigin\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "origin?: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7a331dd52d33f5364575e5bfe31c328c3b9b05de9e720594ded390c8ac23c1ee"
+}

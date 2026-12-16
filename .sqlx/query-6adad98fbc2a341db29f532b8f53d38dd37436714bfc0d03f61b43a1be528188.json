@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE walls SET blocks_movement = true\n         WHERE wall_id = $1\n           AND scene_id IN (SELECT scene_id FROM scenes WHERE owner_id = $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6adad98fbc2a341db29f532b8f53d38dd37436714bfc0d03f61b43a1be528188"
+}

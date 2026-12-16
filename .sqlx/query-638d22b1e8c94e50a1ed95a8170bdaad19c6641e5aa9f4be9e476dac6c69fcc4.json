@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_items SET reach = $2, range_normal = $3, range_long = $4 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "638d22b1e8c94e50a1ed95a8170bdaad19c6641e5aa9f4be9e476dac6c69fcc4"
+}

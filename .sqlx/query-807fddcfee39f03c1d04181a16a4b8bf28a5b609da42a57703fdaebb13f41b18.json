@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT base_version FROM compendiums WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "base_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "base_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "807fddcfee39f03c1d04181a16a4b8bf28a5b609da42a57703fdaebb13f41b18"
+}

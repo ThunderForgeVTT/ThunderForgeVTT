@@ -1,0 +1,186 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_imports (world_id, actor_id, version_id, kind, restored_from,\n               before_snapshot, written, plan_hash, created_by, updated_by)\n           VALUES ($1, $2, NULL, $3, $4, $5, $6, NULL, $7, $7)\n           RETURNING id, world_id, actor_id, version_id, kind AS \"kind: ActorImportKind\",\n                     restored_from, before_snapshot, written, plan_hash, applied_at,\n                     created_by, updated_by",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "version_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "version_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "kind: ActorImportKind",
+        "type_info": {
+          "Custom": {
+            "name": "\"ActorImportKind\"",
+            "kind": {
+              "Enum": [
+                "import",
+                "rollback"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "restored_from",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "restored_from"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "before_snapshot",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "before_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "written",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "written"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "plan_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "plan_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "applied_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "applied_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "updated_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"ActorImportKind\"",
+            "kind": {
+              "Enum": [
+                "import",
+                "rollback"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eff52b0ea0795bcc0688e867be8efc3ae16284328a71e627a8b117e6a82a1818"
+}

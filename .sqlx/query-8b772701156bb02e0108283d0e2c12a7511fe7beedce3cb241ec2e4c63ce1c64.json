@@ -1,0 +1,158 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT wb.id, wb.world_id, wb.compendium_id, wb.base_source_hash,\n                  wb.base_parser_version, wb.switched_on_by, wb.switched_on_at,\n                  c.book_title, c.system_id, c.entry_counts,\n                  c.origin AS \"origin: ContentOrigin\"\n           FROM world_books wb\n           INNER JOIN compendiums c ON c.id = wb.compendium_id\n           WHERE wb.world_id = $1\n           ORDER BY c.book_title ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "compendium_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "compendium_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "base_source_hash",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "base_source_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "base_parser_version",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "base_parser_version"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "switched_on_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "switched_on_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "switched_on_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "switched_on_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "book_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "book_title"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "system_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "entry_counts",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "entry_counts"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "origin: ContentOrigin",
+        "type_info": {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "origin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8b772701156bb02e0108283d0e2c12a7511fe7beedce3cb241ec2e4c63ce1c64"
+}

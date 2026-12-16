@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_books WHERE world_id = $1 AND compendium_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b0c73c7d0d888cfcead79057a47dc9ba0daf23943f2be20db709ed77c9a2b3d"
+}

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT scene_id, content_hash, canonical_version FROM scene_state_fingerprints\n         WHERE scene_id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "scene_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scene_state_fingerprints",
+            "name": "scene_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scene_state_fingerprints",
+            "name": "content_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "canonical_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "scene_state_fingerprints",
+            "name": "canonical_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "009111a10eba8f33a9f451450d2252a47f525ab93dd02d67dbceaf4a17985740"
+}

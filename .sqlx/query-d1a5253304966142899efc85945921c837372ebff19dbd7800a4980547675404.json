@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.storage_path, a.content_type, s.user_id, s.attachments_purged_at\n         FROM feedback_attachments a\n         INNER JOIN feedback_submissions s ON s.id = a.submission_id\n         WHERE a.id = $1\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "storage_path",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "storage_path"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "content_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback_attachments",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "attachments_purged_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "feedback_submissions",
+            "name": "attachments_purged_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d1a5253304966142899efc85945921c837372ebff19dbd7800a4980547675404"
+}

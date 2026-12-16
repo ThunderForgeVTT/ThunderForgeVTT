@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE canvas_image_assets SET content_hash = $2\n         WHERE asset_id = $1 AND content_hash IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e9155ecd9b77b294a5c918192040ddfeb92612e4d1016e3cc92378d67a4a698a"
+}

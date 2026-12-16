@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT book_title, base_version FROM compendiums WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "book_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "book_title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "base_version",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "base_version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9633fc57c6c1e6685ffba38faab857aa73702c74ec146c04cc448e7350413f31"
+}

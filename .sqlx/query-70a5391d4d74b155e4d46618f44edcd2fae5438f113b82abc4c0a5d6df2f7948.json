@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET background_asset_id = $1,\n                 background_image_path = '/canvas/background.webp'\n             WHERE scene_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "70a5391d4d74b155e4d46618f44edcd2fae5438f113b82abc4c0a5d6df2f7948"
+}

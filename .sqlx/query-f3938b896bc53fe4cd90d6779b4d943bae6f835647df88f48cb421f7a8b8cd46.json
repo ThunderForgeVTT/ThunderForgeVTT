@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT book_title FROM compendiums WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "book_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendiums",
+            "name": "book_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f3938b896bc53fe4cd90d6779b4d943bae6f835647df88f48cb421f7a8b8cd46"
+}

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_entry_deltas\n             WHERE world_id = $1 AND compendium_id = $2 AND kind = $3 AND name = $4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfa80a082d7a0c2ae4261edae45e6e7fde6a3ef5b7efc3856302ea8860b5d237"
+}

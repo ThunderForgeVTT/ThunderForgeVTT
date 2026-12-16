@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_settings (key, value, updated_at, created_at)\n                 VALUES ($1, 'true', $2, $2)\n                 ON CONFLICT (key) DO UPDATE SET value = 'true'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e35106e14d9e43d58c19829fbd77045e943799c8627eb17ff566179e962bab9b"
+}

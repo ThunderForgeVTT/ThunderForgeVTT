@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE scenes SET description = 'Redecorated' WHERE scene_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c9bae4d9e6b016a93b2a0289a4eaa3ea3fcb0aed83d378011a041922f6e6bb4"
+}

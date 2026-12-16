@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_items (id, world_id, name, created_by, origin)\n         VALUES ($1, $2, 'Read from a sheet', $3, 'Uploaded')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d94b555795c37f35c25b72d5f9b0661ac0396d35c9225c0da2328d544bd1347"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_items SET reach = 5.0, needs_line_of_sight = false,\n             action_cost = 'reaction', multiattack = $1, properties = ARRAY['two_handed']\n         WHERE id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "af73840f448a2e15e56b1b46d14d6812c511a4c16bdb9e0ee3dba5a325b40cb6"
+}

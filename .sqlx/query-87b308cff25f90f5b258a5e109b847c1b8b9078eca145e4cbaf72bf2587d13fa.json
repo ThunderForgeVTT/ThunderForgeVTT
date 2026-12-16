@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT compendium_id FROM world_books WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "compendium_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_books",
+            "name": "compendium_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "87b308cff25f90f5b258a5e109b847c1b8b9078eca145e4cbaf72bf2587d13fa"
+}

@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT written_beside_title FROM world_entry_deltas\n         WHERE world_id = $1 AND compendium_id IS NULL AND kind = $2 AND name = $3\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "written_beside_title",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_entry_deltas",
+            "name": "written_beside_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2d3cdba0e7eb2f674d2dee5656170da8b97a9ad15c46dac417d54e593a84b187"
+}

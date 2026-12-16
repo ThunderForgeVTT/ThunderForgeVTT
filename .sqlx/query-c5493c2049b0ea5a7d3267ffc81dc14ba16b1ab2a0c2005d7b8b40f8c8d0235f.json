@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT file_key, file_pages FROM sheet_import_versions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "file_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "file_pages",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "sheet_import_versions",
+            "name": "file_pages"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c5493c2049b0ea5a7d3267ffc81dc14ba16b1ab2a0c2005d7b8b40f8c8d0235f"
+}

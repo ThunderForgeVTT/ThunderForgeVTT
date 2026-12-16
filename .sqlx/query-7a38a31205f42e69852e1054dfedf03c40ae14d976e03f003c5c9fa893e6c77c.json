@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO shelf_collection_versions (id, compendium_id, version, book_title, entries,\n                                                entry_counts, replaced_by)\n         VALUES ($1, $2, 1, 'x', '[]', '{}', 'x')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7a38a31205f42e69852e1054dfedf03c40ae14d976e03f003c5c9fa893e6c77c"
+}

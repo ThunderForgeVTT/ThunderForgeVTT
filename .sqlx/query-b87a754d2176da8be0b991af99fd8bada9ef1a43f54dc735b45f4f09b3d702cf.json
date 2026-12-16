@@ -1,0 +1,156 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO compendium_entries (id, compendium_id, kind, name, name_uncertain, page,\n                                         field_values, prose_text, suspect, extras)\n         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9)\n         RETURNING id, compendium_id, kind, name, name_uncertain, page, field_values,\n                   prose_text, suspect, extras, created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "compendium_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "compendium_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "name_uncertain",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "name_uncertain"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "page",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "page"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "field_values",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "field_values"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "prose_text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "prose_text"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "suspect",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "suspect"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "extras",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "extras"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "compendium_entries",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Bool",
+        "Jsonb",
+        "Text",
+        "Bool",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "b87a754d2176da8be0b991af99fd8bada9ef1a43f54dc735b45f4f09b3d702cf"
+}

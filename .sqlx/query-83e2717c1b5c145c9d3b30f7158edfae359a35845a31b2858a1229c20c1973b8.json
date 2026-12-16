@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_unadopted_use_attempts\n             SET attempts = attempts + 1, last_at = $2, updated_by = $3\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "83e2717c1b5c145c9d3b30f7158edfae359a35845a31b2858a1229c20c1973b8"
+}

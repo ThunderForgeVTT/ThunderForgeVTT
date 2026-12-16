@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_chat_messages (id, world_id, scene_id, author_user_id, author_label,\n             body, gm_only, speaker_token_id, speaker_label)\n         VALUES ($1, $2, NULL, $3, 'ThunderForge', $4, true, NULL, NULL)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5fe5dd32f924923485467769e8bcef98dd0661cfd211d96bb7d201be4fc0bb3b"
+}

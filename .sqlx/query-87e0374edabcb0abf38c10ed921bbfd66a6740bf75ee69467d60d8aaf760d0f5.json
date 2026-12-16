@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_collection_members\n            SET member_type = 'compendium_entry', member_id = $1\n          WHERE collection_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87e0374edabcb0abf38c10ed921bbfd66a6740bf75ee69467d60d8aaf760d0f5"
+}
