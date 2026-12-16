@@ -5,17 +5,57 @@
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
-use crate::auth::shape_authority::{ShapeAuthority, shape_authority};
+use crate::auth::shape_authority::ShapeAuthority;
 #[cfg(test)]
 use crate::graphql::GraphQLShapeKind;
 use crate::graphql::{
     GraphQLCreateShapeInput, GraphQLShape, GraphQLUpdateShapeInput, app_state, authenticated_user,
 };
-use crate::play_pause::gate::{refusal_or, refuse_scene_if_paused};
-use crate::world_events::{EVENT_CODE_SHAPE_CHANGED, record_world_event, world_id_for_scene};
+use crate::models::Shape;
+use crate::play_pause::gate::{refusal_or_pg, refuse_scene_if_paused_pg};
+use crate::world::twins::shape_authority;
+use crate::world_events::{EVENT_CODE_SHAPE_CHANGED, record_world_event_pg, world_id_for_scene_pg};
+
+/// Record a shape change, best-effort (`record_world_event_pg` logs failure).
+async fn announce(
+    conn: &mut PgConnection,
+    action: &str,
+    shape_id: Uuid,
+    scene_id: Uuid,
+    user_id: Uuid,
+) {
+    if let Ok(world_id) = world_id_for_scene_pg(conn, scene_id).await {
+        let _ = record_world_event_pg(
+            conn,
+            world_id,
+            EVENT_CODE_SHAPE_CHANGED,
+            Some(serde_json::json!({
+                "action": action,
+                "shape_id": shape_id,
+                "scene_id": scene_id,
+            })),
+            user_id,
+        )
+        .await;
+    }
+}
+
+/// A shape's scene and creator, if the shape exists.
+async fn scene_and_creator(
+    conn: &mut PgConnection,
+    shape_id: Uuid,
+) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT scene_id, created_by FROM shapes WHERE shape_id = $1 LIMIT 1",
+        shape_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| (row.scene_id, row.created_by)))
+}
 
 #[derive(Default)]
 pub struct ShapeMutation;
@@ -33,9 +73,8 @@ impl ShapeMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
         let now = Utc::now().naive_utc();
 
@@ -49,60 +88,50 @@ impl ShapeMutation {
         let visible_to_players = input.visible_to_players.unwrap_or(false);
         let metadata = input.metadata.map(|j| j.0);
 
-        let inserted_shape = tokio::task::spawn_blocking(move || {
-            use crate::schema::shapes;
-
+        let inserted_shape = async {
+            let conn = &mut *conn;
             // 🔐 Spec 082: a Game Master draws anything; a player holding
             // the Shapes tool draws their own, always visible to players.
             // See `auth::shape_authority`.
             let visible_to_players =
-                match shape_authority(&mut conn, user_id, is_admin, scene_id, None)? {
+                match shape_authority(conn, user_id, is_admin, scene_id, None).await? {
                     ShapeAuthority::Dm => visible_to_players,
                     ShapeAuthority::Creator => true,
-                    ShapeAuthority::None => return Err(DieselError::NotFound),
+                    ShapeAuthority::None => return Err(sqlx::Error::RowNotFound),
                 };
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-            let shape = diesel::insert_into(shapes::table)
-                .values((
-                    shapes::shape_id.eq(shape_id),
-                    shapes::scene_id.eq(scene_id),
-                    // Left unset, the database puts it on the entry level.
-                    level_id.map(|level| shapes::level_id.eq(level)),
-                    shapes::kind.eq(&kind),
-                    shapes::geometry.eq(&geometry),
-                    shapes::text.eq(&text),
-                    shapes::style.eq(&style),
-                    shapes::visible_to_players.eq(visible_to_players),
-                    shapes::metadata.eq(&metadata),
-                    shapes::created_by.eq(user_id),
-                    shapes::updated_by.eq(user_id),
-                    shapes::created_at.eq(now),
-                    shapes::updated_at.eq(now),
-                ))
-                .returning(crate::models::Shape::as_returning())
-                .get_result(&mut conn)?;
+            // A `NULL` level is left to the `fill_entry_level` trigger, which
+            // puts the shape on the scene's entry level.
+            let shape = sqlx::query_as!(
+                Shape,
+                "INSERT INTO shapes (shape_id, scene_id, level_id, kind, geometry, text, style,
+                     visible_to_players, metadata, created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $11)
+                 RETURNING shape_id, scene_id, kind, geometry, text, style, visible_to_players, metadata,
+                       created_by, updated_by, created_at, updated_at, level_id",
+                shape_id,
+                scene_id,
+                level_id,
+                kind,
+                geometry,
+                text,
+                style,
+                visible_to_players,
+                metadata,
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, scene_id) {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_SHAPE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "created",
-                        "shape_id": shape_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
-            }
+            announce(conn, "created", shape_id, scene_id, user_id).await;
 
-            Ok(shape)
-        })
+            Ok::<_, sqlx::Error>(shape)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e| {
-            refusal_or(
+            refusal_or_pg(
                 e,
                 "Failed to create shape (scene not found or not owned by you)",
             )
@@ -122,9 +151,8 @@ impl ShapeMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let update_data = crate::models::ShapeUpdate {
@@ -136,51 +164,53 @@ impl ShapeMutation {
             updated_by: user_id,
         };
 
-        let updated_shape = tokio::task::spawn_blocking(move || {
-            use crate::schema::shapes;
+        let updated_shape = async {
+            let conn = &mut *conn;
             let mut update_data = update_data;
 
             // 🔐 Spec 082: a Game Master edits any shape; a player edits only
             // their own, and cannot hide it. See `auth::shape_authority`.
-            let Some((scene_id, created_by)) = shapes::table
-                .filter(shapes::shape_id.eq(shape_id))
-                .select((shapes::scene_id, shapes::created_by))
-                .first::<(uuid::Uuid, uuid::Uuid)>(&mut conn)
-                .optional()?
-            else {
-                return Err(DieselError::NotFound);
+            let Some((scene_id, created_by)) = scene_and_creator(conn, shape_id).await? else {
+                return Err(sqlx::Error::RowNotFound);
             };
-            match shape_authority(&mut conn, user_id, is_admin, scene_id, Some(created_by))? {
+            match shape_authority(conn, user_id, is_admin, scene_id, Some(created_by)).await? {
                 ShapeAuthority::Dm => {}
                 ShapeAuthority::Creator => update_data.visible_to_players = None,
-                ShapeAuthority::None => return Err(DieselError::NotFound),
+                ShapeAuthority::None => return Err(sqlx::Error::RowNotFound),
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-            let shape = diesel::update(shapes::table.filter(shapes::shape_id.eq(shape_id)))
-                .set(update_data)
-                .returning(crate::models::Shape::as_returning())
-                .get_result(&mut conn)?;
+            // A field left out keeps its value, as the Diesel changeset skipped `None`.
+            let u = update_data;
+            let shape = sqlx::query_as!(
+                Shape,
+                "UPDATE shapes SET
+                     geometry = COALESCE($2, geometry),
+                     text = COALESCE($3, text),
+                     style = COALESCE($4, style),
+                     visible_to_players = COALESCE($5, visible_to_players),
+                     metadata = COALESCE($6, metadata),
+                     updated_by = $7
+                 WHERE shape_id = $1
+                 RETURNING shape_id, scene_id, kind, geometry, text, style, visible_to_players, metadata,
+                       created_by, updated_by, created_at, updated_at, level_id",
+                shape_id,
+                u.geometry,
+                u.text,
+                u.style,
+                u.visible_to_players,
+                u.metadata,
+                u.updated_by,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, shape.scene_id) {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_SHAPE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "updated",
-                        "shape_id": shape_id,
-                        "scene_id": shape.scene_id,
-                    })),
-                    user_id,
-                );
-            }
+            announce(conn, "updated", shape_id, shape.scene_id, user_id).await;
 
-            Ok::<_, DieselError>(shape)
-        })
+            Ok::<_, sqlx::Error>(shape)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to update shape (not found or not owned by you)"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to update shape (not found or not owned by you)"))?;
 
         Ok(GraphQLShape::from(updated_shape))
     }
@@ -191,27 +221,21 @@ impl ShapeMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let deleted = tokio::task::spawn_blocking(move || {
-            use crate::schema::shapes;
-
+        let deleted = async {
+            let conn = &mut *conn;
             // Look up the scene before deleting so we still have it for the NOTIFY payload.
-            let found = shapes::table
-                .filter(shapes::shape_id.eq(shape_id))
-                .select((shapes::scene_id, shapes::created_by))
-                .first::<(uuid::Uuid, uuid::Uuid)>(&mut conn)
-                .optional()?;
+            let found = scene_and_creator(conn, shape_id).await?;
             let scene_id = found.map(|(scene_id, _)| scene_id);
 
             // 🔐 Spec 082: a Game Master deletes any shape; a player only
             // their own. See `auth::shape_authority`.
             let authorized = match found {
                 Some((scene_id, created_by)) => !matches!(
-                    shape_authority(&mut conn, user_id, is_admin, scene_id, Some(created_by))?,
+                    shape_authority(conn, user_id, is_admin, scene_id, Some(created_by)).await?,
                     ShapeAuthority::None
                 ),
                 None => false,
@@ -223,34 +247,24 @@ impl ShapeMutation {
                 return Ok(0);
             }
             if let Some(scene_id) = scene_id {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(conn, scene_id).await?;
             }
 
-            let deleted_count = diesel::delete(shapes::table.filter(shapes::shape_id.eq(shape_id)))
-                .execute(&mut conn)?;
+            let deleted_count = sqlx::query!("DELETE FROM shapes WHERE shape_id = $1", shape_id)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
 
             if deleted_count > 0
                 && let Some(scene_id) = scene_id
-                && let Ok(world_id) = world_id_for_scene(&mut conn, scene_id)
             {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_SHAPE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "deleted",
-                        "shape_id": shape_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
+                announce(conn, "deleted", shape_id, scene_id, user_id).await;
             }
 
-            Ok::<_, DieselError>(deleted_count)
-        })
+            Ok::<_, sqlx::Error>(deleted_count)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to delete shape"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to delete shape"))?;
 
         Ok(deleted > 0)
     }

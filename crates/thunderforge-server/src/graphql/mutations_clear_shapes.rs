@@ -2,14 +2,14 @@
 //! all of them, or only some players' (research R5).
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
-use crate::auth::shape_authority::{ShapeAuthority, shape_authority};
+use crate::auth::shape_authority::ShapeAuthority;
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::{refusal_or, refuse_scene_if_paused};
-use crate::world_events::{EVENT_CODE_SHAPE_CHANGED, record_world_event, world_id_for_scene};
+use crate::play_pause::gate::{refusal_or_pg, refuse_scene_if_paused_pg};
+use crate::world::twins::shape_authority;
+use crate::world_events::{EVENT_CODE_SHAPE_CHANGED, record_world_event_pg, world_id_for_scene_pg};
 
 #[derive(Default)]
 pub struct ClearShapesMutation;
@@ -30,61 +30,70 @@ impl ClearShapesMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let cleared = tokio::task::spawn_blocking(move || {
+        let cleared = async {
+            let conn = &mut *conn;
             // 🔐 A player may delete their own shapes one at a time; clearing
             // is the Game Master's. See `auth::shape_authority`.
-            if shape_authority(&mut conn, user_id, is_admin, scene_id, None)? != ShapeAuthority::Dm
+            if shape_authority(conn, user_id, is_admin, scene_id, None).await? != ShapeAuthority::Dm
             {
-                return Err(DieselError::NotFound);
+                return Err(sqlx::Error::RowNotFound);
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(conn, scene_id).await?;
             if created_by.as_ref().is_some_and(Vec::is_empty) {
                 return Ok(0);
             }
-            let world_id =
-                world_id_for_scene(&mut conn, scene_id).map_err(|_| DieselError::NotFound)?;
+            let world_id = world_id_for_scene_pg(conn, scene_id)
+                .await
+                .map_err(|_| sqlx::Error::RowNotFound)?;
 
-            conn.transaction(|conn| {
-                use crate::schema::shapes;
-
-                let on_scene = shapes::table.filter(shapes::scene_id.eq(scene_id));
-                let deleted: Vec<Uuid> = match &created_by {
-                    Some(creators) => {
-                        diesel::delete(on_scene.filter(shapes::created_by.eq_any(creators)))
-                            .returning(shapes::shape_id)
-                            .get_results(conn)?
-                    }
-                    None => diesel::delete(on_scene)
-                        .returning(shapes::shape_id)
-                        .get_results(conn)?,
-                };
-                // One event per shape, which every client already handles,
-                // recorded with the delete so neither lands without the other.
-                for shape_id in &deleted {
-                    record_world_event(
-                        conn,
-                        world_id,
-                        EVENT_CODE_SHAPE_CHANGED,
-                        Some(serde_json::json!({
-                            "action": "deleted",
-                            "shape_id": shape_id,
-                            "scene_id": scene_id,
-                        })),
-                        user_id,
+            let mut tx = conn.begin().await?;
+            let deleted: Vec<Uuid> = match &created_by {
+                Some(creators) => {
+                    sqlx::query_scalar!(
+                        "DELETE FROM shapes WHERE scene_id = $1 AND created_by = ANY($2)
+                         RETURNING shape_id",
+                        scene_id,
+                        creators,
                     )
-                    .map_err(|_| DieselError::RollbackTransaction)?;
+                    .fetch_all(&mut *tx)
+                    .await?
                 }
-                Ok(deleted.len())
-            })
-        })
+                None => {
+                    sqlx::query_scalar!(
+                        "DELETE FROM shapes WHERE scene_id = $1 RETURNING shape_id",
+                        scene_id
+                    )
+                    .fetch_all(&mut *tx)
+                    .await?
+                }
+            };
+            // One event per shape, which every client already handles,
+            // recorded with the delete so neither lands without the other.
+            // A failed event rolls the delete back (dropping `tx`).
+            for shape_id in &deleted {
+                record_world_event_pg(
+                    &mut tx,
+                    world_id,
+                    EVENT_CODE_SHAPE_CHANGED,
+                    Some(serde_json::json!({
+                        "action": "deleted",
+                        "shape_id": shape_id,
+                        "scene_id": scene_id,
+                    })),
+                    user_id,
+                )
+                .await
+                .map_err(|e| sqlx::Error::Protocol(e.message))?;
+            }
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(deleted.len())
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to clear shapes (scene not found)"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to clear shapes (scene not found)"))?;
 
         Ok(cleared as i32)
     }

@@ -1,23 +1,31 @@
 //! `shapeCreators` (spec 082 US4): who drew on a scene, for the Game
 //! Master's "clear a player's shapes" picker.
 
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::graphql::mutations_shapes::tests::players_draw::{Table, data, draw, run, table};
-use crate::schema::{users, world_members};
 
 const CREATORS: &str = r#"query ($scene: UUID!) {
     shapeCreators(sceneId: $scene) { userId displayName isMember shapeCount }
 }"#;
 
-fn username(t: &Table, user: Uuid) -> String {
-    users::table
-        .find(user)
-        .select(users::username)
-        .first(&mut t.state.db_pool.get().unwrap())
+async fn username(t: &Table, user: Uuid) -> String {
+    sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", user)
+        .fetch_one(&t.state.pg)
+        .await
         .unwrap()
+}
+
+async fn leave(t: &Table, user: Uuid) {
+    sqlx::query!(
+        "DELETE FROM world_members WHERE world_id = $1 AND user_id = $2",
+        t.world,
+        user,
+    )
+    .execute(&t.state.pg)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -28,13 +36,7 @@ async fn lists_each_player_who_drew_with_a_count_and_leaves_out_the_gm() {
     draw(&t, t.a, true).await;
     draw(&t, t.b, true).await;
     // B leaves the world; their drawing stays, and so do they in the list.
-    diesel::delete(
-        world_members::table
-            .filter(world_members::world_id.eq(t.world))
-            .filter(world_members::user_id.eq(t.b)),
-    )
-    .execute(&mut t.state.db_pool.get().unwrap())
-    .unwrap();
+    leave(&t, t.b).await;
 
     let answer = data(
         run(
@@ -47,8 +49,8 @@ async fn lists_each_player_who_drew_with_a_count_and_leaves_out_the_gm() {
         .await,
     );
     let mut expected = vec![
-        json!({ "userId": t.a, "displayName": username(&t, t.a), "isMember": true, "shapeCount": 2 }),
-        json!({ "userId": t.b, "displayName": username(&t, t.b), "isMember": false, "shapeCount": 1 }),
+        json!({ "userId": t.a, "displayName": username(&t, t.a).await, "isMember": true, "shapeCount": 2 }),
+        json!({ "userId": t.b, "displayName": username(&t, t.b).await, "isMember": false, "shapeCount": 1 }),
     ];
     expected.sort_by_key(|creator| creator["displayName"].as_str().unwrap().to_owned());
     assert_eq!(answer["shapeCreators"], Value::Array(expected));
@@ -71,13 +73,7 @@ async fn leaves_out_the_worlds_creator_with_no_member_row() {
     let t = table();
     draw(&t, t.owner, false).await;
     draw(&t, t.a, true).await;
-    diesel::delete(
-        world_members::table
-            .filter(world_members::world_id.eq(t.world))
-            .filter(world_members::user_id.eq(t.owner)),
-    )
-    .execute(&mut t.state.db_pool.get().unwrap())
-    .unwrap();
+    leave(&t, t.owner).await;
 
     let answer = data(
         run(
@@ -91,6 +87,6 @@ async fn leaves_out_the_worlds_creator_with_no_member_row() {
     );
     assert_eq!(
         answer["shapeCreators"],
-        json!([{ "userId": t.a, "displayName": username(&t, t.a), "isMember": true, "shapeCount": 1 }])
+        json!([{ "userId": t.a, "displayName": username(&t, t.a).await, "isMember": true, "shapeCount": 1 }])
     );
 }

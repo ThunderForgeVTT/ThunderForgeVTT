@@ -2,17 +2,43 @@
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::{Connection as _, PgConnection};
+use uuid::Uuid;
 
 use crate::graphql::{
     GraphQLCreateLightSourceInput, GraphQLLightSource, GraphQLUpdateLightSourceInput, app_state,
     authenticated_user,
 };
-use crate::play_pause::gate::{refusal_or, refuse_scene_if_paused};
+use crate::models::LightSource;
+use crate::play_pause::gate::{refusal_or_pg, refuse_scene_if_paused_pg};
+use crate::world::twins::is_dm_of_scene;
 use crate::world_events::{
-    EVENT_CODE_LIGHT_SOURCE_CHANGED, record_world_event, world_id_for_scene,
+    EVENT_CODE_LIGHT_SOURCE_CHANGED, record_world_event_pg, world_id_for_scene_pg,
 };
+
+/// Record a light change, best-effort (`record_world_event_pg` logs failure).
+async fn announce(
+    conn: &mut PgConnection,
+    action: &str,
+    light_id: Uuid,
+    scene_id: Uuid,
+    user_id: Uuid,
+) {
+    if let Ok(world_id) = world_id_for_scene_pg(conn, scene_id).await {
+        let _ = record_world_event_pg(
+            conn,
+            world_id,
+            EVENT_CODE_LIGHT_SOURCE_CHANGED,
+            Some(serde_json::json!({
+                "action": action,
+                "light_id": light_id,
+                "scene_id": scene_id,
+            })),
+            user_id,
+        )
+        .await;
+    }
+}
 
 /// A light's bright reach, checked against its dim reach (spec 045 FR-061).
 ///
@@ -46,73 +72,87 @@ fn checked_reaches(radius: f64, bright_radius: f64) -> Result<(), Error> {
 /// The client queues its writes, but the server is what makes the rule true,
 /// so it locks the row it is about to write, exactly as `combat::hit_points`
 /// does. A second writer waits here and then reads what the first left.
-fn update_light_source_sync(
+async fn update_light_source_sync(
     conn: &mut PgConnection,
     light_id: uuid::Uuid,
     user_id: uuid::Uuid,
     is_admin: bool,
     mut update_data: crate::models::LightSourceUpdate,
-) -> Result<crate::models::LightSource, DieselError> {
-    use crate::schema::light_sources;
+) -> Result<LightSource, sqlx::Error> {
+    let mut tx = conn.begin().await?;
 
-    conn.transaction(|conn| {
-        // The lock, and the read the clamp is decided from: one statement, so
-        // nothing can change the reaches between them.
-        let stored = light_sources::table
-            .filter(light_sources::light_id.eq(light_id))
-            .select((
-                light_sources::scene_id,
-                light_sources::radius,
-                light_sources::bright_radius,
-            ))
-            .for_update()
-            .first::<(uuid::Uuid, f64, f64)>(conn)
-            .optional()?;
+    // The lock, and the read the clamp is decided from: one statement, so
+    // nothing can change the reaches between them.
+    let stored = sqlx::query!(
+        "SELECT scene_id, radius, bright_radius FROM light_sources
+         WHERE light_id = $1 LIMIT 1 FOR UPDATE",
+        light_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
 
-        // 🔐 Authority to author content on a scene follows the world
-        // role — the Owner and any GM, never a Player — not who happened
-        // to create the scene. See `world_membership::is_dm_of_scene`.
-        let Some((scene_id, stored_radius, stored_bright)) = stored else {
-            return Err(DieselError::NotFound);
-        };
-        if !crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)? {
-            return Err(DieselError::NotFound);
-        }
-        refuse_scene_if_paused(conn, scene_id)?;
+    // 🔐 Authority to author content on a scene follows the world
+    // role — the Owner and any GM, never a Player — not who happened
+    // to create the scene. See `world_membership::is_dm_of_scene`.
+    let Some(stored) = stored else {
+        return Err(sqlx::Error::RowNotFound);
+    };
+    let (scene_id, stored_radius, stored_bright) =
+        (stored.scene_id, stored.radius, stored.bright_radius);
+    if !is_dm_of_scene(&mut tx, user_id, is_admin, scene_id).await? {
+        return Err(sqlx::Error::RowNotFound);
+    }
+    refuse_scene_if_paused_pg(&mut tx, scene_id).await?;
 
-        // Whichever reach was not named, the other is kept within:
-        // a dim reach pulled in past the bright one brings the bright
-        // one with it, and a bright reach is never stored past the dim.
-        let radius = update_data.radius.unwrap_or(stored_radius);
-        let bright = update_data.bright_radius.unwrap_or(stored_bright);
-        if update_data.radius.is_some() || update_data.bright_radius.is_some() {
-            update_data.bright_radius = Some(bright.clamp(0.0, radius.max(0.0)));
-        }
+    // Whichever reach was not named, the other is kept within:
+    // a dim reach pulled in past the bright one brings the bright
+    // one with it, and a bright reach is never stored past the dim.
+    let radius = update_data.radius.unwrap_or(stored_radius);
+    let bright = update_data.bright_radius.unwrap_or(stored_bright);
+    if update_data.radius.is_some() || update_data.bright_radius.is_some() {
+        update_data.bright_radius = Some(bright.clamp(0.0, radius.max(0.0)));
+    }
 
-        let light =
-            diesel::update(light_sources::table.filter(light_sources::light_id.eq(light_id)))
-                .set(update_data)
-                .returning(crate::models::LightSource::as_returning())
-                .get_result(conn)?;
+    // A field left out keeps its value, as the Diesel changeset skipped `None`.
+    let u = update_data;
+    let light = sqlx::query_as!(
+        LightSource,
+        "UPDATE light_sources SET
+             x = COALESCE($2, x),
+             y = COALESCE($3, y),
+             radius = COALESCE($4, radius),
+             intensity = COALESCE($5, intensity),
+             color = COALESCE($6, color),
+             attached_token_id = COALESCE($7, attached_token_id),
+             casts_shadows = COALESCE($8, casts_shadows),
+             metadata = COALESCE($9, metadata),
+             updated_by = $10,
+             bright_radius = COALESCE($11, bright_radius)
+         WHERE light_id = $1
+         RETURNING light_id, scene_id, x, y, radius, intensity, color, attached_token_id,
+                       casts_shadows, metadata, created_by, updated_by, created_at, updated_at,
+                       bright_radius, level_id",
+        light_id,
+        u.x,
+        u.y,
+        u.radius,
+        u.intensity,
+        u.color,
+        u.attached_token_id,
+        u.casts_shadows,
+        u.metadata,
+        u.updated_by,
+        u.bright_radius,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
 
-        // In the transaction too: a client told the light changed must not be
-        // able to read it before the change is there.
-        if let Ok(world_id) = world_id_for_scene(conn, light.scene_id) {
-            let _ = record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_LIGHT_SOURCE_CHANGED,
-                Some(serde_json::json!({
-                    "action": "updated",
-                    "light_id": light_id,
-                    "scene_id": light.scene_id,
-                })),
-                user_id,
-            );
-        }
+    // In the transaction too: a client told the light changed must not be
+    // able to read it before the change is there.
+    announce(&mut tx, "updated", light_id, light.scene_id, user_id).await;
 
-        Ok(light)
-    })
+    tx.commit().await?;
+    Ok(light)
 }
 
 #[derive(Default)]
@@ -130,9 +170,8 @@ impl LightSourceMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
         let now = Utc::now().naive_utc();
 
@@ -152,62 +191,52 @@ impl LightSourceMutation {
         let casts_shadows = input.casts_shadows.unwrap_or(true);
         let metadata = input.metadata.map(|j| j.0);
 
-        let inserted_light = tokio::task::spawn_blocking(move || {
-            use crate::schema::light_sources;
-
+        let inserted_light = async {
+            let conn = &mut *conn;
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )? {
-                return Err(DieselError::NotFound);
+            if !is_dm_of_scene(conn, user_id, is_admin, scene_id).await? {
+                return Err(sqlx::Error::RowNotFound);
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-            let light = diesel::insert_into(light_sources::table)
-                .values((
-                    light_sources::light_id.eq(light_id),
-                    light_sources::scene_id.eq(scene_id),
-                    // Left unset, the database puts it on the entry level.
-                    level_id.map(|level| light_sources::level_id.eq(level)),
-                    light_sources::x.eq(x),
-                    light_sources::y.eq(y),
-                    light_sources::radius.eq(radius),
-                    light_sources::bright_radius.eq(bright_radius),
-                    light_sources::intensity.eq(intensity),
-                    light_sources::color.eq(&color),
-                    light_sources::attached_token_id.eq(attached_token_id),
-                    light_sources::casts_shadows.eq(casts_shadows),
-                    light_sources::metadata.eq(&metadata),
-                    light_sources::created_by.eq(user_id),
-                    light_sources::updated_by.eq(user_id),
-                    light_sources::created_at.eq(now),
-                    light_sources::updated_at.eq(now),
-                ))
-                .returning(crate::models::LightSource::as_returning())
-                .get_result(&mut conn)?;
+            // A `NULL` level is left to the `fill_entry_level` trigger, which
+            // puts the light on the scene's entry level.
+            let light = sqlx::query_as!(
+                LightSource,
+                "INSERT INTO light_sources (light_id, scene_id, level_id, x, y, radius,
+                     bright_radius, intensity, color, attached_token_id, casts_shadows,
+                     metadata, created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13, $14, $14)
+                 RETURNING light_id, scene_id, x, y, radius, intensity, color, attached_token_id,
+                       casts_shadows, metadata, created_by, updated_by, created_at, updated_at,
+                       bright_radius, level_id",
+                light_id,
+                scene_id,
+                level_id,
+                x,
+                y,
+                radius,
+                bright_radius,
+                intensity,
+                color,
+                attached_token_id,
+                casts_shadows,
+                metadata,
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, scene_id) {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_LIGHT_SOURCE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "created",
-                        "light_id": light_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
-            }
+            announce(conn, "created", light_id, scene_id, user_id).await;
 
-            Ok(light)
-        })
+            Ok::<_, sqlx::Error>(light)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e| {
-            refusal_or(
+            refusal_or_pg(
                 e,
                 "Failed to create light source (scene not found or not owned by you)",
             )
@@ -227,9 +256,8 @@ impl LightSourceMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         if let (Some(radius), Some(bright_radius)) = (input.radius, input.bright_radius) {
@@ -248,17 +276,15 @@ impl LightSourceMutation {
             updated_by: user_id,
         };
 
-        let updated_light = tokio::task::spawn_blocking(move || {
+        let updated_light =
             update_light_source_sync(&mut conn, light_id, user_id, is_admin, update_data)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| {
-            refusal_or(
-                e,
-                "Failed to update light source (not found or not owned by you)",
-            )
-        })?;
+                .await
+                .map_err(|e| {
+                    refusal_or_pg(
+                        e,
+                        "Failed to update light source (not found or not owned by you)",
+                    )
+                })?;
 
         Ok(GraphQLLightSource::from(updated_light))
     }
@@ -273,28 +299,25 @@ impl LightSourceMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let deleted = tokio::task::spawn_blocking(move || {
-            use crate::schema::light_sources;
-
+        let deleted = async {
+            let conn = &mut *conn;
             // Look up the scene before deleting so we still have it for the NOTIFY payload.
-            let scene_id = light_sources::table
-                .filter(light_sources::light_id.eq(light_id))
-                .select(light_sources::scene_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?;
+            let scene_id = sqlx::query_scalar!(
+                "SELECT scene_id FROM light_sources WHERE light_id = $1 LIMIT 1",
+                light_id
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
 
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
             let authorized = match scene_id {
-                Some(scene_id) => crate::auth::world_membership::is_dm_of_scene(
-                    &mut conn, user_id, is_admin, scene_id,
-                )?,
+                Some(scene_id) => is_dm_of_scene(conn, user_id, is_admin, scene_id).await?,
                 None => false,
             };
             if !authorized {
@@ -304,35 +327,25 @@ impl LightSourceMutation {
                 return Ok(0);
             }
             if let Some(scene_id) = scene_id {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(conn, scene_id).await?;
             }
 
             let deleted_count =
-                diesel::delete(light_sources::table.filter(light_sources::light_id.eq(light_id)))
-                    .execute(&mut conn)?;
+                sqlx::query!("DELETE FROM light_sources WHERE light_id = $1", light_id)
+                    .execute(&mut *conn)
+                    .await?
+                    .rows_affected();
 
             if deleted_count > 0
                 && let Some(scene_id) = scene_id
-                && let Ok(world_id) = world_id_for_scene(&mut conn, scene_id)
             {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_LIGHT_SOURCE_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "deleted",
-                        "light_id": light_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
+                announce(conn, "deleted", light_id, scene_id, user_id).await;
             }
 
-            Ok::<_, DieselError>(deleted_count)
-        })
+            Ok::<_, sqlx::Error>(deleted_count)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to delete light source"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to delete light source"))?;
 
         Ok(deleted > 0)
     }
@@ -341,54 +354,50 @@ impl LightSourceMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diesel::PgConnection;
 
     /// A world, a scene and a light on it, at a dim reach of 100 and a bright
     /// reach of 50.
-    fn a_light(conn: &mut PgConnection, gm: uuid::Uuid) -> (uuid::Uuid, uuid::Uuid) {
-        use crate::schema::light_sources;
-        use crate::test_support::{insert_test_scene, insert_test_world};
+    async fn a_light(conn: &mut PgConnection, gm: uuid::Uuid) -> (uuid::Uuid, uuid::Uuid) {
+        use crate::test_support::pg::{insert_test_scene, insert_test_world, test_db};
 
-        let world_id = insert_test_world(conn, gm);
-        let scene_id = insert_test_scene(conn, world_id, gm);
+        let mut db = test_db();
+        let world_id = insert_test_world(&mut db, gm);
+        let scene_id = insert_test_scene(&mut db, world_id, gm);
         let light_id = uuid::Uuid::now_v7();
         let now = Utc::now().naive_utc();
-        diesel::insert_into(light_sources::table)
-            .values((
-                light_sources::light_id.eq(light_id),
-                light_sources::scene_id.eq(scene_id),
-                light_sources::x.eq(0.0),
-                light_sources::y.eq(0.0),
-                light_sources::radius.eq(100.0),
-                light_sources::bright_radius.eq(50.0),
-                light_sources::intensity.eq(1.0),
-                light_sources::casts_shadows.eq(true),
-                light_sources::created_by.eq(gm),
-                light_sources::updated_by.eq(gm),
-                light_sources::created_at.eq(now),
-                light_sources::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("insert light");
+        sqlx::query!(
+            "INSERT INTO light_sources (light_id, scene_id, x, y, radius, bright_radius,
+                 intensity, casts_shadows, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 0.0, 0.0, 100.0, 50.0, 1.0, true, $3, $3, $4, $4)",
+            light_id,
+            scene_id,
+            gm,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("insert light");
         (scene_id, light_id)
     }
 
-    fn reaches(conn: &mut PgConnection, light_id: uuid::Uuid) -> (f64, f64) {
-        use crate::schema::light_sources;
-        light_sources::table
-            .filter(light_sources::light_id.eq(light_id))
-            .select((light_sources::radius, light_sources::bright_radius))
-            .first::<(f64, f64)>(conn)
-            .expect("the light")
+    async fn reaches(conn: &mut PgConnection, light_id: uuid::Uuid) -> (f64, f64) {
+        let row = sqlx::query!(
+            "SELECT radius, bright_radius FROM light_sources WHERE light_id = $1 LIMIT 1",
+            light_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("the light");
+        (row.radius, row.bright_radius)
     }
 
-    fn write(
+    async fn write(
         conn: &mut PgConnection,
         light_id: uuid::Uuid,
         gm: uuid::Uuid,
         radius: Option<f64>,
         bright_radius: Option<f64>,
-    ) -> Result<crate::models::LightSource, DieselError> {
+    ) -> Result<LightSource, sqlx::Error> {
         update_light_source_sync(
             conn,
             light_id,
@@ -407,6 +416,7 @@ mod tests {
                 bright_radius,
             },
         )
+        .await
     }
 
     /// The reaches are read and written in one transaction, with the row
@@ -421,45 +431,46 @@ mod tests {
     /// 100 the first has already replaced, and the table refuses the row it
     /// then tries to write (`light_sources_bright_within_dim`): the write is
     /// lost, and the caller is told nothing it can act on.
-    #[test]
-    fn two_writers_at_once_leave_one_light_and_lose_no_clamp() {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn two_writers_at_once_leave_one_light_and_lose_no_clamp() {
         let state = crate::test_support::test_app_state();
-        let gm = {
-            let mut conn = state.db_pool.get().expect("conn");
-            crate::test_support::insert_test_user(&mut conn)
-        };
+        let gm = crate::test_support::pg::insert_test_user(&mut crate::test_support::pg::test_db());
         let light_id = {
-            let mut conn = state.db_pool.get().expect("conn");
-            a_light(&mut conn, gm).1
+            let mut conn = state.pg.acquire().await.expect("conn");
+            a_light(&mut conn, gm).await.1
         };
 
         // Enough rounds that an unguarded read-then-write loses a clamp in
         // one of them; the lock makes every round the same.
         for round in 0..25 {
             {
-                let mut conn = state.db_pool.get().expect("conn");
-                write(&mut conn, light_id, gm, Some(100.0), Some(50.0)).expect("reset");
+                let mut conn = state.pg.acquire().await.expect("conn");
+                write(&mut conn, light_id, gm, Some(100.0), Some(50.0))
+                    .await
+                    .expect("reset");
             }
-            let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
+            let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
             let handles: Vec<_> = [(Some(10.0), None), (None, Some(80.0))]
                 .into_iter()
                 .map(|(radius, bright)| {
-                    let pool = state.db_pool.clone();
+                    let pool = state.pg.clone();
                     let barrier = barrier.clone();
-                    std::thread::spawn(move || {
-                        let mut conn = pool.get().expect("conn");
-                        barrier.wait();
-                        write(&mut conn, light_id, gm, radius, bright).expect("written");
+                    tokio::spawn(async move {
+                        let mut conn = pool.acquire().await.expect("conn");
+                        barrier.wait().await;
+                        write(&mut conn, light_id, gm, radius, bright)
+                            .await
+                            .expect("written");
                     })
                 })
                 .collect();
             for handle in handles {
-                handle.join().expect("thread");
+                handle.await.expect("task");
             }
 
-            let mut conn = state.db_pool.get().expect("conn");
+            let mut conn = state.pg.acquire().await.expect("conn");
             assert_eq!(
-                reaches(&mut conn, light_id),
+                reaches(&mut conn, light_id).await,
                 (10.0, 10.0),
                 "round {round}: both writes landed, and the bright reach stayed within the dim one"
             );
@@ -469,33 +480,31 @@ mod tests {
     /// And the rules themselves, which the transaction must not have changed:
     /// a dim reach pulled in brings the bright one with it, and a bright reach
     /// named alone is stored within the dim reach that is already there.
-    #[test]
-    fn shrinking_the_dim_reach_pulls_the_bright_one_in() {
+    #[tokio::test]
+    async fn shrinking_the_dim_reach_pulls_the_bright_one_in() {
         let state = crate::test_support::test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let gm = crate::test_support::insert_test_user(&mut conn);
-        let light_id = a_light(&mut conn, gm).1;
+        let mut conn = state.pg.acquire().await.expect("conn");
+        let gm = crate::test_support::pg::insert_test_user(&mut crate::test_support::pg::test_db());
+        let light_id = a_light(&mut conn, gm).await.1;
 
-        write(&mut conn, light_id, gm, Some(20.0), None).expect("dim in");
-        assert_eq!(reaches(&mut conn, light_id), (20.0, 20.0));
+        write(&mut conn, light_id, gm, Some(20.0), None)
+            .await
+            .expect("dim in");
+        assert_eq!(reaches(&mut conn, light_id).await, (20.0, 20.0));
 
-        write(&mut conn, light_id, gm, None, Some(5.0)).expect("bright in");
-        assert_eq!(reaches(&mut conn, light_id), (20.0, 5.0));
+        write(&mut conn, light_id, gm, None, Some(5.0))
+            .await
+            .expect("bright in");
+        assert_eq!(reaches(&mut conn, light_id).await, (20.0, 5.0));
 
-        write(&mut conn, light_id, gm, None, Some(500.0)).expect("bright out");
+        write(&mut conn, light_id, gm, None, Some(500.0))
+            .await
+            .expect("bright out");
         assert_eq!(
-            reaches(&mut conn, light_id),
+            reaches(&mut conn, light_id).await,
             (20.0, 20.0),
             "a bright reach is never stored past the dim one"
         );
-    }
-
-    /// Establishes a connection to the test database (see
-    /// `test_support::test_database_url`). Skips (rather than fails)
-    /// when no dev database is reachable, since this is a real-DB
-    /// integration test, not a unit test.
-    fn try_connect() -> Option<PgConnection> {
-        crate::test_support::try_test_connection()
     }
 
     /// The rule every light-source mutation now asks, in the one place they all ask
@@ -509,54 +518,53 @@ mod tests {
     /// time. Both directions of that break are asserted below, along with the
     /// two answers that must stay refusals — a GM's new authority must not
     /// leak down to Players or out to non-members.
-    #[test]
-    fn light_source_authority_follows_the_world_role_not_the_scene_creator() {
-        let Some(mut conn) = try_connect() else {
-            eprintln!(
-                "skipping light_source_authority_follows_the_world_role_not_the_scene_creator: no test database reachable"
-            );
-            return;
+    #[tokio::test]
+    async fn light_source_authority_follows_the_world_role_not_the_scene_creator() {
+        use crate::test_support::pg::{
+            insert_test_scene_named, insert_test_user, insert_test_world, insert_test_world_member,
+            test_db,
         };
 
-        conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-            use crate::auth::world_membership::is_dm_of_scene;
-            use crate::test_support::{
-                insert_test_scene_named, insert_test_user, insert_test_world,
-                insert_test_world_member,
-            };
+        let state = crate::test_support::test_app_state();
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
-            let owner_id = insert_test_user(conn);
-            let world_id = insert_test_world(conn, owner_id);
+        let gm_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, gm_id, "GM");
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
+        let stranger_id = insert_test_user(&mut db);
 
-            let gm_id = insert_test_user(conn);
-            insert_test_world_member(conn, world_id, gm_id, "GM");
-            let player_id = insert_test_user(conn);
-            insert_test_world_member(conn, world_id, player_id, "Player");
-            let stranger_id = insert_test_user(conn);
+        // Two scenes in the same world, created by two different people.
+        // Under the old rule each of them was an island.
+        let owners_scene = insert_test_scene_named(&mut db, world_id, owner_id, "Owner's Scene");
+        let gms_scene = insert_test_scene_named(&mut db, world_id, gm_id, "GM's Scene");
 
-            // Two scenes in the same world, created by two different people.
-            // Under the old rule each of them was an island.
-            let owners_scene = insert_test_scene_named(conn, world_id, owner_id, "Owner's Scene");
-            let gms_scene = insert_test_scene_named(conn, world_id, gm_id, "GM's Scene");
-
-            assert!(
-                is_dm_of_scene(conn, gm_id, false, owners_scene)?,
-                "a member promoted to GM must be able to edit lights on a scene the Owner created"
-            );
-            assert!(
-                is_dm_of_scene(conn, owner_id, false, gms_scene)?,
-                "the world's Owner must be able to edit lights on a scene a GM created"
-            );
-            assert!(
-                !is_dm_of_scene(conn, player_id, false, owners_scene)?,
-                "a plain Player must not gain content authority from world membership"
-            );
-            assert!(
-                !is_dm_of_scene(conn, stranger_id, false, owners_scene)?,
-                "a non-member must not be able to edit lights in this world at all"
-            );
-
-            Ok(())
-        });
+        let mut conn = state.pg.acquire().await.unwrap();
+        assert!(
+            is_dm_of_scene(&mut conn, gm_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a member promoted to GM must be able to edit lights on a scene the Owner created"
+        );
+        assert!(
+            is_dm_of_scene(&mut conn, owner_id, false, gms_scene)
+                .await
+                .unwrap(),
+            "the world's Owner must be able to edit lights on a scene a GM created"
+        );
+        assert!(
+            !is_dm_of_scene(&mut conn, player_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a plain Player must not gain content authority from world membership"
+        );
+        assert!(
+            !is_dm_of_scene(&mut conn, stranger_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a non-member must not be able to edit lights in this world at all"
+        );
     }
 }

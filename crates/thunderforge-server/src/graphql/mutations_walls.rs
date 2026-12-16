@@ -3,15 +3,54 @@
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
+use sqlx::PgConnection;
+use uuid::Uuid;
 
 use crate::graphql::{
     GraphQLCreateWallInput, GraphQLDoorState, GraphQLUpdateWallInput, GraphQLWall, app_state,
     authenticated_user,
 };
-use crate::play_pause::gate::{refusal_or, refuse_scene_if_paused};
-use crate::world_events::{EVENT_CODE_WALL_CHANGED, record_world_event, world_id_for_scene};
+use crate::models::Wall;
+use crate::play_pause::gate::{refusal_or_pg, refuse_scene_if_paused_pg};
+use crate::world::twins::is_dm_of_scene;
+use crate::world_events::{EVENT_CODE_WALL_CHANGED, record_world_event_pg, world_id_for_scene_pg};
+
+/// The scene a wall stands in, if the wall exists.
+async fn scene_of_wall(
+    conn: &mut PgConnection,
+    wall_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT scene_id FROM walls WHERE wall_id = $1 LIMIT 1",
+        wall_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// Record a wall change, best-effort (`record_world_event_pg` logs failure).
+async fn announce(
+    conn: &mut PgConnection,
+    action: &str,
+    wall_id: Uuid,
+    scene_id: Uuid,
+    user_id: Uuid,
+) {
+    if let Ok(world_id) = world_id_for_scene_pg(conn, scene_id).await {
+        let _ = record_world_event_pg(
+            conn,
+            world_id,
+            EVENT_CODE_WALL_CHANGED,
+            Some(serde_json::json!({
+                "action": action,
+                "wall_id": wall_id,
+                "scene_id": scene_id,
+            })),
+            user_id,
+        )
+        .await;
+    }
+}
 
 #[derive(Default)]
 pub struct WallMutation;
@@ -28,9 +67,8 @@ impl WallMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
         let now = Utc::now().naive_utc();
 
@@ -55,61 +93,51 @@ impl WallMutation {
             .to_string();
         let metadata = input.metadata.map(|j| j.0);
 
-        let inserted_wall = tokio::task::spawn_blocking(move || {
-            use crate::schema::walls;
-
+        let inserted_wall = async {
+            let conn = &mut *conn;
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
-            if !crate::auth::world_membership::is_dm_of_scene(
-                &mut conn, user_id, is_admin, scene_id,
-            )? {
-                return Err(DieselError::NotFound);
+            if !is_dm_of_scene(conn, user_id, is_admin, scene_id).await? {
+                return Err(sqlx::Error::RowNotFound);
             }
-            refuse_scene_if_paused(&mut conn, scene_id)?;
+            refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-            let wall = diesel::insert_into(walls::table)
-                .values((
-                    walls::wall_id.eq(wall_id),
-                    walls::scene_id.eq(scene_id),
-                    // Left unset, the database puts it on the entry level.
-                    level_id.map(|level| walls::level_id.eq(level)),
-                    walls::x1.eq(x1),
-                    walls::y1.eq(y1),
-                    walls::x2.eq(x2),
-                    walls::y2.eq(y2),
-                    walls::blocks_vision.eq(blocks_vision),
-                    walls::blocks_movement.eq(blocks_movement),
-                    walls::door_state.eq(&door_state),
-                    walls::metadata.eq(&metadata),
-                    walls::created_by.eq(user_id),
-                    walls::updated_by.eq(user_id),
-                    walls::created_at.eq(now),
-                    walls::updated_at.eq(now),
-                ))
-                .returning(crate::models::Wall::as_returning())
-                .get_result(&mut conn)?;
+            // A `NULL` level is left to the `fill_entry_level` trigger, which
+            // puts the wall on the scene's entry level.
+            let wall = sqlx::query_as!(
+                Wall,
+                "INSERT INTO walls (wall_id, scene_id, level_id, x1, y1, x2, y2,
+                     blocks_vision, blocks_movement, door_state, metadata,
+                     created_by, updated_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13, $13)
+                 RETURNING wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                   door_state, metadata, created_by, updated_by, created_at, updated_at,
+                   locked, secret, level_id",
+                wall_id,
+                scene_id,
+                level_id,
+                x1,
+                y1,
+                x2,
+                y2,
+                blocks_vision,
+                blocks_movement,
+                door_state,
+                metadata,
+                user_id,
+                now,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, scene_id) {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_WALL_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "created",
-                        "wall_id": wall_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
-            }
+            announce(conn, "created", wall_id, scene_id, user_id).await;
 
-            Ok(wall)
-        })
+            Ok::<_, sqlx::Error>(wall)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e| {
-            refusal_or(
+            refusal_or_pg(
                 e,
                 "Failed to create wall (scene not found or not owned by you)",
             )
@@ -129,9 +157,8 @@ impl WallMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
         let update_data = crate::models::WallUpdate {
@@ -151,54 +178,66 @@ impl WallMutation {
             secret: None,
         };
 
-        let updated_wall = tokio::task::spawn_blocking(move || {
-            use crate::schema::walls;
-
+        let updated_wall = async {
+            let conn = &mut *conn;
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
-            let scene_id = walls::table
-                .filter(walls::wall_id.eq(wall_id))
-                .select(walls::scene_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?;
+            let scene_id = scene_of_wall(conn, wall_id).await?;
             let authorized = match scene_id {
-                Some(scene_id) => crate::auth::world_membership::is_dm_of_scene(
-                    &mut conn, user_id, is_admin, scene_id,
-                )?,
+                Some(scene_id) => is_dm_of_scene(conn, user_id, is_admin, scene_id).await?,
                 None => false,
             };
             if !authorized {
-                return Err(DieselError::NotFound);
+                return Err(sqlx::Error::RowNotFound);
             }
             if let Some(scene_id) = scene_id {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(conn, scene_id).await?;
             }
 
-            let wall = diesel::update(walls::table.filter(walls::wall_id.eq(wall_id)))
-                .set(update_data)
-                .returning(crate::models::Wall::as_returning())
-                .get_result(&mut conn)?;
+            // A field left out of the input keeps its value (the changeset
+            // the Diesel version used skipped `None`s the same way).
+            let u = update_data;
+            let wall = sqlx::query_as!(
+                Wall,
+                "UPDATE walls SET
+                     x1 = COALESCE($2, x1),
+                     y1 = COALESCE($3, y1),
+                     x2 = COALESCE($4, x2),
+                     y2 = COALESCE($5, y2),
+                     blocks_vision = COALESCE($6, blocks_vision),
+                     blocks_movement = COALESCE($7, blocks_movement),
+                     door_state = COALESCE($8, door_state),
+                     metadata = COALESCE($9, metadata),
+                     updated_by = $10,
+                     locked = COALESCE($11, locked),
+                     secret = COALESCE($12, secret)
+                 WHERE wall_id = $1
+                 RETURNING wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                   door_state, metadata, created_by, updated_by, created_at, updated_at,
+                   locked, secret, level_id",
+                wall_id,
+                u.x1,
+                u.y1,
+                u.x2,
+                u.y2,
+                u.blocks_vision,
+                u.blocks_movement,
+                u.door_state,
+                u.metadata,
+                u.updated_by,
+                u.locked,
+                u.secret,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
 
-            if let Ok(world_id) = world_id_for_scene(&mut conn, wall.scene_id) {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_WALL_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "updated",
-                        "wall_id": wall_id,
-                        "scene_id": wall.scene_id,
-                    })),
-                    user_id,
-                );
-            }
+            announce(conn, "updated", wall_id, wall.scene_id, user_id).await;
 
-            Ok::<_, DieselError>(wall)
-        })
+            Ok::<_, sqlx::Error>(wall)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to update wall (not found or not owned by you)"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to update wall (not found or not owned by you)"))?;
 
         Ok(GraphQLWall::from(updated_wall))
     }
@@ -209,28 +248,20 @@ impl WallMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let deleted = tokio::task::spawn_blocking(move || {
-            use crate::schema::walls;
-
+        let deleted = async {
+            let conn = &mut *conn;
             // Look up the scene before deleting so we still have it for the NOTIFY payload.
-            let scene_id = walls::table
-                .filter(walls::wall_id.eq(wall_id))
-                .select(walls::scene_id)
-                .first::<uuid::Uuid>(&mut conn)
-                .optional()?;
+            let scene_id = scene_of_wall(conn, wall_id).await?;
 
             // 🔐 Authority to author content on a scene follows the world
             // role — the Owner and any GM, never a Player — not who happened
             // to create the scene. See `world_membership::is_dm_of_scene`.
             let authorized = match scene_id {
-                Some(scene_id) => crate::auth::world_membership::is_dm_of_scene(
-                    &mut conn, user_id, is_admin, scene_id,
-                )?,
+                Some(scene_id) => is_dm_of_scene(conn, user_id, is_admin, scene_id).await?,
                 None => false,
             };
             if !authorized {
@@ -240,34 +271,24 @@ impl WallMutation {
                 return Ok(0);
             }
             if let Some(scene_id) = scene_id {
-                refuse_scene_if_paused(&mut conn, scene_id)?;
+                refuse_scene_if_paused_pg(conn, scene_id).await?;
             }
 
-            let deleted_count = diesel::delete(walls::table.filter(walls::wall_id.eq(wall_id)))
-                .execute(&mut conn)?;
+            let deleted_count = sqlx::query!("DELETE FROM walls WHERE wall_id = $1", wall_id)
+                .execute(&mut *conn)
+                .await?
+                .rows_affected();
 
             if deleted_count > 0
                 && let Some(scene_id) = scene_id
-                && let Ok(world_id) = world_id_for_scene(&mut conn, scene_id)
             {
-                let _ = record_world_event(
-                    &mut conn,
-                    world_id,
-                    EVENT_CODE_WALL_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "deleted",
-                        "wall_id": wall_id,
-                        "scene_id": scene_id,
-                    })),
-                    user_id,
-                );
+                announce(conn, "deleted", wall_id, scene_id, user_id).await;
             }
 
-            Ok::<_, DieselError>(deleted_count)
-        })
+            Ok::<_, sqlx::Error>(deleted_count)
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|e| refusal_or(e, "Failed to delete wall"))?;
+        .map_err(|e| refusal_or_pg(e, "Failed to delete wall"))?;
 
         Ok(deleted > 0)
     }
@@ -276,15 +297,6 @@ impl WallMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use diesel::PgConnection;
-
-    /// Establishes a connection to the test database (see
-    /// `test_support::test_database_url`). Skips (rather than fails)
-    /// when no dev database is reachable, since this is a real-DB
-    /// integration test, not a unit test.
-    fn try_connect() -> Option<PgConnection> {
-        crate::test_support::try_test_connection()
-    }
 
     /// The rule every wall mutation (`create_wall`/`update_wall`/`delete_wall`) now asks, in the one place they all ask
     /// it: authority to author content on a scene is the caller's **world
@@ -297,55 +309,54 @@ mod tests {
     /// time. Both directions of that break are asserted below, along with the
     /// two answers that must stay refusals — a GM's new authority must not
     /// leak down to Players or out to non-members.
-    #[test]
-    fn wall_authority_follows_the_world_role_not_the_scene_creator() {
-        let Some(mut conn) = try_connect() else {
-            eprintln!(
-                "skipping wall_authority_follows_the_world_role_not_the_scene_creator: no test database reachable"
-            );
-            return;
+    #[tokio::test]
+    async fn wall_authority_follows_the_world_role_not_the_scene_creator() {
+        use crate::test_support::pg::{
+            insert_test_scene_named, insert_test_user, insert_test_world, insert_test_world_member,
+            test_db,
         };
 
-        conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-            use crate::auth::world_membership::is_dm_of_scene;
-            use crate::test_support::{
-                insert_test_scene_named, insert_test_user, insert_test_world,
-                insert_test_world_member,
-            };
+        let state = crate::test_support::test_app_state();
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
-            let owner_id = insert_test_user(conn);
-            let world_id = insert_test_world(conn, owner_id);
+        let gm_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, gm_id, "GM");
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
+        let stranger_id = insert_test_user(&mut db);
 
-            let gm_id = insert_test_user(conn);
-            insert_test_world_member(conn, world_id, gm_id, "GM");
-            let player_id = insert_test_user(conn);
-            insert_test_world_member(conn, world_id, player_id, "Player");
-            let stranger_id = insert_test_user(conn);
+        // Two scenes in the same world, created by two different people.
+        // Under the old rule each of them was an island.
+        let owners_scene = insert_test_scene_named(&mut db, world_id, owner_id, "Owner's Scene");
+        let gms_scene = insert_test_scene_named(&mut db, world_id, gm_id, "GM's Scene");
 
-            // Two scenes in the same world, created by two different people.
-            // Under the old rule each of them was an island.
-            let owners_scene = insert_test_scene_named(conn, world_id, owner_id, "Owner's Scene");
-            let gms_scene = insert_test_scene_named(conn, world_id, gm_id, "GM's Scene");
-
-            assert!(
-                is_dm_of_scene(conn, gm_id, false, owners_scene)?,
-                "a member promoted to GM must be able to edit walls on a scene the Owner created"
-            );
-            assert!(
-                is_dm_of_scene(conn, owner_id, false, gms_scene)?,
-                "the world's Owner must be able to edit walls on a scene a GM created"
-            );
-            assert!(
-                !is_dm_of_scene(conn, player_id, false, owners_scene)?,
-                "a plain Player must not gain content authority from world membership"
-            );
-            assert!(
-                !is_dm_of_scene(conn, stranger_id, false, owners_scene)?,
-                "a non-member must not be able to edit walls in this world at all"
-            );
-
-            Ok(())
-        });
+        let mut conn = state.pg.acquire().await.unwrap();
+        assert!(
+            is_dm_of_scene(&mut conn, gm_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a member promoted to GM must be able to edit walls on a scene the Owner created"
+        );
+        assert!(
+            is_dm_of_scene(&mut conn, owner_id, false, gms_scene)
+                .await
+                .unwrap(),
+            "the world's Owner must be able to edit walls on a scene a GM created"
+        );
+        assert!(
+            !is_dm_of_scene(&mut conn, player_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a plain Player must not gain content authority from world membership"
+        );
+        assert!(
+            !is_dm_of_scene(&mut conn, stranger_id, false, owners_scene)
+                .await
+                .unwrap(),
+            "a non-member must not be able to edit walls in this world at all"
+        );
     }
 
     #[test]

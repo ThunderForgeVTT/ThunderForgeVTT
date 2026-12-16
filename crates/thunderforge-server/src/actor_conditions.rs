@@ -182,3 +182,155 @@ pub fn announce_changed(conn: &mut PgConnection, world_id: Uuid, actor_id: Uuid,
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same through sqlx. Every Diesel function above is called from
+// outside Area B1 (`graphql::actor_conditions`, `graphql::token_art`), so it
+// stays until those areas move to these (Phase 5 removes the originals).
+// ---------------------------------------------------------------------------
+
+/// [`held_by_actors`] through sqlx.
+pub async fn held_by_actors_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    actor_ids: &[Uuid],
+) -> Result<HashMap<Uuid, Vec<SystemCondition>>, sqlx::Error> {
+    if actor_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query!(
+        "SELECT c.actor_id, c.condition_id, w.game_system_id
+         FROM world_actor_conditions c
+         JOIN world_actors a ON a.id = c.actor_id
+         JOIN worlds w ON w.id = a.world_id
+         WHERE c.actor_id = ANY($1)",
+        actor_ids
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut stored: HashMap<Uuid, (String, Vec<String>)> = HashMap::new();
+    for row in rows {
+        let Some(system_id) = row.game_system_id else {
+            continue;
+        };
+        stored
+            .entry(row.actor_id)
+            .or_insert_with(|| (system_id, Vec::new()))
+            .1
+            .push(row.condition_id);
+    }
+
+    let mut declared: HashMap<String, Vec<SystemCondition>> = HashMap::new();
+    let mut held = HashMap::new();
+    for (actor_id, (system_id, ids)) in stored {
+        let declarations = declared
+            .entry(system_id)
+            .or_insert_with_key(|system_id| declarations_for_system(systems_dir, system_id));
+        let conditions: Vec<SystemCondition> = declarations
+            .iter()
+            .filter(|declaration| ids.contains(&declaration.id))
+            .cloned()
+            .collect();
+        if !conditions.is_empty() {
+            held.insert(actor_id, conditions);
+        }
+    }
+    Ok(held)
+}
+
+/// [`held_by_actor`] through sqlx.
+pub async fn held_by_actor_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    actor_id: Uuid,
+) -> Result<Vec<SystemCondition>, sqlx::Error> {
+    Ok(held_by_actors_pg(conn, systems_dir, &[actor_id])
+        .await?
+        .remove(&actor_id)
+        .unwrap_or_default())
+}
+
+/// [`apply`] through sqlx.
+pub async fn apply_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    condition_id: &str,
+    applied_by: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO world_actor_conditions (actor_id, condition_id, applied_by)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        actor_id,
+        condition_id,
+        applied_by,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// [`clear`] through sqlx.
+pub async fn clear_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    condition_id: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM world_actor_conditions WHERE actor_id = $1 AND condition_id = $2",
+        actor_id,
+        condition_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// [`announce_changed`] through sqlx. Best-effort, as there.
+pub async fn announce_changed_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    actor_id: Uuid,
+    user_id: Uuid,
+) {
+    use crate::world_events::record_world_event_pg;
+
+    let _ = record_world_event_pg(
+        conn,
+        world_id,
+        EVENT_CODE_ACTOR_SHEET_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "actorId": actor_id,
+            "dataType": "conditions",
+        })),
+        user_id,
+    )
+    .await;
+
+    let placed = sqlx::query!(
+        "SELECT token_id, scene_id FROM tokens WHERE actor_id = $1",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .unwrap_or_default();
+    let mut announced = std::collections::HashSet::new();
+    for row in placed {
+        if !announced.insert(row.scene_id) {
+            continue;
+        }
+        let _ = record_world_event_pg(
+            conn,
+            world_id,
+            EVENT_CODE_TOKEN_CHANGED,
+            Some(serde_json::json!({
+                "action": "updated",
+                "token_id": row.token_id,
+                "scene_id": row.scene_id,
+            })),
+            user_id,
+        )
+        .await;
+    }
+}
