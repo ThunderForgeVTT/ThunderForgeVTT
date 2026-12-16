@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT world_id, difficulty_mode, tie_succeeds, statuses_enabled, skill_slots_enabled,\n                starting_skills, updated_by, created_at, updated_at\n         FROM world_roll_for_shoes_settings WHERE world_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "difficulty_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "difficulty_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "tie_succeeds",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "tie_succeeds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "statuses_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "statuses_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "skill_slots_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "skill_slots_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "starting_skills",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "starting_skills"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "updated_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_settings",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "81860c0af6907bd1e8d41fd6ed07553e10a5c9b14b540f0b07038db09ce12e5f"
+}

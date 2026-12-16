@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type,\n                     game_system_id, label, created_by, owned_by, is_public, is_npc,\n                     created_at, updated_at, available_for_claim)\n                 VALUES ($1, $2, $3, $4, 'character', 'genie', 'Test Actor', $5, $5, false,\n                         false, $6, $6, false)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        {
+          "Custom": {
+            "name": "\"ContentOrigin\"",
+            "kind": {
+              "Enum": [
+                "Authored",
+                "Uploaded"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "124b3fe614a0d13a03ae7253b05e561b771af0b6f92adbde19c7334864f5c4fe"
+}

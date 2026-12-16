@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_genie_puzzle_clock_rewards SET granted_at = $2 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "412416c13287cb4c50953264d2a19ec0bdd543eb38b6a47cde1cfb13a23c1077"
+}

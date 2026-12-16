@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, world_id, wishes_remaining, doom_clock_current, doom_clock_max, status,\n                created_by, created_at, updated_at\n         FROM world_genie_sessions WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "wishes_remaining",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "wishes_remaining"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "doom_clock_current",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "doom_clock_current"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "doom_clock_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "doom_clock_max"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_sessions",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4ce563f5a28f8727030ea746ba362a05e13e3ab78e4efaecd6379c34490e65a8"
+}

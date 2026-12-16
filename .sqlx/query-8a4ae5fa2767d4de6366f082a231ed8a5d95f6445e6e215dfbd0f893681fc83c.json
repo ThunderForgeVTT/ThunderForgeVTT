@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET genie_resource_carryover_enabled = true WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a4ae5fa2767d4de6366f082a231ed8a5d95f6445e6e215dfbd0f893681fc83c"
+}

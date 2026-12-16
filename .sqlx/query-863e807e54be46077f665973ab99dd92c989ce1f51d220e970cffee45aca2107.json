@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT genie_resource_carryover_enabled FROM worlds WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "genie_resource_carryover_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "genie_resource_carryover_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "863e807e54be46077f665973ab99dd92c989ce1f51d220e970cffee45aca2107"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1\n                     LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "resource_data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_system_data",
+            "name": "resource_data"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "3dbf171705ca1db3252d5b4b9215b0ede042e39ac778d2acccc83f45f947629e"
+}

@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, session_id, from_actor_id, from_resource_type, from_quantity,\n                to_actor_id, to_resource_type, to_quantity, status, created_by,\n                created_at, updated_at\n         FROM world_genie_trade_proposals\n         WHERE to_actor_id = $1 AND status = 'pending'\n         ORDER BY created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "from_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "from_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "from_resource_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "from_resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "from_quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "from_quantity"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "to_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "to_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "to_resource_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "to_resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "to_quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "to_quantity"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_trade_proposals",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "041d20d83c2ba794f702b504eb8a5935891753df7e6955f4c257b7d27a5c64a1"
+}

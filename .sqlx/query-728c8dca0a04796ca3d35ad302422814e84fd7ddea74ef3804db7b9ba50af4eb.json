@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_genie_sessions (world_id, doom_clock_max, created_by)\n             VALUES ($1, $2, $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "728c8dca0a04796ca3d35ad302422814e84fd7ddea74ef3804db7b9ba50af4eb"
+}

@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_genie_puzzle_clocks\n             SET segments_current = $2, resolved_at = $3, updated_at = $4\n             WHERE id = $1\n             RETURNING id, session_id, label, segments_current, segments_max, resolved_at,\n                       created_at, updated_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "segments_current",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "segments_current"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "segments_max",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "segments_max"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "resolved_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "resolved_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clocks",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Timestamp",
+        "Timestamp"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "91c76a242ef2b4c37a3a5f4964a7f4e92f10532a86663d596ae5c62f072d0b7c"
+}

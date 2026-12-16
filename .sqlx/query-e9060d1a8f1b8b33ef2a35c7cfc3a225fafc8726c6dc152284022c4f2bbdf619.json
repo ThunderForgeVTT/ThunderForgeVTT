@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_system_data\n             (actor_id, game_system_id, resource_data, created_by, updated_by)\n           VALUES ($1, $2, jsonb_build_object('xp', $3::bigint), $4, $4)\n           ON CONFLICT (actor_id) DO UPDATE SET\n             resource_data = jsonb_set(\n               coalesce(world_actor_system_data.resource_data, '{}'::jsonb),\n               '{xp}',\n               to_jsonb(coalesce((world_actor_system_data.resource_data->>'xp')::bigint, 0) + $3::bigint)),\n             updated_by = $4,\n             updated_at = now()\n           RETURNING (resource_data->>'xp')::bigint AS \"xp!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "xp!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Int8",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e9060d1a8f1b8b33ef2a35c7cfc3a225fafc8726c6dc152284022c4f2bbdf619"
+}

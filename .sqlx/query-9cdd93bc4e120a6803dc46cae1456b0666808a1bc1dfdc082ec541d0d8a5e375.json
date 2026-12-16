@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_genie_trade_proposals SET status = 'accepted' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9cdd93bc4e120a6803dc46cae1456b0666808a1bc1dfdc082ec541d0d8a5e375"
+}

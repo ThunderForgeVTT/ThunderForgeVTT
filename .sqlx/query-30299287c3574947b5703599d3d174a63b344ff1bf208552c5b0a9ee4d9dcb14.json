@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_genie_sessions SET status = 'won' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "30299287c3574947b5703599d3d174a63b344ff1bf208552c5b0a9ee4d9dcb14"
+}

@@ -1,0 +1,155 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_genie_puzzle_clock_rewards\n             (clock_id, trigger_segment, reward_resource_type, reward_resource_amount,\n              reward_item_id, reward_item_quantity, recipient_mode, created_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n         RETURNING id, clock_id, trigger_segment, reward_resource_type, reward_resource_amount,\n                   reward_item_id, reward_item_quantity, recipient_mode, granted_at, created_by,\n                   created_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "clock_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "clock_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "trigger_segment",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "trigger_segment"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "reward_resource_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "reward_resource_type"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "reward_resource_amount",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "reward_resource_amount"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reward_item_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "reward_item_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "reward_item_quantity",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "reward_item_quantity"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "recipient_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "recipient_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "granted_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "granted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_genie_puzzle_clock_rewards",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Int4",
+        "Uuid",
+        "Int4",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "04cbc394efae97106266c24ebd9370e5178c62d657da2a72b2ce9ff6ff9e86c9"
+}

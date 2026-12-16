@@ -1,0 +1,92 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_roll_for_shoes_difficulty (world_id, target, band, gm_dice, set_by)\n         VALUES ($1, $2, $3, $4, $5)\n         ON CONFLICT (world_id) DO UPDATE SET\n             target = EXCLUDED.target,\n             band = EXCLUDED.band,\n             gm_dice = EXCLUDED.gm_dice,\n             set_by = EXCLUDED.set_by,\n             set_at = now()\n         RETURNING world_id, target, band, gm_dice, set_by, set_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "target",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "band",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "band"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "gm_dice",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "gm_dice"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "set_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "set_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "set_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_roll_for_shoes_difficulty",
+            "name": "set_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "5368efb10f58ff150f3bf46e607c87cc8553b8a6b49220110c432e80f5d651cd"
+}

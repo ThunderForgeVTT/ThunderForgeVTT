@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_inventory\n             SET quantity = quantity - 1, updated_at = $3, updated_by = $4\n             WHERE actor_id = $1 AND item_id = $2 AND quantity > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5625e8e786b9abb930ddd83c69533815e4f2d2211333a39f1ef575f02f2bc80"
+}
