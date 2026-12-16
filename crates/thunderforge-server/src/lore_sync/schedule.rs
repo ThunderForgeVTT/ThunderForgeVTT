@@ -21,7 +21,6 @@
 //!   telling us it is unhappy.
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 /// How often the task wakes. SC-003 allows sixty seconds from an edit to the
@@ -55,28 +54,35 @@ pub struct Due {
 /// Ordered by how long they have waited, so a busy instance starves nobody:
 /// without an order, the same few worlds would be served every tick because
 /// the database is free to return rows in whatever order suits it.
-pub fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, String> {
-    use crate::schema::{lore_repository_connections as c, lore_sync_runs as r};
-
-    let candidates: Vec<(Uuid, Uuid, Option<NaiveDateTime>)> = c::table
-        // FR-038. The acknowledgement is a gate, not a display preference.
-        .filter(c::notice_acknowledged_at.is_not_null())
-        // FR-041a. An enforcement deactivation is not something a pass lifts.
-        .filter(c::state.ne("deactivated"))
-        .select((c::id, c::world_id, c::last_synced_at))
-        .order(c::last_synced_at.asc().nulls_first())
-        .load(conn)
-        .map_err(|e| format!("Failed to load connections: {e}"))?;
+pub async fn due_now(
+    conn: &mut sqlx::PgConnection,
+    now: NaiveDateTime,
+) -> Result<Vec<Due>, String> {
+    // FR-038: the acknowledgement is a gate, not a display preference.
+    // FR-041a: an enforcement deactivation is not something a pass lifts.
+    let candidates = sqlx::query!(
+        "SELECT id, world_id FROM lore_repository_connections
+         WHERE notice_acknowledged_at IS NOT NULL AND state <> 'deactivated'
+         ORDER BY last_synced_at ASC NULLS FIRST"
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load connections: {e}"))?;
 
     let mut due = Vec::new();
-    for (connection_id, world_id, _) in candidates {
-        let latest: Option<(NaiveDateTime, Option<String>, i32)> = r::table
-            .filter(r::connection_id.eq(connection_id))
-            .order(r::started_at.desc())
-            .select((r::started_at, r::outcome, r::attempt))
-            .first(conn)
-            .optional()
-            .map_err(|e| format!("Failed to load runs: {e}"))?;
+    for candidate in candidates {
+        let (connection_id, world_id) = (candidate.id, candidate.world_id);
+        let latest: Option<(NaiveDateTime, Option<String>, i32)> = sqlx::query!(
+            "SELECT started_at, outcome, attempt FROM lore_sync_runs
+             WHERE connection_id = $1
+             ORDER BY started_at DESC
+             LIMIT 1",
+            connection_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to load runs: {e}"))?
+        .map(|r| (r.started_at, r.outcome, r.attempt));
 
         let ready = match latest {
             // Never run. A newly acknowledged connection goes first, which is
@@ -120,11 +126,11 @@ pub fn spawn_lore_sync_task(state: crate::AppState) {
                 // A tick that cannot read the database is not an error worth
                 // shouting about every thirty seconds — the rest of the server
                 // is already failing loudly if the pool is gone.
-                let Ok(mut conn) = state.db_pool.get() else {
+                let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
                     return;
                 };
                 let now = Utc::now().naive_utc();
-                match due_now(&mut conn, now) {
+                match due_now(&mut conn, now).await {
                     Ok(due) if !due.is_empty() => {
                         eprintln!("[LoreSync] {} connection(s) due", due.len());
                     }

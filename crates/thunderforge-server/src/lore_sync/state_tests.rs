@@ -3,81 +3,87 @@
 use uuid::Uuid;
 
 use super::*;
-use crate::models::LoreRepositoryConnection;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
-fn connected() -> (crate::AppState, Uuid) {
+async fn connected() -> (crate::AppState, Uuid) {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
     let now = chrono::Utc::now().naive_utc();
 
-    diesel::insert_into(c::table)
-        .values(LoreRepositoryConnection {
-            id: Uuid::now_v7(),
-            world_id: world,
-            host_kind: "test".into(),
-            installation_ref: "1".into(),
-            repository_ref: format!("owner/{}", Uuid::now_v7()),
-            branch: "main".into(),
-            directory: "lore".into(),
-            incoming_enabled: false,
-            notice_acknowledged_at: Some(now),
-            state: "working".into(),
-            state_reason: None,
-            repository_is_public: None,
-            visibility_checked_at: None,
-            deactivated_at: None,
-            deactivated_reason: None,
-            last_synced_at: None,
-            last_written_commit: None,
-            created_by: owner,
-            updated_by: owner,
-            created_at: now,
-            updated_at: now,
-        })
-        .execute(&mut conn)
-        .expect("insert connection");
+    sqlx::query!(
+        "INSERT INTO lore_repository_connections
+             (id, world_id, host_kind, installation_ref, repository_ref, branch, directory,
+              incoming_enabled, notice_acknowledged_at, state, created_by, updated_by,
+              created_at, updated_at)
+         VALUES ($1, $2, 'test', '1', $3, 'main', 'lore', false, $4, 'working', $5, $5, $4, $4)",
+        Uuid::now_v7(),
+        world,
+        format!("owner/{}", Uuid::now_v7()),
+        now,
+        owner,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("insert connection");
 
     (state, world)
 }
 
-#[test]
-fn a_failure_records_the_remedy_with_the_state() {
-    let (state, world) = connected();
-    let mut conn = state.db_pool.get().expect("a connection");
+async fn deactivate(state: &crate::AppState, world: Uuid) {
+    sqlx::query!(
+        "UPDATE lore_repository_connections SET state = 'deactivated' WHERE world_id = $1",
+        world
+    )
+    .execute(&state.pg)
+    .await
+    .expect("deactivate");
+}
+
+#[tokio::test]
+async fn a_failure_records_the_remedy_with_the_state() {
+    let (state, world) = connected().await;
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
     to_needs_attention(&mut conn, world, "Re-grant access at your repository host.")
+        .await
         .expect("transition");
 
-    let (stored, reason) = c::table
-        .filter(c::world_id.eq(world))
-        .select((c::state, c::state_reason))
-        .first::<(String, Option<String>)>(&mut conn)
-        .expect("loaded");
+    let row = sqlx::query!(
+        "SELECT state, state_reason FROM lore_repository_connections WHERE world_id = $1",
+        world
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("loaded");
 
-    assert_eq!(State::from_db_str(&stored), State::NeedsAttention);
+    assert_eq!(State::from_db_str(&row.state), State::NeedsAttention);
     assert_eq!(
-        reason.as_deref(),
+        row.state_reason.as_deref(),
         Some("Re-grant access at your repository host."),
         "a state that says something is wrong without saying what",
     );
 }
 
-#[test]
-fn recovering_clears_the_reason() {
-    let (state, world) = connected();
-    let mut conn = state.db_pool.get().expect("a connection");
+#[tokio::test]
+async fn recovering_clears_the_reason() {
+    let (state, world) = connected().await;
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
-    to_needs_attention(&mut conn, world, "The host was unreachable.").expect("failed");
-    to_working(&mut conn, world).expect("recovered");
+    to_needs_attention(&mut conn, world, "The host was unreachable.")
+        .await
+        .expect("failed");
+    to_working(&mut conn, world).await.expect("recovered");
 
-    let reason = c::table
-        .filter(c::world_id.eq(world))
-        .select(c::state_reason)
-        .first::<Option<String>>(&mut conn)
-        .expect("loaded");
+    let reason = sqlx::query_scalar!(
+        "SELECT state_reason FROM lore_repository_connections WHERE world_id = $1",
+        world
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("loaded");
 
     assert_eq!(reason, None, "a stale remedy survived recovery");
 }
@@ -87,36 +93,31 @@ fn recovering_clears_the_reason() {
 /// A pass that ran against a deactivated connection and then marked it healthy
 /// would undo an enforcement action through the back door — and it would look
 /// like ordinary success in the log, which is the worst way for it to happen.
-#[test]
-fn a_successful_pass_cannot_lift_a_deactivation() {
-    let (state, world) = connected();
-    let mut conn = state.db_pool.get().expect("a connection");
+#[tokio::test]
+async fn a_successful_pass_cannot_lift_a_deactivation() {
+    let (state, world) = connected().await;
+    deactivate(&state, world).await;
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
-    diesel::update(c::table.filter(c::world_id.eq(world)))
-        .set(c::state.eq("deactivated"))
-        .execute(&mut conn)
-        .expect("deactivate");
-
-    assert_eq!(to_working(&mut conn, world), Err(Refused::Deactivated));
     assert_eq!(
-        current(&mut conn, world).expect("loaded"),
+        to_working(&mut conn, world).await,
+        Err(Refused::Deactivated)
+    );
+    assert_eq!(
+        current(&mut conn, world).await.expect("loaded"),
         Some(State::Deactivated),
         "the deactivation was lifted",
     );
 }
 
-#[test]
-fn a_failure_cannot_move_a_deactivation_either() {
-    let (state, world) = connected();
-    let mut conn = state.db_pool.get().expect("a connection");
-
-    diesel::update(c::table.filter(c::world_id.eq(world)))
-        .set(c::state.eq("deactivated"))
-        .execute(&mut conn)
-        .expect("deactivate");
+#[tokio::test]
+async fn a_failure_cannot_move_a_deactivation_either() {
+    let (state, world) = connected().await;
+    deactivate(&state, world).await;
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
     assert_eq!(
-        to_needs_attention(&mut conn, world, "anything"),
+        to_needs_attention(&mut conn, world, "anything").await,
         Err(Refused::Deactivated),
     );
 }

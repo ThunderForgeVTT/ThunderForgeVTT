@@ -29,7 +29,6 @@
 
 use async_graphql::Enum;
 use async_graphql::{Context, Error, ErrorExtensions, Object, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::queries::lore_sync::{
@@ -38,7 +37,6 @@ use crate::graphql::queries::lore_sync::{
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::LoreRepositoryConnection;
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::lore_repository_connections;
 use crate::state::AppState;
 
 /// Where the branch defaults, when the caller expresses no preference.
@@ -174,25 +172,17 @@ async fn repository_directory_is_claimed(
     directory: &str,
     excluding_world: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let repository_ref = repository_ref.to_string();
-    let directory = directory.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        lore_repository_connections::table
-            .filter(lore_repository_connections::repository_ref.eq(repository_ref))
-            .filter(lore_repository_connections::directory.eq(directory))
-            .filter(lore_repository_connections::world_id.ne(excluding_world))
-            .select(lore_repository_connections::id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-            .map(|found| found.is_some())
-    })
+    sqlx::query_scalar!(
+        "SELECT id FROM lore_repository_connections
+         WHERE repository_ref = $1 AND directory = $2 AND world_id <> $3
+         LIMIT 1",
+        repository_ref,
+        directory,
+        excluding_world,
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    .map(|found| found.is_some())
     .map_err(|_| Error::new("Failed to check repository directory"))
 }
 
@@ -215,34 +205,51 @@ async fn insert_connection(
     state: &AppState,
     row: LoreRepositoryConnection,
 ) -> GraphQLResult<LoreRepositoryConnection> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = row.world_id;
+    let result = sqlx::query_as!(
+        LoreRepositoryConnection,
+        "INSERT INTO lore_repository_connections
+             (id, world_id, host_kind, installation_ref, repository_ref, branch, directory,
+              incoming_enabled, notice_acknowledged_at, state, state_reason,
+              repository_is_public, visibility_checked_at, deactivated_at, deactivated_reason,
+              last_synced_at, last_written_commit, created_by, updated_by, created_at,
+              updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+                 $18, $19, $20, $21)
+         RETURNING id, world_id, host_kind, installation_ref, repository_ref, branch,
+                   directory, incoming_enabled, notice_acknowledged_at, state, state_reason,
+                   repository_is_public, visibility_checked_at, deactivated_at,
+                   deactivated_reason, last_synced_at, last_written_commit, created_by,
+                   updated_by, created_at, updated_at",
+        row.id,
+        row.world_id,
+        row.host_kind,
+        row.installation_ref,
+        row.repository_ref,
+        row.branch,
+        row.directory,
+        row.incoming_enabled,
+        row.notice_acknowledged_at,
+        row.state,
+        row.state_reason,
+        row.repository_is_public,
+        row.visibility_checked_at,
+        row.deactivated_at,
+        row.deactivated_reason,
+        row.last_synced_at,
+        row.last_written_commit,
+        row.created_by,
+        row.updated_by,
+        row.created_at,
+        row.updated_at,
+    )
+    .fetch_one(&state.pg)
+    .await;
 
-    let result = tokio::task::spawn_blocking(move || {
-        diesel::insert_into(lore_repository_connections::table)
-            .values(row)
-            .returning(LoreRepositoryConnection::as_returning())
-            .get_result::<LoreRepositoryConnection>(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?;
-
-    result.map_err(|err| match err {
-        diesel::result::Error::DatabaseError(
-            diesel::result::DatabaseErrorKind::UniqueViolation,
-            ref info,
-        ) => {
-            // Which constraint fired decides which sentence is true, and the
-            // constraint name is the only thing that distinguishes them.
-            conflict_for(info.constraint_name())
-        }
-        _ => {
-            let _ = world_id;
-            Error::new("Failed to save the repository connection")
-        }
+    result.map_err(|err| match crate::db::Failure::of(&err) {
+        // Which constraint fired decides which sentence is true, and the
+        // constraint name is the only thing that distinguishes them.
+        crate::db::Failure::Unique(constraint) => conflict_for(constraint.as_deref()),
+        _ => Error::new("Failed to save the repository connection"),
     })
 }
 
@@ -269,26 +276,22 @@ pub async fn acknowledge_lore_sync_notice_impl(
     }
 
     let now = chrono::Utc::now().naive_utc();
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let updated = tokio::task::spawn_blocking(move || {
-        diesel::update(
-            lore_repository_connections::table
-                .filter(lore_repository_connections::world_id.eq(world_id)),
-        )
-        .set((
-            lore_repository_connections::notice_acknowledged_at.eq(Some(now)),
-            lore_repository_connections::updated_at.eq(now),
-            lore_repository_connections::updated_by.eq(user_id),
-        ))
-        .returning(LoreRepositoryConnection::as_returning())
-        .get_result::<LoreRepositoryConnection>(&mut conn)
-    })
+    let updated = sqlx::query_as!(
+        LoreRepositoryConnection,
+        "UPDATE lore_repository_connections
+         SET notice_acknowledged_at = $1, updated_at = $1, updated_by = $2
+         WHERE world_id = $3
+         RETURNING id, world_id, host_kind, installation_ref, repository_ref, branch,
+                   directory, incoming_enabled, notice_acknowledged_at, state, state_reason,
+                   repository_is_public, visibility_checked_at, deactivated_at,
+                   deactivated_reason, last_synced_at, last_written_commit, created_by,
+                   updated_by, created_at, updated_at",
+        now,
+        user_id,
+        world_id,
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to record the acknowledgement"))?;
 
     Ok(updated.into())
@@ -367,33 +370,23 @@ pub async fn resolve_lore_sync_divergence_impl(
         }
         DivergenceResolution::OverwriteRemote => {
             let now = chrono::Utc::now().naive_utc();
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-
             // Clearing `last_written_commit` is what actually authorises the
             // overwrite: the next push leases against nothing rather than
             // against a commit the remote no longer has, which is the only
             // way past `--force-with-lease`. The authorisation is therefore a
             // stored fact rather than a flag the pass carries in memory, so a
             // restart cannot lose it and nothing else can invent it.
-            tokio::task::spawn_blocking(move || {
-                diesel::update(
-                    lore_repository_connections::table
-                        .filter(lore_repository_connections::world_id.eq(world_id)),
-                )
-                .set((
-                    lore_repository_connections::last_written_commit.eq::<Option<String>>(None),
-                    lore_repository_connections::state.eq("working"),
-                    lore_repository_connections::state_reason.eq::<Option<String>>(None),
-                    lore_repository_connections::updated_at.eq(now),
-                    lore_repository_connections::updated_by.eq(user_id),
-                ))
-                .execute(&mut conn)
-            })
+            sqlx::query!(
+                "UPDATE lore_repository_connections
+                 SET last_written_commit = NULL, state = 'working', state_reason = NULL,
+                     updated_at = $1, updated_by = $2
+                 WHERE world_id = $3",
+                now,
+                user_id,
+                world_id,
+            )
+            .execute(&state.pg)
             .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
             .map_err(|_| Error::new("Failed to record the resolution"))?;
 
             Ok(true)
@@ -429,18 +422,14 @@ pub async fn accept_lore_incoming_change_impl(
             Error::new("This world has not enabled accepting changes from its repository.")
         })?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        crate::lore_sync::incoming::accept(&mut conn, &gate, change_id, user_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map(|_| true)
-    .map_err(|e| Error::new(e.to_string()))
+    crate::lore_sync::incoming::accept_pg(&mut conn, &gate, change_id, user_id)
+        .await
+        .map(|_| true)
+        .map_err(|e| Error::new(e.to_string()))
 }
 
 /// FR-026: declining a proposed deletion is safe, and the next pass restores
@@ -463,18 +452,14 @@ pub async fn decline_lore_incoming_change_impl(
             Error::new("This world has not enabled accepting changes from its repository.")
         })?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        crate::lore_sync::incoming::decline(&mut conn, &gate, change_id, user_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map(|_| true)
-    .map_err(|e| Error::new(e.to_string()))
+    crate::lore_sync::incoming::decline_pg(&mut conn, &gate, change_id, user_id)
+        .await
+        .map(|_| true)
+        .map_err(|e| Error::new(e.to_string()))
 }
 
 /// FR-041a: deactivate a connection against its owner's wishes.
@@ -499,27 +484,19 @@ pub async fn deactivate_lore_sync_impl(
     }
 
     let now = chrono::Utc::now().naive_utc();
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let affected = tokio::task::spawn_blocking(move || {
-        diesel::update(
-            lore_repository_connections::table
-                .filter(lore_repository_connections::world_id.eq(world_id)),
-        )
-        .set((
-            lore_repository_connections::state.eq("deactivated"),
-            lore_repository_connections::deactivated_at.eq(Some(now)),
-            lore_repository_connections::deactivated_reason.eq(Some(reason)),
-            lore_repository_connections::updated_at.eq(now),
-        ))
-        .execute(&mut conn)
-    })
+    let affected = sqlx::query!(
+        "UPDATE lore_repository_connections
+         SET state = 'deactivated', deactivated_at = $1, deactivated_reason = $2,
+             updated_at = $1
+         WHERE world_id = $3",
+        now,
+        reason,
+        world_id,
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to deactivate the connection"))?;
+    .map_err(|_| Error::new("Failed to deactivate the connection"))?
+    .rows_affected();
 
     Ok(affected > 0)
 }
@@ -533,21 +510,14 @@ pub async fn remove_lore_repository_connection_impl(
     require_world_owner(state, user_id, is_admin, world_id).await?;
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let deleted = tokio::task::spawn_blocking(move || {
-        diesel::delete(
-            lore_repository_connections::table
-                .filter(lore_repository_connections::world_id.eq(world_id)),
-        )
-        .execute(&mut conn)
-    })
+    let deleted = sqlx::query!(
+        "DELETE FROM lore_repository_connections WHERE world_id = $1",
+        world_id
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to remove the repository connection"))?;
+    .map_err(|_| Error::new("Failed to remove the repository connection"))?
+    .rows_affected();
 
     Ok(deleted > 0)
 }

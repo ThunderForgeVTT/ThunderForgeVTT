@@ -23,10 +23,7 @@
 //! says something is wrong without saying what sends a Game Master to a
 //! support channel.
 
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::lore_repository_connections as c;
 
 /// The four states, in FR-029's own words plus FR-041c's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,57 +77,68 @@ pub enum Refused {
 /// wrong: a pass that somehow ran against a deactivated connection and then
 /// marked it healthy would undo an enforcement action through the back door,
 /// and it would look like ordinary success in the log.
-pub fn to_working(conn: &mut PgConnection, world_id: Uuid) -> Result<(), Refused> {
-    guard_not_deactivated(conn, world_id)?;
-    set(conn, world_id, State::Working, None)
+pub async fn to_working(conn: &mut sqlx::PgConnection, world_id: Uuid) -> Result<(), Refused> {
+    guard_not_deactivated(conn, world_id).await?;
+    set(conn, world_id, State::Working, None).await
 }
 
 /// Record that a pass failed, and why in words a Game Master can act on.
 ///
 /// The reason is a parameter rather than optional, so FR-029's "names the
 /// remedy" cannot be satisfied by an empty string that compiled.
-pub fn to_needs_attention(
-    conn: &mut PgConnection,
+pub async fn to_needs_attention(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     remedy: &str,
 ) -> Result<(), Refused> {
-    guard_not_deactivated(conn, world_id)?;
-    set(conn, world_id, State::NeedsAttention, Some(remedy))
+    guard_not_deactivated(conn, world_id).await?;
+    set(conn, world_id, State::NeedsAttention, Some(remedy)).await
 }
 
 /// The current state, or `None` where there is no connection.
-pub fn current(conn: &mut PgConnection, world_id: Uuid) -> Result<Option<State>, Refused> {
-    c::table
-        .filter(c::world_id.eq(world_id))
-        .select(c::state)
-        .first::<String>(conn)
-        .optional()
-        .map(|v| v.map(|s| State::from_db_str(&s)))
-        .map_err(|e| Refused::Database(e.to_string()))
+pub async fn current(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<State>, Refused> {
+    sqlx::query_scalar!(
+        "SELECT state FROM lore_repository_connections WHERE world_id = $1 LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map(|v| v.map(|s| State::from_db_str(&s)))
+    .map_err(|e| Refused::Database(e.to_string()))
 }
 
-fn guard_not_deactivated(conn: &mut PgConnection, world_id: Uuid) -> Result<(), Refused> {
-    match current(conn, world_id)? {
+async fn guard_not_deactivated(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<(), Refused> {
+    match current(conn, world_id).await? {
         Some(State::Deactivated) => Err(Refused::Deactivated),
         _ => Ok(()),
     }
 }
 
-fn set(
-    conn: &mut PgConnection,
+async fn set(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     state: State,
     reason: Option<&str>,
 ) -> Result<(), Refused> {
-    diesel::update(c::table.filter(c::world_id.eq(world_id)))
-        .set((
-            c::state.eq(state.as_db_str()),
-            c::state_reason.eq(reason.map(str::to_string)),
-            c::updated_at.eq(chrono::Utc::now().naive_utc()),
-        ))
-        .execute(conn)
-        .map(|_| ())
-        .map_err(|e| Refused::Database(e.to_string()))
+    sqlx::query!(
+        "UPDATE lore_repository_connections
+         SET state = $1, state_reason = $2, updated_at = $3
+         WHERE world_id = $4",
+        state.as_db_str(),
+        reason,
+        chrono::Utc::now().naive_utc(),
+        world_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
+    .map_err(|e| Refused::Database(e.to_string()))
 }
 
 #[cfg(test)]

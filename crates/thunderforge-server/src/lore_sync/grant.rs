@@ -26,10 +26,7 @@
 //! checks and fail the fourth.
 
 use chrono::{Duration, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::lore_sync_grant_sessions as g;
 
 /// How long a hand-off stays valid. Generous for a human, short for an
 /// attacker holding a captured URL.
@@ -53,25 +50,28 @@ pub enum GrantRefused {
 /// v4, not v7 (ADR-049's reasoning): this value is the only thing standing
 /// between a callback and a world, so it must not front-load a timestamp that
 /// narrows a guess.
-pub fn begin(
-    conn: &mut PgConnection,
+pub async fn begin(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     started_by: Uuid,
     return_to: Option<&str>,
 ) -> Result<String, GrantRefused> {
     let state = Uuid::new_v4().simple().to_string();
 
-    diesel::insert_into(g::table)
-        .values((
-            g::id.eq(Uuid::now_v7()),
-            g::world_id.eq(world_id),
-            g::started_by.eq(started_by),
-            g::state.eq(&state),
-            g::return_to.eq(return_to.map(str::to_string)),
-            g::expires_at.eq((Utc::now() + Duration::minutes(SESSION_MINUTES)).naive_utc()),
-        ))
-        .execute(conn)
-        .map_err(|e| GrantRefused::Database(e.to_string()))?;
+    sqlx::query!(
+        "INSERT INTO lore_sync_grant_sessions
+             (id, world_id, started_by, state, return_to, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+        Uuid::now_v7(),
+        world_id,
+        started_by,
+        state,
+        return_to,
+        (Utc::now() + Duration::minutes(SESSION_MINUTES)).naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| GrantRefused::Database(e.to_string()))?;
 
     Ok(state)
 }
@@ -88,21 +88,24 @@ pub struct Claim {
 /// Consumes on success only. A failed attempt must not burn the session, or an
 /// attacker who guesses one wrong state can invalidate a legitimate user's
 /// in-flight connection — a denial of service through the front door.
-pub fn consume(
-    conn: &mut PgConnection,
+pub async fn consume(
+    conn: &mut sqlx::PgConnection,
     state: &str,
     returning_user: Uuid,
 ) -> Result<Claim, GrantRefused> {
     let now = Utc::now().naive_utc();
 
-    let found = g::table
-        .filter(g::state.eq(state))
-        .filter(g::consumed_at.is_null())
-        .filter(g::expires_at.gt(now))
-        .select((g::id, g::world_id, g::started_by, g::return_to))
-        .first::<(Uuid, Uuid, Uuid, Option<String>)>(conn)
-        .optional()
-        .map_err(|e| GrantRefused::Database(e.to_string()))?;
+    let found = sqlx::query!(
+        "SELECT id, world_id, started_by, return_to FROM lore_sync_grant_sessions
+         WHERE state = $1 AND consumed_at IS NULL AND expires_at > $2
+         LIMIT 1",
+        state,
+        now,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| GrantRefused::Database(e.to_string()))?
+    .map(|r| (r.id, r.world_id, r.started_by, r.return_to));
 
     let Some((id, world_id, started_by, return_to)) = found else {
         return Err(GrantRefused::NotValid);
@@ -114,14 +117,16 @@ pub fn consume(
 
     // Consumed with the same predicate that found it, so two callbacks racing
     // cannot both succeed: the second updates zero rows.
-    let consumed = diesel::update(
-        g::table
-            .filter(g::id.eq(id))
-            .filter(g::consumed_at.is_null()),
+    let consumed = sqlx::query!(
+        "UPDATE lore_sync_grant_sessions SET consumed_at = $1
+         WHERE id = $2 AND consumed_at IS NULL",
+        now,
+        id,
     )
-    .set(g::consumed_at.eq(now))
-    .execute(conn)
-    .map_err(|e| GrantRefused::Database(e.to_string()))?;
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| GrantRefused::Database(e.to_string()))?
+    .rows_affected();
 
     if consumed == 0 {
         return Err(GrantRefused::NotValid);

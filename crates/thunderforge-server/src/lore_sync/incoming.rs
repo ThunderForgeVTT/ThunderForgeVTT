@@ -19,7 +19,7 @@
 //!   spelling of the call that reaches it.
 //! * **FR-023 is a column.** A detected change is a row in
 //!   `lore_pending_incoming_changes` with `status = 'pending'`, and nothing
-//!   reads a pending row as an instruction. [`accept`] is the only function in
+//!   reads a pending row as an instruction. [`accept_pg`] is the only function in
 //!   this module that writes to a lore table, and it takes a user id because
 //!   there is no acceptance without an accepter.
 //! * **FR-024 is an absence.** [`DetectedChange::Update`] carries the incoming
@@ -60,12 +60,10 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::lore_sync::{document, paths};
-use crate::models::{LorePendingIncomingChange, LoreRepositoryConnection, NewLoreRevision};
-use crate::schema::{lore_pending_incoming_changes, world_lore_entries, world_lore_revisions};
+use crate::models::{LorePendingIncomingChange, LoreRepositoryConnection};
 
 /// Proof that a connection has enabled acceptance of incoming changes.
 ///
@@ -221,19 +219,13 @@ impl WithheldByModeration {
     /// answer would let a disabled entry be proposed for however long the cache
     /// lived.
     pub async fn for_world(state: &crate::AppState, world_id: Uuid) -> Result<Self, IncomingError> {
-        use crate::schema::world_lore_entries;
-
-        let mut conn = state.db_pool.get().map_err(|e| {
-            IncomingError::Database(diesel::result::Error::QueryBuilderError(
-                e.to_string().into(),
-            ))
-        })?;
-
-        let ids: Vec<Uuid> = world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .select(world_lore_entries::id)
-            .load(&mut conn)
-            .map_err(IncomingError::Database)?;
+        let ids: Vec<Uuid> = sqlx::query_scalar!(
+            "SELECT id FROM world_lore_entries WHERE world_id = $1",
+            world_id
+        )
+        .fetch_all(&state.pg)
+        .await
+        .map_err(IncomingError::Database)?;
 
         // See `plan.rs`: the moderation tables key on `world_lore_entry`, and
         // this passed the link-target vocabulary's `lore_entry` instead.
@@ -245,9 +237,7 @@ impl WithheldByModeration {
         )
         .await
         .map_err(|_| {
-            IncomingError::Database(diesel::result::Error::QueryBuilderError(
-                "moderation filter failed".into(),
-            ))
+            IncomingError::Database(sqlx::Error::Protocol("moderation filter failed".into()))
         })?;
 
         let visible: HashSet<Uuid> = visible.into_iter().collect();
@@ -422,7 +412,7 @@ pub enum IncomingError {
     /// this module; it exists so that a row written by something else fails
     /// loudly rather than being interpreted generously.
     Malformed(&'static str),
-    Database(diesel::result::Error),
+    Database(sqlx::Error),
 }
 
 impl std::fmt::Display for IncomingError {
@@ -437,8 +427,8 @@ impl std::fmt::Display for IncomingError {
 
 impl std::error::Error for IncomingError {}
 
-impl From<diesel::result::Error> for IncomingError {
-    fn from(error: diesel::result::Error) -> Self {
+impl From<sqlx::Error> for IncomingError {
+    fn from(error: sqlx::Error) -> Self {
         Self::Database(error)
     }
 }
@@ -454,8 +444,8 @@ impl From<diesel::result::Error> for IncomingError {
 /// A decided row is never touched. The history of what the repository has
 /// proposed for an entry, and what was done about it, is the audit trail
 /// FR-023 is worth having.
-pub fn record(
-    conn: &mut PgConnection,
+pub async fn record_pg(
+    conn: &mut sqlx::PgConnection,
     gate: &IncomingEnabled,
     changes: &[DetectedChange],
 ) -> Result<Vec<Uuid>, IncomingError> {
@@ -469,53 +459,97 @@ pub fn record(
         // file it came from, which is the only identity a thing that does not
         // exist yet has.
         let existing: Option<Uuid> = match row.lore_entry_id {
-            Some(entry_id) => lore_pending_incoming_changes::table
-                .filter(lore_pending_incoming_changes::connection_id.eq(gate.connection_id))
-                .filter(lore_pending_incoming_changes::status.eq(STATUS_PENDING))
-                .filter(lore_pending_incoming_changes::lore_entry_id.eq(entry_id))
-                .select(lore_pending_incoming_changes::id)
-                .first(conn)
-                .optional()?,
-            None => lore_pending_incoming_changes::table
-                .filter(lore_pending_incoming_changes::connection_id.eq(gate.connection_id))
-                .filter(lore_pending_incoming_changes::status.eq(STATUS_PENDING))
-                .filter(lore_pending_incoming_changes::lore_entry_id.is_null())
-                .filter(lore_pending_incoming_changes::repository_path.eq(&row.repository_path))
-                .select(lore_pending_incoming_changes::id)
-                .first(conn)
-                .optional()?,
+            Some(entry_id) => {
+                sqlx::query_scalar!(
+                    "SELECT id FROM lore_pending_incoming_changes
+                     WHERE connection_id = $1 AND status = $2 AND lore_entry_id = $3
+                     LIMIT 1",
+                    gate.connection_id,
+                    STATUS_PENDING,
+                    entry_id,
+                )
+                .fetch_optional(&mut *conn)
+                .await?
+            }
+            None => {
+                sqlx::query_scalar!(
+                    "SELECT id FROM lore_pending_incoming_changes
+                     WHERE connection_id = $1 AND status = $2 AND lore_entry_id IS NULL
+                       AND repository_path = $3
+                     LIMIT 1",
+                    gate.connection_id,
+                    STATUS_PENDING,
+                    row.repository_path,
+                )
+                .fetch_optional(&mut *conn)
+                .await?
+            }
         };
 
         match existing {
             Some(id) => {
-                diesel::update(
-                    lore_pending_incoming_changes::table
-                        .filter(lore_pending_incoming_changes::id.eq(id)),
+                sqlx::query!(
+                    "UPDATE lore_pending_incoming_changes
+                     SET kind = $2, repository_path = $3, proposed_title = $4,
+                         incoming_body = $5, base_revision_id = $6, app_revision_id = $7,
+                         also_changed_in_app = $8, detected_at = $9
+                     WHERE id = $1",
+                    id,
+                    row.kind,
+                    row.repository_path,
+                    row.proposed_title,
+                    row.incoming_body,
+                    row.base_revision_id,
+                    row.app_revision_id,
+                    row.also_changed_in_app,
+                    now,
                 )
-                .set((
-                    lore_pending_incoming_changes::kind.eq(&row.kind),
-                    lore_pending_incoming_changes::repository_path.eq(&row.repository_path),
-                    lore_pending_incoming_changes::proposed_title.eq(&row.proposed_title),
-                    lore_pending_incoming_changes::incoming_body.eq(&row.incoming_body),
-                    lore_pending_incoming_changes::base_revision_id.eq(row.base_revision_id),
-                    lore_pending_incoming_changes::app_revision_id.eq(row.app_revision_id),
-                    lore_pending_incoming_changes::also_changed_in_app.eq(row.also_changed_in_app),
-                    lore_pending_incoming_changes::detected_at.eq(now),
-                ))
-                .execute(conn)?;
+                .execute(&mut *conn)
+                .await?;
                 ids.push(id);
             }
             None => {
-                let id = row.id;
-                diesel::insert_into(lore_pending_incoming_changes::table)
-                    .values(row)
-                    .execute(conn)?;
-                ids.push(id);
+                insert_row(conn, &row).await?;
+                ids.push(row.id);
             }
         }
     }
 
     Ok(ids)
+}
+
+/// One proposal row as it stands.
+async fn insert_row(
+    conn: &mut sqlx::PgConnection,
+    row: &LorePendingIncomingChange,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO lore_pending_incoming_changes (
+             id, connection_id, lore_entry_id, kind, repository_path,
+             proposed_title, incoming_body, base_revision_id, app_revision_id,
+             also_changed_in_app, status, detected_at, decided_at, decided_by,
+             applied_revision_id, created_entry_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+        row.id,
+        row.connection_id,
+        row.lore_entry_id,
+        row.kind,
+        row.repository_path,
+        row.proposed_title,
+        row.incoming_body,
+        row.base_revision_id,
+        row.app_revision_id,
+        row.also_changed_in_app,
+        row.status,
+        row.detected_at,
+        row.decided_at,
+        row.decided_by,
+        row.applied_revision_id,
+        row.created_entry_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 const STATUS_PENDING: &str = "pending";
@@ -598,16 +632,23 @@ fn row_for(
 /// The review surface's read. It returns rows and nothing else — reading this
 /// list has no effect on a world, which is the property that lets it be called
 /// from anywhere without thinking about it.
-pub fn pending(
-    conn: &mut PgConnection,
+pub async fn pending_pg(
+    conn: &mut sqlx::PgConnection,
     gate: &IncomingEnabled,
 ) -> Result<Vec<LorePendingIncomingChange>, IncomingError> {
-    Ok(lore_pending_incoming_changes::table
-        .filter(lore_pending_incoming_changes::connection_id.eq(gate.connection_id))
-        .filter(lore_pending_incoming_changes::status.eq(STATUS_PENDING))
-        .order(lore_pending_incoming_changes::detected_at.desc())
-        .select(LorePendingIncomingChange::as_select())
-        .load(conn)?)
+    Ok(sqlx::query_as!(
+        LorePendingIncomingChange,
+        "SELECT id, connection_id, lore_entry_id, kind, repository_path, proposed_title,
+                incoming_body, base_revision_id, app_revision_id, also_changed_in_app, status,
+                detected_at, decided_at, decided_by, applied_revision_id, created_entry_id
+         FROM lore_pending_incoming_changes
+         WHERE connection_id = $1 AND status = $2
+         ORDER BY detected_at DESC",
+        gate.connection_id,
+        STATUS_PENDING,
+    )
+    .fetch_all(&mut *conn)
+    .await?)
 }
 
 /// What accepting a change did.
@@ -657,137 +698,158 @@ pub enum Acceptance {
 /// being marked accepted would be a world change with no record of who agreed
 /// to it, and the proposal would still be offered — twice-accepting the same
 /// text.
-pub fn accept(
-    conn: &mut PgConnection,
+pub async fn accept_pg(
+    conn: &mut sqlx::PgConnection,
     gate: &IncomingEnabled,
     change_id: Uuid,
     accepting_user: Uuid,
 ) -> Result<Acceptance, IncomingError> {
-    conn.transaction(|conn| {
-        // Scoped to the gate's connection, so an id from another world's
-        // review surface finds nothing. Locked for the duration, so two
-        // reviewers pressing accept at the same moment produce one revision
-        // rather than two.
-        let change: LorePendingIncomingChange = lore_pending_incoming_changes::table
-            .filter(lore_pending_incoming_changes::id.eq(change_id))
-            .filter(lore_pending_incoming_changes::connection_id.eq(gate.connection_id))
-            .filter(lore_pending_incoming_changes::status.eq(STATUS_PENDING))
-            .select(LorePendingIncomingChange::as_select())
-            .for_update()
-            .first(conn)
-            .optional()?
-            .ok_or(IncomingError::NotPending)?;
+    use sqlx::Connection;
+    let mut tx = conn.begin().await?;
+    // Scoped to the gate's connection, so an id from another world's
+    // review surface finds nothing. Locked for the duration, so two
+    // reviewers pressing accept at the same moment produce one revision
+    // rather than two.
+    let change = sqlx::query_as!(
+        LorePendingIncomingChange,
+        "SELECT id, connection_id, lore_entry_id, kind, repository_path, proposed_title,
+                incoming_body, base_revision_id, app_revision_id, also_changed_in_app, status,
+                detected_at, decided_at, decided_by, applied_revision_id, created_entry_id
+         FROM lore_pending_incoming_changes
+         WHERE id = $1 AND connection_id = $2 AND status = $3
+         LIMIT 1
+         FOR UPDATE",
+        change_id,
+        gate.connection_id,
+        STATUS_PENDING,
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(IncomingError::NotPending)?;
 
-        let now = Utc::now().naive_utc();
+    let now = Utc::now().naive_utc();
 
-        match change.kind.as_str() {
-            KIND_DELETION => {
-                let lore_entry_id = change
-                    .lore_entry_id
-                    .ok_or(IncomingError::Malformed("a deletion names no entry"))?;
-                decide(conn, change.id, STATUS_ACCEPTED, accepting_user, now)?;
-                Ok(Acceptance::DeletionConfirmed { lore_entry_id })
-            }
-            KIND_UPDATE => {
-                let lore_entry_id = change
-                    .lore_entry_id
-                    .ok_or(IncomingError::Malformed("an update names no entry"))?;
-                let body = change
-                    .incoming_body
-                    .clone()
-                    .ok_or(IncomingError::Malformed("an update carries no text"))?;
-
-                let revision_id = write_revision(conn, lore_entry_id, &body, accepting_user, now)?;
-
-                diesel::update(
-                    world_lore_entries::table.filter(world_lore_entries::id.eq(lore_entry_id)),
-                )
-                .set((
-                    world_lore_entries::content.eq(&body),
-                    world_lore_entries::current_revision_id.eq(revision_id),
-                    world_lore_entries::updated_at.eq(now),
-                ))
-                .execute(conn)?;
-
-                reindex_links(conn, gate.world_id, lore_entry_id, &body)?;
-                decide(conn, change.id, STATUS_ACCEPTED, accepting_user, now)?;
-                diesel::update(
-                    lore_pending_incoming_changes::table
-                        .filter(lore_pending_incoming_changes::id.eq(change.id)),
-                )
-                .set(lore_pending_incoming_changes::applied_revision_id.eq(revision_id))
-                .execute(conn)?;
-
-                Ok(Acceptance::Updated {
-                    lore_entry_id,
-                    revision_id,
-                })
-            }
-            KIND_NEW_ENTRY => {
-                let body = change
-                    .incoming_body
-                    .clone()
-                    .ok_or(IncomingError::Malformed("a new entry carries no text"))?;
-                let title = change
-                    .proposed_title
-                    .clone()
-                    .unwrap_or_else(|| "Untitled".to_string());
-
-                // A brand-new id. The identifier the file carried, if it
-                // carried one, is not reused: it named nothing here, and
-                // adopting a stranger's id would let a file choose what an
-                // entry in this world is called from the outside.
-                let lore_entry_id = Uuid::now_v7();
-                let slug = crate::markdown::slug::unique_slug_for_world(
-                    conn,
-                    gate.world_id,
-                    &title,
-                    None,
-                )?;
-
-                diesel::insert_into(world_lore_entries::table)
-                    .values((
-                        world_lore_entries::id.eq(lore_entry_id),
-                        world_lore_entries::world_id.eq(gate.world_id),
-                        world_lore_entries::title.eq(&title),
-                        world_lore_entries::slug.eq(&slug),
-                        world_lore_entries::content.eq(&body),
-                        // The accepting user, not the repository and not the
-                        // connection's owner. Somebody in this world took
-                        // responsibility for this text existing here.
-                        world_lore_entries::created_by.eq(accepting_user),
-                        world_lore_entries::created_at.eq(now),
-                        world_lore_entries::updated_at.eq(now),
-                    ))
-                    .execute(conn)?;
-
-                let revision_id = write_revision(conn, lore_entry_id, &body, accepting_user, now)?;
-                diesel::update(
-                    world_lore_entries::table.filter(world_lore_entries::id.eq(lore_entry_id)),
-                )
-                .set(world_lore_entries::current_revision_id.eq(revision_id))
-                .execute(conn)?;
-
-                reindex_links(conn, gate.world_id, lore_entry_id, &body)?;
-                decide(conn, change.id, STATUS_ACCEPTED, accepting_user, now)?;
-                diesel::update(
-                    lore_pending_incoming_changes::table
-                        .filter(lore_pending_incoming_changes::id.eq(change.id)),
-                )
-                .set((
-                    lore_pending_incoming_changes::applied_revision_id.eq(revision_id),
-                    lore_pending_incoming_changes::created_entry_id.eq(lore_entry_id),
-                ))
-                .execute(conn)?;
-
-                Ok(Acceptance::Created {
-                    lore_entry_id,
-                    revision_id,
-                })
-            }
-            _ => Err(IncomingError::Malformed("unknown kind")),
+    let acceptance = match change.kind.as_str() {
+        KIND_DELETION => {
+            let lore_entry_id = change
+                .lore_entry_id
+                .ok_or(IncomingError::Malformed("a deletion names no entry"))?;
+            decide(&mut tx, change.id, STATUS_ACCEPTED, accepting_user, now).await?;
+            Acceptance::DeletionConfirmed { lore_entry_id }
         }
-    })
+        KIND_UPDATE => {
+            let lore_entry_id = change
+                .lore_entry_id
+                .ok_or(IncomingError::Malformed("an update names no entry"))?;
+            let body = change
+                .incoming_body
+                .clone()
+                .ok_or(IncomingError::Malformed("an update carries no text"))?;
+
+            let revision_id =
+                write_revision(&mut tx, lore_entry_id, &body, accepting_user, now).await?;
+
+            sqlx::query!(
+                "UPDATE world_lore_entries
+                 SET content = $2, current_revision_id = $3, updated_at = $4
+                 WHERE id = $1",
+                lore_entry_id,
+                body,
+                revision_id,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            reindex_links(&mut tx, gate.world_id, lore_entry_id, &body).await?;
+            decide(&mut tx, change.id, STATUS_ACCEPTED, accepting_user, now).await?;
+            sqlx::query!(
+                "UPDATE lore_pending_incoming_changes SET applied_revision_id = $2 WHERE id = $1",
+                change.id,
+                revision_id,
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            Acceptance::Updated {
+                lore_entry_id,
+                revision_id,
+            }
+        }
+        KIND_NEW_ENTRY => {
+            let body = change
+                .incoming_body
+                .clone()
+                .ok_or(IncomingError::Malformed("a new entry carries no text"))?;
+            let title = change
+                .proposed_title
+                .clone()
+                .unwrap_or_else(|| "Untitled".to_string());
+
+            // A brand-new id. The identifier the file carried, if it
+            // carried one, is not reused: it named nothing here, and
+            // adopting a stranger's id would let a file choose what an
+            // entry in this world is called from the outside.
+            let lore_entry_id = Uuid::now_v7();
+            let slug = crate::markdown::slug::unique_slug_for_world_pg(
+                &mut tx,
+                gate.world_id,
+                &title,
+                None,
+            )
+            .await?;
+
+            // The accepting user is the creator, not the repository and not
+            // the connection's owner. Somebody in this world took
+            // responsibility for this text existing here.
+            sqlx::query!(
+                "INSERT INTO world_lore_entries
+                     (id, world_id, title, slug, content, created_by, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                lore_entry_id,
+                gate.world_id,
+                title,
+                slug,
+                body,
+                accepting_user,
+                now,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            let revision_id =
+                write_revision(&mut tx, lore_entry_id, &body, accepting_user, now).await?;
+            sqlx::query!(
+                "UPDATE world_lore_entries SET current_revision_id = $2 WHERE id = $1",
+                lore_entry_id,
+                revision_id,
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            reindex_links(&mut tx, gate.world_id, lore_entry_id, &body).await?;
+            decide(&mut tx, change.id, STATUS_ACCEPTED, accepting_user, now).await?;
+            sqlx::query!(
+                "UPDATE lore_pending_incoming_changes
+                 SET applied_revision_id = $2, created_entry_id = $3
+                 WHERE id = $1",
+                change.id,
+                revision_id,
+                lore_entry_id,
+            )
+            .execute(&mut *tx)
+            .await?;
+
+            Acceptance::Created {
+                lore_entry_id,
+                revision_id,
+            }
+        }
+        _ => return Err(IncomingError::Malformed("unknown kind")),
+    };
+    tx.commit().await?;
+    Ok(acceptance)
 }
 
 /// Refuse a proposed change.
@@ -800,25 +862,27 @@ pub fn accept(
 /// `apply` writes a file that is missing. The reversal is the ordinary export
 /// pass doing its ordinary job, which is a far better guarantee than a special
 /// case that has to remember.
-pub fn decline(
-    conn: &mut PgConnection,
+pub async fn decline_pg(
+    conn: &mut sqlx::PgConnection,
     gate: &IncomingEnabled,
     change_id: Uuid,
     declining_user: Uuid,
 ) -> Result<(), IncomingError> {
     let now = Utc::now().naive_utc();
-    let affected = diesel::update(
-        lore_pending_incoming_changes::table
-            .filter(lore_pending_incoming_changes::id.eq(change_id))
-            .filter(lore_pending_incoming_changes::connection_id.eq(gate.connection_id))
-            .filter(lore_pending_incoming_changes::status.eq(STATUS_PENDING)),
+    let affected = sqlx::query!(
+        "UPDATE lore_pending_incoming_changes
+         SET status = $4, decided_at = $5, decided_by = $6
+         WHERE id = $1 AND connection_id = $2 AND status = $3",
+        change_id,
+        gate.connection_id,
+        STATUS_PENDING,
+        STATUS_DECLINED,
+        now,
+        declining_user,
     )
-    .set((
-        lore_pending_incoming_changes::status.eq(STATUS_DECLINED),
-        lore_pending_incoming_changes::decided_at.eq(now),
-        lore_pending_incoming_changes::decided_by.eq(declining_user),
-    ))
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
 
     if affected == 0 {
         return Err(IncomingError::NotPending);
@@ -831,34 +895,38 @@ pub fn decline(
 /// One hop, because the mark is a row pointing at the revision rather than a
 /// column on it. Anything rendering lore history can ask this; nothing has to
 /// know how synchronisation works to do so.
-pub fn is_repository_originated(
-    conn: &mut PgConnection,
+pub async fn is_repository_originated_pg(
+    conn: &mut sqlx::PgConnection,
     revision_id: Uuid,
 ) -> Result<bool, IncomingError> {
-    let count: i64 = lore_pending_incoming_changes::table
-        .filter(lore_pending_incoming_changes::applied_revision_id.eq(revision_id))
-        .count()
-        .get_result(conn)?;
+    let count = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM lore_pending_incoming_changes
+           WHERE applied_revision_id = $1"#,
+        revision_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     Ok(count > 0)
 }
 
-fn decide(
-    conn: &mut PgConnection,
+async fn decide(
+    conn: &mut sqlx::PgConnection,
     change_id: Uuid,
     status: &str,
     user: Uuid,
     now: chrono::NaiveDateTime,
-) -> Result<(), diesel::result::Error> {
-    diesel::update(
-        lore_pending_incoming_changes::table
-            .filter(lore_pending_incoming_changes::id.eq(change_id)),
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE lore_pending_incoming_changes
+         SET status = $2, decided_at = $3, decided_by = $4
+         WHERE id = $1",
+        change_id,
+        status,
+        now,
+        user,
     )
-    .set((
-        lore_pending_incoming_changes::status.eq(status),
-        lore_pending_incoming_changes::decided_at.eq(now),
-        lore_pending_incoming_changes::decided_by.eq(user),
-    ))
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?;
     Ok(())
 }
 
@@ -867,24 +935,27 @@ fn decide(
 /// `restored_from_revision_id` is `None`: this is not a restore of an earlier
 /// revision of this entry, it is new text that arrived by another route, and
 /// claiming otherwise would make the history say something untrue.
-fn write_revision(
-    conn: &mut PgConnection,
+async fn write_revision(
+    conn: &mut sqlx::PgConnection,
     lore_entry_id: Uuid,
     body: &str,
     author_id: Uuid,
     now: chrono::NaiveDateTime,
-) -> Result<Uuid, diesel::result::Error> {
+) -> Result<Uuid, sqlx::Error> {
     let revision_id = Uuid::now_v7();
-    diesel::insert_into(world_lore_revisions::table)
-        .values(NewLoreRevision {
-            id: revision_id,
-            lore_entry_id,
-            content_markdown: body.to_string(),
-            author_id,
-            restored_from_revision_id: None,
-            created_at: now,
-        })
-        .execute(conn)?;
+    sqlx::query!(
+        "INSERT INTO world_lore_revisions
+             (id, lore_entry_id, content_markdown, author_id, restored_from_revision_id,
+              created_at)
+         VALUES ($1, $2, $3, $4, NULL, $5)",
+        revision_id,
+        lore_entry_id,
+        body,
+        author_id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
     Ok(revision_id)
 }
 
@@ -897,23 +968,28 @@ fn write_revision(
 ///
 /// Resolved in the Game Master's view: the repository is the Game Master's,
 /// and what it links is what they may see (spec 105 FR-023a).
-fn reindex_links(
-    conn: &mut PgConnection,
+async fn reindex_links(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     lore_entry_id: Uuid,
     body: &str,
-) -> Result<(), diesel::result::Error> {
+) -> Result<(), sqlx::Error> {
     // Spec 108: through the one path every lore save takes, so links in
     // secrets and infobox fields are tagged here as there.
-    crate::markdown::links::reindex_lore_entry(
+    crate::markdown::links::reindex_lore_entry_pg(
         conn,
         world_id,
         lore_entry_id,
         body,
         &crate::markdown::links::LinkReader::game_master(),
     )
+    .await
 }
 
 #[cfg(test)]
 #[path = "incoming_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "incoming_schema_tests.rs"]
+mod schema_tests;

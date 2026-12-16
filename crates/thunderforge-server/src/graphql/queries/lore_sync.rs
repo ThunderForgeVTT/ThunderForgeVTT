@@ -30,13 +30,11 @@ use async_graphql::{
     Context, Enum, Error, ErrorExtensions, Object, Result as GraphQLResult, SimpleObject,
 };
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_owner_of_world;
 use crate::graphql::{app_state, authenticated_user, require_visible_world};
 use crate::models::{LoreFidelityNote, LoreRepositoryConnection, LoreSyncRun};
-use crate::schema::{lore_fidelity_notes, lore_repository_connections, lore_sync_runs};
 use crate::state::AppState;
 
 /// A connection's current state, in FR-029's own words.
@@ -203,20 +201,16 @@ impl GraphQLLoreRepositoryConnection {
     ) -> GraphQLResult<Vec<GraphQLLoreFidelityNote>> {
         let state = app_state(ctx)?;
         let connection_id = self.id;
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-        let rows = tokio::task::spawn_blocking(move || {
-            lore_fidelity_notes::table
-                .filter(lore_fidelity_notes::connection_id.eq(connection_id))
-                .order(lore_fidelity_notes::first_seen_at.asc())
-                .select(LoreFidelityNote::as_select())
-                .load::<LoreFidelityNote>(&mut conn)
-        })
+        let rows = sqlx::query_as!(
+            LoreFidelityNote,
+            "SELECT id, connection_id, lore_entry_id, kind, detail, first_seen_at, last_seen_at
+             FROM lore_fidelity_notes
+             WHERE connection_id = $1
+             ORDER BY first_seen_at ASC",
+            connection_id
+        )
+        .fetch_all(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load fidelity notes"))?;
 
         Ok(rows.into_iter().map(Into::into).collect())
@@ -384,40 +378,33 @@ pub async fn lore_pending_changes(
         return Ok(Vec::new());
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let rows = tokio::task::spawn_blocking(move || {
-        let pending = crate::lore_sync::incoming::pending(&mut conn, &gate)?;
-        let mut out = Vec::with_capacity(pending.len());
-        for row in pending {
-            // The app's current text, so both sides can be shown. Loaded per
-            // row rather than joined because the list is short by nature — a
-            // world with hundreds of undecided proposals has a problem this
-            // query is not going to fix.
-            let (current_title, current_body) = match row.lore_entry_id {
-                Some(entry_id) => crate::schema::world_lore_entries::table
-                    .filter(crate::schema::world_lore_entries::id.eq(entry_id))
-                    .select((
-                        crate::schema::world_lore_entries::title,
-                        crate::schema::world_lore_entries::content,
-                    ))
-                    .first::<(String, String)>(&mut conn)
-                    .optional()
-                    .unwrap_or(None)
-                    .map(|(t, b)| (Some(t), Some(b)))
-                    .unwrap_or((None, None)),
-                None => (None, None),
-            };
-            out.push((row, current_title, current_body));
-        }
-        Ok::<_, crate::lore_sync::incoming::IncomingError>(out)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| Error::new(e.to_string()))?;
+    let pending = crate::lore_sync::incoming::pending_pg(&mut conn, &gate)
+        .await
+        .map_err(|e| Error::new(e.to_string()))?;
+    let mut rows = Vec::with_capacity(pending.len());
+    for row in pending {
+        // The app's current text, so both sides can be shown. Loaded per
+        // row rather than joined because the list is short by nature — a
+        // world with hundreds of undecided proposals has a problem this
+        // query is not going to fix.
+        let (current_title, current_body) = match row.lore_entry_id {
+            Some(entry_id) => sqlx::query!(
+                "SELECT title, content FROM world_lore_entries WHERE id = $1",
+                entry_id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .unwrap_or(None)
+            .map(|r| (Some(r.title), Some(r.content)))
+            .unwrap_or((None, None)),
+            None => (None, None),
+        };
+        rows.push((row, current_title, current_body));
+    }
 
     Ok(rows
         .into_iter()
@@ -445,20 +432,20 @@ pub async fn load_connection(
     state: &AppState,
     world_id: Uuid,
 ) -> GraphQLResult<Option<LoreRepositoryConnection>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        lore_repository_connections::table
-            .filter(lore_repository_connections::world_id.eq(world_id))
-            .select(LoreRepositoryConnection::as_select())
-            .first::<LoreRepositoryConnection>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        LoreRepositoryConnection,
+        "SELECT id, world_id, host_kind, installation_ref, repository_ref, branch, directory,
+                incoming_enabled, notice_acknowledged_at, state, state_reason,
+                repository_is_public, visibility_checked_at, deactivated_at,
+                deactivated_reason, last_synced_at, last_written_commit, created_by,
+                updated_by, created_at, updated_at
+         FROM lore_repository_connections
+         WHERE world_id = $1
+         LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load repository connection"))
 }
 
@@ -538,21 +525,19 @@ impl LoreSyncQuery {
         let limit = limit.unwrap_or(20).clamp(1, 100) as i64;
         let connection_id = connection.id;
 
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-        let rows = tokio::task::spawn_blocking(move || {
-            lore_sync_runs::table
-                .filter(lore_sync_runs::connection_id.eq(connection_id))
-                .order(lore_sync_runs::started_at.desc())
-                .limit(limit)
-                .select(LoreSyncRun::as_select())
-                .load::<LoreSyncRun>(&mut conn)
-        })
+        let rows = sqlx::query_as!(
+            LoreSyncRun,
+            "SELECT id, connection_id, started_at, finished_at, outcome, from_commit,
+                    to_commit, entries_written, failure_reason, attempt
+             FROM lore_sync_runs
+             WHERE connection_id = $1
+             ORDER BY started_at DESC
+             LIMIT $2",
+            connection_id,
+            limit
+        )
+        .fetch_all(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load synchronisation runs"))?;
 
         Ok(rows.into_iter().map(Into::into).collect())

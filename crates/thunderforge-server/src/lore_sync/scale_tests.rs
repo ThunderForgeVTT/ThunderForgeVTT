@@ -18,10 +18,10 @@
 //! bound would fail for reasons that have nothing to do with the code, and a
 //! test that fails for unrelated reasons is a test people learn to ignore.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 /// SC-001's world size.
 const ENTRIES: usize = 200;
@@ -33,12 +33,11 @@ const CEILING: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tokio::test]
 async fn planning_a_two_hundred_entry_world_is_not_the_expensive_part() {
-    use crate::schema::world_lore_entries as e;
-
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
+    let mut db = test_db();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
 
     let now = chrono::Utc::now().naive_utc();
     let mut parents: Vec<Uuid> = Vec::new();
@@ -53,23 +52,27 @@ async fn planning_a_two_hundred_entry_world_is_not_the_expensive_part() {
         } else {
             parents.last().copied()
         };
-        diesel::insert_into(e::table)
-            .values((
-                e::id.eq(id),
-                e::world_id.eq(world),
-                e::title.eq(format!("Entry {i}")),
-                e::slug.eq(format!("s-{}", id.simple())),
-                e::content.eq(format!(
-                    "Body of entry {i}.\n\nWith a link to [[Entry {}]].",
-                    i.saturating_sub(1)
-                )),
-                e::created_by.eq(owner),
-                e::created_at.eq(now),
-                e::updated_at.eq(now),
-                e::parent_id.eq(parent),
-            ))
-            .execute(&mut conn)
-            .expect("insert entry");
+        sqlx::query!(
+            "INSERT INTO world_lore_entries
+                 (id, world_id, title, slug, content, created_by, created_at, updated_at,
+                  parent_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+            id,
+            world,
+            format!("Entry {i}"),
+            format!("s-{}", id.simple()),
+            format!(
+                "Body of entry {i}.\n\nWith a link to [[Entry {}]].",
+                i.saturating_sub(1)
+            ),
+            owner,
+            now,
+            now,
+            parent,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("insert entry");
         if i % 5 == 0 {
             parents.push(id);
         }

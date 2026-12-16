@@ -9,73 +9,83 @@
 use uuid::Uuid;
 
 use super::*;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{TestDb, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 fn insert_entry(
-    conn: &mut PgConnection,
+    db: &mut TestDb,
     world_id: Uuid,
     created_by: Uuid,
     title: &str,
     content: &str,
     parent: Option<Uuid>,
 ) -> Uuid {
-    use crate::schema::world_lore_entries;
-    let id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(world_lore_entries::table)
-        .values((
-            world_lore_entries::id.eq(id),
-            world_lore_entries::world_id.eq(world_id),
-            world_lore_entries::title.eq(title),
-            world_lore_entries::slug.eq(format!("s-{}", id.simple())),
-            world_lore_entries::content.eq(content),
-            world_lore_entries::created_by.eq(created_by),
-            world_lore_entries::created_at.eq(now),
-            world_lore_entries::updated_at.eq(now),
-            world_lore_entries::parent_id.eq(parent),
-        ))
-        .execute(conn)
-        .expect("insert lore entry");
-    id
+    let (title, content) = (title.to_owned(), content.to_owned());
+    db.run(move |c| {
+        Box::pin(async move {
+            let id = Uuid::now_v7();
+            let now = chrono::Utc::now().naive_utc();
+            sqlx::query!(
+                "INSERT INTO world_lore_entries
+                     (id, world_id, title, slug, content, created_by, created_at, updated_at,
+                      parent_id)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8)",
+                id,
+                world_id,
+                title,
+                format!("s-{}", id.simple()),
+                content,
+                created_by,
+                now,
+                parent,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("insert lore entry");
+            id
+        })
+    })
 }
 
-fn disable_entry(conn: &mut PgConnection, world_id: Uuid, entry_id: Uuid) {
-    use crate::schema::content_moderation_actions;
-    diesel::insert_into(content_moderation_actions::table)
-        .values((
-            content_moderation_actions::id.eq(Uuid::now_v7()),
-            content_moderation_actions::case_id.eq(Uuid::now_v7()),
-            content_moderation_actions::action_type.eq("content_disabled"),
-            // What a real takedown writes — `ModerationEntityType::WorldLoreEntry
-            // .as_db_str()`, the value `submit_takedown_notice` stores and
-            // `effective_status` looks up.
-            //
-            // This helper said "lore_entry" until 2026-09-07, which is what
-            // let the whole family of tests below pass against a filter that
-            // did nothing: production asked for "lore_entry" too, so the
-            // fixture and the defect agreed with each other and the disabled
-            // entry was found by neither the filter nor the test.
-            content_moderation_actions::entity_type
-                .eq(crate::graphql::types::ModerationEntityType::WorldLoreEntry.as_db_str()),
-            content_moderation_actions::entity_id.eq(entry_id),
-            content_moderation_actions::world_id.eq(world_id),
-            content_moderation_actions::claimant_name.eq("A Claimant"),
-            content_moderation_actions::claimant_contact.eq("claimant@example.test"),
-            content_moderation_actions::copyrighted_work_description.eq("A work"),
-            content_moderation_actions::infringing_material_location.eq("somewhere"),
-            content_moderation_actions::good_faith_statement.eq(true),
-            content_moderation_actions::accuracy_statement.eq(true),
-            content_moderation_actions::signature.eq("A Claimant"),
-        ))
-        .execute(conn)
-        .expect("insert moderation action");
+fn disable_entry(db: &mut TestDb, world_id: Uuid, entry_id: Uuid) {
+    db.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "INSERT INTO content_moderation_actions
+                     (id, case_id, action_type, entity_type, entity_id, world_id,
+                      claimant_name, claimant_contact, copyrighted_work_description,
+                      infringing_material_location, good_faith_statement,
+                      accuracy_statement, signature)
+                 VALUES ($1, $2, 'content_disabled', $3, $4, $5, 'A Claimant',
+                         'claimant@example.test', 'A work', 'somewhere', true, true,
+                         'A Claimant')",
+                Uuid::now_v7(),
+                Uuid::now_v7(),
+                // What a real takedown writes — `ModerationEntityType::WorldLoreEntry
+                // .as_db_str()`, the value `submit_takedown_notice` stores and
+                // `effective_status` looks up.
+                //
+                // This helper said "lore_entry" until 2026-09-07, which is what
+                // let the whole family of tests below pass against a filter that
+                // did nothing: production asked for "lore_entry" too, so the
+                // fixture and the defect agreed with each other and the disabled
+                // entry was found by neither the filter nor the test.
+                crate::graphql::types::ModerationEntityType::WorldLoreEntry.as_db_str(),
+                entry_id,
+                world_id,
+            )
+            .execute(&mut *c)
+            .await
+            .expect("insert moderation action");
+        })
+    });
 }
 
 fn world_with_owner() -> (crate::AppState, Uuid, Uuid) {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
     (state, world, owner)
 }
 
@@ -83,11 +93,11 @@ fn world_with_owner() -> (crate::AppState, Uuid, Uuid) {
 #[tokio::test]
 async fn the_tree_becomes_directories_and_one_file_per_entry() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
 
-    let parent = insert_entry(&mut conn, world, owner, "Westeros", "A continent.", None);
+    let parent = insert_entry(&mut db, world, owner, "Westeros", "A continent.", None);
     insert_entry(
-        &mut conn,
+        &mut db,
         world,
         owner,
         "The Red Keep",
@@ -111,11 +121,11 @@ async fn the_tree_becomes_directories_and_one_file_per_entry() {
 #[tokio::test]
 async fn a_disabled_entry_is_absent_and_does_not_stop_the_others() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
 
-    let kept = insert_entry(&mut conn, world, owner, "Kept Entry", "Fine.", None);
-    let disabled = insert_entry(&mut conn, world, owner, "Taken Down", "Not fine.", None);
-    disable_entry(&mut conn, world, disabled);
+    let kept = insert_entry(&mut db, world, owner, "Kept Entry", "Fine.", None);
+    let disabled = insert_entry(&mut db, world, owner, "Taken Down", "Not fine.", None);
+    disable_entry(&mut db, world, disabled);
 
     let plan = plan_world(&state, world).await.expect("a plan");
 
@@ -134,10 +144,10 @@ async fn a_disabled_entry_is_absent_and_does_not_stop_the_others() {
 #[tokio::test]
 async fn disabling_a_colliding_sibling_does_not_rename_the_survivor() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
 
-    let survivor = insert_entry(&mut conn, world, owner, "The Keep", "One.", None);
-    let doomed = insert_entry(&mut conn, world, owner, "the keep", "Two.", None);
+    let survivor = insert_entry(&mut db, world, owner, "The Keep", "One.", None);
+    let doomed = insert_entry(&mut db, world, owner, "the keep", "Two.", None);
 
     let before = plan_world(&state, world).await.expect("a plan");
     let survivor_path_before = before
@@ -148,7 +158,7 @@ async fn disabling_a_colliding_sibling_does_not_rename_the_survivor() {
         .path
         .clone();
 
-    disable_entry(&mut conn, world, doomed);
+    disable_entry(&mut db, world, doomed);
 
     let after = plan_world(&state, world).await.expect("a plan");
     let survivor_path_after = &after
@@ -169,16 +179,9 @@ async fn disabling_a_colliding_sibling_does_not_rename_the_survivor() {
 #[tokio::test]
 async fn planning_twice_produces_the_same_thing() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
-    insert_entry(&mut conn, world, owner, "Stable", "Unchanged.", None);
-    insert_entry(
-        &mut conn,
-        world,
-        owner,
-        "Also Stable",
-        "Unchanged too.",
-        None,
-    );
+    let mut db = test_db();
+    insert_entry(&mut db, world, owner, "Stable", "Unchanged.", None);
+    insert_entry(&mut db, world, owner, "Also Stable", "Unchanged too.", None);
 
     let first = plan_world(&state, world).await.expect("a plan");
     let second = plan_world(&state, world).await.expect("a plan");
@@ -199,9 +202,9 @@ async fn planning_twice_produces_the_same_thing() {
 #[tokio::test]
 async fn the_body_is_not_reformatted() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
     let awkward = "Heading\n=======\n\n*  ragged bullet\n+   another\n\n\n\ntrailing   ";
-    insert_entry(&mut conn, world, owner, "Awkward", awkward, None);
+    insert_entry(&mut db, world, owner, "Awkward", awkward, None);
 
     let plan = plan_world(&state, world).await.expect("a plan");
     let file = &plan.files[0];
@@ -216,22 +219,21 @@ async fn the_body_is_not_reformatted() {
 /// would multiply an image-heavy world's clone for nothing a reader notices.
 #[tokio::test]
 async fn only_the_uploaded_original_is_planned_for_an_image() {
-    use crate::schema::world_lore_image_assets;
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
-    let entry = insert_entry(&mut conn, world, owner, "Illustrated", "See below.", None);
+    let mut db = test_db();
+    let entry = insert_entry(&mut db, world, owner, "Illustrated", "See below.", None);
 
     let asset = Uuid::now_v7();
-    diesel::insert_into(world_lore_image_assets::table)
-        .values((
-            world_lore_image_assets::id.eq(asset),
-            world_lore_image_assets::lore_entry_id.eq(entry),
-            world_lore_image_assets::uploaded_by.eq(owner),
-            world_lore_image_assets::content_type.eq("image/webp"),
-            world_lore_image_assets::byte_size.eq(1024i64),
-        ))
-        .execute(&mut conn)
-        .expect("insert image asset");
+    sqlx::query!(
+        "INSERT INTO world_lore_image_assets (id, lore_entry_id, uploaded_by, content_type, byte_size)
+         VALUES ($1, $2, $3, 'image/webp', 1024)",
+        asset,
+        entry,
+        owner,
+    )
+    .execute(&state.pg)
+    .await
+    .expect("insert image asset");
 
     let plan = plan_world(&state, world).await.expect("a plan");
 
@@ -252,19 +254,21 @@ async fn only_the_uploaded_original_is_planned_for_an_image() {
 /// right to refuse it, for the reason the next test states.
 #[tokio::test]
 async fn a_non_lore_link_is_recorded_rather_than_dropped() {
-    use crate::schema::world_actors;
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
 
-    let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-    let actor = crate::test_support::insert_test_actor(&mut conn, world, scene, owner);
-    diesel::update(world_actors::table.find(actor))
-        .set(world_actors::label.eq("Ser Willem"))
-        .execute(&mut conn)
-        .expect("name the actor");
+    let scene = crate::test_support::pg::insert_test_scene(&mut db, world, owner);
+    let actor = crate::test_support::pg::insert_test_actor(&mut db, world, scene, owner);
+    sqlx::query!(
+        "UPDATE world_actors SET label = 'Ser Willem' WHERE id = $1",
+        actor
+    )
+    .execute(&state.pg)
+    .await
+    .expect("name the actor");
 
     insert_entry(
-        &mut conn,
+        &mut db,
         world,
         owner,
         "Court",
@@ -296,9 +300,9 @@ async fn a_non_lore_link_is_recorded_rather_than_dropped() {
 #[tokio::test]
 async fn a_link_that_resolves_to_nothing_is_not_reported_as_a_loss() {
     let (state, world, owner) = world_with_owner();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut db = test_db();
     insert_entry(
-        &mut conn,
+        &mut db,
         world,
         owner,
         "Court",

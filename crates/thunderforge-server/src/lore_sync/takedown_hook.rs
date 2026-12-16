@@ -26,12 +26,10 @@
 //!    private (FR-040c).
 
 use chrono::NaiveDate;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::lore_sync::disassociate::{self, Outcome};
 use crate::models::LoreRepositoryConnection;
-use crate::schema::{lore_repository_connections, worlds};
 
 /// What happened to a world's mirror when its content was disabled.
 #[derive(Debug)]
@@ -57,15 +55,24 @@ pub async fn on_content_disabled(
     moderation_action_id: Uuid,
     disabled_on: NaiveDate,
 ) -> MirrorResponse {
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return MirrorResponse::CouldNotRead("no database connection was available".to_string());
     };
 
-    let loaded = lore_repository_connections::table
-        .filter(lore_repository_connections::world_id.eq(world_id))
-        .select(LoreRepositoryConnection::as_select())
-        .first::<LoreRepositoryConnection>(&mut conn)
-        .optional();
+    let loaded = sqlx::query_as!(
+        LoreRepositoryConnection,
+        "SELECT id, world_id, host_kind, installation_ref, repository_ref, branch, directory,
+                incoming_enabled, notice_acknowledged_at, state, state_reason,
+                repository_is_public, visibility_checked_at, deactivated_at,
+                deactivated_reason, last_synced_at, last_written_commit, created_by,
+                updated_by, created_at, updated_at
+         FROM lore_repository_connections
+         WHERE world_id = $1
+         LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await;
 
     let connection = match loaded {
         Ok(Some(c)) => c,
@@ -76,10 +83,9 @@ pub async fn on_content_disabled(
     // The world's own name, because FR-036j and the disassociation body both
     // want something its owner chose rather than anything derived from what
     // the world holds.
-    let world_name = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::name)
-        .first::<String>(&mut conn)
+    let world_name = sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1", world_id)
+        .fetch_one(&mut *conn)
+        .await
         .unwrap_or_else(|_| "a ThunderForge world".to_string());
 
     let outcome = disassociate::disassociate_after_takedown(
@@ -97,7 +103,8 @@ pub async fn on_content_disabled(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     /// The common case. A world with no repository is not a failure, and must
     /// not be reported as one — a takedown log full of "no connection" would
@@ -105,9 +112,9 @@ mod tests {
     #[tokio::test]
     async fn a_world_with_no_connection_is_not_a_problem() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
-        let owner = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
 
         let response = on_content_disabled(
             &state,
@@ -129,15 +136,16 @@ mod tests {
     /// propagate.
     #[tokio::test]
     async fn a_connected_world_reports_rather_than_erroring() {
-        use crate::schema::lore_repository_connections as c;
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
-        let owner = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
+        let mut db = test_db();
+        let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+        let owner = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
 
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(c::table)
-            .values(LoreRepositoryConnection {
+        crate::lore_sync::constraints_tests::insert_connection(
+            &mut conn,
+            &LoreRepositoryConnection {
                 id: Uuid::now_v7(),
                 world_id: world,
                 host_kind: "test".into(),
@@ -161,9 +169,10 @@ mod tests {
                 updated_by: owner,
                 created_at: now,
                 updated_at: now,
-            })
-            .execute(&mut conn)
-            .expect("insert connection");
+            },
+        )
+        .await
+        .expect("insert connection");
 
         let response = on_content_disabled(
             &state,

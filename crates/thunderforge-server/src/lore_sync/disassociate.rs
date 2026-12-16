@@ -58,7 +58,6 @@
 //! live host is a rule that is hoped for rather than checked.
 
 use chrono::NaiveDate;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::models::{LoreDisassociationNotice, LoreRepositoryConnection};
@@ -198,27 +197,29 @@ impl Outcome {
 /// answer "did we, for this takedown, and if not why" a year later, and a
 /// table that only holds successes cannot answer the half of that question
 /// anyone would ask.
-pub fn record_attempt(
-    conn: &mut PgConnection,
+pub async fn record_attempt(
+    conn: &mut sqlx::PgConnection,
     connection_id: Uuid,
     moderation_action_id: Uuid,
     outcome: &Outcome,
 ) -> Result<Uuid, String> {
-    use crate::schema::lore_disassociation_notices as n;
-
     let id = Uuid::now_v7();
-    diesel::insert_into(n::table)
-        .values((
-            n::id.eq(id),
-            n::connection_id.eq(connection_id),
-            n::moderation_action_id.eq(moderation_action_id),
-            n::attempted_at.eq(chrono::Utc::now().naive_utc()),
-            n::outcome.eq(outcome.label()),
-            n::issue_ref.eq(outcome.issue_ref()),
-            n::failure_reason.eq(outcome.failure_reason()),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record a disassociation attempt: {e}"))?;
+    sqlx::query!(
+        "INSERT INTO lore_disassociation_notices
+             (id, connection_id, moderation_action_id, attempted_at, outcome, issue_ref,
+              failure_reason)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        id,
+        connection_id,
+        moderation_action_id,
+        chrono::Utc::now().naive_utc(),
+        outcome.label(),
+        outcome.issue_ref(),
+        outcome.failure_reason(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to record a disassociation attempt: {e}"))?;
     Ok(id)
 }
 
@@ -228,15 +229,20 @@ pub fn record_attempt(
 /// can query has not reached anyone. This is the query that surface is built
 /// on, and it is here rather than in the caller so that "which notices need a
 /// human" has one definition.
-pub fn failed_notices(conn: &mut PgConnection) -> Result<Vec<LoreDisassociationNotice>, String> {
-    use crate::schema::lore_disassociation_notices as n;
-
-    n::table
-        .filter(n::outcome.eq("failed"))
-        .order(n::attempted_at.desc())
-        .select(LoreDisassociationNotice::as_select())
-        .load(conn)
-        .map_err(|e| format!("Failed to load disassociation notices: {e}"))
+pub async fn failed_notices(
+    conn: &mut sqlx::PgConnection,
+) -> Result<Vec<LoreDisassociationNotice>, String> {
+    sqlx::query_as!(
+        LoreDisassociationNotice,
+        "SELECT id, connection_id, moderation_action_id, attempted_at, outcome, issue_ref,
+                failure_reason
+         FROM lore_disassociation_notices
+         WHERE outcome = 'failed'
+         ORDER BY attempted_at DESC",
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load disassociation notices: {e}"))
 }
 
 /// Split a stored `owner/name` reference.
@@ -279,7 +285,7 @@ async fn open_issue(connection: &LoreRepositoryConnection, body: &str) -> Result
 /// The takedown itself is applied by the moderation path before this is
 /// reached, and is not conditional on the value returned here.
 pub async fn disassociate_after_takedown(
-    conn: &mut PgConnection,
+    conn: &mut sqlx::PgConnection,
     connection: &LoreRepositoryConnection,
     moderation_action_id: Uuid,
     world_name: &str,
@@ -320,7 +326,7 @@ pub async fn disassociate_after_takedown(
     // outcome is returned regardless — the caller's own logging is the last
     // line, and losing a row is strictly better than reversing a moderation
     // decision because the database blinked.
-    let _ = record_attempt(conn, connection.id, moderation_action_id, &outcome);
+    let _ = record_attempt(conn, connection.id, moderation_action_id, &outcome).await;
     outcome
 }
 
@@ -439,16 +445,17 @@ mod tests {
 
     mod recorded {
         use super::*;
-        use crate::schema::{lore_disassociation_notices, lore_repository_connections};
-        use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+        use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+        use crate::test_support::test_app_state;
 
-        fn connection(
-            conn: &mut PgConnection,
+        async fn connection(
+            conn: &mut sqlx::PgConnection,
             observed_public: Option<bool>,
             repository_ref: &str,
         ) -> LoreRepositoryConnection {
-            let owner = insert_test_user(conn);
-            let world_id = insert_test_world(conn, owner);
+            let mut db = test_db();
+            let owner = insert_test_user(&mut db);
+            let world_id = insert_test_world(&mut db, owner);
             let now = chrono::Utc::now().naive_utc();
             let row = LoreRepositoryConnection {
                 id: Uuid::now_v7(),
@@ -477,22 +484,27 @@ mod tests {
                 created_at: now,
                 updated_at: now,
             };
-            diesel::insert_into(lore_repository_connections::table)
-                .values(row.clone())
-                .execute(conn)
+            crate::lore_sync::constraints_tests::insert_connection(conn, &row)
+                .await
                 .expect("insert connection");
             row
         }
 
-        fn notices_for(
-            conn: &mut PgConnection,
+        async fn notices_for(
+            conn: &mut sqlx::PgConnection,
             connection_id: Uuid,
         ) -> Vec<LoreDisassociationNotice> {
-            lore_disassociation_notices::table
-                .filter(lore_disassociation_notices::connection_id.eq(connection_id))
-                .select(LoreDisassociationNotice::as_select())
-                .load(conn)
-                .expect("load notices")
+            sqlx::query_as!(
+                LoreDisassociationNotice,
+                "SELECT id, connection_id, moderation_action_id, attempted_at, outcome,
+                        issue_ref, failure_reason
+                 FROM lore_disassociation_notices
+                 WHERE connection_id = $1",
+                connection_id,
+            )
+            .fetch_all(&mut *conn)
+            .await
+            .expect("load notices")
         }
 
         /// FR-040c. The refusal is a *row*, not an absence: an empty table
@@ -501,16 +513,17 @@ mod tests {
         #[tokio::test]
         async fn a_private_repository_records_skipped_private_and_lodges_nothing() {
             let state = test_app_state();
-            let conn = &mut state.db_pool.get().expect("a connection");
+            let mut pooled = crate::db::acquire(&state.pg).await.expect("a connection");
+            let conn = &mut *pooled;
 
-            let connection = connection(conn, Some(false), "owner/private-repo");
+            let connection = connection(conn, Some(false), "owner/private-repo").await;
             let action = Uuid::now_v7();
 
             let outcome =
                 disassociate_after_takedown(conn, &connection, action, "Westeros", a_date()).await;
 
             assert_eq!(outcome, Outcome::SkippedPrivate);
-            let notices = notices_for(conn, connection.id);
+            let notices = notices_for(conn, connection.id).await;
             assert_eq!(notices.len(), 1);
             assert_eq!(notices[0].outcome, "skipped_private");
             assert_eq!(notices[0].moderation_action_id, action);
@@ -526,13 +539,14 @@ mod tests {
         #[tokio::test]
         async fn a_failure_to_lodge_is_recorded_and_returns_rather_than_erroring() {
             let state = test_app_state();
-            let conn = &mut state.db_pool.get().expect("a connection");
+            let mut pooled = crate::db::acquire(&state.pg).await.expect("a connection");
+            let conn = &mut *pooled;
 
             // Public, so FR-040b applies and the attempt is made — and the
             // reference is one no host can be asked about, so the attempt
             // fails without a network call and without depending on whether
             // this machine has a repository host configured.
-            let connection = connection(conn, Some(true), "not-an-owner-name-pair");
+            let connection = connection(conn, Some(true), "not-an-owner-name-pair").await;
             let action = Uuid::now_v7();
 
             let outcome =
@@ -542,7 +556,7 @@ mod tests {
                 matches!(outcome, Outcome::Failed { .. }),
                 "expected a failure, got {outcome:?}"
             );
-            let notices = notices_for(conn, connection.id);
+            let notices = notices_for(conn, connection.id).await;
             assert_eq!(notices.len(), 1);
             assert_eq!(notices[0].outcome, "failed");
             assert!(
@@ -554,7 +568,7 @@ mod tests {
             );
 
             // And it is visible in the administrator's view.
-            let failures = failed_notices(conn).expect("load failures");
+            let failures = failed_notices(conn).await.expect("load failures");
             assert!(failures.iter().any(|n| n.id == notices[0].id));
         }
 
@@ -563,9 +577,10 @@ mod tests {
         #[tokio::test]
         async fn an_unobserved_repository_records_failed_not_skipped_private() {
             let state = test_app_state();
-            let conn = &mut state.db_pool.get().expect("a connection");
+            let mut pooled = crate::db::acquire(&state.pg).await.expect("a connection");
+            let conn = &mut *pooled;
 
-            let connection = connection(conn, None, "owner/never-observed");
+            let connection = connection(conn, None, "owner/never-observed").await;
             let outcome = disassociate_after_takedown(
                 conn,
                 &connection,
@@ -576,19 +591,20 @@ mod tests {
             .await;
 
             assert!(matches!(outcome, Outcome::Failed { .. }));
-            let notices = notices_for(conn, connection.id);
+            let notices = notices_for(conn, connection.id).await;
             assert_eq!(notices.len(), 1);
             assert_eq!(notices[0].outcome, "failed");
         }
 
         /// A lodged notice keeps where it landed, so a human can be pointed at
         /// the issue rather than told one exists somewhere.
-        #[test]
-        fn a_lodged_notice_keeps_the_issue_it_landed_on() {
+        #[tokio::test]
+        async fn a_lodged_notice_keeps_the_issue_it_landed_on() {
             let state = test_app_state();
-            let conn = &mut state.db_pool.get().expect("a connection");
+            let mut pooled = crate::db::acquire(&state.pg).await.expect("a connection");
+            let conn = &mut *pooled;
 
-            let connection = connection(conn, Some(true), "owner/public-repo");
+            let connection = connection(conn, Some(true), "owner/public-repo").await;
             let issue = "https://example.invalid/owner/public-repo/issues/7";
             record_attempt(
                 conn,
@@ -598,9 +614,10 @@ mod tests {
                     issue_ref: issue.to_string(),
                 },
             )
+            .await
             .expect("record");
 
-            let notices = notices_for(conn, connection.id);
+            let notices = notices_for(conn, connection.id).await;
             assert_eq!(notices.len(), 1);
             assert_eq!(notices[0].outcome, "lodged");
             assert_eq!(notices[0].issue_ref.as_deref(), Some(issue));

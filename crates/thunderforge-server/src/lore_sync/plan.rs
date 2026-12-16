@@ -24,7 +24,6 @@
 
 use std::collections::HashMap;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::AppState;
@@ -84,25 +83,21 @@ pub const IMAGE_DIR: &str = "_images";
 /// earned against a sibling that is no longer there — a takedown on one entry
 /// would rename another, producing a commit for an entry nobody touched.
 pub async fn plan_world(state: &AppState, world_id: Uuid) -> Result<Plan, String> {
-    use crate::schema::{world_lore_entries, world_lore_image_assets, world_lore_tags};
-
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let rows: Vec<(Uuid, Option<Uuid>, String, String, chrono::NaiveDateTime)> =
-        world_lore_entries::table
-            .filter(world_lore_entries::world_id.eq(world_id))
-            .select((
-                world_lore_entries::id,
-                world_lore_entries::parent_id,
-                world_lore_entries::title,
-                world_lore_entries::content,
-                world_lore_entries::updated_at,
-            ))
-            .load(&mut conn)
-            .map_err(|e| format!("Failed to load lore entries: {e}"))?;
+    let rows: Vec<(Uuid, Option<Uuid>, String, String, chrono::NaiveDateTime)> = sqlx::query!(
+        "SELECT id, parent_id, title, content, updated_at
+         FROM world_lore_entries WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load lore entries: {e}"))?
+    .into_iter()
+    .map(|r| (r.id, r.parent_id, r.title, r.content, r.updated_at))
+    .collect();
 
     // FR-015. An entry disabled by a takedown is absent from the repository,
     // and its absence must not stop the rest of the world synchronising —
@@ -134,7 +129,7 @@ pub async fn plan_world(state: &AppState, world_id: Uuid) -> Result<Plan, String
     // link the app resolves to an actor must be recorded as an unresolvable
     // cross-link here (FR-013), and one the app resolves to nothing must not
     // be, since no fidelity was lost.
-    let non_lore = load_non_lore_targets(&mut conn, world_id)?;
+    let non_lore = load_non_lore_targets(&mut conn, world_id).await?;
 
     let nodes: Vec<EntryNode> = visible
         .iter()
@@ -149,13 +144,18 @@ pub async fn plan_world(state: &AppState, world_id: Uuid) -> Result<Plan, String
     let ids: Vec<Uuid> = visible.iter().map(|r| r.0).collect();
 
     let mut tags_by_entry: HashMap<Uuid, Vec<String>> = HashMap::new();
-    for (entry_id, tag) in world_lore_tags::table
-        .filter(world_lore_tags::lore_entry_id.eq_any(&ids))
-        .select((world_lore_tags::lore_entry_id, world_lore_tags::tag))
-        .load::<(Uuid, String)>(&mut conn)
-        .map_err(|e| format!("Failed to load lore tags: {e}"))?
+    for row in sqlx::query!(
+        "SELECT lore_entry_id, tag FROM world_lore_tags WHERE lore_entry_id = ANY($1)",
+        &ids
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load lore tags: {e}"))?
     {
-        tags_by_entry.entry(entry_id).or_default().push(tag);
+        tags_by_entry
+            .entry(row.lore_entry_id)
+            .or_default()
+            .push(row.tag);
     }
     // Sorted, so an unordered database read cannot produce a spurious diff on
     // a pass where nothing actually changed.
@@ -216,14 +216,15 @@ pub async fn plan_world(state: &AppState, world_id: Uuid) -> Result<Plan, String
     // FR-014. Only entries that survived the moderation filter contribute
     // images: mirroring the image of a disabled entry would leave the picture
     // in the repository after the words had gone.
-    for (asset_id, content_type) in world_lore_image_assets::table
-        .filter(world_lore_image_assets::lore_entry_id.eq_any(&ids))
-        .select((
-            world_lore_image_assets::id,
-            world_lore_image_assets::content_type,
-        ))
-        .load::<(Uuid, String)>(&mut conn)
-        .map_err(|e| format!("Failed to load lore images: {e}"))?
+    for (asset_id, content_type) in sqlx::query!(
+        "SELECT id, content_type FROM world_lore_image_assets WHERE lore_entry_id = ANY($1)",
+        &ids
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load lore images: {e}"))?
+    .into_iter()
+    .map(|r| (r.id, r.content_type))
     {
         let _ = content_type;
         plan.images.push(PlannedImage {
@@ -284,38 +285,39 @@ fn resolve_link(
 /// is "does this link resolve in the app", and the moderation gate on the
 /// *target* is that target's own concern. Answering it differently would make
 /// a fidelity note appear and disappear as unrelated content was moderated.
-fn load_non_lore_targets(
-    conn: &mut diesel::PgConnection,
+async fn load_non_lore_targets(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
 ) -> Result<HashMap<String, UnresolvableKind>, String> {
-    use crate::schema::{world_abilities, world_actors, world_items};
-
     let mut out = HashMap::new();
 
     // Inserted lowest-precedence first so that a name shared across types
     // reports the same kind the app would resolve it to: actor, then item,
     // then ability, matching `markdown::links`' order.
-    for (name,) in world_abilities::table
-        .filter(world_abilities::world_id.eq(world_id))
-        .select((world_abilities::name,))
-        .load::<(String,)>(conn)
-        .map_err(|e| format!("Failed to load abilities: {e}"))?
+    for name in sqlx::query_scalar!(
+        "SELECT name FROM world_abilities WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load abilities: {e}"))?
     {
         out.insert(name.to_lowercase(), UnresolvableKind::Ability);
     }
-    for (name,) in world_items::table
-        .filter(world_items::world_id.eq(world_id))
-        .select((world_items::name,))
-        .load::<(String,)>(conn)
+    for name in sqlx::query_scalar!("SELECT name FROM world_items WHERE world_id = $1", world_id)
+        .fetch_all(&mut *conn)
+        .await
         .map_err(|e| format!("Failed to load items: {e}"))?
     {
         out.insert(name.to_lowercase(), UnresolvableKind::Item);
     }
-    for (label,) in world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .select((world_actors::label,))
-        .load::<(String,)>(conn)
-        .map_err(|e| format!("Failed to load actors: {e}"))?
+    for label in sqlx::query_scalar!(
+        "SELECT label FROM world_actors WHERE world_id = $1",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to load actors: {e}"))?
     {
         out.insert(label.to_lowercase(), UnresolvableKind::Actor);
     }

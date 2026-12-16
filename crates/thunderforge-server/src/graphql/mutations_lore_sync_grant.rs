@@ -120,9 +120,8 @@ pub(crate) async fn begin_grant(
         )
     })?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // The state binds this hand-off to one world and one person. A grant
@@ -135,6 +134,7 @@ pub(crate) async fn begin_grant(
         started_by,
         Some(&format!("/world/{world_id}/settings/system")),
     )
+    .await
     .map_err(|e| Error::new(format!("Could not begin the connection: {e:?}")))?;
 
     let handoff = registered
@@ -181,19 +181,18 @@ pub(crate) async fn complete_grant(
         .split_once(':')
         .ok_or_else(|| Error::new("The repository host's response could not be read."))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let claim = crate::lore_sync::grant::consume(&mut conn, anti_forgery, returning_user).map_err(
-        |_| {
+    let claim = crate::lore_sync::grant::consume(&mut conn, anti_forgery, returning_user)
+        .await
+        .map_err(|_| {
             // One message for every refusal. Distinguishing "no such state"
             // from "expired" from "not yours" answers a question about whether
             // a state ever existed, which is what someone guessing wants.
             Error::new("This connection attempt is no longer valid. Start it again.")
-        },
-    )?;
+        })?;
 
     // The world the hand-off was begun for, not the one the caller now names.
     if claim.world_id != world_id {

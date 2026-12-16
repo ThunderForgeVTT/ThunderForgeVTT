@@ -1,8 +1,9 @@
 use super::*;
 use crate::lore_sync::document::DocumentHeader;
-use crate::test_support::{
-    insert_test_lore_entry, insert_test_user, insert_test_world, test_app_state,
+use crate::test_support::pg::{
+    TestDb, insert_test_lore_entry, insert_test_user, insert_test_world, test_db,
 };
+use crate::test_support::test_app_state;
 use chrono::{TimeZone, Utc};
 
 // ---------------------------------------------------------------------
@@ -431,55 +432,63 @@ fn repository_links_come_back_in_authored_form() {
 // Recording, accepting and declining — against the database
 // ---------------------------------------------------------------------
 
-struct Fixture {
-    conn: diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<PgConnection>>,
-    user: Uuid,
-    world: Uuid,
-    gate: IncomingEnabled,
+pub(super) struct Fixture {
+    pub(super) conn: sqlx::pool::PoolConnection<sqlx::Postgres>,
+    pub(super) db: TestDb,
+    pub(super) user: Uuid,
+    pub(super) world: Uuid,
+    pub(super) gate: IncomingEnabled,
 }
 
-fn fixture(incoming_enabled: bool) -> Fixture {
-    let mut conn = test_app_state().db_pool.get().expect("a connection");
-    let user = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, user);
+pub(super) async fn fixture(incoming_enabled: bool) -> Fixture {
+    let mut conn = crate::db::acquire(&test_app_state().pg)
+        .await
+        .expect("a connection");
+    let mut db = test_db();
+    let user = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, user);
     let row = connection(world, user, incoming_enabled);
-    diesel::insert_into(crate::schema::lore_repository_connections::table)
-        .values(row.clone())
-        .execute(&mut conn)
+    crate::lore_sync::constraints_tests::insert_connection(&mut conn, &row)
+        .await
         .expect("the connection is accepted");
     let gate = gate_for(&row);
     Fixture {
         conn,
+        db,
         user,
         world,
         gate,
     }
 }
 
-fn entry_content(conn: &mut PgConnection, entry_id: Uuid) -> String {
-    world_lore_entries::table
-        .filter(world_lore_entries::id.eq(entry_id))
-        .select(world_lore_entries::content)
-        .first(conn)
-        .expect("the entry still exists")
+async fn entry_content(conn: &mut sqlx::PgConnection, entry_id: Uuid) -> String {
+    sqlx::query_scalar!(
+        "SELECT content FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the entry still exists")
 }
 
-fn revision_count(conn: &mut PgConnection, entry_id: Uuid) -> i64 {
-    world_lore_revisions::table
-        .filter(world_lore_revisions::lore_entry_id.eq(entry_id))
-        .count()
-        .get_result(conn)
-        .expect("counted")
+async fn revision_count(conn: &mut sqlx::PgConnection, entry_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_lore_revisions WHERE lore_entry_id = $1"#,
+        entry_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("counted")
 }
 
 /// FR-023, User Story 3 acceptance scenario 1. Detection plus recording
 /// leaves the world exactly as it was: the entry's text is untouched, no
 /// revision has appeared, and the only thing that changed anywhere is a row
 /// saying somebody should look.
-#[test]
-fn detection_records_a_proposal_and_alters_no_lore() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
+#[tokio::test]
+async fn detection_records_a_proposal_and_alters_no_lore() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
 
     let change = DetectedChange::Update {
         lore_entry_id: entry_id,
@@ -489,12 +498,17 @@ fn detection_records_a_proposal_and_alters_no_lore() {
         app_revision_id: None,
         also_changed_in_app: false,
     };
-    record(&mut f.conn, &f.gate, &[change]).expect("recorded");
+    record_pg(&mut f.conn, &f.gate, &[change])
+        .await
+        .expect("recorded");
 
-    assert_eq!(entry_content(&mut f.conn, entry_id), "");
-    assert_eq!(revision_count(&mut f.conn, entry_id), 0);
+    assert_eq!(entry_content(&mut f.conn, entry_id).await, "");
+    assert_eq!(revision_count(&mut f.conn, entry_id).await, 0);
     assert_eq!(
-        pending(&mut f.conn, &f.gate).expect("listed").len(),
+        pending_pg(&mut f.conn, &f.gate)
+            .await
+            .expect("listed")
+            .len(),
         1,
         "the proposal was not recorded, so nobody would ever be asked",
     );
@@ -504,13 +518,13 @@ fn detection_records_a_proposal_and_alters_no_lore() {
 /// every revision a person typed — authored by the accepting user, and the
 /// proposal points at it, which is what makes the revision identifiable as
 /// having come from the repository.
-#[test]
-fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let accepter = insert_test_user(&mut f.conn);
+#[tokio::test]
+async fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    let accepter = insert_test_user(&mut f.db);
 
-    let ids = record(
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Update {
@@ -522,9 +536,12 @@ fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
             also_changed_in_app: false,
         }],
     )
+    .await
     .expect("recorded");
 
-    let outcome = accept(&mut f.conn, &f.gate, ids[0], accepter).expect("accepted");
+    let outcome = accept_pg(&mut f.conn, &f.gate, ids[0], accepter)
+        .await
+        .expect("accepted");
     let Acceptance::Updated {
         lore_entry_id,
         revision_id,
@@ -535,20 +552,23 @@ fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
     assert_eq!(lore_entry_id, entry_id);
 
     assert_eq!(
-        entry_content(&mut f.conn, entry_id),
+        entry_content(&mut f.conn, entry_id).await,
         "Text from the repository.",
     );
 
-    let (author, restored_from, content): (Uuid, Option<Uuid>, String) =
-        world_lore_revisions::table
-            .filter(world_lore_revisions::id.eq(revision_id))
-            .select((
-                world_lore_revisions::author_id,
-                world_lore_revisions::restored_from_revision_id,
-                world_lore_revisions::content_markdown,
-            ))
-            .first(&mut f.conn)
-            .expect("the revision exists");
+    let revision = sqlx::query!(
+        "SELECT author_id, restored_from_revision_id, content_markdown
+         FROM world_lore_revisions WHERE id = $1",
+        revision_id
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("the revision exists");
+    let (author, restored_from, content) = (
+        revision.author_id,
+        revision.restored_from_revision_id,
+        revision.content_markdown,
+    );
     assert_eq!(
         author, accepter,
         "the revision was not attributed to the accepting user"
@@ -559,15 +579,19 @@ fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
         "an incoming change was recorded as a restore, which the history does not mean",
     );
 
-    let current: Option<Uuid> = world_lore_entries::table
-        .filter(world_lore_entries::id.eq(entry_id))
-        .select(world_lore_entries::current_revision_id)
-        .first(&mut f.conn)
-        .expect("the entry exists");
+    let current: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT current_revision_id FROM world_lore_entries WHERE id = $1",
+        entry_id
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("the entry exists");
     assert_eq!(current, Some(revision_id));
 
     assert!(
-        is_repository_originated(&mut f.conn, revision_id).expect("checked"),
+        is_repository_originated_pg(&mut f.conn, revision_id)
+            .await
+            .expect("checked"),
         "the revision is not identifiable as originating from the repository — FR-025",
     );
 }
@@ -575,16 +599,19 @@ fn accepting_writes_an_ordinary_revision_attributed_to_the_accepting_user() {
 /// FR-023 and FR-024 together. Declining a conflicted change leaves the
 /// entry byte for byte as the app had it — no revision, no partial write,
 /// no merge.
-#[test]
-fn declining_leaves_the_entry_byte_for_byte() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    diesel::update(world_lore_entries::table.filter(world_lore_entries::id.eq(entry_id)))
-        .set(world_lore_entries::content.eq("What the app says."))
-        .execute(&mut f.conn)
-        .expect("set up the app's text");
+#[tokio::test]
+async fn declining_leaves_the_entry_byte_for_byte() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    sqlx::query!(
+        "UPDATE world_lore_entries SET content = 'What the app says.' WHERE id = $1",
+        entry_id
+    )
+    .execute(&mut *f.conn)
+    .await
+    .expect("set up the app's text");
 
-    let ids = record(
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Update {
@@ -596,22 +623,33 @@ fn declining_leaves_the_entry_byte_for_byte() {
             also_changed_in_app: true,
         }],
     )
+    .await
     .expect("recorded");
 
-    decline(&mut f.conn, &f.gate, ids[0], f.user).expect("declined");
+    decline_pg(&mut f.conn, &f.gate, ids[0], f.user)
+        .await
+        .expect("declined");
 
-    assert_eq!(entry_content(&mut f.conn, entry_id), "What the app says.");
-    assert_eq!(revision_count(&mut f.conn, entry_id), 0);
-    assert!(pending(&mut f.conn, &f.gate).expect("listed").is_empty());
+    assert_eq!(
+        entry_content(&mut f.conn, entry_id).await,
+        "What the app says."
+    );
+    assert_eq!(revision_count(&mut f.conn, entry_id).await, 0);
+    assert!(
+        pending_pg(&mut f.conn, &f.gate)
+            .await
+            .expect("listed")
+            .is_empty()
+    );
 }
 
 /// One acceptance per proposal. Two reviewers pressing accept, or a retried
 /// request, must not write the same text twice into an entry's history.
-#[test]
-fn a_change_cannot_be_accepted_twice() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let ids = record(
+#[tokio::test]
+async fn a_change_cannot_be_accepted_twice() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Update {
@@ -623,23 +661,26 @@ fn a_change_cannot_be_accepted_twice() {
             also_changed_in_app: false,
         }],
     )
+    .await
     .expect("recorded");
 
-    accept(&mut f.conn, &f.gate, ids[0], f.user).expect("accepted");
-    let second = accept(&mut f.conn, &f.gate, ids[0], f.user);
+    accept_pg(&mut f.conn, &f.gate, ids[0], f.user)
+        .await
+        .expect("accepted");
+    let second = accept_pg(&mut f.conn, &f.gate, ids[0], f.user).await;
 
     assert!(matches!(second, Err(IncomingError::NotPending)));
-    assert_eq!(revision_count(&mut f.conn, entry_id), 1);
+    assert_eq!(revision_count(&mut f.conn, entry_id).await, 1);
 }
 
 /// A proposal belongs to the connection that detected it. An id from
 /// another world's review surface finds nothing here, so authority over one
 /// world never becomes authority over another's lore.
-#[test]
-fn a_change_from_another_connection_is_not_acceptable() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let ids = record(
+#[tokio::test]
+async fn a_change_from_another_connection_is_not_acceptable() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Update {
@@ -651,36 +692,36 @@ fn a_change_from_another_connection_is_not_acceptable() {
             also_changed_in_app: false,
         }],
     )
+    .await
     .expect("recorded");
 
-    let other_world = insert_test_world(&mut f.conn, f.user);
+    let other_world = insert_test_world(&mut f.db, f.user);
     let other_row = connection(other_world, f.user, true);
-    diesel::insert_into(crate::schema::lore_repository_connections::table)
-        .values(other_row.clone())
-        .execute(&mut f.conn)
+    crate::lore_sync::constraints_tests::insert_connection(&mut f.conn, &other_row)
+        .await
         .expect("a second connection");
     let other_gate = gate_for(&other_row);
 
     assert!(matches!(
-        accept(&mut f.conn, &other_gate, ids[0], f.user),
+        accept_pg(&mut f.conn, &other_gate, ids[0], f.user).await,
         Err(IncomingError::NotPending),
     ));
     assert!(matches!(
-        decline(&mut f.conn, &other_gate, ids[0], f.user),
+        decline_pg(&mut f.conn, &other_gate, ids[0], f.user).await,
         Err(IncomingError::NotPending),
     ));
-    assert_eq!(entry_content(&mut f.conn, entry_id), "");
+    assert_eq!(entry_content(&mut f.conn, entry_id).await, "");
 }
 
 /// FR-026. Confirming a deletion records the confirmation and deletes
 /// nothing — the entry is still there, and the caller is handed the
 /// obligation to remove it through the world's own deletion path, which
 /// knows about children, permissions and images.
-#[test]
-fn accepting_a_deletion_confirms_it_and_deletes_nothing() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let ids = record(
+#[tokio::test]
+async fn accepting_a_deletion_confirms_it_and_deletes_nothing() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Deletion {
@@ -688,20 +729,25 @@ fn accepting_a_deletion_confirms_it_and_deletes_nothing() {
             repository_path: "lore/entry.md".to_string(),
         }],
     )
+    .await
     .expect("recorded");
 
     assert_eq!(
-        accept(&mut f.conn, &f.gate, ids[0], f.user).expect("confirmed"),
+        accept_pg(&mut f.conn, &f.gate, ids[0], f.user)
+            .await
+            .expect("confirmed"),
         Acceptance::DeletionConfirmed {
             lore_entry_id: entry_id
         },
     );
 
-    let still_there: i64 = world_lore_entries::table
-        .filter(world_lore_entries::id.eq(entry_id))
-        .count()
-        .get_result(&mut f.conn)
-        .expect("counted");
+    let still_there: i64 = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_lore_entries WHERE id = $1"#,
+        entry_id
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("counted");
     assert_eq!(
         still_there, 1,
         "confirming a deletion deleted the entry from inside lore_sync",
@@ -716,14 +762,14 @@ fn accepting_a_deletion_confirms_it_and_deletes_nothing() {
 /// still contains the entry, writes the file back into a subtree it is
 /// missing from. Nothing in this module is involved, which is the claim:
 /// declining needs no restoration code because the entry never left.
-#[test]
-fn a_declined_deletion_is_restored_by_the_next_export_pass() {
+#[tokio::test]
+async fn a_declined_deletion_is_restored_by_the_next_export_pass() {
     use crate::lore_sync::apply;
     use crate::lore_sync::plan::{Plan, PlannedFile};
 
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let ids = record(
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::Deletion {
@@ -731,8 +777,11 @@ fn a_declined_deletion_is_restored_by_the_next_export_pass() {
             repository_path: "westeros/the-red-keep.md".to_string(),
         }],
     )
+    .await
     .expect("recorded");
-    decline(&mut f.conn, &f.gate, ids[0], f.user).expect("declined");
+    decline_pg(&mut f.conn, &f.gate, ids[0], f.user)
+        .await
+        .expect("declined");
 
     let subtree = std::env::temp_dir().join(format!("tf-incoming-{}", Uuid::now_v7()));
     std::fs::create_dir_all(&subtree).expect("a subtree");
@@ -761,12 +810,12 @@ fn a_declined_deletion_is_restored_by_the_next_export_pass() {
 /// T058 and FR-027, through to acceptance. A proposal that matched nothing
 /// creates a NEW entry with a new identifier, and the entry that happened
 /// to share its path and title is untouched.
-#[test]
-fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
-    let mut f = fixture(true);
-    let existing = insert_test_lore_entry(&mut f.conn, f.world, f.user);
+#[tokio::test]
+async fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
+    let mut f = fixture(true).await;
+    let existing = insert_test_lore_entry(&mut f.db, f.world, f.user);
 
-    let ids = record(
+    let ids = record_pg(
         &mut f.conn,
         &f.gate,
         &[DetectedChange::NewEntry {
@@ -775,9 +824,12 @@ fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
             incoming_body: "It runs east.".to_string(),
         }],
     )
+    .await
     .expect("recorded");
 
-    let outcome = accept(&mut f.conn, &f.gate, ids[0], f.user).expect("accepted");
+    let outcome = accept_pg(&mut f.conn, &f.gate, ids[0], f.user)
+        .await
+        .expect("accepted");
     let Acceptance::Created {
         lore_entry_id,
         revision_id,
@@ -787,28 +839,33 @@ fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
     };
 
     assert_ne!(lore_entry_id, existing);
-    assert_eq!(entry_content(&mut f.conn, existing), "");
-    assert_eq!(revision_count(&mut f.conn, existing), 0);
+    assert_eq!(entry_content(&mut f.conn, existing).await, "");
+    assert_eq!(revision_count(&mut f.conn, existing).await, 0);
 
-    let (title, world_id, content): (String, Uuid, String) = world_lore_entries::table
-        .filter(world_lore_entries::id.eq(lore_entry_id))
-        .select((
-            world_lore_entries::title,
-            world_lore_entries::world_id,
-            world_lore_entries::content,
-        ))
-        .first(&mut f.conn)
-        .expect("the new entry exists");
+    let created_row = sqlx::query!(
+        "SELECT title, world_id, content FROM world_lore_entries WHERE id = $1",
+        lore_entry_id
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("the new entry exists");
+    let (title, world_id, content) = (created_row.title, created_row.world_id, created_row.content);
     assert_eq!(title, "The Salt Road");
     assert_eq!(world_id, f.world);
     assert_eq!(content, "It runs east.");
-    assert!(is_repository_originated(&mut f.conn, revision_id).expect("checked"));
+    assert!(
+        is_repository_originated_pg(&mut f.conn, revision_id)
+            .await
+            .expect("checked")
+    );
 
-    let created: Option<Uuid> = lore_pending_incoming_changes::table
-        .filter(lore_pending_incoming_changes::id.eq(ids[0]))
-        .select(lore_pending_incoming_changes::created_entry_id)
-        .first(&mut f.conn)
-        .expect("the proposal exists");
+    let created: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT created_entry_id FROM lore_pending_incoming_changes WHERE id = $1",
+        ids[0]
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("the proposal exists");
     assert_eq!(
         created,
         Some(lore_entry_id),
@@ -816,11 +873,13 @@ fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
          'never matched to an existing entry' cannot be audited afterwards",
     );
 
-    let matched: Option<Uuid> = lore_pending_incoming_changes::table
-        .filter(lore_pending_incoming_changes::id.eq(ids[0]))
-        .select(lore_pending_incoming_changes::lore_entry_id)
-        .first(&mut f.conn)
-        .expect("the proposal exists");
+    let matched: Option<Uuid> = sqlx::query_scalar!(
+        "SELECT lore_entry_id FROM lore_pending_incoming_changes WHERE id = $1",
+        ids[0]
+    )
+    .fetch_one(&mut *f.conn)
+    .await
+    .expect("the proposal exists");
     assert_eq!(
         matched, None,
         "a proposed new entry ended up naming an entry"
@@ -830,10 +889,10 @@ fn accepting_a_proposed_new_entry_creates_one_and_touches_no_existing_entry() {
 /// A repeated polling pass observing the same divergence updates the
 /// existing proposal rather than stacking a second one. Two accept buttons
 /// for one entry means pressing both writes the older text last.
-#[test]
-fn a_second_detection_pass_does_not_stack_a_second_proposal() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
+#[tokio::test]
+async fn a_second_detection_pass_does_not_stack_a_second_proposal() {
+    let mut f = fixture(true).await;
+    let entry_id = insert_test_lore_entry(&mut f.db, f.world, f.user);
     let change = |body: &str| DetectedChange::Update {
         lore_entry_id: entry_id,
         repository_path: "lore/entry.md".to_string(),
@@ -843,112 +902,15 @@ fn a_second_detection_pass_does_not_stack_a_second_proposal() {
         also_changed_in_app: false,
     };
 
-    let first = record(&mut f.conn, &f.gate, &[change("First.")]).expect("recorded");
-    let second = record(&mut f.conn, &f.gate, &[change("Second.")]).expect("recorded again");
+    let first = record_pg(&mut f.conn, &f.gate, &[change("First.")])
+        .await
+        .expect("recorded");
+    let second = record_pg(&mut f.conn, &f.gate, &[change("Second.")])
+        .await
+        .expect("recorded again");
 
     assert_eq!(first, second, "a second pass created a second proposal");
-    let rows = pending(&mut f.conn, &f.gate).expect("listed");
+    let rows = pending_pg(&mut f.conn, &f.gate).await.expect("listed");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].incoming_body.as_deref(), Some("Second."));
-}
-
-// ---------------------------------------------------------------------
-// The schema's own guarantees
-// ---------------------------------------------------------------------
-
-/// FR-023 in the database. A row claiming to have written a revision
-/// without being accepted would mean lore had changed with nobody agreeing
-/// to it — the one thing this story must not allow — so the constraint is
-/// exercised rather than assumed.
-#[test]
-fn an_applied_revision_cannot_be_recorded_without_an_acceptance() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let revision_id = write_revision(
-        &mut f.conn,
-        entry_id,
-        "Text.",
-        f.user,
-        Utc::now().naive_utc(),
-    )
-    .expect("a revision");
-
-    let mut row = row_for(
-        &f.gate,
-        &DetectedChange::Update {
-            lore_entry_id: entry_id,
-            repository_path: "lore/entry.md".to_string(),
-            incoming_body: "Text.".to_string(),
-            base_revision_id: None,
-            app_revision_id: None,
-            also_changed_in_app: false,
-        },
-        Utc::now().naive_utc(),
-    );
-    row.applied_revision_id = Some(revision_id);
-
-    assert!(
-        diesel::insert_into(lore_pending_incoming_changes::table)
-            .values(row)
-            .execute(&mut f.conn)
-            .is_err(),
-        "a pending row claimed to have applied a revision",
-    );
-}
-
-/// A decision with no decider and no time is not a decision. Without this
-/// constraint "accepted by nobody" is representable and the audit trail
-/// FR-023 rests on has a hole in it.
-#[test]
-fn a_decision_without_a_decider_is_refused() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let mut row = row_for(
-        &f.gate,
-        &DetectedChange::Update {
-            lore_entry_id: entry_id,
-            repository_path: "lore/entry.md".to_string(),
-            incoming_body: "Text.".to_string(),
-            base_revision_id: None,
-            app_revision_id: None,
-            also_changed_in_app: false,
-        },
-        Utc::now().naive_utc(),
-    );
-    row.status = STATUS_ACCEPTED.to_string();
-
-    assert!(
-        diesel::insert_into(lore_pending_incoming_changes::table)
-            .values(row)
-            .execute(&mut f.conn)
-            .is_err(),
-        "a change was accepted by nobody at no time",
-    );
-}
-
-/// FR-027 in the database. A proposal for a new entry that also names an
-/// existing one is the exact shape of the mistake FR-027 forbids, and it is
-/// refused by the schema rather than by whichever code path remembered.
-#[test]
-fn a_new_entry_proposal_cannot_name_an_existing_entry() {
-    let mut f = fixture(true);
-    let entry_id = insert_test_lore_entry(&mut f.conn, f.world, f.user);
-    let mut row = row_for(
-        &f.gate,
-        &DetectedChange::NewEntry {
-            repository_path: "westeros/the-salt-road.md".to_string(),
-            proposed_title: "The Salt Road".to_string(),
-            incoming_body: "It runs east.".to_string(),
-        },
-        Utc::now().naive_utc(),
-    );
-    row.lore_entry_id = Some(entry_id);
-
-    assert!(
-        diesel::insert_into(lore_pending_incoming_changes::table)
-            .values(row)
-            .execute(&mut f.conn)
-            .is_err(),
-        "a file was allowed to be a new entry and an existing entry at once",
-    );
 }
