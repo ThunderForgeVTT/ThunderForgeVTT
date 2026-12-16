@@ -178,6 +178,158 @@ pub fn controlled_tokens_in_scene(
         .load::<Uuid>(conn)
 }
 
+// ---------------------------------------------------------------------------
+// Spec 109: the same rules through sqlx, beside the Diesel ones until those
+// go (T035).
+// ---------------------------------------------------------------------------
+
+fn is_owner_level(level: &str) -> bool {
+    ActorPermissionLevel::from_db_str(level)
+        .is_some_and(|level| level.rank() >= ActorPermissionLevel::Owner.rank())
+}
+
+/// [`token_control`] through sqlx.
+pub async fn token_control_pg(
+    conn: &mut sqlx::PgConnection,
+    token_id: Uuid,
+) -> Result<Option<TokenControl>, sqlx::Error> {
+    sqlx::query_as!(
+        TokenControl,
+        "SELECT t.token_id, s.world_id, t.owner_user_id, t.actor_id
+         FROM tokens t JOIN scenes s ON s.scene_id = t.scene_id
+         WHERE t.token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+async fn runs_the_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> bool {
+    crate::auth::world_membership::actor_in_world_pg(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+}
+
+async fn holds_owner_grant_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    actor_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let level = sqlx::query_scalar!(
+        "SELECT level FROM world_actor_permissions
+         WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+        actor_id,
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(level.as_deref().is_some_and(is_owner_level))
+}
+
+/// [`may_move`] through sqlx.
+pub async fn may_move_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    token: &TokenControl,
+) -> Result<bool, sqlx::Error> {
+    if token.owner_user_id == Some(user_id) {
+        return Ok(true);
+    }
+    let Some(actor_id) = token.actor_id else {
+        return Ok(false);
+    };
+    let Some(actor_world) = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(false);
+    };
+    if runs_the_world_pg(conn, user_id, is_admin, actor_world).await {
+        return Ok(true);
+    }
+    holds_owner_grant_pg(conn, user_id, actor_id).await
+}
+
+/// [`may_act_for`] through sqlx.
+pub async fn may_act_for_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    token: &TokenControl,
+) -> Result<bool, sqlx::Error> {
+    if runs_the_world_pg(conn, user_id, is_admin, token.world_id).await {
+        return Ok(true);
+    }
+    may_move_pg(conn, user_id, is_admin, token).await
+}
+
+/// [`player_controllers`] through sqlx.
+pub async fn player_controllers_pg(
+    conn: &mut sqlx::PgConnection,
+    token: &TokenControl,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let mut users: Vec<Uuid> = token.owner_user_id.into_iter().collect();
+    if let Some(actor_id) = token.actor_id {
+        let granted = sqlx::query!(
+            "SELECT user_id, level FROM world_actor_permissions WHERE actor_id = $1",
+            actor_id
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        users.extend(
+            granted
+                .into_iter()
+                .filter(|row| is_owner_level(&row.level))
+                .map(|row| row.user_id),
+        );
+    }
+    users.sort();
+    users.dedup();
+    let mut players = Vec::with_capacity(users.len());
+    for user in users {
+        if !runs_the_world_pg(conn, user, false, token.world_id).await {
+            players.push(user);
+        }
+    }
+    Ok(players)
+}
+
+/// [`controlled_tokens_in_scene`] through sqlx.
+pub async fn controlled_tokens_in_scene_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    scene_id: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let granted_actors: Vec<Uuid> = sqlx::query!(
+        "SELECT actor_id, level FROM world_actor_permissions WHERE user_id = $1",
+        user_id
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .filter(|row| is_owner_level(&row.level))
+    .map(|row| row.actor_id)
+    .collect();
+    sqlx::query_scalar!(
+        "SELECT token_id FROM tokens
+         WHERE scene_id = $1 AND (owner_user_id = $2 OR actor_id = ANY($3))",
+        scene_id,
+        user_id,
+        &granted_actors,
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
 #[cfg(test)]
 #[path = "controllers_tests.rs"]
 mod tests;

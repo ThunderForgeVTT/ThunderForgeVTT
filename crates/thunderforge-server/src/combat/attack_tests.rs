@@ -3,33 +3,83 @@
 //!
 //! C6 and C7/C8 through an offer are `offers_tests`; C7 and C8 themselves are
 //! `hit_points_tests`; C9 is `budget_tests`. Redaction (§3) is `redaction_tests`.
+//!
+//! Spec 109: through sqlx — the fixtures are `combat::fixtures::pg`, and the
+//! attack is `make_attack_pg`.
 
 use super::*;
-use crate::combat::fixtures::*;
-use crate::schema::world_abilities;
-use crate::schema::world_combats;
-use crate::test_support::test_app_state;
+use crate::combat::fixtures::pg::*;
+use crate::test_support::pg::{TestDb, test_db};
 
-fn events(conn: &mut PgConnection, world_id: Uuid, code: i32) -> Vec<serde_json::Value> {
-    use crate::schema::world_events;
-    world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(code))
-        .order(world_events::id)
-        .select(world_events::token_event)
-        .load::<Option<serde_json::Value>>(conn)
-        .expect("events")
-        .into_iter()
-        .flatten()
-        .collect()
+fn events(conn: &mut TestDb, world_id: Uuid, code: i32) -> Vec<serde_json::Value> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT token_event FROM world_events
+                 WHERE world_id = $1 AND event_code = $2 ORDER BY id",
+                world_id,
+                code,
+            )
+            .fetch_all(c)
+            .await
+            .expect("events")
+            .into_iter()
+            .flatten()
+            .collect()
+        })
+    })
 }
 
-fn roll_records(conn: &mut PgConnection, world_id: Uuid) -> i64 {
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .count()
-        .get_result(conn)
-        .expect("count rolls")
+fn roll_records(conn: &mut TestDb, world_id: Uuid) -> i64 {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!" FROM world_roll_records WHERE world_id = $1"#,
+                world_id
+            )
+            .fetch_one(c)
+            .await
+            .expect("count rolls")
+        })
+    })
+}
+
+/// `make_attack_pg` on a connection of its own.
+fn make(conn: &mut TestDb, user: Uuid, request: AttackRequest) -> Result<MadeAttack, FightRefusal> {
+    conn.run(move |c| {
+        Box::pin(
+            async move { make_attack_pg(c, SYSTEMS_DIR, user, false, &request, &mut rng()).await },
+        )
+    })
+}
+
+fn auto_apply_on(conn: &mut TestDb, world_id: Uuid) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET auto_apply_npc_damage = true WHERE id = $1",
+                world_id
+            )
+            .execute(c)
+            .await
+            .expect("auto-apply on");
+        })
+    })
+}
+
+fn combat_auto_apply(conn: &mut TestDb, combat_id: Uuid, on: bool) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_combats SET auto_apply = $2 WHERE id = $1",
+                combat_id,
+                Some(on),
+            )
+            .execute(c)
+            .await
+            .expect("the encounter's override");
+        })
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -38,8 +88,7 @@ fn roll_records(conn: &mut PgConnection, world_id: Uuid) -> i64 {
 
 #[test]
 fn c2_a_player_cannot_attack_with_a_creature_they_do_not_control() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
 
     // Aria is the player's; the stranger controls nothing.
@@ -59,8 +108,7 @@ fn c2_a_player_cannot_attack_with_a_creature_they_do_not_control() {
 
 #[test]
 fn a_player_attacks_only_with_what_their_creature_has() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let refused = attack(&mut conn, t.player, t.aria, t.greatclub, Some(t.goblin)).unwrap_err();
     assert!(matches!(refused, FightRefusal::NotFound(_)), "{refused:?}");
@@ -72,8 +120,7 @@ fn a_player_attacks_only_with_what_their_creature_has() {
 
 #[test]
 fn c1_an_attack_on_somebody_elses_turn_is_refused_names_whose_and_spends_nothing() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     // The party has met these two, so sight is the only thing judged here.
     show_npcs(&mut conn, &t);
@@ -91,24 +138,20 @@ fn c1_an_attack_on_somebody_elses_turn_is_refused_names_whose_and_spends_nothing
 
 #[test]
 fn c1_a_reaction_is_not_held_to_the_turn() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     fight(&mut conn, &t, &[(t.aria, "Aria"), (t.ogre, "Ogre")], t.ogre);
 
-    let made = make_attack(
+    let made = make(
         &mut conn,
-        SYSTEMS_DIR,
         t.player,
-        false,
-        &AttackRequest {
+        AttackRequest {
             attacker: crate::combat::attack::Attacker::Token(t.aria),
             ability_id: Some(t.longsword),
             target_token_id: Some(t.ogre),
             action_cost: Some(ActionCost::Reaction),
             ..Default::default()
         },
-        &mut rng(),
     )
     .expect("a reaction between turns");
     assert_eq!(
@@ -119,8 +162,7 @@ fn c1_a_reaction_is_not_held_to_the_turn() {
 
 #[test]
 fn c1_a_game_master_is_never_held_to_the_turn() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     fight(&mut conn, &t, &[(t.aria, "Aria"), (t.ogre, "Ogre")], t.aria);
     attack(&mut conn, t.gm, t.ogre, t.greatclub, Some(t.aria)).expect("on Aria's turn");
@@ -132,8 +174,7 @@ fn c1_a_game_master_is_never_held_to_the_turn() {
 
 #[test]
 fn a_hit_is_recorded_with_attacker_target_total_defence_and_damage() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
 
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.ogre)).expect("attack");
@@ -184,18 +225,20 @@ fn a_hit_is_recorded_with_attacker_target_total_defence_and_damage() {
             serde_json::json!({ "rollId": damage, "visibility": "everyone" }),
         ]
     );
-    let label: Option<String> = world_roll_records::table
-        .find(to_hit)
-        .select(world_roll_records::label)
-        .first(&mut conn)
-        .expect("the to-hit roll");
+    let label: Option<String> = conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!("SELECT label FROM world_roll_records WHERE id = $1", to_hit)
+                .fetch_one(c)
+                .await
+                .expect("the to-hit roll")
+        })
+    });
     assert!(label.is_some_and(|l| l.contains("Longsword")));
 }
 
 #[test]
 fn a_copy_reads_its_defence_from_the_npc_it_copies() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     let row = attack_row(&mut conn, made.attack_ids[0]);
@@ -205,12 +248,17 @@ fn a_copy_reads_its_defence_from_the_npc_it_copies() {
 
 #[test]
 fn a_copy_whose_npc_is_gone_has_no_defence_and_offers_nothing() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    diesel::delete(world_actors::table.filter(world_actors::id.eq(t.goblin_actor)))
-        .execute(&mut conn)
-        .expect("delete the goblin NPC");
+    let goblin_actor = t.goblin_actor;
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!("DELETE FROM world_actors WHERE id = $1", goblin_actor)
+                .execute(c)
+                .await
+                .expect("delete the goblin NPC");
+        })
+    });
 
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     let row = attack_row(&mut conn, made.attack_ids[0]);
@@ -231,8 +279,7 @@ fn a_copy_whose_npc_is_gone_has_no_defence_and_offers_nothing() {
 
 #[test]
 fn c4_a_miss_creates_no_offer_and_rolls_no_damage() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let made = attack(&mut conn, t.player, t.aria, t.whiff, Some(t.goblin)).expect("attack");
     let row = attack_row(&mut conn, made.attack_ids[0]);
@@ -244,14 +291,10 @@ fn c4_a_miss_creates_no_offer_and_rolls_no_damage() {
 
 #[test]
 fn c4_an_attack_at_nothing_creates_no_offer() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     // Auto-apply on, to show a roll into the air applies to nothing either.
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("auto-apply on");
+    auto_apply_on(&mut conn, t.world_id);
     let made = attack(&mut conn, t.gm, t.ogre, t.greatclub, None).expect("attack");
     let row = attack_row(&mut conn, made.attack_ids[0]);
     assert_eq!(row.outcome, OUTCOME_NO_TARGET);
@@ -266,8 +309,7 @@ fn c4_an_attack_at_nothing_creates_no_offer() {
 
 #[test]
 fn c5_a_hit_creates_a_pending_offer_and_changes_nothing() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     assert_eq!(made.offer_ids.len(), 1);
@@ -288,13 +330,9 @@ fn c5_a_hit_creates_a_pending_offer_and_changes_nothing() {
 
 #[test]
 fn c5_auto_apply_applies_a_hit_on_a_game_master_npc_in_the_same_action() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("auto-apply on");
+    auto_apply_on(&mut conn, t.world_id);
 
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     let offer = offer_row(&mut conn, made.offer_ids[0]);
@@ -305,18 +343,11 @@ fn c5_auto_apply_applies_a_hit_on_a_game_master_npc_in_the_same_action() {
 
 #[test]
 fn c5_damage_to_a_creature_a_player_controls_is_always_an_offer() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("auto-apply on");
+    auto_apply_on(&mut conn, t.world_id);
     let combat = fight(&mut conn, &t, &[(t.ogre, "Ogre"), (t.aria, "Aria")], t.ogre);
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat)))
-        .set(world_combats::auto_apply.eq(Some(true)))
-        .execute(&mut conn)
-        .expect("and on for this encounter");
+    combat_auto_apply(&mut conn, combat, true);
 
     let made = attack(&mut conn, t.gm, t.ogre, t.greatclub, Some(t.aria)).expect("attack");
     let offer = offer_row(&mut conn, made.offer_ids[0]);
@@ -324,10 +355,19 @@ fn c5_damage_to_a_creature_a_player_controls_is_always_an_offer() {
     assert_eq!(actor_hp(&mut conn, t.aria_actor), ARIA_HP as i64);
 
     // An NPC a Game Master handed to a player is that player's, too.
-    diesel::update(tokens::table.filter(tokens::token_id.eq(t.goblin)))
-        .set(tokens::owner_user_id.eq(Some(t.stranger)))
-        .execute(&mut conn)
-        .expect("give the goblin away");
+    let (goblin, stranger) = (t.goblin, t.stranger);
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE tokens SET owner_user_id = $2 WHERE token_id = $1",
+                goblin,
+                Some(stranger),
+            )
+            .execute(c)
+            .await
+            .expect("give the goblin away");
+        })
+    });
     let made = attack(&mut conn, t.gm, t.ogre, t.greatclub, Some(t.goblin)).expect("attack");
     assert_eq!(
         offer_row(&mut conn, made.offer_ids[0]).status,
@@ -337,8 +377,7 @@ fn c5_damage_to_a_creature_a_player_controls_is_always_an_offer() {
 
 #[test]
 fn c5_the_encounter_override_decides_over_the_world_setting() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     // The world says no; this encounter says yes.
     let combat = fight(
@@ -347,10 +386,7 @@ fn c5_the_encounter_override_decides_over_the_world_setting() {
         &[(t.aria, "Aria"), (t.goblin, "Goblin")],
         t.aria,
     );
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat)))
-        .set(world_combats::auto_apply.eq(Some(true)))
-        .execute(&mut conn)
-        .expect("override on");
+    combat_auto_apply(&mut conn, combat, true);
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     assert_eq!(
         offer_row(&mut conn, made.offer_ids[0]).status,
@@ -358,14 +394,8 @@ fn c5_the_encounter_override_decides_over_the_world_setting() {
     );
 
     // And the other way: the world says yes, this encounter says no.
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("world on");
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat)))
-        .set(world_combats::auto_apply.eq(Some(false)))
-        .execute(&mut conn)
-        .expect("override off");
+    auto_apply_on(&mut conn, t.world_id);
+    combat_auto_apply(&mut conn, combat, false);
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     assert_eq!(
         offer_row(&mut conn, made.offer_ids[0]).status,
@@ -386,13 +416,9 @@ fn auto_apply_is_skipped_without_line_of_sight_unless_the_attack_ignores_walls()
 
 #[test]
 fn a_creature_with_no_hit_points_recorded_leaves_an_auto_applied_offer_pending() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("auto-apply on");
+    auto_apply_on(&mut conn, t.world_id);
     // A copy placed before its NPC's sheet had hit points.
     let bare = place(
         &mut conn,
@@ -418,29 +444,34 @@ fn a_creature_with_no_hit_points_recorded_leaves_an_auto_applied_offer_pending()
 
 #[test]
 fn a_multiattack_makes_one_row_per_part_each_against_its_own_target() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let fist = ability(&mut conn, t.world_id, t.gm, "Fist", "1d20+100", "2");
     let multi = ability(&mut conn, t.world_id, t.gm, "Multiattack", "1d20", "0");
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(multi)))
-        .set(world_abilities::multiattack.eq(vec![Some(t.greatclub), Some(fist)]))
-        .execute(&mut conn)
-        .expect("name its parts");
+    let parts = vec![t.greatclub, fist];
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_abilities SET multiattack = $2 WHERE id = $1",
+                multi,
+                &parts[..],
+            )
+            .execute(c)
+            .await
+            .expect("name its parts");
+        })
+    });
 
-    let made = make_attack(
+    let made = make(
         &mut conn,
-        SYSTEMS_DIR,
         t.gm,
-        false,
-        &AttackRequest {
+        AttackRequest {
             attacker: crate::combat::attack::Attacker::Token(t.ogre),
             ability_id: Some(multi),
             target_token_id: Some(t.aria),
             targets: Some(vec![t.aria, t.goblin]),
             ..Default::default()
         },
-        &mut rng(),
     )
     .expect("multiattack");
     assert_eq!(made.attack_ids.len(), 2);
@@ -461,8 +492,7 @@ fn a_multiattack_makes_one_row_per_part_each_against_its_own_target() {
 
 #[test]
 fn c10_a_paused_world_refuses_an_attack_before_anything_else() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     pause(&mut conn, &t);
     // Even from somebody who controls nothing: the pause speaks first.
@@ -480,57 +510,83 @@ fn c10_a_paused_world_refuses_an_attack_before_anything_else() {
 /// A 50-unit square grid anchored to a 1000×1000 map — its origin 10 cells
 /// from the world origin on each axis — so the cell holding (q, r) here
 /// has its centre at (50q + 25, 50r + 25). Five feet a cell.
-fn open_grid(conn: &mut PgConnection, t: &FightTable) {
-    use crate::schema::scenes;
-    diesel::update(scenes::table.filter(scenes::scene_id.eq(t.scene_id)))
-        .set((
-            scenes::grid_size.eq(50),
-            scenes::width.eq(1000),
-            scenes::height.eq(1000),
-        ))
-        .execute(conn)
-        .expect("grid");
+fn open_grid(conn: &mut TestDb, t: &FightTable) {
+    let scene_id = t.scene_id;
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE scenes SET grid_size = 50, width = 1000, height = 1000
+                 WHERE scene_id = $1",
+                scene_id
+            )
+            .execute(c)
+            .await
+            .expect("grid");
+        })
+    })
 }
 
 /// Stand a one-cell token in cell (q, r).
-fn stand(conn: &mut PgConnection, token: Uuid, q: i32, r: i32) {
+fn stand(conn: &mut TestDb, token: Uuid, q: i32, r: i32) {
     move_to(conn, token, 50.0 * q as f64 + 25.0, 50.0 * r as f64 + 25.0);
 }
 
-fn move_to(conn: &mut PgConnection, token: Uuid, x: f64, y: f64) {
-    diesel::update(tokens::table.filter(tokens::token_id.eq(token)))
-        .set((tokens::x.eq(x), tokens::y.eq(y)))
-        .execute(conn)
-        .expect("move");
+fn move_to(conn: &mut TestDb, token: Uuid, x: f64, y: f64) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE tokens SET x = $2, y = $3 WHERE token_id = $1",
+                token,
+                x,
+                y
+            )
+            .execute(c)
+            .await
+            .expect("move");
+        })
+    })
 }
 
 fn set_reach(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     ability: Uuid,
     reach: Option<f64>,
     range: (Option<f64>, Option<f64>),
     needs_line_of_sight: bool,
 ) {
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(ability)))
-        .set((
-            world_abilities::reach.eq(reach),
-            world_abilities::range_normal.eq(range.0),
-            world_abilities::range_long.eq(range.1),
-            world_abilities::needs_line_of_sight.eq(needs_line_of_sight),
-        ))
-        .execute(conn)
-        .expect("set reach");
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_abilities
+                 SET reach = $2, range_normal = $3, range_long = $4, needs_line_of_sight = $5
+                 WHERE id = $1",
+                ability,
+                reach,
+                range.0,
+                range.1,
+                needs_line_of_sight,
+            )
+            .execute(c)
+            .await
+            .expect("set reach");
+        })
+    })
 }
 
-fn set_size(conn: &mut PgConnection, actor: Uuid, size: &str) {
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(actor)),
-    )
-    .set(world_actor_system_data::trait_data.eq(Some(
-        serde_json::json!({ "class": "monster", "level": 1, "size": size }),
-    )))
-    .execute(conn)
-    .expect("set size");
+fn set_size(conn: &mut TestDb, actor: Uuid, size: &str) {
+    let trait_data = serde_json::json!({ "class": "monster", "level": 1, "size": size });
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actor_system_data SET trait_data = $2 WHERE actor_id = $1",
+                actor,
+                trait_data,
+            )
+            .execute(c)
+            .await
+            .expect("set size");
+        })
+    })
 }
 
 fn flags_of(row: &AttackRecord) -> Vec<String> {
@@ -538,31 +594,35 @@ fn flags_of(row: &AttackRecord) -> Vec<String> {
 }
 
 fn preview(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     user: Uuid,
     attacker: Uuid,
     ability: Uuid,
     target: Uuid,
 ) -> AttackPreview {
-    preview_attack(
-        conn,
-        SYSTEMS_DIR,
-        user,
-        false,
-        &AttackRequest {
-            attacker: crate::combat::attack::Attacker::Token(attacker),
-            ability_id: Some(ability),
-            target_token_id: Some(target),
-            ..Default::default()
-        },
-    )
-    .expect("preview")
+    conn.run(move |c| {
+        Box::pin(async move {
+            preview_attack_pg(
+                c,
+                SYSTEMS_DIR,
+                user,
+                false,
+                &AttackRequest {
+                    attacker: crate::combat::attack::Attacker::Token(attacker),
+                    ability_id: Some(ability),
+                    target_token_id: Some(target),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("preview")
+        })
+    })
 }
 
 #[test]
 fn within_reach_is_unflagged_and_four_squares_away_is_out_of_reach_and_still_made() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     open_grid(&mut conn, &t);
     set_reach(&mut conn, t.longsword, Some(5.0), (None, None), true);
@@ -593,8 +653,7 @@ fn within_reach_is_unflagged_and_four_squares_away_is_out_of_reach_and_still_mad
 
 #[test]
 fn a_ranged_attack_is_flagged_long_range_then_beyond_range() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     open_grid(&mut conn, &t);
     // A shortbow scaled down to the board: 20 ft normal, 40 ft long.
@@ -623,8 +682,7 @@ fn a_ranged_attack_is_flagged_long_range_then_beyond_range() {
 
 #[test]
 fn an_attack_that_declares_no_reach_is_flagged_so() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let made = attack(&mut conn, t.player, t.aria, t.longsword, Some(t.goblin)).expect("attack");
     assert_eq!(
@@ -640,8 +698,7 @@ fn an_attack_that_declares_no_reach_is_flagged_so() {
 
 #[test]
 fn a_large_creatures_reach_is_its_attacks_measured_from_every_square_it_fills() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     open_grid(&mut conn, &t);
     set_size(&mut conn, t.ogre_actor, "large");
@@ -683,14 +740,10 @@ fn a_large_creatures_reach_is_its_attacks_measured_from_every_square_it_fills() 
 
 #[test]
 fn no_line_of_sight_is_flagged_and_skips_auto_apply_unless_the_attack_ignores_walls() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     open_grid(&mut conn, &t);
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::auto_apply_npc_damage.eq(true))
-        .execute(&mut conn)
-        .expect("auto-apply on");
+    auto_apply_on(&mut conn, t.world_id);
     set_reach(&mut conn, t.longsword, Some(5.0), (None, None), true);
     stand(&mut conn, t.aria, 0, 0);
     stand(&mut conn, t.goblin, 1, 0);
@@ -722,8 +775,7 @@ fn no_line_of_sight_is_flagged_and_skips_auto_apply_unless_the_attack_ignores_wa
 
 #[test]
 fn a_reach_warning_never_stands_in_front_of_the_turn() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     // The party has met these two, so sight is the only thing judged here.
     show_npcs(&mut conn, &t);
@@ -750,9 +802,7 @@ fn a_reach_warning_never_stands_in_front_of_the_turn() {
 
 #[test]
 fn a_tokens_footprint_is_its_actors_size_or_its_npcs_and_one_square_otherwise() {
-    use crate::combat::size::footprints_in_scene;
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let marker = place(
         &mut conn,
@@ -764,7 +814,7 @@ fn a_tokens_footprint_is_its_actors_size_or_its_npcs_and_one_square_otherwise() 
         "Marker",
         (0.0, 0.0),
     );
-    let footprints = footprints_in_scene(&mut conn, SYSTEMS_DIR, t.scene_id).expect("sizes");
+    let footprints = footprints_of_scene(&mut conn, t.scene_id);
     assert!(
         [t.aria, t.goblin, t.ogre, marker]
             .iter()
@@ -774,7 +824,7 @@ fn a_tokens_footprint_is_its_actors_size_or_its_npcs_and_one_square_otherwise() 
 
     set_size(&mut conn, t.ogre_actor, "large"); // linked
     set_size(&mut conn, t.goblin_actor, "huge"); // the goblin copy's NPC
-    let footprints = footprints_in_scene(&mut conn, SYSTEMS_DIR, t.scene_id).expect("sizes");
+    let footprints = footprints_of_scene(&mut conn, t.scene_id);
     assert_eq!(
         footprints[&t.ogre], 2.0,
         "a linked token is its actor's size"
@@ -784,6 +834,16 @@ fn a_tokens_footprint_is_its_actors_size_or_its_npcs_and_one_square_otherwise() 
     assert_eq!(footprints[&marker], 1.0, "a token with no actor fills one");
 
     set_size(&mut conn, t.ogre_actor, "tiny");
-    let footprints = footprints_in_scene(&mut conn, SYSTEMS_DIR, t.scene_id).expect("sizes");
+    let footprints = footprints_of_scene(&mut conn, t.scene_id);
     assert_eq!(footprints[&t.ogre], 0.5, "and it follows the sheet");
+}
+
+fn footprints_of_scene(conn: &mut TestDb, scene_id: Uuid) -> std::collections::HashMap<Uuid, f32> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            crate::combat::size::footprints_in_scene_pg(c, SYSTEMS_DIR, scene_id)
+                .await
+                .expect("sizes")
+        })
+    })
 }

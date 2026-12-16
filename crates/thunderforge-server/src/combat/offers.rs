@@ -210,6 +210,208 @@ pub fn pending_offers(
     Ok(mine)
 }
 
+// ---------------------------------------------------------------------------
+// Spec 109: the same rules through sqlx, beside the Diesel ones until those go
+// (T035).
+// ---------------------------------------------------------------------------
+
+async fn offer_for_update_pg(
+    conn: &mut sqlx::PgConnection,
+    offer_id: Uuid,
+) -> Result<OfferRecord, sqlx::Error> {
+    sqlx::query_as!(
+        OfferRecord,
+        "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
+                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
+                created_at, updated_at
+         FROM world_offers WHERE id = $1 LIMIT 1 FOR UPDATE",
+        offer_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+}
+
+/// [`resolve_offer`] through sqlx (spec 109): the offer row locked, its
+/// status decided under the lock, and the change committed with it.
+pub async fn resolve_offer_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    user_id: Uuid,
+    is_admin: bool,
+    offer_id: Uuid,
+    take: bool,
+) -> Result<OfferRecord, FightRefusal> {
+    use crate::combat::controllers::{may_move_pg, player_controllers_pg, token_control_pg};
+    use sqlx::Connection as _;
+
+    let not_there = || FightRefusal::NotFound("That offer is not there".to_string());
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_offers WHERE id = $1 LIMIT 1",
+        offer_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(not_there)?;
+
+    // C10.
+    crate::play_pause::gate::refuse_if_paused_pg(&mut *conn, world_id)
+        .await
+        .map_err(FightRefusal::Paused)?;
+
+    let mut tx = conn.begin().await?;
+    let offer = offer_for_update_pg(&mut tx, offer_id).await?;
+
+    let control = token_control_pg(&mut tx, offer.target_token_id)
+        .await?
+        .ok_or_else(not_there)?;
+    let runs_the_world =
+        crate::auth::world_membership::actor_in_world_pg(&mut tx, user_id, is_admin, world_id)
+            .await
+            .runs_the_world();
+    let players = player_controllers_pg(&mut tx, &control).await?;
+    // A token no player controls is the Game Masters' to resolve.
+    if !runs_the_world && !may_move_pg(&mut tx, user_id, is_admin, &control).await? {
+        return Err(FightRefusal::NotControlled);
+    }
+    // C6: decided under the lock.
+    if offer.status != OFFER_PENDING {
+        return Err(FightRefusal::Invalid(ALREADY_RESOLVED.to_string()));
+    }
+    let on_behalf = runs_the_world && !players.is_empty() && !players.contains(&user_id);
+
+    let status = if take {
+        // The token row, locked before it is compared, as damage to a copy
+        // locks it (research R5): a relink waits here, or this waits for it.
+        let linked_now = sqlx::query_scalar!(
+            "SELECT linked FROM tokens WHERE token_id = $1 LIMIT 1 FOR UPDATE",
+            offer.target_token_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        if linked_now != offer.target_linked {
+            return Err(FightRefusal::Invalid(RELINKED_SINCE.to_string()));
+        }
+        let kind = if offer.kind == OFFER_HEALING {
+            HitPointChangeKind::Healing
+        } else {
+            HitPointChangeKind::Damage
+        };
+        crate::combat::hit_points::apply_hit_point_change_pg(
+            &mut tx,
+            systems_dir,
+            offer.target_token_id,
+            kind,
+            offer.amount,
+            user_id,
+        )
+        .await
+        .map_err(FightRefusal::Invalid)?;
+        OFFER_TAKEN
+    } else {
+        OFFER_DECLINED
+    };
+
+    let now = chrono::Utc::now().naive_utc();
+    let updated = sqlx::query_as!(
+        OfferRecord,
+        "UPDATE world_offers
+         SET status = $2, resolved_by = $3, resolved_on_behalf = $4, resolved_at = $5,
+             updated_by = $3, updated_at = $5
+         WHERE id = $1
+         RETURNING id, world_id, scene_id, attack_id, target_token_id, target_linked, kind,
+                   amount, status, resolved_by, resolved_on_behalf, resolved_at, created_by,
+                   updated_by, created_at, updated_at",
+        offer_id,
+        status,
+        user_id,
+        on_behalf,
+        now,
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+
+    let _ = crate::world_events::record_world_event_pg(
+        &mut tx,
+        world_id,
+        EVENT_CODE_OFFER_CHANGED,
+        Some(serde_json::json!({ "offerId": offer_id })),
+        user_id,
+    )
+    .await;
+    tx.commit().await?;
+    Ok(updated)
+}
+
+/// [`may_resolve`] through sqlx (spec 109).
+pub async fn may_resolve_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    offer: &OfferRecord,
+) -> Result<bool, sqlx::Error> {
+    if crate::auth::world_membership::actor_in_world_pg(
+        &mut *conn,
+        user_id,
+        is_admin,
+        offer.world_id,
+    )
+    .await
+    .runs_the_world()
+    {
+        return Ok(true);
+    }
+    match crate::combat::controllers::token_control_pg(&mut *conn, offer.target_token_id).await? {
+        Some(control) => {
+            crate::combat::controllers::may_move_pg(conn, user_id, is_admin, &control).await
+        }
+        None => Ok(false),
+    }
+}
+
+/// [`pending_offers`] through sqlx (spec 109).
+pub async fn pending_offers_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> Result<Vec<OfferRecord>, sqlx::Error> {
+    let pending = sqlx::query_as!(
+        OfferRecord,
+        "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
+                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
+                created_at, updated_at
+         FROM world_offers WHERE world_id = $1 AND status = $2
+         ORDER BY created_at, id",
+        world_id,
+        OFFER_PENDING,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let runs_the_world =
+        crate::auth::world_membership::actor_in_world_pg(&mut *conn, user_id, is_admin, world_id)
+            .await
+            .runs_the_world();
+    if runs_the_world {
+        return Ok(pending);
+    }
+    let mut mine = Vec::new();
+    let mut decided: std::collections::HashMap<Uuid, bool> = std::collections::HashMap::new();
+    for offer in pending {
+        let controls = match decided.get(&offer.target_token_id) {
+            Some(answer) => *answer,
+            None => {
+                let answer = may_resolve_pg(&mut *conn, user_id, is_admin, &offer).await?;
+                decided.insert(offer.target_token_id, answer);
+                answer
+            }
+        };
+        if controls {
+            mine.push(offer);
+        }
+    }
+    Ok(mine)
+}
+
 #[cfg(test)]
 #[path = "offers_tests.rs"]
 mod tests;

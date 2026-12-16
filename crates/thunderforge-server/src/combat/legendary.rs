@@ -107,6 +107,81 @@ pub fn create_budget_for(
     Ok(())
 }
 
+/// [`per_round_for`] through sqlx (spec 109).
+pub async fn per_round_for_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    token_id: Option<Uuid>,
+    actor_id: Option<Uuid>,
+) -> Result<Option<i32>, sqlx::Error> {
+    let Some(system_id) = crate::combat::budget::world_system_pg(conn, world_id).await? else {
+        return Ok(None);
+    };
+    let Some(declared) = combat_for_system(systems_dir, &system_id).legendary.clone() else {
+        return Ok(None);
+    };
+    let token_actor = match token_id {
+        Some(token_id) => sqlx::query_scalar!(
+            "SELECT actor_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            token_id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten(),
+        None => None,
+    };
+    let Some(actor_id) = token_actor.or(actor_id) else {
+        return Ok(None);
+    };
+    let sheets = sqlx::query_as!(
+        ActorSystemData,
+        "SELECT id, actor_id, game_system_id, ability_data, resource_data, proficiency_data,
+                trait_data, spell_data, created_by, updated_by, created_at, updated_at
+         FROM world_actor_system_data WHERE actor_id = $1",
+        actor_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let Some(sheet) = sheets
+        .iter()
+        .max_by_key(|row| row.game_system_id == system_id)
+    else {
+        return Ok(None);
+    };
+    Ok(slot_column(sheet, &slot_key(&declared.slot))
+        .as_ref()
+        .and_then(|slot| slot.get(&declared.field))
+        .and_then(|value| value.as_i64())
+        .filter(|n| *n > 0)
+        .map(|n| n.min(i32::MAX as i64) as i32))
+}
+
+/// [`create_budget_for`] through sqlx (spec 109).
+pub async fn create_budget_for_pg(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    world_id: Uuid,
+    combatant_id: Uuid,
+    token_id: Option<Uuid>,
+    actor_id: Option<Uuid>,
+    user_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let per_round = per_round_for_pg(conn, systems_dir, world_id, token_id, actor_id).await?;
+    sqlx::query!(
+        "INSERT INTO world_combatant_budgets
+             (combatant_id, legendary_per_round, legendary_remaining, created_by, updated_by)
+         VALUES ($1, $2, $2, $3, $3)
+         ON CONFLICT (combatant_id) DO NOTHING",
+        combatant_id,
+        per_round,
+        user_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
 #[cfg(test)]
 #[path = "legendary_tests.rs"]
 mod tests;

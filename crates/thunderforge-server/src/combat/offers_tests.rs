@@ -3,34 +3,46 @@
 //! same transaction, C10, and the relink rule.
 
 use super::*;
-use crate::combat::fixtures::*;
+use crate::combat::fixtures::pg::*;
+use crate::test_support::pg::{TestDb, test_db};
 use crate::test_support::test_app_state;
 
-fn offer_against_aria(conn: &mut PgConnection, t: &FightTable) -> Uuid {
+fn offer_against_aria(conn: &mut TestDb, t: &FightTable) -> Uuid {
     attack(conn, t.gm, t.ogre, t.greatclub, Some(t.aria))
         .expect("the ogre hits Aria")
         .offer_ids[0]
 }
 
-fn offer_against_goblin(conn: &mut PgConnection, t: &FightTable) -> Uuid {
+fn offer_against_goblin(conn: &mut TestDb, t: &FightTable) -> Uuid {
     attack(conn, t.player, t.aria, t.longsword, Some(t.goblin))
         .expect("Aria hits the goblin")
         .offer_ids[0]
 }
 
 fn resolve(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     user: Uuid,
     offer: Uuid,
     take: bool,
 ) -> Result<OfferRecord, FightRefusal> {
-    resolve_offer(conn, SYSTEMS_DIR, user, false, offer, take)
+    conn.run(move |c| {
+        Box::pin(async move { resolve_offer_pg(c, SYSTEMS_DIR, user, false, offer, take).await })
+    })
+}
+
+fn pending(conn: &mut TestDb, user: Uuid, world_id: Uuid) -> Vec<OfferRecord> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            pending_offers_pg(c, user, false, world_id)
+                .await
+                .expect("pending offers")
+        })
+    })
 }
 
 #[test]
 fn a_controller_takes_their_offer_and_their_sheet_changes_with_it() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_aria(&mut conn, &t);
 
@@ -44,8 +56,7 @@ fn a_controller_takes_their_offer_and_their_sheet_changes_with_it() {
 
 #[test]
 fn declining_changes_nothing() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_aria(&mut conn, &t);
     let declined = resolve(&mut conn, t.player, offer, false).expect("declined");
@@ -55,8 +66,7 @@ fn declining_changes_nothing() {
 
 #[test]
 fn c6_an_offer_resolves_once_and_a_second_call_by_anyone_is_refused() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_aria(&mut conn, &t);
     resolve(&mut conn, t.player, offer, true).expect("first");
@@ -81,35 +91,25 @@ fn c6_an_offer_resolves_once_and_a_second_call_by_anyone_is_refused() {
 
 #[test]
 fn c6_two_takes_at_once_resolve_it_once() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_goblin(&mut conn, &t);
-    drop(conn);
 
-    let (gm, pool_a, pool_b) = (t.gm, state.db_pool.clone(), state.db_pool.clone());
-    let a = std::thread::spawn(move || {
-        let mut conn = pool_a.get().expect("conn");
-        resolve(&mut conn, gm, offer, true).is_ok()
-    });
-    let b = std::thread::spawn(move || {
-        let mut conn = pool_b.get().expect("conn");
-        resolve(&mut conn, gm, offer, true).is_ok()
-    });
+    let (gm, mut db_a, mut db_b) = (t.gm, conn.clone(), conn.clone());
+    let a = std::thread::spawn(move || resolve(&mut db_a, gm, offer, true).is_ok());
+    let b = std::thread::spawn(move || resolve(&mut db_b, gm, offer, true).is_ok());
     let succeeded = [a.join().unwrap(), b.join().unwrap()];
     assert_eq!(
         succeeded.iter().filter(|ok| **ok).count(),
         1,
         "{succeeded:?}"
     );
-    let mut conn = state.db_pool.get().expect("conn");
     assert_eq!(copy_hp(&mut conn, t.goblin), (GOBLIN_HP - 5) as i64);
 }
 
 #[test]
 fn a_game_master_resolves_a_players_offer_on_their_behalf_and_their_own_not() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
 
     let for_aria = offer_against_aria(&mut conn, &t);
@@ -124,8 +124,7 @@ fn a_game_master_resolves_a_players_offer_on_their_behalf_and_their_own_not() {
 
 #[test]
 fn a_player_who_does_not_control_the_target_is_refused() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let for_aria = offer_against_aria(&mut conn, &t);
     let for_goblin = offer_against_goblin(&mut conn, &t);
@@ -145,16 +144,23 @@ fn a_player_who_does_not_control_the_target_is_refused() {
 
 #[test]
 fn a_taken_offer_and_its_hit_points_commit_together_or_not_at_all() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_goblin(&mut conn, &t);
     // The copy loses its record between the offer and the take: the change
     // cannot be made, so the offer must not read as taken.
-    diesel::update(tokens::table.filter(tokens::token_id.eq(t.goblin)))
-        .set(tokens::system_data.eq(None::<serde_json::Value>))
-        .execute(&mut conn)
-        .expect("strip the copy");
+    let goblin = t.goblin;
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE tokens SET system_data = NULL WHERE token_id = $1",
+                goblin
+            )
+            .execute(c)
+            .await
+            .expect("strip the copy");
+        })
+    });
 
     let refused = resolve(&mut conn, t.gm, offer, true).unwrap_err();
     assert!(matches!(refused, FightRefusal::Invalid(_)), "{refused:?}");
@@ -164,8 +170,7 @@ fn a_taken_offer_and_its_hit_points_commit_together_or_not_at_all() {
 
 #[test]
 fn c10_a_paused_world_refuses_resolving_an_offer() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_aria(&mut conn, &t);
     pause(&mut conn, &t);
@@ -181,7 +186,7 @@ fn c10_a_paused_world_refuses_resolving_an_offer() {
 #[tokio::test]
 async fn an_offer_against_a_copy_relinked_since_is_refused_on_take_and_never_lands_on_the_npc() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let offer = offer_against_goblin(&mut conn, &t);
 
@@ -210,36 +215,24 @@ async fn an_offer_against_a_copy_relinked_since_is_refused_on_take_and_never_lan
 
 #[test]
 fn pending_offers_are_a_players_own_and_every_one_for_a_game_master() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let for_aria = offer_against_aria(&mut conn, &t);
     let for_goblin = offer_against_goblin(&mut conn, &t);
 
     let ids = |offers: Vec<OfferRecord>| offers.into_iter().map(|o| o.id).collect::<Vec<_>>();
     assert_eq!(
-        ids(pending_offers(&mut conn, t.player, false, t.world_id).unwrap()),
+        ids(pending(&mut conn, t.player, t.world_id)),
         vec![for_aria]
     );
-    assert!(
-        pending_offers(&mut conn, t.stranger, false, t.world_id)
-            .unwrap()
-            .is_empty()
-    );
+    assert!(pending(&mut conn, t.stranger, t.world_id).is_empty());
     assert_eq!(
-        ids(pending_offers(&mut conn, t.gm, false, t.world_id).unwrap()),
+        ids(pending(&mut conn, t.gm, t.world_id)),
         vec![for_aria, for_goblin]
     );
 
     // Resolved offers are not pending; one never resolves itself.
     resolve(&mut conn, t.player, for_aria, false).expect("declined");
-    assert!(
-        pending_offers(&mut conn, t.player, false, t.world_id)
-            .unwrap()
-            .is_empty()
-    );
-    assert_eq!(
-        ids(pending_offers(&mut conn, t.gm, false, t.world_id).unwrap()),
-        vec![for_goblin]
-    );
+    assert!(pending(&mut conn, t.player, t.world_id).is_empty());
+    assert_eq!(ids(pending(&mut conn, t.gm, t.world_id)), vec![for_goblin]);
 }

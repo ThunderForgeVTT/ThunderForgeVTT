@@ -309,3 +309,247 @@ pub(crate) fn parts_of(
         })
         .collect()
 }
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same reads through sqlx, beside the Diesel ones until those go
+// (T035).
+// ---------------------------------------------------------------------------
+
+async fn effects_of_ability_pg(
+    conn: &mut sqlx::PgConnection,
+    ability_id: Uuid,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT effect_type, formula FROM world_ability_effects
+         WHERE ability_id = $1 ORDER BY sort_order, created_at",
+        ability_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.effect_type, row.formula))
+    .collect())
+}
+
+async fn effects_of_item_pg(
+    conn: &mut sqlx::PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT effect_type, formula FROM world_item_effects
+         WHERE item_id = $1 ORDER BY sort_order, created_at",
+        item_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.effect_type, row.formula))
+    .collect())
+}
+
+async fn ability_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    ability_id: Uuid,
+    world_id: Uuid,
+) -> Result<Option<WorldAbility>, sqlx::Error> {
+    sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_abilities WHERE id = $1 AND world_id = $2 LIMIT 1"#,
+        ability_id,
+        world_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`find_weapon`] through sqlx (spec 109).
+pub(crate) async fn find_weapon_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    actor_id: Option<Uuid>,
+    runs_the_world: bool,
+    ability_id: Option<Uuid>,
+    item_id: Option<Uuid>,
+) -> Result<Weapon, FightRefusal> {
+    match find_world_weapon_pg(
+        &mut *conn,
+        world_id,
+        actor_id,
+        runs_the_world,
+        ability_id,
+        item_id,
+    )
+    .await
+    {
+        Err(FightRefusal::NotFound(sentence)) => {
+            let Some(named) = ability_id.or(item_id) else {
+                return Err(FightRefusal::NotFound(sentence));
+            };
+            match crate::staged_content::guard::named_by_attacker_pg(
+                conn,
+                world_id,
+                actor_id,
+                runs_the_world,
+                named,
+            )
+            .await?
+            {
+                Some(piece) => Err(FightRefusal::NotAdopted(piece)),
+                None => Err(FightRefusal::NotFound(sentence)),
+            }
+        }
+        found => found,
+    }
+}
+
+async fn find_world_weapon_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    actor_id: Option<Uuid>,
+    runs_the_world: bool,
+    ability_id: Option<Uuid>,
+    item_id: Option<Uuid>,
+) -> Result<Weapon, FightRefusal> {
+    let not_known = || FightRefusal::NotFound("That creature has no such attack".to_string());
+    match (ability_id, item_id) {
+        (Some(ability_id), None) => {
+            let ability = ability_in_world_pg(&mut *conn, ability_id, world_id)
+                .await?
+                .ok_or_else(not_known)?;
+            if !runs_the_world {
+                if ability.gm_only {
+                    return Err(not_known());
+                }
+                let Some(actor_id) = actor_id else {
+                    return Err(not_known());
+                };
+                let known = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM world_actor_abilities
+                                      WHERE actor_id = $1 AND ability_id = $2) AS "known!""#,
+                    actor_id,
+                    ability_id,
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                let carried = known
+                    || sqlx::query_scalar!(
+                        r#"SELECT EXISTS (
+                               SELECT 1 FROM world_item_abilities ia
+                               JOIN world_actor_inventory inv ON inv.item_id = ia.item_id
+                               WHERE inv.actor_id = $1 AND ia.ability_id = $2
+                           ) AS "carried!""#,
+                        actor_id,
+                        ability_id,
+                    )
+                    .fetch_one(&mut *conn)
+                    .await?;
+                if !carried {
+                    return Err(not_known());
+                }
+            }
+            Ok(Weapon::Ability(ability))
+        }
+        (None, Some(item_id)) => {
+            let item = sqlx::query_as!(
+                WorldItem,
+                r#"SELECT id, world_id, name, description, icon_asset_id, created_by, created_at,
+                          updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                          action_cost, legendary_cost,
+                          multiattack AS "multiattack: Vec<Option<Uuid>>",
+                          properties AS "properties: Vec<Option<String>>",
+                          origin AS "origin: crate::compendium::origin::ContentOrigin", weight
+                   FROM world_items WHERE id = $1 AND world_id = $2 LIMIT 1"#,
+                item_id,
+                world_id,
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or_else(not_known)?;
+            if !runs_the_world {
+                let Some(actor_id) = actor_id else {
+                    return Err(not_known());
+                };
+                let held = sqlx::query_scalar!(
+                    r#"SELECT EXISTS (SELECT 1 FROM world_actor_inventory
+                                      WHERE actor_id = $1 AND item_id = $2) AS "held!""#,
+                    actor_id,
+                    item_id,
+                )
+                .fetch_one(&mut *conn)
+                .await?;
+                if !held {
+                    return Err(not_known());
+                }
+            }
+            Ok(Weapon::Item(item))
+        }
+        _ => Err(FightRefusal::Invalid(
+            "Choose one ability or one item to attack with".to_string(),
+        )),
+    }
+}
+
+/// [`parts_of`] through sqlx (spec 109).
+pub(crate) async fn parts_of_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    weapon: &Weapon,
+) -> Result<Vec<Part>, FightRefusal> {
+    let named = weapon.multiattack();
+    if named.is_empty() {
+        return Ok(vec![match weapon {
+            Weapon::Ability(a) => part_from(
+                Some(a.id),
+                None,
+                a.name.clone(),
+                reach_of_ability(a),
+                Vec::new(),
+                effects_of_ability_pg(conn, a.id).await?,
+            )?,
+            Weapon::Item(i) => part_from(
+                None,
+                Some(i.id),
+                i.name.clone(),
+                reach_of_item(i),
+                i.properties.iter().flatten().cloned().collect(),
+                effects_of_item_pg(conn, i.id).await?,
+            )?,
+        }]);
+    }
+    let abilities: HashMap<Uuid, WorldAbility> = sqlx::query_as!(
+        WorldAbility,
+        r#"SELECT id, world_id, name, description, classification, grade, gm_only,
+                  created_by, updated_by, created_at, updated_at, reach, range_normal,
+                  range_long, needs_line_of_sight, action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  origin AS "origin: crate::compendium::origin::ContentOrigin"
+           FROM world_abilities WHERE id = ANY($1) AND world_id = $2"#,
+        &named[..],
+        world_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|a| (a.id, a))
+    .collect();
+    let mut parts = Vec::with_capacity(named.len());
+    for id in &named {
+        let ability = abilities.get(id).ok_or_else(|| {
+            FightRefusal::NotFound("One of that multiattack's attacks is gone".to_string())
+        })?;
+        parts.push(part_from(
+            Some(ability.id),
+            None,
+            ability.name.clone(),
+            reach_of_ability(ability),
+            Vec::new(),
+            effects_of_ability_pg(conn, ability.id).await?,
+        )?);
+    }
+    Ok(parts)
+}

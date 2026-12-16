@@ -5,18 +5,16 @@
 //! length check. What a lair is, and how it acts, is `crate::combat::lair`.
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
 use crate::combat::lair::{LAIR_INITIATIVE, LAIR_TIEBREAK};
 use crate::combat::records::KIND_LAIR;
 use crate::graphql::mutations_combat::{
-    GraphQLCombat, combat_world, load_combat, touch_and_broadcast,
+    GraphQLCombat, combat_world_pg, load_combat_pg, touch_and_broadcast_pg,
 };
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::refuse_if_paused;
-use crate::schema::world_combatants;
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// Add a lair to a running encounter: no token, no actor, at initiative
@@ -34,16 +32,12 @@ pub async fn add_lair_combatant_impl(
     }
 
     // The world is read from the combat row, never taken from the client.
-    let combat = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || combat_world(&mut conn, combat_id))
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(Error::new)?
-    };
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let combat = combat_world_pg(&mut conn, combat_id)
+        .await
+        .map_err(Error::new)?;
     let world_id = combat.world_id;
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the GM may change combat"));
@@ -52,36 +46,32 @@ pub async fn add_lair_combatant_impl(
         return Err(Error::new("This combat has already ended"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
-    let systems_dir = state.directories.systems_dir.clone();
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let systems_dir = &state.directories.systems_dir;
 
-    tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
+    async {
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_combatants::table)
-            .values((
-                world_combatants::id.eq(Uuid::now_v7()),
-                world_combatants::combat_id.eq(combat_id),
-                world_combatants::label.eq(&label),
-                world_combatants::initiative.eq(LAIR_INITIATIVE),
-                world_combatants::tiebreak.eq(LAIR_TIEBREAK),
-                world_combatants::is_npc.eq(true),
-                world_combatants::kind.eq(KIND_LAIR),
-                world_combatants::created_at.eq(now),
-                world_combatants::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to add the lair: {e}"))?;
+        sqlx::query!(
+            "INSERT INTO world_combatants
+                 (id, combat_id, label, initiative, tiebreak, is_npc, kind, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, true, $6, $7, $7)",
+            Uuid::now_v7(),
+            combat_id,
+            label,
+            LAIR_INITIATIVE,
+            LAIR_TIEBREAK,
+            KIND_LAIR,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to add the lair: {e}"))?;
         // No budget row: a lair has none (`combat::budget`).
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)
 }
 

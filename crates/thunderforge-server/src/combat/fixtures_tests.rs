@@ -11,16 +11,18 @@ use rand::SeedableRng;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::combat::attack::{AttackRequest, MadeAttack, make_attack};
-use crate::combat::records::{AttackRecord, OfferRecord};
 use crate::schema::{
-    tokens, walls, world_abilities, world_ability_effects, world_actor_abilities,
-    world_actor_system_data, world_actors, world_attacks, world_combatants, world_combats,
-    world_offers, worlds,
+    tokens, world_abilities, world_ability_effects, world_actor_abilities, world_actor_system_data,
+    world_actors, world_attacks, world_combatants, world_combats, world_offers, worlds,
 };
 use crate::test_support::{
     insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
 };
+
+/// The same table through sqlx (spec 109), as `test_support::pg` is to
+/// `test_support`.
+#[path = "fixtures_pg_tests.rs"]
+pub mod pg;
 
 pub const SYSTEMS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/systems");
 
@@ -326,44 +328,6 @@ pub fn fight(
     combat_id
 }
 
-pub fn attack(
-    conn: &mut PgConnection,
-    user: Uuid,
-    attacker: Uuid,
-    ability: Uuid,
-    target: Option<Uuid>,
-) -> Result<MadeAttack, crate::combat::attack::FightRefusal> {
-    make_attack(
-        conn,
-        SYSTEMS_DIR,
-        user,
-        false,
-        &AttackRequest {
-            attacker: crate::combat::attack::Attacker::Token(attacker),
-            ability_id: Some(ability),
-            target_token_id: target,
-            ..Default::default()
-        },
-        &mut rng(),
-    )
-}
-
-pub fn attack_row(conn: &mut PgConnection, id: Uuid) -> AttackRecord {
-    world_attacks::table
-        .filter(world_attacks::id.eq(id))
-        .select(AttackRecord::as_select())
-        .first(conn)
-        .expect("attack row")
-}
-
-pub fn offer_row(conn: &mut PgConnection, id: Uuid) -> OfferRecord {
-    world_offers::table
-        .filter(world_offers::id.eq(id))
-        .select(OfferRecord::as_select())
-        .first(conn)
-        .expect("offer row")
-}
-
 pub fn attacks_in(conn: &mut PgConnection, scene_id: Uuid) -> i64 {
     world_attacks::table
         .filter(world_attacks::scene_id.eq(scene_id))
@@ -378,59 +342,4 @@ pub fn offers_in(conn: &mut PgConnection, world_id: Uuid) -> i64 {
         .count()
         .get_result(conn)
         .expect("count offers")
-}
-
-/// A copy's current hit points.
-pub fn copy_hp(conn: &mut PgConnection, token: Uuid) -> i64 {
-    tokens::table
-        .filter(tokens::token_id.eq(token))
-        .select(tokens::system_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .expect("token")
-        .and_then(|d| d.get("current_hp").and_then(|v| v.as_i64()))
-        .expect("current_hp")
-}
-
-/// An actor's current hit points.
-pub fn actor_hp(conn: &mut PgConnection, actor: Uuid) -> i64 {
-    world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor))
-        .select(world_actor_system_data::resource_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .expect("sheet")
-        .and_then(|d| d.get("current_hp").and_then(|v| v.as_i64()))
-        .expect("current_hp")
-}
-
-/// A vision-blocking wall from (x1, y1) to (x2, y2).
-pub fn wall(conn: &mut PgConnection, t: &FightTable, from: (f64, f64), to: (f64, f64)) {
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(walls::table)
-        .values((
-            walls::wall_id.eq(Uuid::now_v7()),
-            walls::scene_id.eq(t.scene_id),
-            walls::x1.eq(from.0),
-            walls::y1.eq(from.1),
-            walls::x2.eq(to.0),
-            walls::y2.eq(to.1),
-            walls::blocks_vision.eq(true),
-            walls::blocks_movement.eq(true),
-            walls::created_by.eq(t.gm),
-            walls::updated_by.eq(t.gm),
-            walls::created_at.eq(now),
-            walls::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("insert wall");
-}
-
-pub fn pause(conn: &mut PgConnection, t: &FightTable) {
-    crate::play_pause::pause_world(
-        conn,
-        t.gm,
-        t.world_id,
-        "Stopping play.",
-        crate::play_pause::TriggerDetail::operator(),
-    )
-    .expect("paused");
 }

@@ -3,7 +3,8 @@
 
 use super::*;
 use crate::combat::attack::ActionCost;
-use crate::combat::fixtures::*;
+use crate::combat::fixtures::pg::*;
+use crate::test_support::pg::test_db;
 use crate::test_support::test_app_state;
 
 fn fields(reach: Option<f64>, normal: Option<f64>, long: Option<f64>) -> AttackFieldsInput {
@@ -22,10 +23,9 @@ fn fields(reach: Option<f64>, normal: Option<f64>, long: Option<f64>) -> AttackF
 #[tokio::test]
 async fn only_a_game_master_sets_auto_apply_for_the_world_or_an_encounter() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let combat = fight(&mut conn, &t, &[(t.aria, "Aria")], t.aria);
-    drop(conn);
 
     let input = UpdateWorldAutoApplyNpcDamageInput {
         world_id: t.world_id,
@@ -59,10 +59,9 @@ async fn only_a_game_master_sets_auto_apply_for_the_world_or_an_encounter() {
 #[tokio::test]
 async fn an_ability_or_item_is_given_its_attack_fields_and_nonsense_is_refused() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    let item = crate::test_support::insert_test_item(&mut conn, t.world_id, t.gm);
-    drop(conn);
+    let item = crate::test_support::pg::insert_test_item(&mut conn, t.world_id, t.gm);
 
     let owner = AttackFieldsOwner::Ability(t.longsword);
     set_attack_fields_impl(&state, t.gm, false, owner, fields(Some(5.0), None, None))
@@ -113,26 +112,31 @@ async fn an_ability_or_item_is_given_its_attack_fields_and_nonsense_is_refused()
     .await
     .expect("a shortbow's range");
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let (reach, sight, cost, legendary): (Option<f64>, bool, String, i32) = world_abilities::table
-        .filter(world_abilities::id.eq(t.longsword))
-        .select((
-            world_abilities::reach,
-            world_abilities::needs_line_of_sight,
-            world_abilities::action_cost,
-            world_abilities::legendary_cost,
-        ))
-        .first(&mut conn)
-        .expect("row");
+    let row = sqlx::query!(
+        "SELECT reach, needs_line_of_sight, action_cost, legendary_cost
+         FROM world_abilities WHERE id = $1",
+        t.longsword
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("row");
     assert_eq!(
-        (reach, sight, cost.as_str(), legendary),
+        (
+            row.reach,
+            row.needs_line_of_sight,
+            row.action_cost.as_str(),
+            row.legendary_cost
+        ),
         (Some(5.0), false, "bonus_action", 2)
     );
-    let range: (Option<f64>, Option<f64>) = world_items::table
-        .filter(world_items::id.eq(item))
-        .select((world_items::range_normal, world_items::range_long))
-        .first(&mut conn)
-        .expect("row");
+    let row = sqlx::query!(
+        "SELECT range_normal, range_long FROM world_items WHERE id = $1",
+        item
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("row");
+    let range = (row.range_normal, row.range_long);
     assert_eq!(range, (Some(80.0), Some(320.0)));
 }
 
@@ -141,11 +145,10 @@ async fn make_attack_answers_the_caller_as_they_may_see_it() {
     let mut state = test_app_state();
     // The bundled packs, where 5e declares its armour class.
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     // The party has met these two, so sight is the only thing judged here.
     show_npcs(&mut conn, &t);
-    drop(conn);
     let attacks = make_attack_impl(
         &state,
         t.player,
@@ -178,14 +181,12 @@ async fn make_attack_answers_the_caller_as_they_may_see_it() {
     );
 
     // Off turn, the refusal is the contract's sentence.
-    let mut conn = state.db_pool.get().expect("conn");
     fight(
         &mut conn,
         &t,
         &[(t.aria, "Aria"), (t.goblin, "Goblin")],
         t.goblin,
     );
-    drop(conn);
     let err = make_attack_impl(
         &state,
         t.player,

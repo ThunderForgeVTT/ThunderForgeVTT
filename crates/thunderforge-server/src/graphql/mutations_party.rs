@@ -46,17 +46,14 @@
 //! failure for a scene that is in exactly the state the Game Master asked for.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
-use diesel::result::Error as DieselError;
-use diesel::sql_types::{Double, Timestamp, Uuid as SqlUuid};
+use sqlx::{Connection as _, PgConnection};
 use thunderforge_canvas_core::party::characters_to_create;
 use uuid::Uuid;
 
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::{GateError, refuse_if_paused};
-use crate::schema::{scenes, tokens, world_actors};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event};
+use crate::world_events::{EVENT_CODE_TOKEN_CHANGED, record_world_event_pg};
 
 #[derive(InputObject, Debug, Clone)]
 pub struct BringPartyToSceneInput {
@@ -88,17 +85,16 @@ pub struct GraphQLPartyArrival {
     pub already_present_actor_ids: Vec<Uuid>,
 }
 
-/// Errors out of the transaction closure — the same shape and the same reason
-/// as `mutations_pickup.rs`: `conn.transaction` needs `From<DieselError>`
-/// because BEGIN and COMMIT can fail on their own.
+/// Why nothing arrived: a pause, or anything else in words. BEGIN and COMMIT
+/// can fail on their own, hence `From<sqlx::Error>`.
 #[derive(Debug)]
 enum PartyError {
     Paused(GateError),
     Other(String),
 }
 
-impl From<DieselError> for PartyError {
-    fn from(e: DieselError) -> Self {
+impl From<sqlx::Error> for PartyError {
+    fn from(e: sqlx::Error) -> Self {
         PartyError::Other(e.to_string())
     }
 }
@@ -110,26 +106,28 @@ impl From<String> for PartyError {
 }
 
 /// Every character in the world that is not somebody the Game Master runs.
-fn whole_party(conn: &mut PgConnection, world_id: Uuid) -> Result<Vec<Uuid>, DieselError> {
-    world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .filter(world_actors::is_npc.eq(false))
-        .order((world_actors::created_at.asc(), world_actors::id.asc()))
-        .select(world_actors::id)
-        .load::<Uuid>(conn)
+async fn whole_party(conn: &mut PgConnection, world_id: Uuid) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_actors WHERE world_id = $1 AND is_npc = false
+         ORDER BY created_at ASC, id ASC",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// The characters the destination already holds a token for.
-fn destination_occupants(
+async fn destination_occupants(
     conn: &mut PgConnection,
     scene_id: Uuid,
-) -> Result<Vec<Uuid>, DieselError> {
-    tokens::table
-        .filter(tokens::scene_id.eq(scene_id))
-        .filter(tokens::actor_id.is_not_null())
-        .select(tokens::actor_id)
-        .load::<Option<Uuid>>(conn)
-        .map(|rows| rows.into_iter().flatten().collect())
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT actor_id AS "actor_id!" FROM tokens
+           WHERE scene_id = $1 AND actor_id IS NOT NULL"#,
+        scene_id
+    )
+    .fetch_all(&mut *conn)
+    .await
 }
 
 /// Where the *n*th arrival stands.
@@ -155,21 +153,22 @@ fn arrival_position(index: usize, grid_size: f64) -> (f64, f64) {
 /// that put the player's character on the board as the Game Master's token —
 /// its moves and, from spec 046 on, its offers of damage went to the wrong
 /// person. A claim is the statement of who plays a character, so it wins.
-fn arrival_owner(conn: &mut PgConnection, actor_id: Uuid) -> Result<Uuid, DieselError> {
-    use crate::schema::{world_actor_claims, world_members};
-    let claimant = world_actor_claims::table
-        .inner_join(world_members::table)
-        .filter(world_actor_claims::actor_id.eq(actor_id))
-        .order(world_actor_claims::claimed_at.desc())
-        .select(world_members::user_id)
-        .first::<Uuid>(conn)
-        .optional()?;
+async fn arrival_owner(conn: &mut PgConnection, actor_id: Uuid) -> Result<Uuid, sqlx::Error> {
+    let claimant = sqlx::query_scalar!(
+        "SELECT m.user_id FROM world_actor_claims c
+         JOIN world_members m ON m.id = c.world_member_id
+         WHERE c.actor_id = $1 ORDER BY c.claimed_at DESC LIMIT 1",
+        actor_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
     match claimant {
         Some(user_id) => Ok(user_id),
-        None => world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::owned_by)
-            .first::<Uuid>(conn),
+        None => {
+            sqlx::query_scalar!("SELECT owned_by FROM world_actors WHERE id = $1", actor_id)
+                .fetch_one(&mut *conn)
+                .await
+        }
     }
 }
 
@@ -189,31 +188,33 @@ fn arrival_owner(conn: &mut PgConnection, actor_id: Uuid) -> Result<Uuid, Diesel
 /// URL onto the token here would freeze today's portrait onto a body that
 /// outlives it. A character's token is always linked (spec 046 FR-016): it is
 /// the character, and its sheet is its hit points.
-fn create_arrival(
+async fn create_arrival(
     conn: &mut PgConnection,
     scene_id: Uuid,
     actor_id: Uuid,
     owner_user_id: Uuid,
     position: (f64, f64),
-) -> Result<bool, DieselError> {
+) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().naive_utc();
-    let inserted = diesel::sql_query(
-        "INSERT INTO tokens \
-         (token_id, scene_id, actor_id, x, y, rotation, scale, token_type, \
-          owner_user_id, linked, created_at, updated_at) \
-         SELECT $1, $2, $3, $4, $5, 0, 1, 'character', $6, true, $7, $7 \
-         WHERE NOT EXISTS ( \
-             SELECT 1 FROM tokens WHERE scene_id = $2 AND actor_id = $3 \
+    let inserted = sqlx::query!(
+        "INSERT INTO tokens
+         (token_id, scene_id, actor_id, x, y, rotation, scale, token_type,
+          owner_user_id, linked, created_at, updated_at)
+         SELECT $1, $2, $3, $4, $5, 0, 1, 'character', $6, true, $7, $7
+         WHERE NOT EXISTS (
+             SELECT 1 FROM tokens WHERE scene_id = $2 AND actor_id = $3
          )",
+        Uuid::now_v7(),
+        scene_id,
+        actor_id,
+        position.0,
+        position.1,
+        owner_user_id,
+        now,
     )
-    .bind::<SqlUuid, _>(Uuid::now_v7())
-    .bind::<SqlUuid, _>(scene_id)
-    .bind::<SqlUuid, _>(actor_id)
-    .bind::<Double, _>(position.0)
-    .bind::<Double, _>(position.1)
-    .bind::<SqlUuid, _>(owner_user_id)
-    .bind::<Timestamp, _>(now)
-    .execute(conn)?;
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
     Ok(inserted > 0)
 }
 
@@ -236,141 +237,155 @@ pub async fn bring_party_to_scene_impl(
     let scene_id = input.scene_id;
     let requested = input.actor_ids.unwrap_or_default();
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let outcome = tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| -> Result<GraphQLPartyArrival, PartyError> {
-            // The lock, and the reason it is on the scene rather than on the
-            // tokens: the tokens this call is deciding about are the ones that
-            // do not exist yet, so there is no row to lock. The destination is
-            // the thing two callers contend for, and it is already a row.
-            let (world_id, grid_size) = scenes::table
-                .filter(scenes::scene_id.eq(scene_id))
-                .select((scenes::world_id, scenes::grid_size))
-                .for_update()
-                .first::<(Uuid, i32)>(conn)
-                .optional()?
-                .ok_or_else(|| "Scene not found".to_string())?;
-
-            // 🔐 Bringing the party writes tokens onto a scene, which is
-            // authoring, so it takes the gate every other content mutation on
-            // a scene takes — the Owner or a GM, never a Player, and never
-            // "whoever owns the characters".
-            if !crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)? {
-                return Err("Only the DM (Owner or GM) may bring the party"
-                    .to_string()
-                    .into());
-            }
-            refuse_if_paused(conn, world_id).map_err(PartyError::Paused)?;
-
-            let selection = if requested.is_empty() {
-                whole_party(conn, world_id)?
-            } else {
-                requested.clone()
-            };
-
-            // Every selected character is confirmed to be a player character
-            // of *this* world before anything is created. Without this an
-            // actor id from another world would become a token here, which no
-            // check above would notice — the caller is a legitimate GM, just
-            // not of that character.
-            let party: Vec<Uuid> = world_actors::table
-                .filter(world_actors::world_id.eq(world_id))
-                .filter(world_actors::is_npc.eq(false))
-                .filter(world_actors::id.eq_any(&selection))
-                .select(world_actors::id)
-                .load::<Uuid>(conn)?;
-
-            if let Some(stranger) = selection.iter().find(|id| !party.contains(id)) {
-                return Err(format!(
-                    "Character {stranger} is not a player character in this world"
-                )
-                .into());
-            }
-
-            let occupants = destination_occupants(conn, scene_id)?;
-
-            // The decision, made once, by the module that has tests for it.
-            // Selection order survives, so the party lines up in the order the
-            // Game Master picked, and a character named twice in one request
-            // still gets one token.
-            let selection_ids: Vec<String> = selection.iter().map(Uuid::to_string).collect();
-            let occupant_ids: Vec<String> = occupants.iter().map(Uuid::to_string).collect();
-            let to_create = characters_to_create(&selection_ids, &occupant_ids);
-            let to_create: Vec<Uuid> = to_create
-                .iter()
-                .filter_map(|id| Uuid::parse_str(id).ok())
-                .collect();
-
-            let mut arrived = Vec::new();
-            // Reported once each, in selection order: a character named twice
-            // in one request is one character who was already here, and
-            // saying so twice would make the count the caller displays wrong.
-            let mut already_present: Vec<Uuid> = Vec::new();
-            for actor_id in &selection {
-                if occupants.contains(actor_id) && !already_present.contains(actor_id) {
-                    already_present.push(*actor_id);
-                }
-            }
-
-            for (index, actor_id) in to_create.iter().enumerate() {
-                let owner_user_id = arrival_owner(conn, *actor_id)?;
-
-                if create_arrival(
-                    conn,
-                    scene_id,
-                    *actor_id,
-                    owner_user_id,
-                    arrival_position(index, f64::from(grid_size)),
-                )? {
-                    arrived.push(*actor_id);
-                } else {
-                    // The conditional insert declined, so somebody else got
-                    // there first. That is not a failure: the character has
-                    // exactly one token in the destination, which is what was
-                    // asked for.
-                    already_present.push(*actor_id);
-                }
-            }
-
-            if !arrived.is_empty() {
-                crate::scene_fingerprint::refresh_scene_fingerprint(conn, scene_id, user_id);
-
-                // One announcement for the arrival, not one per token. The
-                // clients' job is to reload the scene's tokens, and saying so
-                // six times makes six reloads out of one event.
-                let _ = record_world_event(
-                    conn,
-                    world_id,
-                    EVENT_CODE_TOKEN_CHANGED,
-                    Some(serde_json::json!({
-                        "action": "created",
-                        "scene_id": scene_id,
-                        "reason": "party_arrived",
-                        "actor_ids": arrived,
-                    })),
-                    user_id,
-                );
-            }
-
-            Ok(GraphQLPartyArrival {
-                scene_id,
-                arrived_actor_ids: arrived,
-                already_present_actor_ids: already_present,
-            })
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?;
+    let outcome = async {
+        let mut tx = conn.begin().await?;
+        let arrival = bring_in_transaction(&mut tx, user_id, is_admin, scene_id, requested).await?;
+        tx.commit().await?;
+        Ok::<_, PartyError>(arrival)
+    }
+    .await;
 
     match outcome {
         Ok(arrival) => Ok(arrival),
         Err(PartyError::Paused(refusal)) => Err(refusal.into()),
         Err(PartyError::Other(message)) => Err(Error::new(message)),
     }
+}
+
+/// The whole arrival, on the transaction's connection.
+async fn bring_in_transaction(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    scene_id: Uuid,
+    requested: Vec<Uuid>,
+) -> Result<GraphQLPartyArrival, PartyError> {
+    // The lock, and the reason it is on the scene rather than on the
+    // tokens: the tokens this call is deciding about are the ones that
+    // do not exist yet, so there is no row to lock. The destination is
+    // the thing two callers contend for, and it is already a row.
+    let scene = sqlx::query!(
+        "SELECT world_id, grid_size FROM scenes WHERE scene_id = $1 LIMIT 1 FOR UPDATE",
+        scene_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(|| "Scene not found".to_string())?;
+    let (world_id, grid_size) = (scene.world_id, scene.grid_size);
+
+    // 🔐 Bringing the party writes tokens onto a scene, which is
+    // authoring, so it takes the gate every other content mutation on
+    // a scene takes — the Owner or a GM, never a Player, and never
+    // "whoever owns the characters".
+    if !crate::auth::world_membership::is_dm_of_scene_pg(conn, user_id, is_admin, scene_id).await? {
+        return Err("Only the DM (Owner or GM) may bring the party"
+            .to_string()
+            .into());
+    }
+    refuse_if_paused_pg(conn, world_id)
+        .await
+        .map_err(PartyError::Paused)?;
+
+    let selection = if requested.is_empty() {
+        whole_party(conn, world_id).await?
+    } else {
+        requested.clone()
+    };
+
+    // Every selected character is confirmed to be a player character
+    // of *this* world before anything is created. Without this an
+    // actor id from another world would become a token here, which no
+    // check above would notice — the caller is a legitimate GM, just
+    // not of that character.
+    let party: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM world_actors WHERE world_id = $1 AND is_npc = false AND id = ANY($2)",
+        world_id,
+        &selection[..],
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+
+    if let Some(stranger) = selection.iter().find(|id| !party.contains(id)) {
+        return Err(format!("Character {stranger} is not a player character in this world").into());
+    }
+
+    let occupants = destination_occupants(conn, scene_id).await?;
+
+    // The decision, made once, by the module that has tests for it.
+    // Selection order survives, so the party lines up in the order the
+    // Game Master picked, and a character named twice in one request
+    // still gets one token.
+    let selection_ids: Vec<String> = selection.iter().map(Uuid::to_string).collect();
+    let occupant_ids: Vec<String> = occupants.iter().map(Uuid::to_string).collect();
+    let to_create = characters_to_create(&selection_ids, &occupant_ids);
+    let to_create: Vec<Uuid> = to_create
+        .iter()
+        .filter_map(|id| Uuid::parse_str(id).ok())
+        .collect();
+
+    let mut arrived = Vec::new();
+    // Reported once each, in selection order: a character named twice
+    // in one request is one character who was already here, and
+    // saying so twice would make the count the caller displays wrong.
+    let mut already_present: Vec<Uuid> = Vec::new();
+    for actor_id in &selection {
+        if occupants.contains(actor_id) && !already_present.contains(actor_id) {
+            already_present.push(*actor_id);
+        }
+    }
+
+    for (index, actor_id) in to_create.iter().enumerate() {
+        let owner_user_id = arrival_owner(conn, *actor_id).await?;
+
+        if create_arrival(
+            conn,
+            scene_id,
+            *actor_id,
+            owner_user_id,
+            arrival_position(index, f64::from(grid_size)),
+        )
+        .await?
+        {
+            arrived.push(*actor_id);
+        } else {
+            // The conditional insert declined, so somebody else got
+            // there first. That is not a failure: the character has
+            // exactly one token in the destination, which is what was
+            // asked for.
+            already_present.push(*actor_id);
+        }
+    }
+
+    if !arrived.is_empty() {
+        crate::scene_fingerprint::refresh_scene_fingerprint_pg(conn, scene_id, user_id).await;
+
+        // One announcement for the arrival, not one per token. The
+        // clients' job is to reload the scene's tokens, and saying so
+        // six times makes six reloads out of one event.
+        let _ = record_world_event_pg(
+            conn,
+            world_id,
+            EVENT_CODE_TOKEN_CHANGED,
+            Some(serde_json::json!({
+                "action": "created",
+                "scene_id": scene_id,
+                "reason": "party_arrived",
+                "actor_ids": arrived,
+            })),
+            user_id,
+        )
+        .await;
+    }
+
+    Ok(GraphQLPartyArrival {
+        scene_id,
+        arrived_actor_ids: arrived,
+        already_present_actor_ids: already_present,
+    })
 }
 
 #[derive(Default)]
@@ -399,53 +414,61 @@ impl PartyMutation {
 /// get a second token" is a statement about the world, not about what a
 /// mutation said.
 #[cfg(test)]
-fn tokens_for(conn: &mut PgConnection, scene_id: Uuid, actor_id: Uuid) -> i64 {
-    tokens::table
-        .filter(tokens::scene_id.eq(scene_id))
-        .filter(tokens::actor_id.eq(actor_id))
-        .count()
-        .get_result::<i64>(conn)
-        .expect("failed to count tokens")
+async fn tokens_for(pool: &sqlx::PgPool, scene_id: Uuid, actor_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM tokens WHERE scene_id = $1 AND actor_id = $2"#,
+        scene_id,
+        actor_id,
+    )
+    .fetch_one(pool)
+    .await
+    .expect("failed to count tokens")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_scene, insert_test_scene_named, insert_test_user, insert_test_world,
-        insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        TestDb, insert_test_scene, insert_test_scene_named, insert_test_user, insert_test_world,
+        insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// A player character — `insert_test_actor` makes NPCs, and an NPC is
     /// precisely what "bring the party" must not pick up.
     fn insert_test_pc(
-        conn: &mut PgConnection,
+        db: &mut TestDb,
         world_id: Uuid,
         scene_id: Uuid,
         owned_by: Uuid,
         label: &str,
     ) -> Uuid {
-        let id = Uuid::now_v7();
-        let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("character"),
-                world_actors::game_system_id.eq("dnd5e"),
-                world_actors::label.eq(label),
-                world_actors::created_by.eq(owned_by),
-                world_actors::owned_by.eq(owned_by),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(false),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test player character");
-        id
+        let label = label.to_owned();
+        db.run(move |c| {
+            Box::pin(async move {
+                let id = Uuid::now_v7();
+                let now = chrono::Utc::now().naive_utc();
+                sqlx::query!(
+                    "INSERT INTO world_actors (origin, id, world_id, scene_id, actor_type,
+                         game_system_id, label, created_by, owned_by, is_public, is_npc,
+                         created_at, updated_at)
+                     VALUES ($1, $2, $3, $4, 'character', 'dnd5e', $5, $6, $6, false, false,
+                         $7, $7)",
+                    crate::compendium::origin::ContentOrigin::Authored
+                        as crate::compendium::origin::ContentOrigin,
+                    id,
+                    world_id,
+                    scene_id,
+                    label,
+                    owned_by,
+                    now,
+                )
+                .execute(c)
+                .await
+                .expect("failed to insert test player character");
+                id
+            })
+        })
     }
 
     fn bring(scene_id: Uuid, actor_ids: Vec<Uuid>) -> BringPartyToSceneInput {
@@ -459,23 +482,21 @@ mod tests {
     #[tokio::test]
     async fn bringing_the_party_creates_one_token_per_character() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
         let cellar = insert_test_scene_named(&mut conn, world_id, gm, "Cellar");
         let alice = insert_test_pc(&mut conn, world_id, tavern, gm, "Alice");
         let bob = insert_test_pc(&mut conn, world_id, tavern, gm, "Bob");
-        drop(conn);
 
         let arrival = bring_party_to_scene_impl(&state, gm, false, bring(cellar, vec![alice, bob]))
             .await
             .expect("the world's owner may bring the party");
         assert_eq!(arrival.arrived_actor_ids, vec![alice, bob]);
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(tokens_for(&mut conn, cellar, alice), 1);
-        assert_eq!(tokens_for(&mut conn, cellar, bob), 1);
+        assert_eq!(tokens_for(&state.pg, cellar, alice).await, 1);
+        assert_eq!(tokens_for(&state.pg, cellar, bob).await, 1);
     }
 
     /// ADR-056 rule 2, and the spec's edge case: tavern -> cellar -> tavern ->
@@ -483,13 +504,12 @@ mod tests {
     #[tokio::test]
     async fn a_second_arrival_does_not_give_anybody_a_second_token() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
         let cellar = insert_test_scene_named(&mut conn, world_id, gm, "Cellar");
         let alice = insert_test_pc(&mut conn, world_id, tavern, gm, "Alice");
-        drop(conn);
 
         bring_party_to_scene_impl(&state, gm, false, bring(cellar, vec![alice]))
             .await
@@ -501,9 +521,8 @@ mod tests {
         assert!(second.arrived_actor_ids.is_empty());
         assert_eq!(second.already_present_actor_ids, vec![alice]);
 
-        let mut conn = state.db_pool.get().unwrap();
         assert_eq!(
-            tokens_for(&mut conn, cellar, alice),
+            tokens_for(&state.pg, cellar, alice).await,
             1,
             "a character already in the destination must not gain a second token"
         );
@@ -514,7 +533,7 @@ mod tests {
     #[tokio::test]
     async fn concurrent_arrivals_create_exactly_one_token_each() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
@@ -526,7 +545,6 @@ mod tests {
         // the case a client-side guard could never cover.
         let other_gm = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, other_gm, "GM");
-        drop(conn);
 
         let (first, second) = tokio::join!(
             bring_party_to_scene_impl(&state, gm, false, bring(cellar, vec![alice, bob])),
@@ -541,9 +559,8 @@ mod tests {
             "two characters must be created exactly once between the two calls"
         );
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(tokens_for(&mut conn, cellar, alice), 1);
-        assert_eq!(tokens_for(&mut conn, cellar, bob), 1);
+        assert_eq!(tokens_for(&state.pg, cellar, alice).await, 1);
+        assert_eq!(tokens_for(&state.pg, cellar, bob).await, 1);
     }
 
     /// The same character named twice in one request is a slip in the caller,
@@ -551,20 +568,18 @@ mod tests {
     #[tokio::test]
     async fn a_character_selected_twice_arrives_once() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
         let cellar = insert_test_scene_named(&mut conn, world_id, gm, "Cellar");
         let alice = insert_test_pc(&mut conn, world_id, tavern, gm, "Alice");
-        drop(conn);
 
         bring_party_to_scene_impl(&state, gm, false, bring(cellar, vec![alice, alice]))
             .await
             .expect("a duplicated selection is still a valid request");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(tokens_for(&mut conn, cellar, alice), 1);
+        assert_eq!(tokens_for(&state.pg, cellar, alice).await, 1);
     }
 
     /// An empty selection means the whole party — and the whole party is the
@@ -572,14 +587,13 @@ mod tests {
     #[tokio::test]
     async fn an_unlisted_selection_brings_the_player_characters_only() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
         let cellar = insert_test_scene_named(&mut conn, world_id, gm, "Cellar");
         let alice = insert_test_pc(&mut conn, world_id, tavern, gm, "Alice");
-        let innkeeper = crate::test_support::insert_test_actor(&mut conn, world_id, tavern, gm);
-        drop(conn);
+        let innkeeper = crate::test_support::pg::insert_test_actor(&mut conn, world_id, tavern, gm);
 
         let arrival = bring_party_to_scene_impl(
             &state,
@@ -594,10 +608,9 @@ mod tests {
         .expect("the whole party is a valid request");
         assert_eq!(arrival.arrived_actor_ids, vec![alice]);
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(tokens_for(&mut conn, cellar, alice), 1);
+        assert_eq!(tokens_for(&state.pg, cellar, alice).await, 1);
         assert_eq!(
-            tokens_for(&mut conn, cellar, innkeeper),
+            tokens_for(&state.pg, cellar, innkeeper).await,
             0,
             "an NPC is not part of the party"
         );
@@ -608,7 +621,7 @@ mod tests {
     #[tokio::test]
     async fn a_player_may_not_bring_the_party() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let tavern = insert_test_scene(&mut conn, world_id, gm);
@@ -617,15 +630,13 @@ mod tests {
 
         let player = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player, "Player");
-        drop(conn);
 
         bring_party_to_scene_impl(&state, player, false, bring(cellar, vec![alice]))
             .await
             .expect_err("a Player may not move the table's tokens");
 
-        let mut conn = state.db_pool.get().unwrap();
         assert_eq!(
-            tokens_for(&mut conn, cellar, alice),
+            tokens_for(&state.pg, cellar, alice).await,
             0,
             "a refused request must leave the destination untouched"
         );
@@ -635,7 +646,7 @@ mod tests {
     #[tokio::test]
     async fn a_character_from_another_world_is_refused() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let gm = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, gm);
         let cellar = insert_test_scene(&mut conn, world_id, gm);
@@ -643,14 +654,12 @@ mod tests {
         let other_world = insert_test_world(&mut conn, gm);
         let other_scene = insert_test_scene(&mut conn, other_world, gm);
         let stranger = insert_test_pc(&mut conn, other_world, other_scene, gm, "Stranger");
-        drop(conn);
 
         bring_party_to_scene_impl(&state, gm, false, bring(cellar, vec![stranger]))
             .await
             .expect_err("a character from another world is not this world's party");
 
-        let mut conn = state.db_pool.get().unwrap();
-        assert_eq!(tokens_for(&mut conn, cellar, stranger), 0);
+        assert_eq!(tokens_for(&state.pg, cellar, stranger).await, 0);
     }
 
     /// The names the client sends, checked against the schema the server

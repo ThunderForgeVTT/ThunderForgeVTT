@@ -116,6 +116,14 @@ impl From<diesel::result::Error> for FightRefusal {
     }
 }
 
+/// [`FightRefusal`] from a sqlx error (spec 109): the same sentence as a
+/// Diesel failure gives.
+impl From<sqlx::Error> for FightRefusal {
+    fn from(error: sqlx::Error) -> Self {
+        FightRefusal::Failed(format!("Failed to resolve the attack: {error}"))
+    }
+}
+
 impl From<FightRefusal> for async_graphql::Error {
     fn from(refusal: FightRefusal) -> Self {
         match refusal {
@@ -798,6 +806,15 @@ pub fn scene_of_attack(
         .first::<(Uuid, Uuid)>(conn)
         .optional()
 }
+
+/// Spec 109: the sqlx path of everything above, beside the Diesel one until
+/// that goes (T035).
+#[path = "attack_pg.rs"]
+mod pg;
+pub use pg::{
+    defence_of_pg, make_attack_pg, preview_attack_pg, scene_of_attack_pg, token_label_pg,
+};
+pub(crate) use pg::{record_attack_pg, roll_and_record_pg, targets_on_scene_pg};
 
 #[cfg(test)]
 #[path = "attack_tests.rs"]

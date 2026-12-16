@@ -3,12 +3,11 @@
 
 use super::*;
 use crate::combat::attack::ActionCost;
-use crate::combat::fixtures::*;
+use crate::combat::fixtures::pg::*;
 use crate::graphql::mutations_attacks::{AttackFieldsOwner, set_attack_fields_impl};
 use crate::graphql::types::types_attacks::AttackFieldsInput;
-use crate::schema::world_items;
+use crate::test_support::pg::test_db;
 use crate::test_support::test_app_state;
-use diesel::prelude::*;
 
 fn packs() -> String {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -68,20 +67,25 @@ fn a_pack_without_the_key_declares_none() {
 async fn set_item_attack_stores_declared_properties_and_refuses_the_rest() {
     let mut state = test_app_state();
     state.directories.systems_dir = packs();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
-    let item = crate::test_support::insert_test_item(&mut conn, t.world_id, t.gm);
-    drop(conn);
-    let stored = |state: &crate::AppState| {
-        let mut conn = state.db_pool.get().expect("conn");
-        world_items::table
-            .filter(world_items::id.eq(item))
-            .select(world_items::properties)
-            .first::<Vec<Option<String>>>(&mut conn)
-            .expect("item")
-            .into_iter()
-            .flatten()
-            .collect::<Vec<String>>()
+    let item = crate::test_support::pg::insert_test_item(&mut conn, t.world_id, t.gm);
+    let stored = |_: &crate::AppState| {
+        test_db().run(move |c| {
+            Box::pin(async move {
+                sqlx::query_scalar!(
+                    r#"SELECT properties AS "properties: Vec<Option<String>>"
+                       FROM world_items WHERE id = $1"#,
+                    item
+                )
+                .fetch_one(c)
+                .await
+                .expect("item")
+                .into_iter()
+                .flatten()
+                .collect::<Vec<String>>()
+            })
+        })
     };
 
     let owner = AttackFieldsOwner::Item(item);

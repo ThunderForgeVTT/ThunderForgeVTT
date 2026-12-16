@@ -1,55 +1,62 @@
 //! Spec 084 US1: an attack's to-hit is rolled with advantage or
 //! disadvantage, judged on the die kept, and says whose attack it was.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::combat::attack::{ActionCost, AttackRequest, Attacker, FightRefusal, make_attack};
-use crate::combat::fixtures::*;
+use crate::combat::attack::{ActionCost, AttackRequest, Attacker, FightRefusal, make_attack_pg};
+use crate::combat::fixtures::pg::*;
 use crate::combat::lair::LAIR_NO_ADVANTAGE;
 use crate::graphql::mutations_combat::{CombatantKind, StartCombatInput, start_combat_impl};
 use crate::graphql::mutations_combat_lair::add_lair_combatant_impl;
 use crate::models::RollRecord;
-use crate::schema::world_roll_records;
+use crate::test_support::pg::{TestDb, test_db};
 use crate::test_support::test_app_state;
 use thunderforge_canvas_core::roll_facets::Advantage;
 use thunderforge_dice::RollResolution;
 
-fn roll_row(conn: &mut PgConnection, id: Uuid) -> RollRecord {
-    world_roll_records::table
-        .find(id)
-        .select(RollRecord::as_select())
-        .first(conn)
-        .expect("the roll")
+fn roll_row(conn: &mut TestDb, id: Uuid) -> RollRecord {
+    conn.run(move |c| {
+        Box::pin(async move {
+            crate::rolls::reroll::roll_record_pg(c, id)
+                .await
+                .expect("the roll")
+                .expect("the roll")
+        })
+    })
 }
 
 fn attack_with(
-    conn: &mut PgConnection,
+    conn: &mut TestDb,
     t: &FightTable,
     ability: Uuid,
     target: Uuid,
     advantage: Advantage,
 ) -> Result<crate::combat::attack::MadeAttack, FightRefusal> {
-    make_attack(
-        conn,
-        SYSTEMS_DIR,
-        t.player,
-        false,
-        &AttackRequest {
-            attacker: Attacker::Token(t.aria),
-            ability_id: Some(ability),
-            target_token_id: Some(target),
-            advantage,
-            ..Default::default()
-        },
-        &mut rng(),
-    )
+    let (player, aria) = (t.player, t.aria);
+    conn.run(move |c| {
+        Box::pin(async move {
+            make_attack_pg(
+                c,
+                SYSTEMS_DIR,
+                player,
+                false,
+                &AttackRequest {
+                    attacker: Attacker::Token(aria),
+                    ability_id: Some(ability),
+                    target_token_id: Some(target),
+                    advantage,
+                    ..Default::default()
+                },
+                &mut rng(),
+            )
+            .await
+        })
+    })
 }
 
 #[test]
 fn an_attack_with_advantage_rolls_two_d20s_for_the_to_hit_and_names_the_attacker() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let made = attack_with(&mut conn, &t, t.longsword, t.ogre, Advantage::Advantage)
         .expect("Aria attacks with advantage");
@@ -71,8 +78,7 @@ fn an_attack_with_advantage_rolls_two_d20s_for_the_to_hit_and_names_the_attacker
 
 #[test]
 fn the_hit_is_judged_on_the_die_kept() {
-    let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let sling = ability(&mut conn, t.world_id, t.gm, "Sling", "1d20", "3");
     attach(&mut conn, t.aria_actor, sling);
@@ -101,8 +107,8 @@ fn the_hit_is_judged_on_the_die_kept() {
 async fn a_lairs_attack_has_no_actor_and_refuses_advantage() {
     let mut state = test_app_state();
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+    let mut db = test_db();
+    let t = table(&mut db);
     let combat = start_combat_impl(
         &state,
         t.gm,
@@ -123,14 +129,7 @@ async fn a_lairs_attack_has_no_actor_and_refuses_advantage() {
         .find(|c| c.kind == CombatantKind::Lair)
         .expect("lair")
         .id;
-    let rocks = ability(
-        &mut conn,
-        t.world_id,
-        t.gm,
-        "Falling Rocks",
-        "1d20+100",
-        "4",
-    );
+    let rocks = ability(&mut db, t.world_id, t.gm, "Falling Rocks", "1d20+100", "4");
     let request = |advantage| AttackRequest {
         attacker: Attacker::Lair(lair),
         ability_id: Some(rocks),
@@ -140,20 +139,22 @@ async fn a_lairs_attack_has_no_actor_and_refuses_advantage() {
         ..Default::default()
     };
 
-    let refused = make_attack(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let refused = make_attack_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.gm,
         false,
         &request(Advantage::Advantage),
         &mut rng(),
-    );
+    )
+    .await;
     assert_eq!(
         refused.unwrap_err(),
         FightRefusal::Invalid(LAIR_NO_ADVANTAGE.to_string())
     );
 
-    let made = make_attack(
+    let made = make_attack_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.gm,
@@ -161,9 +162,10 @@ async fn a_lairs_attack_has_no_actor_and_refuses_advantage() {
         &request(Advantage::Normal),
         &mut rng(),
     )
+    .await
     .expect("the lair acts");
-    let row = attack_row(&mut conn, made.attack_ids[0]);
-    let to_hit = roll_row(&mut conn, row.to_hit_roll_id.expect("a to-hit"));
+    let row = attack_row(&mut db, made.attack_ids[0]);
+    let to_hit = roll_row(&mut db, row.to_hit_roll_id.expect("a to-hit"));
     assert_eq!(to_hit.formula, "1d20+100");
     assert_eq!(to_hit.actor_id, None);
     assert_eq!(to_hit.roll_kind.as_deref(), Some("to_hit"));
@@ -172,54 +174,59 @@ async fn a_lairs_attack_has_no_actor_and_refuses_advantage() {
 /// Spec 084 US6 (research R6): Great Weapon Fighting, on a hit's damage.
 mod great_weapon_fighting {
     use super::*;
-    use crate::schema::{
-        world_actor_inventory, world_actor_system_data, world_item_effects, world_items,
-    };
     use rand::SeedableRng;
     use rand::rngs::StdRng;
     use serde_json::json;
     use thunderforge_dice::PlaceholderBindings;
 
     /// A weapon Aria carries: certain to hit, `2d6` damage.
-    fn weapon(conn: &mut PgConnection, t: &FightTable, reach: f64, properties: &[&str]) -> Uuid {
-        let item = crate::test_support::insert_test_item(conn, t.world_id, t.gm);
-        diesel::update(world_items::table.find(item))
-            .set((
-                world_items::name.eq("Greatsword"),
-                world_items::reach.eq(Some(reach)),
-                world_items::properties.eq(properties
-                    .iter()
-                    .map(|p| Some(p.to_string()))
-                    .collect::<Vec<_>>()),
-            ))
-            .execute(conn)
-            .expect("the weapon");
-        for (order, (kind, formula)) in [("attack_roll", "1d20+100"), ("damage", "2d6")]
-            .into_iter()
-            .enumerate()
-        {
-            diesel::insert_into(world_item_effects::table)
-                .values((
-                    world_item_effects::id.eq(Uuid::now_v7()),
-                    world_item_effects::item_id.eq(item),
-                    world_item_effects::effect_type.eq(kind),
-                    world_item_effects::formula.eq(formula),
-                    world_item_effects::target.eq("one creature"),
-                    world_item_effects::sort_order.eq(order as i32),
-                ))
-                .execute(conn)
-                .expect("an effect");
-        }
-        diesel::insert_into(world_actor_inventory::table)
-            .values((
-                world_actor_inventory::id.eq(Uuid::now_v7()),
-                world_actor_inventory::actor_id.eq(t.aria_actor),
-                world_actor_inventory::item_id.eq(Some(item)),
-                world_actor_inventory::item_name_snapshot.eq("Greatsword"),
-                world_actor_inventory::quantity.eq(1),
-            ))
-            .execute(conn)
-            .expect("carried");
+    fn weapon(conn: &mut TestDb, t: &FightTable, reach: f64, properties: &[&str]) -> Uuid {
+        let item = crate::test_support::pg::insert_test_item(conn, t.world_id, t.gm);
+        let properties: Vec<String> = properties.iter().map(|p| p.to_string()).collect();
+        let aria_actor = t.aria_actor;
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE world_items SET name = 'Greatsword', reach = $2, properties = $3
+                     WHERE id = $1",
+                    item,
+                    Some(reach),
+                    &properties[..],
+                )
+                .execute(&mut *c)
+                .await
+                .expect("the weapon");
+                for (order, (kind, formula)) in [("attack_roll", "1d20+100"), ("damage", "2d6")]
+                    .into_iter()
+                    .enumerate()
+                {
+                    sqlx::query!(
+                        "INSERT INTO world_item_effects
+                             (id, item_id, effect_type, formula, target, sort_order)
+                         VALUES ($1, $2, $3, $4, 'one creature', $5)",
+                        Uuid::now_v7(),
+                        item,
+                        kind,
+                        formula,
+                        order as i32,
+                    )
+                    .execute(&mut *c)
+                    .await
+                    .expect("an effect");
+                }
+                sqlx::query!(
+                    "INSERT INTO world_actor_inventory
+                         (id, actor_id, item_id, item_name_snapshot, quantity)
+                     VALUES ($1, $2, $3, 'Greatsword', 1)",
+                    Uuid::now_v7(),
+                    aria_actor,
+                    Some(item),
+                )
+                .execute(&mut *c)
+                .await
+                .expect("carried");
+            })
+        });
         item
     }
 
@@ -245,33 +252,44 @@ mod great_weapon_fighting {
         reach: f64,
         properties: &[&str],
     ) -> (Vec<i64>, Vec<String>) {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut conn = test_db();
         let t = table(&mut conn);
-        diesel::update(
-            world_actor_system_data::table
-                .filter(world_actor_system_data::actor_id.eq(t.aria_actor)),
-        )
-        .set(world_actor_system_data::trait_data.eq(Some(json!({
-            "facets": ["great_weapon_fighting"]
-        }))))
-        .execute(&mut conn)
-        .expect("the fighting style");
+        let aria_actor = t.aria_actor;
+        conn.run(move |c| {
+            Box::pin(async move {
+                sqlx::query!(
+                    "UPDATE world_actor_system_data SET trait_data = $2 WHERE actor_id = $1",
+                    aria_actor,
+                    json!({ "facets": ["great_weapon_fighting"] }),
+                )
+                .execute(c)
+                .await
+                .expect("the fighting style");
+            })
+        });
         let item = weapon(&mut conn, &t, reach, properties);
-        let made = make_attack(
-            &mut conn,
-            SYSTEMS_DIR,
-            t.player,
-            false,
-            &AttackRequest {
-                attacker: Attacker::Token(t.aria),
-                item_id: Some(item),
-                target_token_id: Some(target(&t)),
-                ..Default::default()
-            },
-            &mut StdRng::seed_from_u64(seed_for_one_and_five()),
-        )
-        .expect("Aria swings");
+        let (player, aria, target) = (t.player, t.aria, target(&t));
+        let seed = seed_for_one_and_five();
+        let made = conn
+            .run(move |c| {
+                Box::pin(async move {
+                    make_attack_pg(
+                        c,
+                        SYSTEMS_DIR,
+                        player,
+                        false,
+                        &AttackRequest {
+                            attacker: Attacker::Token(aria),
+                            item_id: Some(item),
+                            target_token_id: Some(target),
+                            ..Default::default()
+                        },
+                        &mut StdRng::seed_from_u64(seed),
+                    )
+                    .await
+                })
+            })
+            .expect("Aria swings");
         let row = attack_row(&mut conn, made.attack_ids[0]);
         assert_eq!(row.outcome, "hit");
         let damage = roll_row(&mut conn, row.damage_roll_id.expect("damage rolled"));

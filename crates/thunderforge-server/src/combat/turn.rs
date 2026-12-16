@@ -184,6 +184,119 @@ pub fn turn_check(
     })
 }
 
+/// The combatants of a combat, through sqlx (spec 109).
+pub(crate) async fn combatants_of_pg(
+    conn: &mut sqlx::PgConnection,
+    combat_id: Uuid,
+) -> Result<Vec<Combatant>, sqlx::Error> {
+    sqlx::query_as!(
+        Combatant,
+        "SELECT id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc,
+                active, created_at, updated_at, downed_by, kind
+         FROM world_combatants WHERE combat_id = $1",
+        combat_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`running_combat`] through sqlx (spec 109).
+pub async fn running_combat_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    scene_id: Uuid,
+) -> Result<Option<(Uuid, Option<bool>)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT id, auto_apply FROM world_combats
+         WHERE world_id = $1 AND ended_at IS NULL AND (scene_id IS NULL OR scene_id = $2)
+         LIMIT 1",
+        world_id,
+        scene_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|row| (row.id, row.auto_apply)))
+}
+
+/// [`turn_check`] through sqlx (spec 109).
+pub async fn turn_check_pg(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+    acting_token_id: Uuid,
+    user_id: Uuid,
+    is_admin: bool,
+) -> Result<TurnCheck, sqlx::Error> {
+    let Some(world_id) = sqlx::query_scalar!(
+        "SELECT world_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+        scene_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let caller =
+        crate::auth::world_membership::actor_in_world_pg(conn, user_id, is_admin, world_id).await;
+    if caller.runs_the_world() {
+        return Ok(TurnCheck::permitted());
+    }
+
+    let combat = sqlx::query!(
+        "SELECT id, active_combatant_id FROM world_combats
+         WHERE world_id = $1 AND ended_at IS NULL AND (scene_id IS NULL OR scene_id = $2)
+         LIMIT 1",
+        world_id,
+        scene_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some((combat_id, Some(active_id))) = combat.map(|row| (row.id, row.active_combatant_id))
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let Some(actor_id) = sqlx::query_scalar!(
+        "SELECT actor_id FROM tokens WHERE token_id = $1 LIMIT 1",
+        acting_token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    let combatants = combatants_of_pg(conn, combat_id).await?;
+
+    // The acting token's own combatant rows are found by token, or by actor
+    // for a combatant added from the actor list with no token of its own; a
+    // pointer naming a combatant that is gone holds nobody to it.
+    let Some(active) =
+        thunderforge_combat::turn::held_by(&combatants, active_id, acting_token_id, actor_id)
+    else {
+        return Ok(TurnCheck::permitted());
+    };
+
+    // The one rule (owner decision 2026-09-15): the token's own switch, and
+    // the creature it stands for being one players may see.
+    let hidden = match active.token_id {
+        Some(token) => {
+            !crate::auth::npc_visibility::token_name_readable_sync_pg(conn, token).await?
+        }
+        None => false,
+    };
+    let label = if hidden {
+        crate::graphql::mutations_combat::UNKNOWN_COMBATANT.to_string()
+    } else {
+        active.label.clone()
+    };
+
+    Ok(TurnCheck {
+        allowed: false,
+        active_label: Some(label),
+    })
+}
+
 #[cfg(test)]
 #[path = "turn_tests.rs"]
 pub(crate) mod tests;

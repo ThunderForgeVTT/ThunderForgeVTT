@@ -9,16 +9,17 @@
 //! be reached.
 
 use super::*;
-use crate::combat::attack::{AttackRequest, FightRefusal, make_attack, preview_attack};
-use crate::combat::fixtures::*;
+use crate::combat::attack::{AttackRequest, FightRefusal, make_attack_pg, preview_attack_pg};
+use crate::combat::fixtures::pg::*;
 use crate::combat::records::{FLAG_NO_REACH_DECLARED, FLAG_OVERSPENT};
 use crate::graphql::mutations_combat::{
-    AddCombatantInput, StartCombatInput, add_combatant_impl, advance_turn_impl, combat_world,
-    load_combat, start_combat_impl,
+    AddCombatantInput, StartCombatInput, add_combatant_impl, advance_turn_impl, combat_world_pg,
+    load_combat_pg, start_combat_impl,
 };
-use crate::schema::{world_abilities, world_combats};
 use crate::state::AppState;
+use crate::test_support::pg::{TestDb, test_db};
 use crate::test_support::test_app_state;
+use sqlx::PgConnection as SqlxConnection;
 use thunderforge_canvas_core::grid::Cell;
 
 /// The test state, reading the real packs.
@@ -28,36 +29,47 @@ fn state() -> AppState {
     state
 }
 
-fn combatant_of(conn: &mut PgConnection, combat_id: Uuid, token: Uuid) -> Combatant {
-    world_combatants::table
-        .filter(world_combatants::combat_id.eq(combat_id))
-        .filter(world_combatants::token_id.eq(token))
-        .select(Combatant::as_select())
-        .first(conn)
-        .expect("combatant")
+async fn combatant_of(conn: &mut SqlxConnection, combat_id: Uuid, token: Uuid) -> Combatant {
+    sqlx::query_as!(
+        Combatant,
+        "SELECT id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc,
+                active, created_at, updated_at, downed_by, kind
+         FROM world_combatants WHERE combat_id = $1 AND token_id = $2 LIMIT 1",
+        combat_id,
+        token,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("combatant")
 }
 
 /// A token's budget as the tracker resolves it.
-fn budget(conn: &mut PgConnection, t: &FightTable, combat_id: Uuid, token: Uuid) -> TurnBudget {
-    let combatant = combatant_of(conn, combat_id, token);
-    budgets_for(
+async fn budget(
+    conn: &mut SqlxConnection,
+    t: &FightTable,
+    combat_id: Uuid,
+    token: Uuid,
+) -> TurnBudget {
+    let combatant = combatant_of(conn, combat_id, token).await;
+    budgets_for_pg(
         conn,
         SYSTEMS_DIR,
         t.world_id,
         std::slice::from_ref(&combatant),
     )
+    .await
     .expect("budgets")
     .remove(&combatant.id)
     .expect("5e declares a budget")
 }
 
-fn player_attack(
-    conn: &mut PgConnection,
+async fn player_attack(
+    conn: &mut SqlxConnection,
     t: &FightTable,
     ability: Uuid,
     cost: Option<ActionCost>,
 ) -> Result<crate::combat::attack::MadeAttack, FightRefusal> {
-    make_attack(
+    make_attack_pg(
         conn,
         SYSTEMS_DIR,
         t.player,
@@ -71,14 +83,22 @@ fn player_attack(
         },
         &mut rng(),
     )
+    .await
 }
 
-fn flags_of(conn: &mut PgConnection, attack: Uuid) -> Vec<String> {
-    attack_row(conn, attack)
-        .flags
-        .into_iter()
-        .flatten()
-        .collect()
+fn flags_of(db: &mut TestDb, attack: Uuid) -> Vec<String> {
+    attack_row(db, attack).flags.into_iter().flatten().collect()
+}
+
+/// The state, a connection from its pool, the fixtures' database and the
+/// fight's table.
+macro_rules! setup {
+    ($state:ident, $conn:ident, $db:ident, $t:ident) => {
+        let $state = state();
+        let mut $conn = $state.pg.acquire().await.expect("conn");
+        let mut $db = test_db();
+        let $t = table(&mut $db);
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -87,9 +107,7 @@ fn flags_of(conn: &mut PgConnection, attack: Uuid) -> Vec<String> {
 
 #[tokio::test]
 async fn a_combatant_added_to_the_tracker_has_a_budget_with_nothing_spent() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+    setup!(state, conn, db, t);
 
     let combat = start_combat_impl(
         &state,
@@ -119,11 +137,16 @@ async fn a_combatant_added_to_the_tracker_has_a_budget_with_nothing_spent() {
     .await
     .expect("added");
 
-    let row = world_combatant_budgets::table
-        .filter(world_combatant_budgets::combatant_id.eq(combat.combatants[0].id))
-        .select(BudgetRow::as_select())
-        .first(&mut conn)
-        .expect("a row is created with the combatant");
+    let row = sqlx::query_as!(
+        BudgetRow,
+        "SELECT combatant_id, action_spent, bonus_action_spent, reaction_spent,
+                movement_spent, legendary_per_round, legendary_remaining
+         FROM world_combatant_budgets WHERE combatant_id = $1",
+        combat.combatants[0].id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("a row is created with the combatant");
     assert_eq!(row, BudgetRow::fresh(row.combatant_id));
 
     let shown = combat.combatants[0]
@@ -142,37 +165,39 @@ async fn a_combatant_added_to_the_tracker_has_a_budget_with_nothing_spent() {
     assert_eq!(shown.legendary, None);
 }
 
-#[test]
-fn a_speed_on_the_sheet_is_the_movement_allowed() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(t.aria_actor)),
+#[tokio::test]
+async fn a_speed_on_the_sheet_is_the_movement_allowed() {
+    setup!(state, conn, db, t);
+    sqlx::query!(
+        "UPDATE world_actor_system_data SET ability_data = $2 WHERE actor_id = $1",
+        t.aria_actor,
+        serde_json::json!({ "speed_walk": 25 }),
     )
-    .set(world_actor_system_data::ability_data.eq(serde_json::json!({ "speed_walk": 25 })))
-    .execute(&mut conn)
+    .execute(&mut *conn)
+    .await
     .expect("a dwarf");
-    let combat = fight(&mut conn, &t, &[(t.aria, "Aria")], t.aria);
+    let combat = fight(&mut db, &t, &[(t.aria, "Aria")], t.aria);
     assert_eq!(
-        budget(&mut conn, &t, combat, t.aria).movement,
+        budget(&mut conn, &t, combat, t.aria).await.movement,
         BudgetLine::new(25.0, 0.0)
     );
 }
 
-#[test]
-fn a_world_whose_system_declares_no_budget_is_given_none() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    diesel::update(worlds::table.filter(worlds::id.eq(t.world_id)))
-        .set(worlds::game_system_id.eq(Some("blades_in_the_dark")))
-        .execute(&mut conn)
-        .expect("a system with no turn economy");
-    let combat = fight(&mut conn, &t, &[(t.aria, "Aria")], t.aria);
-    let combatant = combatant_of(&mut conn, combat, t.aria);
+#[tokio::test]
+async fn a_world_whose_system_declares_no_budget_is_given_none() {
+    setup!(state, conn, db, t);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = 'blades_in_the_dark' WHERE id = $1",
+        t.world_id
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a system with no turn economy");
+    let combat = fight(&mut db, &t, &[(t.aria, "Aria")], t.aria);
+    let combatant = combatant_of(&mut conn, combat, t.aria).await;
     assert!(
-        budgets_for(&mut conn, SYSTEMS_DIR, t.world_id, &[combatant])
+        budgets_for_pg(&mut conn, SYSTEMS_DIR, t.world_id, &[combatant])
+            .await
             .expect("budgets")
             .is_empty()
     );
@@ -182,13 +207,11 @@ fn a_world_whose_system_declares_no_budget_is_given_none() {
 // C9: recorded, shown, never refused
 // ---------------------------------------------------------------------------
 
-#[test]
-fn c9_a_second_action_is_made_recorded_and_flagged_overspent_never_refused() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+#[tokio::test]
+async fn c9_a_second_action_is_made_recorded_and_flagged_overspent_never_refused() {
+    setup!(state, conn, db, t);
     let combat = fight(
-        &mut conn,
+        &mut db,
         &t,
         &[(t.aria, "Aria"), (t.goblin, "Goblin")],
         t.aria,
@@ -200,81 +223,95 @@ fn c9_a_second_action_is_made_recorded_and_flagged_overspent_never_refused() {
         ..Default::default()
     };
 
-    let warned =
-        preview_attack(&mut conn, SYSTEMS_DIR, t.player, false, &request).expect("preview");
+    let warned = preview_attack_pg(&mut conn, SYSTEMS_DIR, t.player, false, &request)
+        .await
+        .expect("preview");
     assert!(!warned.flags.contains(&FLAG_OVERSPENT.to_string()));
 
-    let first = player_attack(&mut conn, &t, t.longsword, None).expect("her action");
-    assert!(!flags_of(&mut conn, first.attack_ids[0]).contains(&FLAG_OVERSPENT.to_string()));
+    let first = player_attack(&mut conn, &t, t.longsword, None)
+        .await
+        .expect("her action");
+    assert!(!flags_of(&mut db, first.attack_ids[0]).contains(&FLAG_OVERSPENT.to_string()));
     assert_eq!(
-        budget(&mut conn, &t, combat, t.aria).action,
+        budget(&mut conn, &t, combat, t.aria).await.action,
         BudgetLine::new(1.0, 1.0)
     );
 
-    let warned =
-        preview_attack(&mut conn, SYSTEMS_DIR, t.player, false, &request).expect("preview");
+    let warned = preview_attack_pg(&mut conn, SYSTEMS_DIR, t.player, false, &request)
+        .await
+        .expect("preview");
     assert!(
         warned.flags.contains(&FLAG_OVERSPENT.to_string()),
         "the warning before rolling says so"
     );
 
     let second = player_attack(&mut conn, &t, t.longsword, None)
+        .await
         .expect("C9: an attack past the action is made, not refused");
     assert_eq!(
-        flags_of(&mut conn, second.attack_ids[0]),
+        flags_of(&mut db, second.attack_ids[0]),
         vec![
             FLAG_NO_REACH_DECLARED.to_string(),
             FLAG_OVERSPENT.to_string()
         ],
         "the table is shown the overspend beside what reach already said"
     );
-    let action = budget(&mut conn, &t, combat, t.aria).action;
+    let action = budget(&mut conn, &t, combat, t.aria).await.action;
     assert_eq!(action.spent, 2.0, "two of one is recorded");
     assert_eq!(action.remaining, -1.0, "and shown as a debt");
     assert!(action.is_overspent());
 }
 
-#[test]
-fn a_bonus_action_and_a_reaction_spend_their_own_lines_and_a_free_attack_spends_nothing() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+#[tokio::test]
+async fn a_bonus_action_and_a_reaction_spend_their_own_lines_and_a_free_attack_spends_nothing() {
+    setup!(state, conn, db, t);
     let combat = fight(
-        &mut conn,
+        &mut db,
         &t,
         &[(t.aria, "Aria"), (t.goblin, "Goblin")],
         t.aria,
     );
 
-    player_attack(&mut conn, &t, t.longsword, Some(ActionCost::BonusAction)).expect("bonus");
-    player_attack(&mut conn, &t, t.longsword, Some(ActionCost::Free)).expect("free");
+    player_attack(&mut conn, &t, t.longsword, Some(ActionCost::BonusAction))
+        .await
+        .expect("bonus");
+    player_attack(&mut conn, &t, t.longsword, Some(ActionCost::Free))
+        .await
+        .expect("free");
     // The ability's own cost, when the request names none.
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(t.whiff)))
-        .set(world_abilities::action_cost.eq("reaction"))
-        .execute(&mut conn)
-        .expect("a reaction");
-    player_attack(&mut conn, &t, t.whiff, None).expect("reaction");
+    sqlx::query!(
+        "UPDATE world_abilities SET action_cost = 'reaction' WHERE id = $1",
+        t.whiff
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("a reaction");
+    player_attack(&mut conn, &t, t.whiff, None)
+        .await
+        .expect("reaction");
 
-    let spent = budget(&mut conn, &t, combat, t.aria);
+    let spent = budget(&mut conn, &t, combat, t.aria).await;
     assert_eq!(spent.action.spent, 0.0);
     assert_eq!(spent.bonus_action.spent, 1.0);
     assert_eq!(spent.reaction.spent, 1.0);
 }
 
-#[test]
-fn a_multiattack_spends_one_action_for_all_its_parts() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    let combat = fight(&mut conn, &t, &[(t.ogre, "Ogre"), (t.aria, "Aria")], t.ogre);
-    let fist = ability(&mut conn, t.world_id, t.gm, "Fist", "1d20+100", "2");
-    let multi = ability(&mut conn, t.world_id, t.gm, "Multiattack", "1d20", "0");
-    diesel::update(world_abilities::table.filter(world_abilities::id.eq(multi)))
-        .set(world_abilities::multiattack.eq(vec![Some(t.greatclub), Some(fist), Some(fist)]))
-        .execute(&mut conn)
-        .expect("three parts");
+#[tokio::test]
+async fn a_multiattack_spends_one_action_for_all_its_parts() {
+    setup!(state, conn, db, t);
+    let combat = fight(&mut db, &t, &[(t.ogre, "Ogre"), (t.aria, "Aria")], t.ogre);
+    let fist = ability(&mut db, t.world_id, t.gm, "Fist", "1d20+100", "2");
+    let multi = ability(&mut db, t.world_id, t.gm, "Multiattack", "1d20", "0");
+    sqlx::query!(
+        "UPDATE world_abilities SET multiattack = $2 WHERE id = $1",
+        multi,
+        &[t.greatclub, fist, fist][..],
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("three parts");
 
-    let made = make_attack(
+    let made = make_attack_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.gm,
@@ -287,34 +324,38 @@ fn a_multiattack_spends_one_action_for_all_its_parts() {
         },
         &mut rng(),
     )
+    .await
     .expect("multiattack");
     assert_eq!(made.attack_ids.len(), 3);
     assert_eq!(
-        budget(&mut conn, &t, combat, t.ogre).action,
+        budget(&mut conn, &t, combat, t.ogre).await.action,
         BudgetLine::new(1.0, 1.0),
         "FR-044: one action, not three"
     );
     for id in made.attack_ids {
-        assert!(!flags_of(&mut conn, id).contains(&FLAG_OVERSPENT.to_string()));
+        assert!(!flags_of(&mut db, id).contains(&FLAG_OVERSPENT.to_string()));
     }
 }
 
-#[test]
-fn an_attack_outside_a_running_combat_spends_nothing_and_is_never_flagged() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+#[tokio::test]
+async fn an_attack_outside_a_running_combat_spends_nothing_and_is_never_flagged() {
+    setup!(state, conn, db, t);
     for _ in 0..3 {
-        let made = player_attack(&mut conn, &t, t.longsword, None).expect("exploring");
-        assert!(!flags_of(&mut conn, made.attack_ids[0]).contains(&FLAG_OVERSPENT.to_string()));
+        let made = player_attack(&mut conn, &t, t.longsword, None)
+            .await
+            .expect("exploring");
+        assert!(!flags_of(&mut db, made.attack_ids[0]).contains(&FLAG_OVERSPENT.to_string()));
     }
     assert_eq!(
-        world_combatant_budgets::table
-            .inner_join(world_combatants::table)
-            .filter(world_combatants::token_id.eq(t.aria))
-            .count()
-            .get_result::<i64>(&mut conn)
-            .expect("count"),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!" FROM world_combatant_budgets b
+               JOIN world_combatants c ON c.id = b.combatant_id
+               WHERE c.token_id = $1"#,
+            t.aria
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("count"),
         0
     );
 }
@@ -325,41 +366,44 @@ fn an_attack_outside_a_running_combat_spends_nothing_and_is_never_flagged() {
 
 #[tokio::test]
 async fn a_turn_resets_only_the_new_active_combatant_and_a_reaction_waits_for_its_owners_turn() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+    setup!(state, conn, db, t);
     // Aria 20, Goblin 19, Ogre 18: the goblin's turn.
     let combat = fight(
-        &mut conn,
+        &mut db,
         &t,
         &[(t.aria, "Aria"), (t.goblin, "Goblin"), (t.ogre, "Ogre")],
         t.goblin,
     );
-    let goblin = combatant_of(&mut conn, combat, t.goblin).id;
-    let ogre = combatant_of(&mut conn, combat, t.ogre).id;
+    let goblin = combatant_of(&mut conn, combat, t.goblin).await.id;
+    let ogre = combatant_of(&mut conn, combat, t.ogre).await.id;
 
     // On the goblin's turn: Aria takes a reaction, the goblin its action, and
     // the ogre (somehow) has moved.
     player_attack(&mut conn, &t, t.longsword, Some(ActionCost::Reaction))
+        .await
         .expect("FR-041: a reaction between turns");
-    spend(&mut conn, goblin, Spend::Action, t.gm).expect("goblin acts");
-    spend(&mut conn, ogre, Spend::Movement(15.0), t.gm).expect("ogre moved");
+    spend_pg(&mut conn, goblin, Spend::Action, t.gm)
+        .await
+        .expect("goblin acts");
+    spend_pg(&mut conn, ogre, Spend::Movement(15.0), t.gm)
+        .await
+        .expect("ogre moved");
 
     advance_turn_impl(&state, t.gm, false, combat)
         .await
         .expect("to the ogre");
     assert_eq!(
-        budget(&mut conn, &t, combat, t.ogre).movement.spent,
+        budget(&mut conn, &t, combat, t.ogre).await.movement.spent,
         0.0,
         "the ogre's turn begins fresh"
     );
     assert_eq!(
-        budget(&mut conn, &t, combat, t.goblin).action.spent,
+        budget(&mut conn, &t, combat, t.goblin).await.action.spent,
         1.0,
         "the goblin's turn ending gives it nothing back"
     );
     assert_eq!(
-        budget(&mut conn, &t, combat, t.aria).reaction.spent,
+        budget(&mut conn, &t, combat, t.aria).await.reaction.spent,
         1.0,
         "Aria's reaction stays spent through somebody else's turn"
     );
@@ -368,7 +412,7 @@ async fn a_turn_resets_only_the_new_active_combatant_and_a_reaction_waits_for_it
         .await
         .expect("to Aria");
     assert_eq!(
-        budget(&mut conn, &t, combat, t.aria).reaction.spent,
+        budget(&mut conn, &t, combat, t.aria).await.reaction.spent,
         0.0,
         "and returns at the start of her own"
     );
@@ -381,29 +425,37 @@ async fn a_turn_resets_only_the_new_active_combatant_and_a_reaction_waits_for_it
         aria_row.budget.clone().expect("shown").reaction,
         BudgetLine::new(1.0, 0.0)
     );
-    assert_eq!(budget(&mut conn, &t, combat, t.goblin).action.spent, 1.0);
+    assert_eq!(
+        budget(&mut conn, &t, combat, t.goblin).await.action.spent,
+        1.0
+    );
 }
 
-#[test]
-fn every_seat_sees_a_hidden_combatants_budget_under_unknown() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+#[tokio::test]
+async fn every_seat_sees_a_hidden_combatants_budget_under_unknown() {
+    setup!(state, conn, db, t);
     let combat = fight(
-        &mut conn,
+        &mut db,
         &t,
         &[(t.aria, "Aria"), (t.ogre, OGRE_NAME)],
         t.ogre,
     );
-    diesel::update(tokens::table.filter(tokens::token_id.eq(t.ogre)))
-        .set(tokens::name_visible_to_players.eq(false))
-        .execute(&mut conn)
-        .expect("hide the ogre's name");
-    let ogre = combatant_of(&mut conn, combat, t.ogre).id;
-    spend(&mut conn, ogre, Spend::Action, t.gm).expect("ogre acts");
+    sqlx::query!(
+        "UPDATE tokens SET name_visible_to_players = false WHERE token_id = $1",
+        t.ogre
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("hide the ogre's name");
+    let ogre = combatant_of(&mut conn, combat, t.ogre).await.id;
+    spend_pg(&mut conn, ogre, Spend::Action, t.gm)
+        .await
+        .expect("ogre acts");
 
-    let row = combat_world(&mut conn, combat).expect("combat");
-    let seen = load_combat(&mut conn, SYSTEMS_DIR, row, t.player, false).expect("player's view");
+    let row = combat_world_pg(&mut conn, combat).await.expect("combat");
+    let seen = load_combat_pg(&mut conn, SYSTEMS_DIR, row, t.player, false)
+        .await
+        .expect("player's view");
     let hidden = seen
         .combatants
         .iter()
@@ -426,24 +478,27 @@ fn scene_grid() -> GridSpec {
     crate::combat::reach::scene_grid("square", 5, 100, 100)
 }
 
-fn place_at(conn: &mut PgConnection, token: Uuid, x: f64, y: f64) {
-    diesel::update(tokens::table.filter(tokens::token_id.eq(token)))
-        .set((tokens::x.eq(x), tokens::y.eq(y)))
-        .execute(conn)
-        .expect("place");
+async fn place_at(conn: &mut SqlxConnection, token: Uuid, x: f64, y: f64) {
+    sqlx::query!(
+        "UPDATE tokens SET x = $2, y = $3 WHERE token_id = $1",
+        token,
+        x,
+        y,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("place");
 }
 
-#[test]
-fn movement_along_a_route_is_counted_against_speed_and_overspent_movement_is_a_debt() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    let combat = fight(&mut conn, &t, &[(t.aria, "Aria")], t.aria);
-    place_at(&mut conn, t.aria, 2.5, 2.5);
+#[tokio::test]
+async fn movement_along_a_route_is_counted_against_speed_and_overspent_movement_is_a_debt() {
+    setup!(state, conn, db, t);
+    let combat = fight(&mut db, &t, &[(t.aria, "Aria")], t.aria);
+    place_at(&mut conn, t.aria, 2.5, 2.5).await;
 
     // East, east, a diagonal, east: four squares, twenty feet (5-5-5).
     let route = [(2.5, 2.5), (7.5, 2.5), (12.5, 2.5), (17.5, 7.5)];
-    let spent = spend_for_move(
+    let spent = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -453,16 +508,17 @@ fn movement_along_a_route_is_counted_against_speed_and_overspent_movement_is_a_d
         (22.5, 7.5),
         t.player,
     )
+    .await
     .expect("spent");
     assert_eq!(spent, Some(20.0));
     assert_eq!(
-        budget(&mut conn, &t, combat, t.aria).movement,
+        budget(&mut conn, &t, combat, t.aria).await.movement,
         BudgetLine::new(30.0, 20.0),
         "she moves 20 ft: 10 ft left"
     );
 
     // Three more squares, dragged: fifteen feet past ten left.
-    spend_for_move(
+    spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -472,32 +528,31 @@ fn movement_along_a_route_is_counted_against_speed_and_overspent_movement_is_a_d
         (37.5, 7.5),
         t.player,
     )
+    .await
     .expect("C9: a move past her speed is recorded, not refused");
-    let movement = budget(&mut conn, &t, combat, t.aria).movement;
+    let movement = budget(&mut conn, &t, combat, t.aria).await.movement;
     assert_eq!(movement.spent, 35.0);
     assert_eq!(movement.remaining, -5.0);
 }
 
-#[test]
-fn a_drag_costs_the_footprints_displacement_and_a_large_creature_counts_its_block() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(t.ogre_actor)),
+#[tokio::test]
+async fn a_drag_costs_the_footprints_displacement_and_a_large_creature_counts_its_block() {
+    setup!(state, conn, db, t);
+    sqlx::query!(
+        "UPDATE world_actor_system_data SET trait_data = $2 WHERE actor_id = $1",
+        t.ogre_actor,
+        serde_json::json!({ "class": "monster", "level": 5, "size": "large" }),
     )
-    .set(world_actor_system_data::trait_data.eq(serde_json::json!({
-        "class": "monster", "level": 5, "size": "large"
-    })))
-    .execute(&mut conn)
+    .execute(&mut *conn)
+    .await
     .expect("a Large ogre");
-    let combat = fight(&mut conn, &t, &[(t.ogre, "Ogre")], t.ogre);
+    let combat = fight(&mut db, &t, &[(t.ogre, "Ogre")], t.ogre);
     // A Large token sits on a vertex.
-    place_at(&mut conn, t.ogre, 5.0, 5.0);
+    place_at(&mut conn, t.ogre, 5.0, 5.0).await;
 
     // Dragged one square east: its four squares overlap two of the old ones,
     // so the distance between the footprints is 0; it moved five feet.
-    let dragged = spend_for_move(
+    let dragged = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -507,12 +562,13 @@ fn a_drag_costs_the_footprints_displacement_and_a_large_creature_counts_its_bloc
         (10.0, 5.0),
         t.gm,
     )
+    .await
     .expect("a Game Master's drag spends the ogre's movement");
     assert_eq!(dragged, Some(5.0));
 
     // A route, vertex to vertex: east then a diagonal, two squares.
     let route = [(10.0, 5.0), (15.0, 5.0)];
-    let routed = spend_for_move(
+    let routed = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -522,17 +578,19 @@ fn a_drag_costs_the_footprints_displacement_and_a_large_creature_counts_its_bloc
         (20.0, 10.0),
         t.gm,
     )
+    .await
     .expect("routed");
     assert_eq!(routed, Some(10.0));
-    assert_eq!(budget(&mut conn, &t, combat, t.ogre).movement.spent, 15.0);
+    assert_eq!(
+        budget(&mut conn, &t, combat, t.ogre).await.movement.spent,
+        15.0
+    );
 }
 
-#[test]
-fn a_token_that_is_not_a_combatant_in_a_running_combat_spends_nothing() {
-    let state = state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    let no_fight = spend_for_move(
+#[tokio::test]
+async fn a_token_that_is_not_a_combatant_in_a_running_combat_spends_nothing() {
+    setup!(state, conn, db, t);
+    let no_fight = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -542,11 +600,12 @@ fn a_token_that_is_not_a_combatant_in_a_running_combat_spends_nothing() {
         (50.0, 0.0),
         t.player,
     )
+    .await
     .expect("exploring");
     assert_eq!(no_fight, None);
 
-    let combat = fight(&mut conn, &t, &[(t.ogre, "Ogre")], t.ogre);
-    let bystander = spend_for_move(
+    let combat = fight(&mut db, &t, &[(t.ogre, "Ogre")], t.ogre);
+    let bystander = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -556,15 +615,23 @@ fn a_token_that_is_not_a_combatant_in_a_running_combat_spends_nothing() {
         (50.0, 0.0),
         t.player,
     )
+    .await
     .expect("not in the fight");
     assert_eq!(bystander, None);
-    assert_eq!(budget(&mut conn, &t, combat, t.ogre).movement.spent, 0.0);
+    assert_eq!(
+        budget(&mut conn, &t, combat, t.ogre).await.movement.spent,
+        0.0
+    );
 
-    diesel::update(world_combats::table.filter(world_combats::id.eq(combat)))
-        .set(world_combats::ended_at.eq(Some(chrono::Utc::now().naive_utc())))
-        .execute(&mut conn)
-        .expect("end the fight");
-    let ended = spend_for_move(
+    sqlx::query!(
+        "UPDATE world_combats SET ended_at = $2 WHERE id = $1",
+        combat,
+        chrono::Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("end the fight");
+    let ended = spend_for_move_pg(
         &mut conn,
         SYSTEMS_DIR,
         t.scene_id,
@@ -574,6 +641,7 @@ fn a_token_that_is_not_a_combatant_in_a_running_combat_spends_nothing() {
         (50.0, 0.0),
         t.gm,
     )
+    .await
     .expect("after the fight");
     assert_eq!(ended, None, "an ended combat is not running");
 }

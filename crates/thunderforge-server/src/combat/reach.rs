@@ -124,6 +124,75 @@ impl SceneMeasure {
         })
     }
 
+    /// [`Self::load`] through sqlx (spec 109).
+    pub async fn load_pg(
+        conn: &mut sqlx::PgConnection,
+        systems_dir: &str,
+        scene_id: Uuid,
+        token_ids: &[Uuid],
+        needs_walls: bool,
+    ) -> Result<SceneMeasure, sqlx::Error> {
+        let scene = sqlx::query!(
+            "SELECT s.grid_type, s.grid_size, s.width, s.height, w.game_system_id
+             FROM scenes s JOIN worlds w ON w.id = s.world_id
+             WHERE s.scene_id = $1 LIMIT 1",
+            scene_id,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        let units = scene
+            .game_system_id
+            .as_deref()
+            .map(|id| vision_declaration_for_system(systems_dir, id).grid_units())
+            .unwrap_or_default();
+
+        let sizes =
+            crate::combat::size::footprints_of_pg(&mut *conn, systems_dir, scene_id, token_ids)
+                .await?;
+        let placed = sqlx::query!(
+            "SELECT token_id, x, y FROM tokens WHERE scene_id = $1 AND token_id = ANY($2)",
+            scene_id,
+            token_ids,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let footprint = sizes.get(&row.token_id).copied().unwrap_or(1.0);
+            (
+                row.token_id,
+                (
+                    Vec2::new(row.x as f32, row.y as f32),
+                    Footprint::new(footprint),
+                ),
+            )
+        })
+        .collect();
+
+        let walls = if needs_walls {
+            let rows = sqlx::query_as!(
+                crate::models::Wall,
+                "SELECT wall_id, scene_id, x1, y1, x2, y2, blocks_vision, blocks_movement,
+                        door_state, metadata, created_by, updated_by, created_at, updated_at,
+                        locked, secret, level_id
+                 FROM walls WHERE scene_id = $1",
+                scene_id,
+            )
+            .fetch_all(&mut *conn)
+            .await?;
+            crate::movement::wall_set_from_rows(&rows)
+        } else {
+            WallSet::default()
+        };
+
+        Ok(SceneMeasure {
+            grid: scene_grid(&scene.grid_type, scene.grid_size, scene.width, scene.height),
+            units,
+            walls,
+            placed,
+        })
+    }
+
     /// The system's unit, for saying a distance ("ft").
     pub fn unit_label(&self) -> &str {
         &self.units.label

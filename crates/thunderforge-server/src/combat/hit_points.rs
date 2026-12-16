@@ -393,6 +393,11 @@ pub fn apply_hit_point_change(
     Ok(outcome)
 }
 
+/// Spec 109: the same, through sqlx.
+#[path = "hit_points_pg.rs"]
+mod pg;
+pub use pg::*;
+
 #[cfg(test)]
 #[path = "hit_points_tests.rs"]
 mod tests;

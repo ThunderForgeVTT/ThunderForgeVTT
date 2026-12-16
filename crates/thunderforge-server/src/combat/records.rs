@@ -68,3 +68,115 @@ pub struct OfferRecord {
     pub created_at: chrono::NaiveDateTime,
     pub updated_at: chrono::NaiveDateTime,
 }
+
+/// Write an attack row (spec 109: the sqlx path of `insert_into(world_attacks)`).
+pub async fn insert_attack_pg(
+    conn: &mut sqlx::PgConnection,
+    r: &AttackRecord,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO world_attacks (id, world_id, scene_id, combat_id, attacker_token_id,
+             target_token_id, attacker_label, target_label, ability_id, item_id, ability_name,
+             multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome, distance, flags,
+             action_cost, created_by, updated_by, created_at, updated_at, attacker_kind,
+             reroll_of)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
+             $18, $19, $20, $21, $22, $23, $24, $25)",
+        r.id,
+        r.world_id,
+        r.scene_id,
+        r.combat_id,
+        r.attacker_token_id,
+        r.target_token_id,
+        r.attacker_label,
+        r.target_label,
+        r.ability_id,
+        r.item_id,
+        r.ability_name,
+        r.multiattack_of,
+        r.to_hit_roll_id,
+        r.damage_roll_id,
+        r.defence,
+        r.outcome,
+        r.distance,
+        &r.flags as &[Option<String>],
+        r.action_cost,
+        r.created_by,
+        r.updated_by,
+        r.created_at,
+        r.updated_at,
+        r.attacker_kind,
+        r.reroll_of,
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
+}
+
+/// Write an offer row (spec 109: the sqlx path of `insert_into(world_offers)`).
+pub async fn insert_offer_pg(
+    conn: &mut sqlx::PgConnection,
+    r: &OfferRecord,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO world_offers (id, world_id, scene_id, attack_id, target_token_id,
+             target_linked, kind, amount, status, resolved_by, resolved_on_behalf, resolved_at,
+             created_by, updated_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
+        r.id,
+        r.world_id,
+        r.scene_id,
+        r.attack_id,
+        r.target_token_id,
+        r.target_linked,
+        r.kind,
+        r.amount,
+        r.status,
+        r.resolved_by,
+        r.resolved_on_behalf,
+        r.resolved_at,
+        r.created_by,
+        r.updated_by,
+        r.created_at,
+        r.updated_at,
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
+}
+
+/// One attack row by id, through sqlx (spec 109).
+pub async fn attack_pg(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<Option<AttackRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        AttackRecord,
+        r#"SELECT id, world_id, scene_id, combat_id, attacker_token_id, target_token_id,
+                  attacker_label, target_label, ability_id, item_id, ability_name,
+                  multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome, distance,
+                  flags AS "flags: Vec<Option<String>>", action_cost, created_by, updated_by,
+                  created_at, updated_at, attacker_kind, reroll_of
+           FROM world_attacks WHERE id = $1"#,
+        id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// One offer row by id, through sqlx (spec 109).
+pub async fn offer_pg(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<Option<OfferRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        OfferRecord,
+        "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
+                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
+                created_at, updated_at
+         FROM world_offers WHERE id = $1",
+        id,
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}

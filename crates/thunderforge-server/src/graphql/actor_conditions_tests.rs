@@ -8,16 +8,15 @@
 //! nobody else.
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
-use crate::schema::{tokens, world_actor_conditions, world_events, worlds};
-use crate::test_support::{
-    insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state, try_test_connection,
+use crate::test_support::pg::{
+    TestDb, insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 use crate::world_events::{EVENT_CODE_ACTOR_SHEET_CHANGED, EVENT_CODE_TOKEN_CHANGED};
 
 /// A system that exists only here, so the test states its own declarations
@@ -75,27 +74,30 @@ struct Table {
     _systems: tempfile::TempDir,
 }
 
-fn insert_token(conn: &mut PgConnection, scene_id: Uuid, actor_id: Option<Uuid>) -> Uuid {
-    let token_id = Uuid::now_v7();
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(tokens::table)
-        .values((
-            tokens::token_id.eq(token_id),
-            tokens::scene_id.eq(scene_id),
-            tokens::actor_id.eq(actor_id),
-            tokens::x.eq(0.0_f64),
-            tokens::y.eq(0.0_f64),
-            tokens::created_at.eq(now),
-            tokens::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("failed to insert test token");
-    token_id
+fn insert_token(db: &mut TestDb, scene_id: Uuid, actor_id: Option<Uuid>) -> Uuid {
+    db.run(move |c| {
+        Box::pin(async move {
+            let token_id = Uuid::now_v7();
+            let now = chrono::Utc::now().naive_utc();
+            sqlx::query!(
+                "INSERT INTO tokens (token_id, scene_id, actor_id, x, y, created_at, updated_at)
+                 VALUES ($1, $2, $3, 0, 0, $4, $4)",
+                token_id,
+                scene_id,
+                actor_id,
+                now,
+            )
+            .execute(c)
+            .await
+            .expect("failed to insert test token");
+            token_id
+        })
+    })
 }
 
 /// A world on the probe system, with a Game Master, a player, and an ogre
 /// standing on its one scene.
-fn table(conn: &mut PgConnection, manifest: &Value) -> Table {
+fn table(conn: &mut TestDb, manifest: &Value) -> Table {
     let systems = tempfile::tempdir().expect("a temporary systems directory");
     let dir = systems.path().join(SYSTEM);
     std::fs::create_dir_all(&dir).expect("the system's directory");
@@ -103,10 +105,18 @@ fn table(conn: &mut PgConnection, manifest: &Value) -> Table {
 
     let gm = insert_test_user(conn);
     let world_id = insert_test_world(conn, gm);
-    diesel::update(worlds::table.find(world_id))
-        .set(worlds::game_system_id.eq(SYSTEM))
-        .execute(conn)
-        .expect("put the world on the probe system");
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+                world_id,
+                SYSTEM
+            )
+            .execute(c)
+            .await
+            .expect("put the world on the probe system");
+        })
+    });
     let player = insert_test_user(conn);
     insert_test_world_member(conn, world_id, player, "Player");
 
@@ -209,32 +219,37 @@ async fn on_token(table: &Table, who: Uuid, token_id: Uuid) -> Value {
         .clone()
 }
 
-fn stored(conn: &mut PgConnection, actor_id: Uuid) -> Vec<String> {
-    world_actor_conditions::table
-        .filter(world_actor_conditions::actor_id.eq(actor_id))
-        .select(world_actor_conditions::condition_id)
-        .order(world_actor_conditions::condition_id.asc())
-        .load(conn)
-        .expect("the actor's stored conditions")
+async fn stored(actor_id: Uuid) -> Vec<String> {
+    sqlx::query_scalar!(
+        "SELECT condition_id FROM world_actor_conditions WHERE actor_id = $1
+         ORDER BY condition_id ASC",
+        actor_id
+    )
+    .fetch_all(&test_app_state().pg)
+    .await
+    .expect("the actor's stored conditions")
 }
 
-fn announcements(conn: &mut PgConnection, world_id: Uuid, code: i32) -> Vec<Value> {
-    world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(code))
-        .select(world_events::token_event)
-        .load::<Option<Value>>(conn)
-        .expect("the world's events")
-        .into_iter()
-        .flatten()
-        .collect()
+async fn announcements(world_id: Uuid, code: i32) -> Vec<Value> {
+    sqlx::query_scalar!(
+        "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+        world_id,
+        code
+    )
+    .fetch_all(&test_app_state().pg)
+    .await
+    .expect("the world's events")
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 #[tokio::test]
 async fn any_member_reads_what_the_system_declares_in_its_own_order() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
 
     let declared = data(ask(&t, t.player, DECLARED, json!({ "worldId": t.world_id })).await);
@@ -255,9 +270,10 @@ async fn any_member_reads_what_the_system_declares_in_its_own_order() {
 
 #[tokio::test]
 async fn an_applied_condition_rides_on_the_token_to_everyone_sent_the_token() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
 
     // Applied out of manifest order, and one of them twice.
@@ -287,9 +303,10 @@ async fn an_applied_condition_rides_on_the_token_to_everyone_sent_the_token() {
 
 #[tokio::test]
 async fn clearing_lifts_one_condition_and_leaves_the_rest() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
     data(change(&t, t.gm, APPLY, "prone").await);
     data(change(&t, t.gm, APPLY, "stunned").await);
@@ -306,21 +323,23 @@ async fn clearing_lifts_one_condition_and_leaves_the_rest() {
 
 #[tokio::test]
 async fn a_condition_the_system_does_not_declare_is_refused() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
 
     let refused = refusal(change(&t, t.gm, APPLY, "petrified").await);
     assert!(refused.contains("no condition \"petrified\""), "{refused}");
-    assert!(stored(&mut conn, t.ogre).is_empty());
+    assert!(stored(t.ogre).await.is_empty());
 }
 
 #[tokio::test]
 async fn only_a_game_master_changes_a_condition() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
 
     // Not found, as for an actor that does not exist: a refusal naming the
@@ -329,43 +348,48 @@ async fn only_a_game_master_changes_a_condition() {
         refusal(change(&t, t.player, APPLY, "prone").await),
         "Actor not found"
     );
-    assert!(stored(&mut conn, t.ogre).is_empty());
+    assert!(stored(t.ogre).await.is_empty());
 
     data(change(&t, t.gm, APPLY, "prone").await);
     assert_eq!(
         refusal(change(&t, t.player, CLEAR, "prone").await),
         "Actor not found"
     );
-    assert_eq!(stored(&mut conn, t.ogre), vec!["prone".to_string()]);
+    assert_eq!(stored(t.ogre).await, vec!["prone".to_string()]);
 }
 
 #[tokio::test]
 async fn a_stored_condition_nothing_declares_is_not_sent_and_not_deleted() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
     data(change(&t, t.gm, APPLY, "prone").await);
     // As an older manifest would have left it.
-    crate::actor_conditions::apply(&mut conn, t.ogre, "petrified", t.gm).expect("a stale row");
+    let mut pg = test_app_state().pg.acquire().await.expect("a connection");
+    crate::actor_conditions::apply_pg(&mut pg, t.ogre, "petrified", t.gm)
+        .await
+        .expect("a stale row");
 
     let prone = json!([{ "id": "prone", "glyph": "bar", "color": "warning" }]);
     assert_eq!(on_token(&t, t.gm, t.ogre_token).await, prone);
     assert_eq!(
-        stored(&mut conn, t.ogre),
+        stored(t.ogre).await,
         vec!["petrified".to_string(), "prone".to_string()]
     );
 
     // The Game Master can still clear it by name.
     data(change(&t, t.gm, CLEAR, "petrified").await);
-    assert_eq!(stored(&mut conn, t.ogre), vec!["prone".to_string()]);
+    assert_eq!(stored(t.ogre).await, vec!["prone".to_string()]);
 }
 
 #[tokio::test]
 async fn a_change_tells_the_sheet_and_the_board_with_ids_only() {
-    let Some(mut conn) = try_test_connection() else {
+    if crate::test_support::try_test_database_url().is_none() {
         return;
-    };
+    }
+    let mut conn = test_db();
     let t = table(&mut conn, &manifest());
     // A second token of the ogre's on the same scene: one announcement a
     // scene, not one a token.
@@ -373,12 +397,12 @@ async fn a_change_tells_the_sheet_and_the_board_with_ids_only() {
 
     data(change(&t, t.gm, APPLY, "prone").await);
 
-    let sheet = announcements(&mut conn, t.world_id, EVENT_CODE_ACTOR_SHEET_CHANGED);
+    let sheet = announcements(t.world_id, EVENT_CODE_ACTOR_SHEET_CHANGED).await;
     assert_eq!(
         sheet,
         vec![json!({ "action": "changed", "actorId": t.ogre, "dataType": "conditions" })]
     );
-    let board = announcements(&mut conn, t.world_id, EVENT_CODE_TOKEN_CHANGED);
+    let board = announcements(t.world_id, EVENT_CODE_TOKEN_CHANGED).await;
     assert_eq!(board.len(), 1, "{board:?}");
     assert_eq!(board[0]["scene_id"], json!(t.scene_id));
     assert!(

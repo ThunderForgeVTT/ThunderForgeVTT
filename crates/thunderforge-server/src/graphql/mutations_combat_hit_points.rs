@@ -10,13 +10,12 @@
 //! may reach it.
 
 use async_graphql::{Context, Error, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
-use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change};
+use crate::combat::hit_points::{HitPointChangeKind, apply_hit_point_change_pg};
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// A creature's hit points after a change.
@@ -39,25 +38,18 @@ pub async fn change_hit_points_impl(
 ) -> GraphQLResult<GraphQLTokenHitPoints> {
     // The world is read from the token, never taken from the client, so the
     // Game Master check cannot be aimed at a world the token is not in.
-    let world_id = {
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || {
-            use crate::schema::{scenes, tokens};
-            tokens::table
-                .inner_join(scenes::table.on(scenes::scene_id.eq(tokens::scene_id)))
-                .filter(tokens::token_id.eq(token_id))
-                .select(scenes::world_id)
-                .first::<Uuid>(&mut conn)
-                .optional()
-        })
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to load token"))?
-        .ok_or_else(|| Error::new("Token not found"))?
-    };
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let world_id = sqlx::query_scalar!(
+        "SELECT s.world_id FROM tokens t JOIN scenes s ON s.scene_id = t.scene_id
+         WHERE t.token_id = $1 LIMIT 1",
+        token_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Failed to load token"))?
+    .ok_or_else(|| Error::new("Token not found"))?;
 
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -65,18 +57,17 @@ pub async fn change_hit_points_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let systems_dir = state.directories.systems_dir.clone();
-    let outcome = tokio::task::spawn_blocking(move || {
-        apply_hit_point_change(&mut conn, &systems_dir, token_id, kind, amount, user_id)
-    })
+    let outcome = apply_hit_point_change_pg(
+        &mut conn,
+        &state.directories.systems_dir,
+        token_id,
+        kind,
+        amount,
+        user_id,
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(GraphQLTokenHitPoints {

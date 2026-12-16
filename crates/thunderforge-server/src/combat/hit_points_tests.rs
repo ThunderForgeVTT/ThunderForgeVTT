@@ -6,10 +6,12 @@
 //! claim about two connections.
 
 use super::*;
-use crate::test_support::{
-    insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+use crate::test_support::pg::{
+    insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_db,
 };
+use crate::test_support::test_app_state;
 use serde_json::json;
+use sqlx::PgConnection as SqlxConnection;
 
 const SYSTEMS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../packs/systems");
 
@@ -88,41 +90,50 @@ struct Creature {
     user_id: Uuid,
 }
 
-fn creature(conn: &mut PgConnection, system: &str, resources: serde_json::Value) -> Creature {
-    let user_id = insert_test_user(conn);
-    let world_id = insert_test_world(conn, user_id);
-    let scene_id = insert_test_scene(conn, world_id, user_id);
-    let actor_id = insert_test_actor(conn, world_id, scene_id, user_id);
-    diesel::update(world_actors::table.filter(world_actors::id.eq(actor_id)))
-        .set(world_actors::game_system_id.eq(system))
-        .execute(conn)
-        .expect("set system");
-    diesel::insert_into(world_actor_system_data::table)
-        .values((
-            world_actor_system_data::actor_id.eq(actor_id),
-            world_actor_system_data::game_system_id.eq(system),
-            world_actor_system_data::resource_data.eq(resources),
-            world_actor_system_data::created_by.eq(user_id),
-            world_actor_system_data::updated_by.eq(user_id),
-        ))
-        .execute(conn)
-        .expect("insert system data");
+async fn creature(
+    conn: &mut SqlxConnection,
+    system: &str,
+    resources: serde_json::Value,
+) -> Creature {
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, user_id);
+    let scene_id = insert_test_scene(&mut db, world_id, user_id);
+    let actor_id = insert_test_actor(&mut db, world_id, scene_id, user_id);
+    sqlx::query!(
+        "UPDATE world_actors SET game_system_id = $2 WHERE id = $1",
+        actor_id,
+        system,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("set system");
+    sqlx::query!(
+        "INSERT INTO world_actor_system_data
+             (actor_id, game_system_id, resource_data, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $4)",
+        actor_id,
+        system,
+        resources,
+        user_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("insert system data");
     let token_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(tokens::table)
-        .values((
-            tokens::token_id.eq(token_id),
-            tokens::scene_id.eq(scene_id),
-            tokens::actor_id.eq(Some(actor_id)),
-            tokens::x.eq(0.0),
-            tokens::y.eq(0.0),
-            tokens::rotation.eq(0.0),
-            tokens::scale.eq(1.0),
-            tokens::created_at.eq(now),
-            tokens::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("insert token");
+    sqlx::query!(
+        "INSERT INTO tokens (token_id, scene_id, actor_id, x, y, rotation, scale, created_at,
+                             updated_at)
+         VALUES ($1, $2, $3, 0, 0, 0, 1, $4, $4)",
+        token_id,
+        scene_id,
+        actor_id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("insert token");
     Creature {
         world_id,
         token_id,
@@ -131,114 +142,121 @@ fn creature(conn: &mut PgConnection, system: &str, resources: serde_json::Value)
     }
 }
 
-fn goblin(conn: &mut PgConnection) -> Creature {
-    creature(conn, "dnd5e", json!({ "current_hp": 7, "max_hp": 7 }))
+async fn goblin(conn: &mut SqlxConnection) -> Creature {
+    creature(conn, "dnd5e", json!({ "current_hp": 7, "max_hp": 7 })).await
 }
 
-fn stored(conn: &mut PgConnection, actor_id: Uuid) -> serde_json::Value {
-    world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select(world_actor_system_data::resource_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .expect("read")
-        .expect("present")
+async fn stored(conn: &mut SqlxConnection, actor_id: Uuid) -> serde_json::Value {
+    sqlx::query_scalar!(
+        "SELECT resource_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("read")
+    .expect("present")
 }
 
 /// A running combat with this creature in it; returns the combatant id.
-fn in_combat(conn: &mut PgConnection, c: &Creature) -> Uuid {
+async fn in_combat(conn: &mut SqlxConnection, c: &Creature) -> Uuid {
     let combat_id = Uuid::now_v7();
-    diesel::insert_into(world_combats::table)
-        .values(&crate::models::NewCombat {
-            id: combat_id,
-            world_id: c.world_id,
-            scene_id: None,
-            created_by: c.user_id,
-        })
-        .execute(conn)
-        .expect("start combat");
+    sqlx::query!(
+        "INSERT INTO world_combats (id, world_id, scene_id, created_by) VALUES ($1, $2, NULL, $3)",
+        combat_id,
+        c.world_id,
+        c.user_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("start combat");
     let combatant_id = Uuid::now_v7();
-    diesel::insert_into(world_combatants::table)
-        .values(&crate::models::NewCombatant {
-            id: combatant_id,
-            combat_id,
-            actor_id: Some(c.actor_id),
-            token_id: Some(c.token_id),
-            label: "Goblin".into(),
-            initiative: 10,
-            tiebreak: 0,
-            is_npc: true,
-        })
-        .execute(conn)
-        .expect("add combatant");
+    sqlx::query!(
+        "INSERT INTO world_combatants
+             (id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc)
+         VALUES ($1, $2, $3, $4, 'Goblin', 10, 0, true)",
+        combatant_id,
+        combat_id,
+        c.actor_id,
+        c.token_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("add combatant");
     combatant_id
 }
 
-fn combatant_state(conn: &mut PgConnection, id: Uuid) -> (bool, Option<String>) {
-    world_combatants::table
-        .filter(world_combatants::id.eq(id))
-        .select((world_combatants::active, world_combatants::downed_by))
-        .first(conn)
-        .expect("combatant")
+async fn combatant_state(conn: &mut SqlxConnection, id: Uuid) -> (bool, Option<String>) {
+    let row = sqlx::query!(
+        "SELECT active, downed_by FROM world_combatants WHERE id = $1",
+        id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("combatant");
+    (row.active, row.downed_by)
 }
 
-fn change(
+async fn change(
     c: &Creature,
-    conn: &mut PgConnection,
+    conn: &mut SqlxConnection,
     kind: HitPointChangeKind,
     amount: i32,
 ) -> HitPoints {
-    apply_hit_point_change(conn, SYSTEMS_DIR, c.token_id, kind, amount, c.user_id)
+    apply_hit_point_change_pg(conn, SYSTEMS_DIR, c.token_id, kind, amount, c.user_id)
+        .await
         .expect("applied")
         .after
 }
 
-#[test]
-fn damage_is_written_to_the_actor_and_announced_as_a_sheet_change() {
+#[tokio::test]
+async fn damage_is_written_to_the_actor_and_announced_as_a_sheet_change() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = state.pg.acquire().await.expect("conn");
     let c = creature(
         &mut conn,
         "dnd5e",
         json!({ "current_hp": 7, "max_hp": 7, "temporary_hp": 2 }),
-    );
+    )
+    .await;
 
-    let after = change(&c, &mut conn, HitPointChangeKind::Damage, 5);
+    let after = change(&c, &mut conn, HitPointChangeKind::Damage, 5).await;
     assert_eq!(after, hp(4, 7, 0));
     assert_eq!(
-        stored(&mut conn, c.actor_id),
+        stored(&mut conn, c.actor_id).await,
         json!({ "current_hp": 4, "max_hp": 7, "temporary_hp": 0 })
     );
 
-    use crate::schema::world_events;
-    let payload = world_events::table
-        .filter(world_events::world_id.eq(c.world_id))
-        .filter(world_events::event_code.eq(EVENT_CODE_ACTOR_SHEET_CHANGED))
-        .select(world_events::token_event)
-        .first::<Option<serde_json::Value>>(&mut conn)
-        .expect("event 26 recorded")
-        .expect("with a payload");
+    let payload = sqlx::query_scalar!(
+        "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2 LIMIT 1",
+        c.world_id,
+        EVENT_CODE_ACTOR_SHEET_CHANGED,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("event 26 recorded")
+    .expect("with a payload");
     assert_eq!(payload["actorId"], json!(c.actor_id));
     assert_eq!(payload["dataType"], json!("resource_data"));
 }
 
-#[test]
-fn c7_healing_is_bounded_at_the_maximum_in_the_store() {
+#[tokio::test]
+async fn c7_healing_is_bounded_at_the_maximum_in_the_store() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = creature(&mut conn, "dnd5e", json!({ "current_hp": 1, "max_hp": 7 }));
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = creature(&mut conn, "dnd5e", json!({ "current_hp": 1, "max_hp": 7 })).await;
     assert_eq!(
-        change(&c, &mut conn, HitPointChangeKind::Healing, 99),
+        change(&c, &mut conn, HitPointChangeKind::Healing, 99).await,
         hp(7, 7, 0)
     );
-    assert_eq!(stored(&mut conn, c.actor_id)["current_hp"], json!(7));
+    assert_eq!(stored(&mut conn, c.actor_id).await["current_hp"], json!(7));
 }
 
-#[test]
-fn a_negative_amount_is_refused() {
+#[tokio::test]
+async fn a_negative_amount_is_refused() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = goblin(&mut conn);
-    let error = apply_hit_point_change(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = goblin(&mut conn).await;
+    let error = apply_hit_point_change_pg(
         &mut conn,
         SYSTEMS_DIR,
         c.token_id,
@@ -246,17 +264,18 @@ fn a_negative_amount_is_refused() {
         -3,
         c.user_id,
     )
+    .await
     .expect_err("refused");
     assert!(error.contains("negative"), "{error}");
 }
 
-#[test]
-fn m1_a_system_without_declared_hit_points_refuses_with_a_clear_message() {
+#[tokio::test]
+async fn m1_a_system_without_declared_hit_points_refuses_with_a_clear_message() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = state.pg.acquire().await.expect("conn");
     // Blades in the Dark tracks stress and trauma, and declares no hit points.
-    let c = creature(&mut conn, "blades_in_the_dark", json!({ "stress": 2 }));
-    let error = apply_hit_point_change(
+    let c = creature(&mut conn, "blades_in_the_dark", json!({ "stress": 2 })).await;
+    let error = apply_hit_point_change_pg(
         &mut conn,
         SYSTEMS_DIR,
         c.token_id,
@@ -264,36 +283,38 @@ fn m1_a_system_without_declared_hit_points_refuses_with_a_clear_message() {
         3,
         c.user_id,
     )
+    .await
     .expect_err("refused");
     assert!(error.contains("declares no hit points"), "{error}");
-    assert_eq!(stored(&mut conn, c.actor_id), json!({ "stress": 2 }));
+    assert_eq!(stored(&mut conn, c.actor_id).await, json!({ "stress": 2 }));
 }
 
-#[test]
-fn two_concurrent_changes_both_land() {
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_concurrent_changes_both_land() {
     let state = test_app_state();
     let c = {
-        let mut conn = state.db_pool.get().expect("conn");
+        let mut conn = state.pg.acquire().await.expect("conn");
         creature(
             &mut conn,
             "dnd5e",
             json!({ "current_hp": 30, "max_hp": 30 }),
         )
+        .await
     };
 
-    // Twenty hits of 1 across four threads. Without the row lock, two that
-    // read 30 together both write 29 and one hit vanishes.
-    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+    // Twenty hits of 1 across four connections. Without the row lock, two
+    // that read 30 together both write 29 and one hit vanishes.
+    let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(4));
     let handles: Vec<_> = (0..4)
         .map(|_| {
-            let pool = state.db_pool.clone();
+            let pool = state.pg.clone();
             let barrier = barrier.clone();
             let (token_id, user_id) = (c.token_id, c.user_id);
-            std::thread::spawn(move || {
-                let mut conn = pool.get().expect("conn");
-                barrier.wait();
+            tokio::spawn(async move {
+                let mut conn = pool.acquire().await.expect("conn");
+                barrier.wait().await;
                 for _ in 0..5 {
-                    apply_hit_point_change(
+                    apply_hit_point_change_pg(
                         &mut conn,
                         SYSTEMS_DIR,
                         token_id,
@@ -301,31 +322,32 @@ fn two_concurrent_changes_both_land() {
                         1,
                         user_id,
                     )
+                    .await
                     .expect("applied");
                 }
             })
         })
         .collect();
     for handle in handles {
-        handle.join().expect("thread");
+        handle.await.expect("task");
     }
 
-    let mut conn = state.db_pool.get().expect("conn");
-    assert_eq!(stored(&mut conn, c.actor_id)["current_hp"], json!(10));
+    let mut conn = state.pg.acquire().await.expect("conn");
+    assert_eq!(stored(&mut conn, c.actor_id).await["current_hp"], json!(10));
 }
 
 // ---------------------------------------------------------------------------
 // C8: zero is out
 // ---------------------------------------------------------------------------
 
-#[test]
-fn c8_reaching_zero_marks_the_combatant_out_by_hit_points() {
+#[tokio::test]
+async fn c8_reaching_zero_marks_the_combatant_out_by_hit_points() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = goblin(&mut conn);
-    let combatant = in_combat(&mut conn, &c);
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = goblin(&mut conn).await;
+    let combatant = in_combat(&mut conn, &c).await;
 
-    let outcome = apply_hit_point_change(
+    let outcome = apply_hit_point_change_pg(
         &mut conn,
         SYSTEMS_DIR,
         c.token_id,
@@ -333,11 +355,12 @@ fn c8_reaching_zero_marks_the_combatant_out_by_hit_points() {
         5,
         c.user_id,
     )
+    .await
     .expect("applied");
     assert_eq!(outcome.combat_changed, None, "2 left is still in the fight");
-    assert_eq!(combatant_state(&mut conn, combatant), (true, None));
+    assert_eq!(combatant_state(&mut conn, combatant).await, (true, None));
 
-    let outcome = apply_hit_point_change(
+    let outcome = apply_hit_point_change_pg(
         &mut conn,
         SYSTEMS_DIR,
         c.token_id,
@@ -345,58 +368,60 @@ fn c8_reaching_zero_marks_the_combatant_out_by_hit_points() {
         2,
         c.user_id,
     )
+    .await
     .expect("applied");
     assert!(outcome.combat_changed.is_some());
     assert_eq!(
-        combatant_state(&mut conn, combatant),
+        combatant_state(&mut conn, combatant).await,
         (false, Some(DOWNED_BY_HIT_POINTS.to_string()))
     );
 }
 
-#[test]
-fn c8_healing_brings_back_a_creature_hit_points_took_out() {
+#[tokio::test]
+async fn c8_healing_brings_back_a_creature_hit_points_took_out() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = goblin(&mut conn);
-    let combatant = in_combat(&mut conn, &c);
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = goblin(&mut conn).await;
+    let combatant = in_combat(&mut conn, &c).await;
 
-    change(&c, &mut conn, HitPointChangeKind::Damage, 7);
-    assert!(!combatant_state(&mut conn, combatant).0);
-    change(&c, &mut conn, HitPointChangeKind::Healing, 3);
-    assert_eq!(combatant_state(&mut conn, combatant), (true, None));
+    change(&c, &mut conn, HitPointChangeKind::Damage, 7).await;
+    assert!(!combatant_state(&mut conn, combatant).await.0);
+    change(&c, &mut conn, HitPointChangeKind::Healing, 3).await;
+    assert_eq!(combatant_state(&mut conn, combatant).await, (true, None));
 }
 
-#[test]
-fn c8_healing_never_undoes_a_game_masters_down() {
+#[tokio::test]
+async fn c8_healing_never_undoes_a_game_masters_down() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = goblin(&mut conn);
-    let combatant = in_combat(&mut conn, &c);
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = goblin(&mut conn).await;
+    let combatant = in_combat(&mut conn, &c).await;
 
     // The tracker's Down, as `update_combatant` writes it.
-    diesel::update(world_combatants::table.filter(world_combatants::id.eq(combatant)))
-        .set((
-            world_combatants::active.eq(false),
-            world_combatants::downed_by.eq(Some(DOWNED_BY_GAME_MASTER)),
-        ))
-        .execute(&mut conn)
-        .expect("down");
+    sqlx::query!(
+        "UPDATE world_combatants SET active = false, downed_by = $2 WHERE id = $1",
+        combatant,
+        DOWNED_BY_GAME_MASTER,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("down");
 
-    change(&c, &mut conn, HitPointChangeKind::Damage, 7);
-    change(&c, &mut conn, HitPointChangeKind::Healing, 3);
+    change(&c, &mut conn, HitPointChangeKind::Damage, 7).await;
+    change(&c, &mut conn, HitPointChangeKind::Healing, 3).await;
     assert_eq!(
-        combatant_state(&mut conn, combatant),
+        combatant_state(&mut conn, combatant).await,
         (false, Some(DOWNED_BY_GAME_MASTER.to_string())),
         "a creature the Game Master took out stays out when healed"
     );
 }
 
-#[test]
-fn c8_a_creature_with_no_running_combat_changes_nothing_else() {
+#[tokio::test]
+async fn c8_a_creature_with_no_running_combat_changes_nothing_else() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let c = goblin(&mut conn);
-    let outcome = apply_hit_point_change(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let c = goblin(&mut conn).await;
+    let outcome = apply_hit_point_change_pg(
         &mut conn,
         SYSTEMS_DIR,
         c.token_id,
@@ -404,6 +429,7 @@ fn c8_a_creature_with_no_running_combat_changes_nothing_else() {
         7,
         c.user_id,
     )
+    .await
     .expect("applied");
     assert_eq!(outcome.after.current, 0);
     assert_eq!(outcome.combat_changed, None);

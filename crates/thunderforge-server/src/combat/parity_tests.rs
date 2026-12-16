@@ -6,18 +6,20 @@
 //! `thunderforge_combat` crate alone, as the demo makes it. Each attack's
 //! to-hit total, outcome and offered damage, and both creatures' hit points
 //! at the end, must agree.
+//!
+//! Spec 109: the server half runs through sqlx (`make_attack_pg`,
+//! `resolve_offer_pg`).
 
-use diesel::prelude::*;
 use thunderforge_combat::attack::{attack_formulas, damage_source, judge, offered_amount, roll};
 use thunderforge_combat::dice::ScriptedDice;
 use thunderforge_combat::hit_points::{HitPointChangeKind, HitPoints, apply_to};
 use thunderforge_dice::PlaceholderBindings;
 
-use crate::combat::attack::{AttackRequest, Attacker, make_attack};
-use crate::combat::fixtures::*;
-use crate::combat::offers::resolve_offer;
+use crate::combat::attack::{AttackRequest, Attacker, make_attack_pg};
+use crate::combat::fixtures::pg::*;
+use crate::combat::offers::resolve_offer_pg;
 use crate::combat::records::OFFER_PENDING;
-use crate::schema::world_roll_records;
+use crate::test_support::pg::test_db;
 use crate::test_support::test_app_state;
 
 /// One attack of the script: who, with what, at whom, and the faces.
@@ -110,10 +112,11 @@ fn through_the_crate() -> (Vec<Decided>, i32, i32) {
     (decided, ogre.current, aria.current)
 }
 
-#[test]
-fn a_scripted_fight_is_the_same_fight_on_the_server_and_in_the_crate() {
+#[tokio::test]
+async fn a_scripted_fight_is_the_same_fight_on_the_server_and_in_the_crate() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
+    let mut pg = state.pg.acquire().await.expect("conn");
     let t = table(&mut conn);
     let shortsword = ability(
         &mut conn,
@@ -134,8 +137,8 @@ fn a_scripted_fight_is_the_same_fight_on_the_server_and_in_the_crate() {
         } else {
             (t.gm, t.ogre, club, t.aria)
         };
-        let made = make_attack(
-            &mut conn,
+        let made = make_attack_pg(
+            &mut pg,
             SYSTEMS_DIR,
             user,
             false,
@@ -147,18 +150,23 @@ fn a_scripted_fight_is_the_same_fight_on_the_server_and_in_the_crate() {
             },
             &mut ScriptedDice::faces(swing.faces.iter().copied()),
         )
+        .await
         .expect("attack");
         let row = attack_row(&mut conn, made.attack_ids[0]);
-        let to_hit = world_roll_records::table
-            .filter(world_roll_records::id.eq(row.to_hit_roll_id.expect("to-hit roll")))
-            .select(world_roll_records::result_value)
-            .first::<f64>(&mut conn)
-            .expect("to-hit total");
+        let to_hit = sqlx::query_scalar!(
+            "SELECT result_value FROM world_roll_records WHERE id = $1",
+            row.to_hit_roll_id.expect("to-hit roll")
+        )
+        .fetch_one(&mut *pg)
+        .await
+        .expect("to-hit total");
         let offer = made.offer_ids.first().map(|id| offer_row(&mut conn, *id));
         if let Some(offer) = &offer
             && offer.status == OFFER_PENDING
         {
-            resolve_offer(&mut conn, SYSTEMS_DIR, t.gm, false, offer.id, true).expect("take");
+            resolve_offer_pg(&mut pg, SYSTEMS_DIR, t.gm, false, offer.id, true)
+                .await
+                .expect("take");
         }
         on_the_server.push(Decided {
             to_hit,

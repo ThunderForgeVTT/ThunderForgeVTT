@@ -183,3 +183,157 @@ pub fn make_lair_action<R: Rng>(
         rng,
     )
 }
+
+// ---------------------------------------------------------------------------
+// Spec 109: the same rules through sqlx, beside the Diesel ones until those go
+// (T035).
+// ---------------------------------------------------------------------------
+
+/// [`lair_in_fight`] through sqlx (spec 109).
+pub async fn lair_in_fight_pg(
+    conn: &mut sqlx::PgConnection,
+    combatant_id: Uuid,
+) -> Result<(Combatant, Combat), FightRefusal> {
+    let not_there =
+        || FightRefusal::NotFound("That lair is not in a running encounter".to_string());
+    let lair = sqlx::query_as!(
+        Combatant,
+        "SELECT id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc, active,
+                created_at, updated_at, downed_by, kind
+         FROM world_combatants WHERE id = $1 AND kind = $2 LIMIT 1",
+        combatant_id,
+        KIND_LAIR,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(not_there)?;
+    let combat = sqlx::query_as!(
+        Combat,
+        "SELECT id, world_id, scene_id, round, active_combatant_id, ended_at, created_by,
+                created_at, updated_at, auto_apply
+         FROM world_combats WHERE id = $1 AND ended_at IS NULL LIMIT 1",
+        lair.combat_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .ok_or_else(not_there)?;
+    Ok((lair, combat))
+}
+
+async fn runs_the_world_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> bool {
+    crate::auth::world_membership::actor_in_world_pg(conn, user_id, is_admin, world_id)
+        .await
+        .runs_the_world()
+}
+
+/// [`preview_lair_action`] through sqlx (spec 109).
+pub async fn preview_lair_action_pg(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    is_admin: bool,
+    combatant_id: Uuid,
+) -> Result<AttackPreview, FightRefusal> {
+    let (_, combat) = lair_in_fight_pg(&mut *conn, combatant_id).await?;
+    if !runs_the_world_pg(conn, user_id, is_admin, combat.world_id).await {
+        return Err(FightRefusal::NotControlled);
+    }
+    Ok(AttackPreview {
+        distance: None,
+        flags: Vec::new(),
+        turn: TurnCheck {
+            allowed: true,
+            active_label: None,
+        },
+        reach: Reach::default(),
+        unit_label: String::new(),
+    })
+}
+
+/// [`make_lair_action`] through sqlx (spec 109).
+pub async fn make_lair_action_pg<R: Rng + Send>(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    user_id: Uuid,
+    is_admin: bool,
+    combatant_id: Uuid,
+    request: &AttackRequest,
+    rng: &mut R,
+) -> Result<MadeAttack, FightRefusal> {
+    use crate::combat::attack::{record_attack_pg, targets_on_scene_pg};
+    use crate::combat::weapon::{find_weapon_pg, parts_of_pg};
+
+    let (lair, combat) = lair_in_fight_pg(&mut *conn, combatant_id).await?;
+    let world_id = combat.world_id;
+
+    // C10.
+    crate::play_pause::gate::refuse_if_paused_pg(&mut *conn, world_id)
+        .await
+        .map_err(FightRefusal::Paused)?;
+    // C2: nobody controls a lair; the Game Master acts for it.
+    if !runs_the_world_pg(&mut *conn, user_id, is_admin, world_id).await {
+        return Err(FightRefusal::NotControlled);
+    }
+    // Spec 084: a lair has no sheet and rolls no d20 twice.
+    if request.advantage != thunderforge_canvas_core::roll_facets::Advantage::Normal {
+        return Err(FightRefusal::Invalid(LAIR_NO_ADVANTAGE.to_string()));
+    }
+
+    let scene_id = match combat.scene_id {
+        Some(scene_id) => scene_id,
+        None => {
+            let target = target_of(request, 0).ok_or_else(|| {
+                FightRefusal::Invalid(
+                    "A lair's action needs a target when its encounter is not in one scene"
+                        .to_string(),
+                )
+            })?;
+            sqlx::query_scalar!(
+                "SELECT scene_id FROM tokens WHERE token_id = $1 LIMIT 1",
+                target
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or_else(|| FightRefusal::NotFound("That target is not on the board".to_string()))?
+        }
+    };
+
+    let weapon = find_weapon_pg(
+        &mut *conn,
+        world_id,
+        None,
+        true,
+        request.ability_id,
+        request.item_id,
+    )
+    .await?;
+    let action_cost = request.action_cost.unwrap_or_else(|| weapon.action_cost());
+    let parts = parts_of_pg(&mut *conn, world_id, &weapon).await?;
+    targets_on_scene_pg(&mut *conn, request, parts.len(), scene_id).await?;
+    let measured = vec![Measured::default(); parts.len()];
+
+    record_attack_pg(
+        conn,
+        systems_dir,
+        user_id,
+        request,
+        Settled {
+            world_id,
+            scene_id,
+            attacker_token_id: None,
+            attacker_kind: KIND_LAIR,
+            attacker_actor_id: None,
+            attacker_label: lair.label,
+            measured,
+            action_cost,
+            legendary_cost: weapon.legendary_cost(),
+            parts,
+        },
+        rng,
+    )
+    .await
+}

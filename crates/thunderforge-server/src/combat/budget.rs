@@ -612,6 +612,11 @@ pub fn spend_for_move_logged(
     }
 }
 
+/// Spec 109: the same, through sqlx.
+#[path = "budget_pg.rs"]
+mod pg;
+pub use pg::*;
+
 #[cfg(test)]
 #[path = "budget_tests.rs"]
 mod tests;

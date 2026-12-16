@@ -382,6 +382,26 @@ impl<'a> Sights<'a> {
         }
         Ok(&self.by_scene[&scene_id])
     }
+
+    /// [`Self::for_scene`] through sqlx (spec 109).
+    async fn for_scene_pg(
+        &mut self,
+        conn: &mut sqlx::PgConnection,
+        scene_id: Uuid,
+    ) -> Result<&SceneSight, sqlx::Error> {
+        if !self.by_scene.contains_key(&scene_id) {
+            let sight = SceneSight::for_viewer_pg(
+                conn,
+                self.systems_dir,
+                self.viewer,
+                self.is_admin,
+                scene_id,
+            )
+            .await?;
+            self.by_scene.insert(scene_id, sight);
+        }
+        Ok(&self.by_scene[&scene_id])
+    }
 }
 
 fn party(sight: &SceneSight, token_id: Option<Uuid>, label: &str) -> GraphQLAttackParty {
@@ -472,57 +492,195 @@ pub fn build_attacks(
     let mut out = Vec::with_capacity(records.len());
     for record in records {
         let sight = sights.for_scene(conn, record.scene_id)?;
-        // A lair has nothing to hide: every seat is told its name and what it
-        // used (`combat::lair`). A creature is judged by the board.
-        let lair = record.attacker_kind == KIND_LAIR;
-        let attacker = if lair {
-            GraphQLAttackParty {
-                token_id: None,
-                label: record.attacker_label.clone(),
-            }
+        out.push(attack_for(sight, &rolls, &mut offers, record));
+    }
+    Ok(out)
+}
+
+/// One attack, as `sight`'s viewer may read it.
+fn attack_for(
+    sight: &SceneSight,
+    rolls: &HashMap<Uuid, RollRecord>,
+    offers: &mut HashMap<Uuid, GraphQLOffer>,
+    record: AttackRecord,
+) -> GraphQLAttack {
+    // A lair has nothing to hide: every seat is told its name and what it
+    // used (`combat::lair`). A creature is judged by the board.
+    let lair = record.attacker_kind == KIND_LAIR;
+    let attacker = if lair {
+        GraphQLAttackParty {
+            token_id: None,
+            label: record.attacker_label.clone(),
+        }
+    } else {
+        party(sight, record.attacker_token_id, &record.attacker_label)
+    };
+    let attacker_known = lair || sight.may_know(record.attacker_token_id);
+    let target = record
+        .target_label
+        .as_deref()
+        .map(|label| party(sight, record.target_token_id, label));
+    let target_known = record.target_label.is_some() && sight.may_know(record.target_token_id);
+    let runs_the_world = sight.runs_the_world();
+    GraphQLAttack {
+        id: record.id,
+        scene_id: record.scene_id,
+        attacker,
+        target,
+        ability_name: attacker_known.then(|| record.ability_name.clone()),
+        to_hit: record
+            .to_hit_roll_id
+            .and_then(|id| rolls.get(&id))
+            .map(resolution_of)
+            .unwrap_or_else(missing_roll),
+        damage: record
+            .damage_roll_id
+            .and_then(|id| rolls.get(&id))
+            .map(resolution_of),
+        defence: if target_known { record.defence } else { None },
+        outcome: AttackOutcome::from_db_str(&record.outcome),
+        distance: record.distance,
+        flags: record
+            .flags
+            .iter()
+            .flatten()
+            .filter_map(|f| AttackFlag::from_db_str(f))
+            // "No reach declared" is a note to the Game Master about their
+            // own content (research R2), not something the table is told.
+            .filter(|f| runs_the_world || *f != AttackFlag::NoReachDeclared)
+            .collect(),
+        action_cost: ActionCost::from_db_str(&record.action_cost),
+        offer: offers.remove(&record.id),
+        multiattack_of: record.multiattack_of,
+        reroll_of: record.reroll_of,
+        created_at: record.created_at,
+    }
+}
+
+/// Attack rows by id, in no particular order (spec 109).
+pub async fn attacks_by_ids_pg(
+    conn: &mut sqlx::PgConnection,
+    ids: &[Uuid],
+) -> Result<Vec<AttackRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        AttackRecord,
+        r#"SELECT id, world_id, scene_id, combat_id, attacker_token_id, target_token_id,
+                  attacker_label, target_label, ability_id, item_id, ability_name,
+                  multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome, distance,
+                  flags AS "flags: Vec<Option<String>>", action_cost, created_by, updated_by,
+                  created_at, updated_at, attacker_kind, reroll_of
+           FROM world_attacks WHERE id = ANY($1)"#,
+        ids,
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`build_offers`] through sqlx (spec 109).
+pub async fn build_offers_pg(
+    conn: &mut sqlx::PgConnection,
+    sights: &mut Sights<'_>,
+    offers: Vec<OfferRecord>,
+) -> Result<Vec<GraphQLOffer>, sqlx::Error> {
+    let resolvers: Vec<Uuid> = offers.iter().filter_map(|o| o.resolved_by).collect();
+    let names: HashMap<Uuid, String> = sqlx::query!(
+        "SELECT id, username FROM users WHERE id = ANY($1)",
+        &resolvers[..],
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.id, row.username))
+    .collect();
+    let mut out = Vec::with_capacity(offers.len());
+    for offer in offers {
+        let label = crate::combat::attack::token_label_pg(&mut *conn, offer.target_token_id)
+            .await
+            .unwrap_or_else(|_| crate::combat::redaction::UNKNOWN.to_string());
+        let may_resolve = crate::combat::offers::may_resolve_pg(
+            &mut *conn,
+            sights.viewer,
+            sights.is_admin,
+            &offer,
+        )
+        .await?;
+        let sight = sights.for_scene_pg(&mut *conn, offer.scene_id).await?;
+        let target = party(sight, Some(offer.target_token_id), &label);
+        let resolved_by = if offer.resolved_on_behalf {
+            Some("Game Master".to_string())
         } else {
-            party(sight, record.attacker_token_id, &record.attacker_label)
+            offer.resolved_by.and_then(|id| names.get(&id).cloned())
         };
-        let attacker_known = lair || sight.may_know(record.attacker_token_id);
-        let target = record
-            .target_label
-            .as_deref()
-            .map(|label| party(sight, record.target_token_id, label));
-        let target_known = record.target_label.is_some() && sight.may_know(record.target_token_id);
-        let runs_the_world = sight.runs_the_world();
-        out.push(GraphQLAttack {
-            id: record.id,
-            scene_id: record.scene_id,
-            attacker,
+        out.push(GraphQLOffer {
+            id: offer.id,
+            scene_id: offer.scene_id,
+            attack_id: offer.attack_id,
+            kind: if offer.kind == OFFER_HEALING {
+                HitPointChangeKind::Healing
+            } else {
+                HitPointChangeKind::Damage
+            },
+            amount: offer.amount,
             target,
-            ability_name: attacker_known.then(|| record.ability_name.clone()),
-            to_hit: record
-                .to_hit_roll_id
-                .and_then(|id| rolls.get(&id))
-                .map(resolution_of)
-                .unwrap_or_else(missing_roll),
-            damage: record
-                .damage_roll_id
-                .and_then(|id| rolls.get(&id))
-                .map(resolution_of),
-            defence: if target_known { record.defence } else { None },
-            outcome: AttackOutcome::from_db_str(&record.outcome),
-            distance: record.distance,
-            flags: record
-                .flags
-                .iter()
-                .flatten()
-                .filter_map(|f| AttackFlag::from_db_str(f))
-                // "No reach declared" is a note to the Game Master about their
-                // own content (research R2), not something the table is told.
-                .filter(|f| runs_the_world || *f != AttackFlag::NoReachDeclared)
-                .collect(),
-            action_cost: ActionCost::from_db_str(&record.action_cost),
-            offer: offers.remove(&record.id),
-            multiattack_of: record.multiattack_of,
-            reroll_of: record.reroll_of,
-            created_at: record.created_at,
+            status: OfferStatus::from_db_str(&offer.status),
+            resolved_by,
+            resolved_on_behalf: offer.resolved_on_behalf,
+            may_resolve: may_resolve && offer.status == OFFER_PENDING,
+            created_at: offer.created_at,
         });
+    }
+    Ok(out)
+}
+
+/// [`build_attacks`] through sqlx (spec 109): attacks, as `sights`' viewer
+/// may read them, in the order given.
+pub async fn build_attacks_pg(
+    conn: &mut sqlx::PgConnection,
+    sights: &mut Sights<'_>,
+    records: Vec<AttackRecord>,
+) -> Result<Vec<GraphQLAttack>, sqlx::Error> {
+    let roll_ids: Vec<Uuid> = records
+        .iter()
+        .flat_map(|r| [r.to_hit_roll_id, r.damage_roll_id])
+        .flatten()
+        .collect();
+    let rolls: HashMap<Uuid, RollRecord> = sqlx::query_as!(
+        RollRecord,
+        r#"SELECT id, world_id, triggered_by, formula, bindings, detail, result_kind,
+                  result_value, created_at, outcome, visibility, label, revealed_at,
+                  revealed_by, actor_id, roll_kind, check_id,
+                  facets AS "facets: Vec<Option<String>>", reroll_of, reroll_spent,
+                  speaker_token_id, speaker_label
+           FROM world_roll_records WHERE id = ANY($1)"#,
+        &roll_ids[..],
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|r| (r.id, r))
+    .collect();
+    let attack_ids: Vec<Uuid> = records.iter().map(|r| r.id).collect();
+    let offer_rows = sqlx::query_as!(
+        OfferRecord,
+        "SELECT id, world_id, scene_id, attack_id, target_token_id, target_linked, kind, amount,
+                status, resolved_by, resolved_on_behalf, resolved_at, created_by, updated_by,
+                created_at, updated_at
+         FROM world_offers WHERE attack_id = ANY($1)",
+        &attack_ids[..],
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut offers: HashMap<Uuid, GraphQLOffer> = HashMap::new();
+    for offer in build_offers_pg(&mut *conn, sights, offer_rows).await? {
+        if let Some(attack_id) = offer.attack_id {
+            offers.insert(attack_id, offer);
+        }
+    }
+
+    let mut out = Vec::with_capacity(records.len());
+    for record in records {
+        let sight = sights.for_scene_pg(&mut *conn, record.scene_id).await?;
+        out.push(attack_for(sight, &rolls, &mut offers, record));
     }
     Ok(out)
 }

@@ -399,6 +399,11 @@ pub fn party_for_viewer(
     Ok(sight.party(token_id, label))
 }
 
+/// Spec 109: the same, through sqlx.
+#[path = "redaction_pg.rs"]
+mod pg;
+pub use pg::*;
+
 #[cfg(test)]
 #[path = "redaction_tests.rs"]
 mod tests;

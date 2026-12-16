@@ -7,94 +7,182 @@
 //! the stored defence, found by replaying exactly as `rerollRoll` does.
 
 use chrono::Utc;
-use diesel::prelude::*;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::combat::attack::{ActionCost, AttackRequest, Attacker, MadeAttack, make_attack};
-use crate::combat::fixtures::*;
-use crate::combat::records::OUTCOME_HIT;
+use crate::combat::attack::{
+    ActionCost, AttackRequest, Attacker, FightRefusal, MadeAttack, make_attack_pg,
+};
+use crate::combat::fixtures::pg::*;
+use crate::combat::records::{AttackRecord, OUTCOME_HIT};
 use crate::graphql::mutations_combat::{CombatantKind, StartCombatInput, start_combat_impl};
 use crate::graphql::mutations_combat_lair::add_lair_combatant_impl;
 use crate::graphql::mutations_reroll::{RerollRequest, reroll_roll_impl};
 use crate::graphql::mutations_roll_check::tests::state_with_real_packs;
 use crate::models::RollRecord;
 use crate::rolls::reroll::{A_HIT, ONLY_MAKER};
-use crate::schema::{
-    world_actor_permissions, world_actor_system_data, world_attacks, world_combatant_budgets,
-    world_combatants, world_events, world_offers, world_roll_records,
-};
 use crate::state::AppState;
+use crate::test_support::pg::{TestDb, test_db};
 use thunderforge_dice::{
     PlaceholderBindings, Recorded, ReplayEdit, RollResolution, lowest_die, replay,
 };
 
 const SLING: &str = "1d20";
 
-fn roll_row(conn: &mut PgConnection, id: Uuid) -> RollRecord {
-    world_roll_records::table
-        .find(id)
-        .select(RollRecord::as_select())
-        .first(conn)
-        .expect("the roll")
+fn roll_row(conn: &mut TestDb, id: Uuid) -> RollRecord {
+    conn.run(move |c| {
+        Box::pin(async move {
+            crate::rolls::reroll::roll_record_pg(c, id)
+                .await
+                .expect("the roll")
+                .expect("the roll")
+        })
+    })
 }
 
-fn inspire(conn: &mut PgConnection, actor: Uuid) {
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(actor)),
-    )
-    .set(world_actor_system_data::trait_data.eq(Some(json!({ "level": 5, "inspiration": true }))))
-    .execute(conn)
-    .expect("inspire");
+fn inspire(conn: &mut TestDb, actor: Uuid) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actor_system_data SET trait_data = $2 WHERE actor_id = $1",
+                actor,
+                json!({ "level": 5, "inspiration": true }),
+            )
+            .execute(c)
+            .await
+            .expect("inspire");
+        })
+    })
 }
 
-fn inspired(conn: &mut PgConnection, actor: Uuid) -> serde_json::Value {
-    world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor))
-        .select(world_actor_system_data::trait_data)
-        .first::<Option<serde_json::Value>>(conn)
-        .expect("sheet")
-        .unwrap_or_default()["inspiration"]
-        .clone()
+fn inspired(conn: &mut TestDb, actor: Uuid) -> serde_json::Value {
+    let sheet = conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "SELECT trait_data FROM world_actor_system_data WHERE actor_id = $1 LIMIT 1",
+                actor
+            )
+            .fetch_one(c)
+            .await
+            .expect("sheet")
+        })
+    });
+    sheet.unwrap_or_default()["inspiration"].clone()
 }
 
-fn editor(conn: &mut PgConnection, actor: Uuid, user: Uuid) {
-    let now = Utc::now().naive_utc();
-    diesel::insert_into(world_actor_permissions::table)
-        .values((
-            world_actor_permissions::id.eq(Uuid::now_v7()),
-            world_actor_permissions::actor_id.eq(actor),
-            world_actor_permissions::user_id.eq(user),
-            world_actor_permissions::level.eq("Editor"),
-            world_actor_permissions::created_at.eq(now),
-            world_actor_permissions::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .expect("editor");
+fn editor(conn: &mut TestDb, actor: Uuid, user: Uuid) {
+    conn.run(move |c| {
+        Box::pin(async move {
+            let now = Utc::now().naive_utc();
+            sqlx::query!(
+                "INSERT INTO world_actor_permissions
+                     (id, actor_id, user_id, level, created_at, updated_at)
+                 VALUES ($1, $2, $3, 'Editor', $4, $4)",
+                Uuid::now_v7(),
+                actor,
+                user,
+                now,
+            )
+            .execute(c)
+            .await
+            .expect("editor");
+        })
+    })
 }
 
-fn events(conn: &mut PgConnection, world: Uuid, code: i32) -> i64 {
-    world_events::table
-        .filter(world_events::world_id.eq(world))
-        .filter(world_events::event_code.eq(code))
-        .count()
-        .get_result(conn)
-        .expect("events")
+fn events(conn: &mut TestDb, world: Uuid, code: i32) -> i64 {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!" FROM world_events
+                   WHERE world_id = $1 AND event_code = $2"#,
+                world,
+                code,
+            )
+            .fetch_one(c)
+            .await
+            .expect("events")
+        })
+    })
 }
 
-fn actions_spent(conn: &mut PgConnection, combat: Uuid) -> Vec<(Uuid, i32)> {
-    world_combatant_budgets::table
-        .inner_join(world_combatants::table)
-        .filter(world_combatants::combat_id.eq(combat))
-        .select((
-            world_combatant_budgets::combatant_id,
-            world_combatant_budgets::action_spent,
-        ))
-        .order(world_combatant_budgets::combatant_id)
-        .load(conn)
-        .expect("budgets")
+fn rolls_in(conn: &mut TestDb, world: Uuid) -> i64 {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!" FROM world_roll_records WHERE world_id = $1"#,
+                world
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    })
+}
+
+fn actions_spent(conn: &mut TestDb, combat: Uuid) -> Vec<(Uuid, i32)> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "SELECT b.combatant_id, b.action_spent FROM world_combatant_budgets b
+                 JOIN world_combatants c ON c.id = b.combatant_id
+                 WHERE c.combat_id = $1 ORDER BY b.combatant_id",
+                combat
+            )
+            .fetch_all(c)
+            .await
+            .expect("budgets")
+            .into_iter()
+            .map(|row| (row.combatant_id, row.action_spent))
+            .collect()
+        })
+    })
+}
+
+/// The rows that reroll `first`.
+fn rerolls_of(conn: &mut TestDb, first: Uuid) -> Vec<AttackRecord> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_as!(
+                AttackRecord,
+                r#"SELECT id, world_id, scene_id, combat_id, attacker_token_id, target_token_id,
+                          attacker_label, target_label, ability_id, item_id, ability_name,
+                          multiattack_of, to_hit_roll_id, damage_roll_id, defence, outcome,
+                          distance, flags AS "flags: Vec<Option<String>>", action_cost,
+                          created_by, updated_by, created_at, updated_at, attacker_kind,
+                          reroll_of
+                   FROM world_attacks WHERE reroll_of = $1"#,
+                first
+            )
+            .fetch_all(c)
+            .await
+            .unwrap()
+        })
+    })
+}
+
+/// `make_attack_pg`, seeded, on a connection of its own.
+fn make(
+    conn: &mut TestDb,
+    user: Uuid,
+    request: AttackRequest,
+    seed: u64,
+) -> Result<MadeAttack, FightRefusal> {
+    conn.run(move |c| {
+        Box::pin(async move {
+            make_attack_pg(
+                c,
+                SYSTEMS_DIR,
+                user,
+                false,
+                &request,
+                &mut StdRng::seed_from_u64(seed),
+            )
+            .await
+        })
+    })
 }
 
 /// The first seed whose replay of `to_hit`'s lowest d20, as `rerollRoll`
@@ -160,7 +248,7 @@ struct Missed {
 fn a_miss() -> Missed {
     let mut state = state_with_real_packs();
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     for seed in 0.. {
         let t = table(&mut conn);
         let sling = ability(&mut conn, t.world_id, t.gm, "Sling", SLING, "3");
@@ -171,25 +259,22 @@ fn a_miss() -> Missed {
             &[(t.aria, "Aria"), (t.goblin, "Goblin")],
             t.aria,
         );
-        let made = make_attack(
+        let made = make(
             &mut conn,
-            SYSTEMS_DIR,
             t.player,
-            false,
-            &AttackRequest {
+            AttackRequest {
                 attacker: Attacker::Token(t.aria),
                 ability_id: Some(sling),
                 target_token_id: Some(t.goblin),
                 action_cost: Some(ActionCost::Action),
                 ..Default::default()
             },
-            &mut StdRng::seed_from_u64(seed),
+            seed,
         )
         .expect("the attack is made");
         if attack_row(&mut conn, made.attack_ids[0]).outcome != OUTCOME_HIT {
             editor(&mut conn, t.aria_actor, t.player);
             inspire(&mut conn, t.aria_actor);
-            drop(conn);
             return Missed {
                 state,
                 t,
@@ -209,7 +294,7 @@ async fn a_missed_attack_rerolled_into_a_hit_is_the_same_attack_judged_again() {
         made,
         combat,
     } = a_miss();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let first = attack_row(&mut conn, made.attack_ids[0]);
     assert_eq!(first.defence, Some(GOBLIN_AC));
     let to_hit = roll_row(&mut conn, first.to_hit_roll_id.unwrap());
@@ -217,15 +302,22 @@ async fn a_missed_attack_rerolled_into_a_hit_is_the_same_attack_judged_again() {
 
     // The goblin dons plate between the roll and the reroll: the reroll is
     // judged against the armour it was made against.
-    diesel::update(
-        world_actor_system_data::table.filter(world_actor_system_data::actor_id.eq(t.goblin_actor)),
-    )
-    .set(world_actor_system_data::ability_data.eq(json!({
-        "strength": 8, "dexterity": 14, "constitution": 10,
-        "intelligence": 10, "wisdom": 8, "charisma": 8, "armor_class": 99
-    })))
-    .execute(&mut conn)
-    .expect("plate");
+    let goblin_actor = t.goblin_actor;
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query!(
+                "UPDATE world_actor_system_data SET ability_data = $2 WHERE actor_id = $1",
+                goblin_actor,
+                json!({
+                    "strength": 8, "dexterity": 14, "constitution": 10,
+                    "intelligence": 10, "wisdom": 8, "charisma": 8, "armor_class": 99
+                }),
+            )
+            .execute(c)
+            .await
+            .expect("plate");
+        })
+    });
 
     let budget = actions_spent(&mut conn, combat);
     assert_eq!(budget.iter().map(|(_, spent)| spent).sum::<i32>(), 1);
@@ -233,21 +325,13 @@ async fn a_missed_attack_rerolled_into_a_hit_is_the_same_attack_judged_again() {
         .iter()
         .map(|code| events(&mut conn, t.world_id, *code))
         .collect();
-    let rolls_before: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(t.world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let rolls_before = rolls_in(&mut conn, t.world_id);
 
     let new_roll = reroll(&state, t.player, t.world_id, to_hit.id, seed)
         .await
         .expect("rerolled");
 
-    let rows: Vec<_> = world_attacks::table
-        .filter(world_attacks::reroll_of.eq(first.id))
-        .select(crate::combat::records::AttackRecord::as_select())
-        .load(&mut conn)
-        .unwrap();
+    let rows = rerolls_of(&mut conn, first.id);
     assert_eq!(rows.len(), 1, "one new row points back at the miss");
     let second = &rows[0];
     assert_eq!(second.to_hit_roll_id, Some(new_roll.id));
@@ -268,17 +352,20 @@ async fn a_missed_attack_rerolled_into_a_hit_is_the_same_attack_judged_again() {
     let damage = roll_row(&mut conn, second.damage_roll_id.expect("damage rolled"));
     assert_eq!(damage.formula, "3");
     assert_eq!(damage.roll_kind.as_deref(), Some("damage"));
-    let offers: i64 = world_offers::table
-        .filter(world_offers::attack_id.eq(second.id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let second_id = second.id;
+    let offers: i64 = conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                r#"SELECT COUNT(*) AS "n!" FROM world_offers WHERE attack_id = $1"#,
+                second_id
+            )
+            .fetch_one(c)
+            .await
+            .unwrap()
+        })
+    });
     assert_eq!(offers, 1, "one offer, pending or applied");
-    let rolls_after: i64 = world_roll_records::table
-        .filter(world_roll_records::world_id.eq(t.world_id))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let rolls_after = rolls_in(&mut conn, t.world_id);
     assert_eq!(rolls_after, rolls_before + 2, "the to-hit and its damage");
 
     let after: Vec<i64> = [29, 30, 36, 26]
@@ -299,7 +386,7 @@ async fn a_missed_attack_rerolled_into_a_hit_is_the_same_attack_judged_again() {
 #[tokio::test]
 async fn a_reroll_that_misses_too_deals_nothing_and_still_spends() {
     let Missed { state, t, made, .. } = a_miss();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let first = attack_row(&mut conn, made.attack_ids[0]);
     let to_hit = roll_row(&mut conn, first.to_hit_roll_id.unwrap());
     let seed = reroll_seed(&to_hit, GOBLIN_AC, false);
@@ -309,10 +396,9 @@ async fn a_reroll_that_misses_too_deals_nothing_and_still_spends() {
         .await
         .expect("rerolled");
 
-    let second = world_attacks::table
-        .filter(world_attacks::reroll_of.eq(first.id))
-        .select(crate::combat::records::AttackRecord::as_select())
-        .first(&mut conn)
+    let second = rerolls_of(&mut conn, first.id)
+        .into_iter()
+        .next()
         .expect("the reroll's row");
     assert_ne!(second.outcome, OUTCOME_HIT);
     assert_eq!(second.damage_roll_id, None, "no damage");
@@ -324,7 +410,7 @@ async fn a_reroll_that_misses_too_deals_nothing_and_still_spends() {
 async fn a_hit_is_never_rerolled() {
     let mut state = state_with_real_packs();
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     editor(&mut conn, t.aria_actor, t.player);
     inspire(&mut conn, t.aria_actor);
@@ -354,36 +440,37 @@ async fn a_hit_is_never_rerolled() {
 async fn one_missed_part_of_a_multiattack_is_rerolled_on_its_own() {
     let mut state = state_with_real_packs();
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     // The ogre's greatclub always lands; its sling may not.
     let (t, made) = (0..)
         .find_map(|seed| {
             let t = table(&mut conn);
             let sling = ability(&mut conn, t.world_id, t.gm, "Sling", SLING, "3");
             let multi = ability(&mut conn, t.world_id, t.gm, "Multiattack", "1d20", "0");
-            diesel::update(
-                crate::schema::world_abilities::table
-                    .filter(crate::schema::world_abilities::id.eq(multi)),
-            )
-            .set(
-                crate::schema::world_abilities::multiattack
-                    .eq(vec![Some(t.greatclub), Some(sling)]),
-            )
-            .execute(&mut conn)
-            .expect("name its parts");
+            let parts = vec![t.greatclub, sling];
+            conn.run(move |c| {
+                Box::pin(async move {
+                    sqlx::query!(
+                        "UPDATE world_abilities SET multiattack = $2 WHERE id = $1",
+                        multi,
+                        &parts[..],
+                    )
+                    .execute(c)
+                    .await
+                    .expect("name its parts");
+                })
+            });
             attach(&mut conn, t.ogre_actor, multi);
-            let made = make_attack(
+            let made = make(
                 &mut conn,
-                SYSTEMS_DIR,
                 t.gm,
-                false,
-                &AttackRequest {
+                AttackRequest {
                     attacker: Attacker::Token(t.ogre),
                     ability_id: Some(multi),
                     targets: Some(vec![t.aria, t.goblin]),
                     ..Default::default()
                 },
-                &mut StdRng::seed_from_u64(seed),
+                seed,
             )
             .expect("multiattack");
             (attack_row(&mut conn, made.attack_ids[1]).outcome != OUTCOME_HIT).then_some((t, made))
@@ -399,10 +486,9 @@ async fn one_missed_part_of_a_multiattack_is_rerolled_on_its_own() {
         .await
         .expect("rerolled");
 
-    let second = world_attacks::table
-        .filter(world_attacks::reroll_of.eq(part.id))
-        .select(crate::combat::records::AttackRecord::as_select())
-        .first(&mut conn)
+    let second = rerolls_of(&mut conn, part.id)
+        .into_iter()
+        .next()
         .expect("the reroll's row");
     assert_eq!(second.outcome, OUTCOME_HIT);
     assert_eq!(second.ability_name, "Sling");
@@ -423,7 +509,7 @@ async fn one_missed_part_of_a_multiattack_is_rerolled_on_its_own() {
 async fn a_lairs_to_hit_has_no_maker_to_reroll_it() {
     let mut state = state_with_real_packs();
     state.directories.systems_dir = SYSTEMS_DIR.to_string();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let t = table(&mut conn);
     let combat = start_combat_impl(
         &state,
@@ -453,21 +539,21 @@ async fn a_lairs_to_hit_has_no_maker_to_reroll_it() {
         "1d20-100",
         "4",
     );
-    let made = make_attack(
-        &mut conn,
-        SYSTEMS_DIR,
-        t.gm,
-        false,
-        &AttackRequest {
-            attacker: Attacker::Lair(lair),
-            ability_id: Some(rocks),
-            target_token_id: Some(t.aria),
-            action_cost: Some(ActionCost::Action),
-            ..Default::default()
-        },
-        &mut rng(),
-    )
-    .expect("the lair acts");
+    let t_gm = t.gm;
+    let request = AttackRequest {
+        attacker: Attacker::Lair(lair),
+        ability_id: Some(rocks),
+        target_token_id: Some(t.aria),
+        action_cost: Some(ActionCost::Action),
+        ..Default::default()
+    };
+    let made = conn
+        .run(move |c| {
+            Box::pin(async move {
+                make_attack_pg(c, SYSTEMS_DIR, t_gm, false, &request, &mut rng()).await
+            })
+        })
+        .expect("the lair acts");
     let first = attack_row(&mut conn, made.attack_ids[0]);
     assert_ne!(first.outcome, OUTCOME_HIT);
 

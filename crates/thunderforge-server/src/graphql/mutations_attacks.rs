@@ -7,22 +7,20 @@
 
 use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, InputObject, Object, Result as GraphQLResult};
-use diesel::prelude::*;
 use rand::SeedableRng;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
-use crate::combat::records::{AttackRecord, OfferRecord};
+use crate::combat::records::OfferRecord;
 use crate::graphql::mutations_combat::GraphQLCombat;
 use crate::graphql::types::GraphQLWorld;
 use crate::graphql::types::types_attacks::{
-    AttackFieldsInput, AttackInput, GraphQLAttack, GraphQLOffer, Sights, build_attacks,
-    build_offers,
+    AttackFieldsInput, AttackInput, GraphQLAttack, GraphQLOffer, Sights, attacks_by_ids_pg,
+    build_attacks_pg, build_offers_pg,
 };
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::World;
-use crate::play_pause::gate::{refusal_or, refuse_if_paused};
-use crate::schema::{world_abilities, world_attacks, world_combats, world_items, worlds};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
 /// Testable core of `makeAttack`, with the RNG injected.
@@ -33,37 +31,32 @@ pub async fn make_attack_impl<R: rand::Rng + Send + 'static>(
     input: AttackInput,
     mut rng: R,
 ) -> GraphQLResult<Vec<GraphQLAttack>> {
-    let systems_dir = state.directories.systems_dir.clone();
-    let mut conn = state
-        .db_pool
-        .get()
+    let systems_dir = &state.directories.systems_dir;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        let made = crate::combat::attack::make_attack(
-            &mut conn,
-            &systems_dir,
-            user_id,
-            is_admin,
-            &input.into_request()?,
-            &mut rng,
-        )?;
-        let records = world_attacks::table
-            .filter(world_attacks::id.eq_any(&made.attack_ids))
-            .select(AttackRecord::as_select())
-            .load::<AttackRecord>(&mut conn)
-            .map_err(|_| Error::new("Failed to load attack"))?;
-        let mut ordered = Vec::with_capacity(records.len());
-        for id in &made.attack_ids {
-            if let Some(record) = records.iter().find(|r| r.id == *id) {
-                ordered.push(record.clone());
-            }
+    let made = crate::combat::attack::make_attack_pg(
+        &mut conn,
+        systems_dir,
+        user_id,
+        is_admin,
+        &input.into_request()?,
+        &mut rng,
+    )
+    .await?;
+    let records = attacks_by_ids_pg(&mut conn, &made.attack_ids)
+        .await
+        .map_err(|_| Error::new("Failed to load attack"))?;
+    let mut ordered = Vec::with_capacity(records.len());
+    for id in &made.attack_ids {
+        if let Some(record) = records.iter().find(|r| r.id == *id) {
+            ordered.push(record.clone());
         }
-        let mut sights = Sights::new(&systems_dir, user_id, is_admin);
-        build_attacks(&mut conn, &mut sights, ordered)
-            .map_err(|e| Error::new(format!("Failed to read attack: {e}")))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
+    let mut sights = Sights::new(systems_dir, user_id, is_admin);
+    build_attacks_pg(&mut conn, &mut sights, ordered)
+        .await
+        .map_err(|e| Error::new(format!("Failed to read attack: {e}")))
 }
 
 pub async fn resolve_offer_impl(
@@ -73,28 +66,25 @@ pub async fn resolve_offer_impl(
     offer_id: Uuid,
     take: bool,
 ) -> GraphQLResult<GraphQLOffer> {
-    let systems_dir = state.directories.systems_dir.clone();
-    let mut conn = state
-        .db_pool
-        .get()
+    let systems_dir = &state.directories.systems_dir;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        let offer: OfferRecord = crate::combat::offers::resolve_offer(
-            &mut conn,
-            &systems_dir,
-            user_id,
-            is_admin,
-            offer_id,
-            take,
-        )?;
-        let mut sights = Sights::new(&systems_dir, user_id, is_admin);
-        build_offers(&mut conn, &mut sights, vec![offer])
-            .map_err(|e| Error::new(format!("Failed to read offer: {e}")))?
-            .pop()
-            .ok_or_else(|| Error::new("Failed to read offer"))
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    let offer: OfferRecord = crate::combat::offers::resolve_offer_pg(
+        &mut conn,
+        systems_dir,
+        user_id,
+        is_admin,
+        offer_id,
+        take,
+    )
+    .await?;
+    let mut sights = Sights::new(systems_dir, user_id, is_admin);
+    build_offers_pg(&mut conn, &mut sights, vec![offer])
+        .await
+        .map_err(|e| Error::new(format!("Failed to read offer: {e}")))?
+        .pop()
+        .ok_or_else(|| Error::new("Failed to read offer"))
 }
 
 #[derive(InputObject, Debug, Clone)]
@@ -115,22 +105,27 @@ pub async fn update_world_auto_apply_npc_damage_impl(
             "Only the Game Master may change whether damage to their NPCs is applied automatically",
         ));
     }
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let world_id = input.world_id;
     let enabled = input.enabled;
-    let updated = tokio::task::spawn_blocking(move || {
-        refuse_if_paused(&mut conn, world_id)?;
-        diesel::update(worlds::table.filter(worlds::id.eq(world_id)))
-            .set(worlds::auto_apply_npc_damage.eq(enabled))
-            .returning(World::as_returning())
-            .get_result::<World>(&mut conn)
-    })
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let updated = sqlx::query_as!(
+        World,
+        "UPDATE worlds SET auto_apply_npc_damage = $2 WHERE id = $1
+         RETURNING id, name, description, game_system_id, interface_pack_id, created_by,
+                   updated_by, created_at, updated_at, session_notes,
+                   allow_player_created_actors, genie_resource_carryover_enabled,
+                   default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                   allow_player_actor_art, rolls_cleared_at, players_recap,
+                   players_recap_updated_at, link_previews",
+        world_id,
+        enabled,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e| refusal_or(e, "Failed to update the auto-apply setting"))?;
+    .map_err(|_| Error::new("Failed to update the auto-apply setting"))?;
     Ok(GraphQLWorld::from(updated))
 }
 
@@ -143,19 +138,15 @@ pub async fn set_combat_auto_apply_impl(
     combat_id: Uuid,
     enabled: Option<bool>,
 ) -> GraphQLResult<GraphQLCombat> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_combats::table
-            .filter(world_combats::id.eq(combat_id))
-            .select(world_combats::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_combats WHERE id = $1",
+        combat_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load combat"))?
     .ok_or_else(|| Error::new("Combat not found"))?;
 
@@ -165,24 +156,25 @@ pub async fn set_combat_auto_apply_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused(&mut conn, world_id)?;
-    let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
-        use crate::graphql::mutations_combat::{combat_world, load_combat, touch_and_broadcast};
-        diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-            .set(world_combats::auto_apply.eq(enabled))
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to update combat: {e}"))?;
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    let systems_dir = &state.directories.systems_dir;
+    async {
+        use crate::graphql::mutations_combat::{
+            combat_world_pg, load_combat_pg, touch_and_broadcast_pg,
+        };
+        sqlx::query!(
+            "UPDATE world_combats SET auto_apply = $2 WHERE id = $1",
+            combat_id,
+            enabled,
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to update combat: {e}"))?;
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)
 }
 
@@ -214,14 +206,9 @@ pub async fn set_attack_fields_impl(
                 ActorPermissionLevel::Editor,
             )
             .await?;
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            world_abilities::table
-                .filter(world_abilities::id.eq(id))
-                .select(world_abilities::world_id)
-                .first::<Uuid>(&mut conn)
+            sqlx::query_scalar!("SELECT world_id FROM world_abilities WHERE id = $1", id)
+                .fetch_one(&state.pg)
+                .await
                 .map_err(|_| Error::new("Ability not found"))?
         }
         AttackFieldsOwner::Item(id) => {
@@ -233,119 +220,124 @@ pub async fn set_attack_fields_impl(
                 ActorPermissionLevel::Editor,
             )
             .await?;
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            world_items::table
-                .filter(world_items::id.eq(id))
-                .select(world_items::world_id)
-                .first::<Uuid>(&mut conn)
+            sqlx::query_scalar!("SELECT world_id FROM world_items WHERE id = $1", id)
+                .fetch_one(&state.pg)
+                .await
                 .map_err(|_| Error::new("Item not found"))?
         }
     };
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let systems_dir = state.directories.systems_dir.clone();
-    tokio::task::spawn_blocking(move || -> GraphQLResult<bool> {
-        refuse_if_paused(&mut conn, world_id)?;
-        // A multiattack names abilities of the same world, and never itself.
-        let named: Vec<Uuid> = input.multiattack.clone();
-        if !named.is_empty() {
-            let found = world_abilities::table
-                .filter(world_abilities::id.eq_any(&named))
-                .filter(world_abilities::world_id.eq(world_id))
-                .count()
-                .get_result::<i64>(&mut conn)
-                .map_err(|_| Error::new("Failed to check the multiattack"))?;
-            let distinct: std::collections::HashSet<&Uuid> = named.iter().collect();
-            if found as usize != distinct.len() {
-                return Err(Error::new(
-                    "A multiattack can only name abilities in this world",
-                ));
-            }
-            if let AttackFieldsOwner::Ability(id) = owner
-                && named.contains(&id)
-            {
-                return Err(Error::new("A multiattack cannot name itself"));
-            }
+    let systems_dir = &state.directories.systems_dir;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
+    // A multiattack names abilities of the same world, and never itself.
+    let named: Vec<Uuid> = input.multiattack.clone();
+    if !named.is_empty() {
+        let found = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_abilities
+               WHERE id = ANY($1) AND world_id = $2"#,
+            &named[..],
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to check the multiattack"))?;
+        let distinct: std::collections::HashSet<&Uuid> = named.iter().collect();
+        if found as usize != distinct.len() {
+            return Err(Error::new(
+                "A multiattack can only name abilities in this world",
+            ));
         }
-        let multiattack: Vec<Option<Uuid>> = named.into_iter().map(Some).collect();
-        // Spec 084 research R6: an item's properties are the pack's ids.
-        let properties: Option<Vec<Option<String>>> = match (&input.properties, owner) {
-            (None, _) => None,
-            (Some(given), AttackFieldsOwner::Ability(_)) if given.is_empty() => None,
-            (Some(_), AttackFieldsOwner::Ability(_)) => {
-                return Err(Error::new(crate::combat::item_properties::ONLY_AN_ITEM));
-            }
-            (Some(given), AttackFieldsOwner::Item(_)) => {
-                let system = worlds::table
-                    .filter(worlds::id.eq(world_id))
-                    .select(worlds::game_system_id)
-                    .first::<Option<String>>(&mut conn)
+        if let AttackFieldsOwner::Ability(id) = owner
+            && named.contains(&id)
+        {
+            return Err(Error::new("A multiattack cannot name itself"));
+        }
+    }
+    let multiattack: Vec<Option<Uuid>> = named.into_iter().map(Some).collect();
+    // Spec 084 research R6: an item's properties are the pack's ids.
+    let properties: Option<Vec<Option<String>>> = match (&input.properties, owner) {
+        (None, _) => None,
+        (Some(given), AttackFieldsOwner::Ability(_)) if given.is_empty() => None,
+        (Some(_), AttackFieldsOwner::Ability(_)) => {
+            return Err(Error::new(crate::combat::item_properties::ONLY_AN_ITEM));
+        }
+        (Some(given), AttackFieldsOwner::Item(_)) => {
+            let system =
+                sqlx::query_scalar!("SELECT game_system_id FROM worlds WHERE id = $1", world_id)
+                    .fetch_one(&mut *conn)
+                    .await
                     .map_err(|_| Error::new("World not found"))?;
-                let declared = system
-                    .map(|id| {
-                        crate::combat::item_properties::item_properties_for_system(
-                            &systems_dir,
-                            &id,
-                        )
-                    })
-                    .unwrap_or_default();
-                let kept = crate::combat::item_properties::checked_properties(&declared, given)
-                    .map_err(Error::new)?;
-                Some(kept.into_iter().map(Some).collect())
-            }
-        };
-        let cost = input.action_cost.as_db_str();
-        let now = chrono::Utc::now().naive_utc();
-        let written = match owner {
-            AttackFieldsOwner::Ability(id) => {
-                diesel::update(world_abilities::table.filter(world_abilities::id.eq(id)))
-                    .set((
-                        world_abilities::reach.eq(input.reach),
-                        world_abilities::range_normal.eq(input.range_normal),
-                        world_abilities::range_long.eq(input.range_long),
-                        world_abilities::needs_line_of_sight.eq(input.needs_line_of_sight),
-                        world_abilities::action_cost.eq(cost),
-                        world_abilities::legendary_cost.eq(input.legendary_cost),
-                        world_abilities::multiattack.eq(&multiattack),
-                        world_abilities::updated_by.eq(user_id),
-                        world_abilities::updated_at.eq(now),
-                    ))
-                    .execute(&mut conn)
-            }
-            AttackFieldsOwner::Item(id) => {
-                diesel::update(world_items::table.filter(world_items::id.eq(id)))
-                    .set((
-                        world_items::reach.eq(input.reach),
-                        world_items::range_normal.eq(input.range_normal),
-                        world_items::range_long.eq(input.range_long),
-                        world_items::needs_line_of_sight.eq(input.needs_line_of_sight),
-                        world_items::action_cost.eq(cost),
-                        world_items::legendary_cost.eq(input.legendary_cost),
-                        world_items::multiattack.eq(&multiattack),
-                        world_items::updated_at.eq(now),
-                    ))
-                    .execute(&mut conn)
-                    .and_then(|written| match &properties {
-                        Some(properties) => {
-                            diesel::update(world_items::table.filter(world_items::id.eq(id)))
-                                .set(world_items::properties.eq(properties))
-                                .execute(&mut conn)
-                        }
-                        None => Ok(written),
-                    })
+            let declared = system
+                .map(|id| {
+                    crate::combat::item_properties::item_properties_for_system(systems_dir, &id)
+                })
+                .unwrap_or_default();
+            let kept = crate::combat::item_properties::checked_properties(&declared, given)
+                .map_err(Error::new)?;
+            Some(kept.into_iter().map(Some).collect())
+        }
+    };
+    let cost = input.action_cost.as_db_str();
+    let now = chrono::Utc::now().naive_utc();
+    let written = match owner {
+        AttackFieldsOwner::Ability(id) => sqlx::query!(
+            "UPDATE world_abilities SET reach = $2, range_normal = $3, range_long = $4,
+                 needs_line_of_sight = $5, action_cost = $6, legendary_cost = $7,
+                 multiattack = $8, updated_by = $9, updated_at = $10
+             WHERE id = $1",
+            id,
+            input.reach,
+            input.range_normal,
+            input.range_long,
+            input.needs_line_of_sight,
+            cost,
+            input.legendary_cost,
+            &multiattack as &[Option<Uuid>],
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .map(|done| done.rows_affected()),
+        AttackFieldsOwner::Item(id) => {
+            match sqlx::query!(
+                "UPDATE world_items SET reach = $2, range_normal = $3, range_long = $4,
+                     needs_line_of_sight = $5, action_cost = $6, legendary_cost = $7,
+                     multiattack = $8, updated_at = $9
+                 WHERE id = $1",
+                id,
+                input.reach,
+                input.range_normal,
+                input.range_long,
+                input.needs_line_of_sight,
+                cost,
+                input.legendary_cost,
+                &multiattack as &[Option<Uuid>],
+                now,
+            )
+            .execute(&mut *conn)
+            .await
+            {
+                Ok(done) => match &properties {
+                    Some(properties) => sqlx::query!(
+                        "UPDATE world_items SET properties = $2 WHERE id = $1",
+                        id,
+                        properties as &[Option<String>],
+                    )
+                    .execute(&mut *conn)
+                    .await
+                    .map(|done| done.rows_affected()),
+                    None => Ok(done.rows_affected()),
+                },
+                Err(e) => Err(e),
             }
         }
-        .map_err(|e| Error::new(format!("Failed to save the attack: {e}")))?;
-        Ok(written == 1)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    }
+    .map_err(|e| Error::new(format!("Failed to save the attack: {e}")))?;
+    Ok(written == 1)
 }
 
 #[derive(Default)]

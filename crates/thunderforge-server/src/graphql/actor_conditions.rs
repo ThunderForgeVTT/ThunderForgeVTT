@@ -11,19 +11,18 @@
 
 use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use thunderforge_pack_system_spec::conditions::SystemCondition;
 
 use crate::actor_conditions::{
-    announce_changed, apply, clear, declarations_for_system, held_by_actor,
+    announce_changed_pg, apply_pg, clear_pg, declarations_for_system, held_by_actor_pg,
 };
-use crate::auth::world_membership::{actor_in_world, is_dm_of_world};
+use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world};
 use crate::graphql::types_scene::TokenCondition;
 use crate::graphql::{app_state, authenticated_user};
 use crate::state::AppState;
-use crate::world_system_settings::system_of_world;
+use crate::world_system_settings::system_of_world_pg;
 
 /// One condition the world's system declares.
 #[derive(SimpleObject, Debug, Clone)]
@@ -65,29 +64,26 @@ impl ActorConditionsQuery {
         let user = authenticated_user(ctx)?;
         let (user_id, is_admin) = (user.user_id, user.is_admin);
         let state = app_state(ctx)?;
-        let systems_dir = state.directories.systems_dir.clone();
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            let actor = actor_in_world(&mut conn, user_id, is_admin, world_id);
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-            let Some(system_id) =
-                system_of_world(&mut conn, world_id).map_err(|_| Error::new("World not found"))?
-            else {
-                return Ok(Vec::new());
-            };
-            Ok(declarations_for_system(&systems_dir, &system_id)
+        let actor = actor_in_world_pg(&mut conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+        let Some(system_id) = system_of_world_pg(&mut conn, world_id)
+            .await
+            .map_err(|_| Error::new("World not found"))?
+        else {
+            return Ok(Vec::new());
+        };
+        Ok(
+            declarations_for_system(&state.directories.systems_dir, &system_id)
                 .into_iter()
                 .map(WorldSystemCondition::from)
-                .collect())
-        })
-        .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+                .collect(),
+        )
     }
 }
 
@@ -156,69 +152,56 @@ pub async fn change_condition_impl(
     condition_id: String,
     change: Change,
 ) -> GraphQLResult<Vec<TokenCondition>> {
-    use crate::schema::world_actors;
-
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::world_id)
-            .first::<Uuid>(&mut conn)
-            .optional()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load actor"))?
-    .ok_or_else(|| Error::new("Actor not found"))?;
+    let world_id = sqlx::query_scalar!("SELECT world_id FROM world_actors WHERE id = $1", actor_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to load actor"))?
+        .ok_or_else(|| Error::new("Actor not found"))?;
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Actor not found"));
     }
 
-    let systems_dir = state.directories.systems_dir.clone();
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || -> GraphQLResult<Vec<TokenCondition>> {
-        // What a character is under changes how they play, which is what
-        // pausing stops. Before any write (ADR-100).
-        crate::play_pause::gate::refuse_if_paused(&mut conn, world_id)?;
+    let systems_dir = &state.directories.systems_dir;
+    // What a character is under changes how they play, which is what
+    // pausing stops. Before any write (ADR-100).
+    crate::play_pause::gate::refuse_if_paused_pg(&mut conn, world_id).await?;
 
-        match change {
-            Change::Apply => {
-                let system_id = system_of_world(&mut conn, world_id)
-                    .map_err(|_| Error::new("World not found"))?
-                    .ok_or_else(|| Error::new("This world has no game system"))?;
-                let declared = declarations_for_system(&systems_dir, &system_id)
-                    .iter()
-                    .any(|declaration| declaration.id == condition_id);
-                if !declared {
-                    return Err(Error::new(format!(
-                        "This world's system has no condition \"{condition_id}\""
-                    )));
-                }
-                apply(&mut conn, actor_id, &condition_id, user_id)
-                    .map_err(|e| Error::new(format!("Failed to apply the condition: {e}")))?;
+    match change {
+        Change::Apply => {
+            let system_id = system_of_world_pg(&mut conn, world_id)
+                .await
+                .map_err(|_| Error::new("World not found"))?
+                .ok_or_else(|| Error::new("This world has no game system"))?;
+            let declared = declarations_for_system(systems_dir, &system_id)
+                .iter()
+                .any(|declaration| declaration.id == condition_id);
+            if !declared {
+                return Err(Error::new(format!(
+                    "This world's system has no condition \"{condition_id}\""
+                )));
             }
-            Change::Clear => {
-                clear(&mut conn, actor_id, &condition_id)
-                    .map_err(|e| Error::new(format!("Failed to clear the condition: {e}")))?;
-            }
+            apply_pg(&mut conn, actor_id, &condition_id, user_id)
+                .await
+                .map_err(|e| Error::new(format!("Failed to apply the condition: {e}")))?;
         }
+        Change::Clear => {
+            clear_pg(&mut conn, actor_id, &condition_id)
+                .await
+                .map_err(|e| Error::new(format!("Failed to clear the condition: {e}")))?;
+        }
+    }
 
-        announce_changed(&mut conn, world_id, actor_id, user_id);
+    announce_changed_pg(&mut conn, world_id, actor_id, user_id).await;
 
-        Ok(held_by_actor(&mut conn, &systems_dir, actor_id)
-            .map_err(|e| Error::new(format!("Failed to read the actor's conditions: {e}")))?
-            .into_iter()
-            .map(TokenCondition::from)
-            .collect())
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
+    Ok(held_by_actor_pg(&mut conn, systems_dir, actor_id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to read the actor's conditions: {e}")))?
+        .into_iter()
+        .map(TokenCondition::from)
+        .collect())
 }
 
 #[cfg(test)]

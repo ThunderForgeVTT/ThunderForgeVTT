@@ -25,13 +25,20 @@ use diesel::PgConnection;
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{is_dm_of_world, require_world_member};
+use sqlx::PgConnection as SqlxConnection;
+
+use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{Combat, Combatant, NewCombat, NewCombatant};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::models::{Combat, Combatant};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::schema::{world_combatants, world_combats};
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, record_world_event};
+use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, record_world_event, record_world_event_pg};
+
+/// Spec 109: the sqlx twins of the helpers below.
+#[path = "mutations_combat_pg.rs"]
+mod pg;
+pub(crate) use pg::*;
 
 #[derive(async_graphql::SimpleObject, Debug, Clone)]
 pub struct GraphQLCombatant {
@@ -131,15 +138,13 @@ impl GraphQLCombat {
             return Ok(value);
         }
         let state = app_state(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        crate::schema::worlds::table
-            .filter(crate::schema::worlds::id.eq(self.world_id))
-            .select(crate::schema::worlds::auto_apply_npc_damage)
-            .first::<bool>(&mut conn)
-            .map_err(|_| Error::new("Failed to load world"))
+        sqlx::query_scalar!(
+            "SELECT auto_apply_npc_damage FROM worlds WHERE id = $1",
+            self.world_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to load world"))
     }
 
     /// What this ruleset calls a round, or `null` when it does not count them.
@@ -153,21 +158,16 @@ impl GraphQLCombat {
     /// the world's *system*, not about this combat, and stamping it at each of
     /// the nine places a combat is loaded would be nine chances to forget.
     async fn round_label(&self, ctx: &Context<'_>) -> GraphQLResult<Option<String>> {
-        use crate::schema::worlds;
-
         let state = app_state(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        let system_id = worlds::table
-            .filter(worlds::id.eq(self.world_id))
-            .select(worlds::game_system_id)
-            .first::<Option<String>>(&mut conn)
-            .optional()
-            .map_err(|_| Error::new("Failed to load world"))?
-            .flatten();
+        let system_id = sqlx::query_scalar!(
+            "SELECT game_system_id FROM worlds WHERE id = $1",
+            self.world_id
+        )
+        .fetch_optional(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to load world"))?
+        .flatten();
 
         // A world bound to no system is told nothing about rounds, for the
         // same reason a system that declares none is: the product does not
@@ -235,6 +235,8 @@ pub(crate) const UNKNOWN_COMBATANT: &str = "Unknown";
 /// Hidden is the one rule in `auth::npc_visibility` (owner decision
 /// 2026-09-15): the token's own switch, and the creature it stands for being
 /// one players may see. So a hidden NPC rolls into the tracker as "Unknown".
+// Spec 109: the Diesel path, kept for `auth::npc_visibility_tests` until T035.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn load_combat(
     conn: &mut PgConnection,
     systems_dir: &str,
@@ -288,21 +290,11 @@ pub(crate) fn load_combat(
     })
 }
 
-/// The world's running combat, if any. `ended_at IS NULL` is the same
-/// predicate as the partial unique index, so this can only ever match one.
-fn find_active_combat(conn: &mut PgConnection, world_id: Uuid) -> Result<Option<Combat>, String> {
-    world_combats::table
-        .filter(world_combats::world_id.eq(world_id))
-        .filter(world_combats::ended_at.is_null())
-        .select(Combat::as_select())
-        .first::<Combat>(conn)
-        .optional()
-        .map_err(|e| format!("Failed to load combat: {e}"))
-}
-
 /// Loads a combat by id and returns it with the world it belongs to, so
 /// callers can authorize against the world without trusting a
 /// client-supplied world id.
+// Spec 109: the Diesel path, kept for `auth::npc_visibility_tests` until T035.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn combat_world(conn: &mut PgConnection, combat_id: Uuid) -> Result<Combat, String> {
     world_combats::table
         .filter(world_combats::id.eq(combat_id))
@@ -382,44 +374,47 @@ pub async fn start_combat_impl(
         return Err(Error::new("Only the GM may start combat"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let world_id = input.world_id;
     let scene_id = input.scene_id;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let combat = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
-        if let Some(existing) = find_active_combat(&mut conn, world_id)? {
-            return load_combat(&mut conn, &systems_dir, existing, user_id, is_admin);
+    let combat = async {
+        if let Some(existing) = find_active_combat_pg(&mut conn, world_id).await? {
+            return load_combat_pg(&mut conn, systems_dir, existing, user_id, is_admin).await;
         }
 
-        let combat = diesel::insert_into(world_combats::table)
-            .values(&NewCombat {
-                id: Uuid::now_v7(),
-                world_id,
-                scene_id,
-                created_by: user_id,
-            })
-            .returning(Combat::as_returning())
-            .get_result::<Combat>(&mut conn)
-            .map_err(|e| format!("Failed to start combat: {e}"))?;
+        let combat = sqlx::query_as!(
+            Combat,
+            "INSERT INTO world_combats (id, world_id, scene_id, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, world_id, scene_id, round, active_combatant_id, ended_at, created_by,
+                       created_at, updated_at, auto_apply",
+            Uuid::now_v7(),
+            world_id,
+            scene_id,
+            user_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to start combat: {e}"))?;
 
-        let _ = record_world_event(
+        let _ = record_world_event_pg(
             &mut conn,
             world_id,
             EVENT_CODE_COMBAT_CHANGED,
             Some(serde_json::json!({ "combatId": combat.id })),
             user_id,
-        );
+        )
+        .await;
 
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(combat)
@@ -436,71 +431,81 @@ pub async fn add_combatant_impl(
         return Err(Error::new("Combatant needs a name"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let combat_id = input.combat_id;
 
     // The world is read from the combat row, never taken from the client,
     // so the GM check below cannot be aimed at a world the combat is not in.
-    let world_id = {
-        let mut authz_conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        tokio::task::spawn_blocking(move || combat_world(&mut authz_conn, combat_id))
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(Error::new)?
-            .world_id
-    };
+    let world_id = combat_world_pg(&mut conn, combat_id)
+        .await
+        .map_err(Error::new)?
+        .world_id;
 
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new("Only the GM may change combat"));
     }
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let combat = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
+    let combat = async {
         let combatant_id = Uuid::now_v7();
-        diesel::insert_into(world_combatants::table)
-            .values(&NewCombatant {
-                id: combatant_id,
-                combat_id,
-                actor_id: input.actor_id,
-                token_id: input.token_id,
-                label,
-                initiative: input.initiative.unwrap_or(0),
-                tiebreak: input.tiebreak.unwrap_or(0),
-                is_npc: input.is_npc.unwrap_or(false),
-            })
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to add combatant: {e}"))?;
+        sqlx::query!(
+            "INSERT INTO world_combatants
+                 (id, combat_id, actor_id, token_id, label, initiative, tiebreak, is_npc)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            combatant_id,
+            combat_id,
+            input.actor_id,
+            input.token_id,
+            label,
+            input.initiative.unwrap_or(0),
+            input.tiebreak.unwrap_or(0),
+            input.is_npc.unwrap_or(false),
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to add combatant: {e}"))?;
         // Spec 046 US5, US6: a budget with each combatant, nothing spent, and
         // its legendary actions read from its sheet, full.
-        crate::combat::legendary::create_budget_for(
+        crate::combat::legendary::create_budget_for_pg(
             &mut conn,
-            &systems_dir,
+            systems_dir,
             world_id,
             combatant_id,
             input.token_id,
             input.actor_id,
             user_id,
         )
+        .await
         .map_err(|e| format!("Failed to add combatant: {e}"))?;
 
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
 
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(combat)
+}
+
+/// The combat a combatant is in, for the resolvers that take a combatant.
+async fn combat_of_combatant(
+    conn: &mut SqlxConnection,
+    combatant_id: Uuid,
+) -> GraphQLResult<Combat> {
+    let combat_id = sqlx::query_scalar!(
+        "SELECT combat_id FROM world_combatants WHERE id = $1",
+        combatant_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Combatant not found"))?;
+    combat_world_pg(conn, combat_id).await.map_err(Error::new)
 }
 
 pub async fn update_combatant_impl(
@@ -511,93 +516,86 @@ pub async fn update_combatant_impl(
 ) -> GraphQLResult<GraphQLCombat> {
     let combatant_id = input.combatant_id;
 
-    let mut lookup_conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let combat = tokio::task::spawn_blocking(move || -> Result<Combat, String> {
-        let combat_id = world_combatants::table
-            .filter(world_combatants::id.eq(combatant_id))
-            .select(world_combatants::combat_id)
-            .first::<Uuid>(&mut lookup_conn)
-            .map_err(|_| "Combatant not found".to_string())?;
-        combat_world(&mut lookup_conn, combat_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    let combat = combat_of_combatant(&mut conn, combatant_id).await?;
 
     if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
         return Err(Error::new("Only the GM may change combat"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let combat_id = combat.id;
     let world_id = combat.world_id;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let updated = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
+    let updated = async {
         let now = Utc::now().naive_utc();
 
         // Applied as individual statements rather than one tuple `set`
         // because each field is independently optional — a `None` must
         // leave the stored value alone, not overwrite it with a default.
         if let Some(initiative) = input.initiative {
-            diesel::update(world_combatants::table.filter(world_combatants::id.eq(combatant_id)))
-                .set((
-                    world_combatants::initiative.eq(initiative),
-                    world_combatants::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .map_err(|e| format!("Failed to update initiative: {e}"))?;
+            sqlx::query!(
+                "UPDATE world_combatants SET initiative = $2, updated_at = $3 WHERE id = $1",
+                combatant_id,
+                initiative,
+                now,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("Failed to update initiative: {e}"))?;
         }
         if let Some(tiebreak) = input.tiebreak {
-            diesel::update(world_combatants::table.filter(world_combatants::id.eq(combatant_id)))
-                .set((
-                    world_combatants::tiebreak.eq(tiebreak),
-                    world_combatants::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .map_err(|e| format!("Failed to update tiebreak: {e}"))?;
+            sqlx::query!(
+                "UPDATE world_combatants SET tiebreak = $2, updated_at = $3 WHERE id = $1",
+                combatant_id,
+                tiebreak,
+                now,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("Failed to update tiebreak: {e}"))?;
         }
         if let Some(active) = input.active {
             // Spec 046 C8: the tracker's Down is the Game Master's, and
             // healing never undoes it; Up clears whatever took it out.
             let downed_by = (!active).then_some(crate::combat::hit_points::DOWNED_BY_GAME_MASTER);
-            diesel::update(world_combatants::table.filter(world_combatants::id.eq(combatant_id)))
-                .set((
-                    world_combatants::active.eq(active),
-                    world_combatants::downed_by.eq(downed_by),
-                    world_combatants::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .map_err(|e| format!("Failed to update active: {e}"))?;
+            sqlx::query!(
+                "UPDATE world_combatants SET active = $2, downed_by = $3, updated_at = $4
+                 WHERE id = $1",
+                combatant_id,
+                active,
+                downed_by,
+                now,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("Failed to update active: {e}"))?;
         }
         if let Some(label) = input.label.as_ref() {
             let label = label.trim();
             if label.is_empty() {
                 return Err("Combatant needs a name".to_string());
             }
-            diesel::update(world_combatants::table.filter(world_combatants::id.eq(combatant_id)))
-                .set((
-                    world_combatants::label.eq(label),
-                    world_combatants::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-                .map_err(|e| format!("Failed to update label: {e}"))?;
+            sqlx::query!(
+                "UPDATE world_combatants SET label = $2, updated_at = $3 WHERE id = $1",
+                combatant_id,
+                label,
+                now,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("Failed to update label: {e}"))?;
         }
 
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(updated)
@@ -609,48 +607,31 @@ pub async fn remove_combatant_impl(
     is_admin: bool,
     combatant_id: Uuid,
 ) -> GraphQLResult<GraphQLCombat> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let combat = tokio::task::spawn_blocking(move || -> Result<Combat, String> {
-        let combat_id = world_combatants::table
-            .filter(world_combatants::id.eq(combatant_id))
-            .select(world_combatants::combat_id)
-            .first::<Uuid>(&mut lookup_conn)
-            .map_err(|_| "Combatant not found".to_string())?;
-        combat_world(&mut lookup_conn, combat_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    let combat = combat_of_combatant(&mut conn, combatant_id).await?;
 
     if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
         return Err(Error::new("Only the GM may change combat"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let combat_id = combat.id;
     let world_id = combat.world_id;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
     let was_active_turn = combat.active_combatant_id == Some(combatant_id);
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let updated = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
+    let updated = async {
         // Hand the turn on *before* deleting when the combatant being
         // removed is the one currently acting. The FK is ON DELETE SET
         // NULL, so deleting first would silently drop the encounter back to
         // "no active turn" and the tracker would restart from the top of
         // the order on the GM's next click.
         if was_active_turn {
-            let mut ordered = world_combatants::table
-                .filter(world_combatants::combat_id.eq(combat_id))
-                .select(Combatant::as_select())
-                .load::<Combatant>(&mut conn)
+            let mut ordered = combatants_of_pg(&mut conn, combat_id)
+                .await
                 .map_err(|e| format!("Failed to load combatants: {e}"))?;
             sort_combatants(&mut ordered);
 
@@ -658,27 +639,32 @@ pub async fn remove_combatant_impl(
                 .map(|(idx, _)| ordered[idx].id)
                 .filter(|id| *id != combatant_id);
 
-            diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-                .set(world_combats::active_combatant_id.eq(successor))
-                .execute(&mut conn)
-                .map_err(|e| format!("Failed to hand off turn: {e}"))?;
+            sqlx::query!(
+                "UPDATE world_combats SET active_combatant_id = $2 WHERE id = $1",
+                combat_id,
+                successor,
+            )
+            .execute(&mut *conn)
+            .await
+            .map_err(|e| format!("Failed to hand off turn: {e}"))?;
             // Handing the turn on starts the successor's turn (FR-042).
             if let Some(successor) = successor {
-                crate::combat::budget::start_turn(&mut conn, successor, user_id)
+                crate::combat::budget::start_turn_pg(&mut conn, successor, user_id)
+                    .await
                     .map_err(|e| format!("Failed to hand off turn: {e}"))?;
             }
         }
 
-        diesel::delete(world_combatants::table.filter(world_combatants::id.eq(combatant_id)))
-            .execute(&mut conn)
+        sqlx::query!("DELETE FROM world_combatants WHERE id = $1", combatant_id)
+            .execute(&mut *conn)
+            .await
             .map_err(|e| format!("Failed to remove combatant: {e}"))?;
 
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(updated)
@@ -690,13 +676,11 @@ pub async fn advance_turn_impl(
     is_admin: bool,
     combat_id: Uuid,
 ) -> GraphQLResult<GraphQLCombat> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let combat = tokio::task::spawn_blocking(move || combat_world(&mut lookup_conn, combat_id))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let combat = combat_world_pg(&mut conn, combat_id)
+        .await
         .map_err(Error::new)?;
 
     if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
@@ -706,22 +690,16 @@ pub async fn advance_turn_impl(
         return Err(Error::new("This combat has already ended"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let world_id = combat.world_id;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
     let active_id = combat.active_combatant_id;
     let round = combat.round;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let updated = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
-        let mut ordered = world_combatants::table
-            .filter(world_combatants::combat_id.eq(combat_id))
-            .select(Combatant::as_select())
-            .load::<Combatant>(&mut conn)
+    let updated = async {
+        let mut ordered = combatants_of_pg(&mut conn, combat_id)
+            .await
             .map_err(|e| format!("Failed to load combatants: {e}"))?;
         sort_combatants(&mut ordered);
 
@@ -729,24 +707,26 @@ pub async fn advance_turn_impl(
             return Err("No active combatants to advance to".to_string());
         };
 
-        diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-            .set((
-                world_combats::active_combatant_id.eq(Some(ordered[idx].id)),
-                world_combats::round.eq(if wrapped { round + 1 } else { round }),
-            ))
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to advance turn: {e}"))?;
+        sqlx::query!(
+            "UPDATE world_combats SET active_combatant_id = $2, round = $3 WHERE id = $1",
+            combat_id,
+            ordered[idx].id,
+            if wrapped { round + 1 } else { round },
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to advance turn: {e}"))?;
         // Spec 046 FR-041/FR-042: the new active combatant's action, bonus
         // action, reaction and movement come back. Nobody else's change.
-        crate::combat::budget::start_turn(&mut conn, ordered[idx].id, user_id)
+        crate::combat::budget::start_turn_pg(&mut conn, ordered[idx].id, user_id)
+            .await
             .map_err(|e| format!("Failed to advance turn: {e}"))?;
 
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(updated)
@@ -758,40 +738,37 @@ pub async fn end_combat_impl(
     is_admin: bool,
     combat_id: Uuid,
 ) -> GraphQLResult<GraphQLCombat> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let combat = tokio::task::spawn_blocking(move || combat_world(&mut lookup_conn, combat_id))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let combat = combat_world_pg(&mut conn, combat_id)
+        .await
         .map_err(Error::new)?;
 
     if !is_dm_of_world(state, user_id, is_admin, combat.world_id).await? {
         return Err(Error::new("Only the GM may end combat"));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
     let world_id = combat.world_id;
-    refuse_if_paused(&mut conn, world_id)?;
+    refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let updated = tokio::task::spawn_blocking(move || -> Result<GraphQLCombat, String> {
-        diesel::update(world_combats::table.filter(world_combats::id.eq(combat_id)))
-            .set(world_combats::ended_at.eq(Some(Utc::now().naive_utc())))
-            .execute(&mut conn)
-            .map_err(|e| format!("Failed to end combat: {e}"))?;
+    let updated = async {
+        sqlx::query!(
+            "UPDATE world_combats SET ended_at = $2 WHERE id = $1",
+            combat_id,
+            Utc::now().naive_utc(),
+        )
+        .execute(&mut *conn)
+        .await
+        .map_err(|e| format!("Failed to end combat: {e}"))?;
 
-        touch_and_broadcast(&mut conn, combat_id, world_id, user_id)?;
-        let combat = combat_world(&mut conn, combat_id)?;
-        load_combat(&mut conn, &systems_dir, combat, user_id, is_admin)
-    })
+        touch_and_broadcast_pg(&mut conn, combat_id, world_id, user_id).await?;
+        let combat = combat_world_pg(&mut conn, combat_id).await?;
+        load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin).await
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(updated)
@@ -803,26 +780,25 @@ pub async fn active_combat_impl(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLCombat>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let systems_dir = state.directories.systems_dir.clone();
+    let systems_dir = &state.directories.systems_dir;
 
-    let combat = tokio::task::spawn_blocking(move || -> Result<Option<GraphQLCombat>, String> {
-        require_world_member(&mut conn, user_id, world_id)
+    let combat = async {
+        require_world_member_pg(&mut conn, user_id, world_id)
+            .await
             .map_err(|_| "You are not a member of this world".to_string())?;
 
-        match find_active_combat(&mut conn, world_id)? {
+        match find_active_combat_pg(&mut conn, world_id).await? {
             None => Ok(None),
-            Some(combat) => {
-                load_combat(&mut conn, &systems_dir, combat, user_id, is_admin).map(Some)
-            }
+            Some(combat) => load_combat_pg(&mut conn, systems_dir, combat, user_id, is_admin)
+                .await
+                .map(Some),
         }
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     Ok(combat)
