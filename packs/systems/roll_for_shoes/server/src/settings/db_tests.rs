@@ -30,7 +30,7 @@ async fn a_world_with_no_row_reads_every_default() {
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
-    let settings = read_or_default(&mut *db, world_id)
+    let settings = read_or_default(&mut db, world_id)
         .await
         .expect("a missing row must not be an error");
 
@@ -59,7 +59,7 @@ async fn an_upsert_creates_a_row_and_then_replaces_it() {
     let world_id = insert_test_world(&mut conn, owner_id);
 
     let first = upsert(
-        &mut *db,
+        &mut db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Target.as_str().to_string(),
@@ -86,14 +86,14 @@ async fn an_upsert_creates_a_row_and_then_replaces_it() {
     assert_eq!(first.starting_skills[0].level, 2);
 
     // Read it back through the ordinary path: what the panel will see.
-    let read_back = read_or_default(&mut *db, world_id)
+    let read_back = read_or_default(&mut db, world_id)
         .await
         .expect("a stored row reads back");
     assert_eq!(read_back, first);
 
     // The second write is the one that would fail on a bare INSERT.
     let second = upsert(
-        &mut *db,
+        &mut db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Free.as_str().to_string(),
@@ -116,7 +116,7 @@ async fn an_upsert_creates_a_row_and_then_replaces_it() {
     assert!(second.skill_slots_enabled);
     assert!(second.starting_skills.is_empty());
     assert_eq!(
-        read_or_default(&mut *db, world_id)
+        read_or_default(&mut db, world_id)
             .await
             .expect("reads back"),
         second
@@ -141,7 +141,7 @@ async fn an_empty_starting_skill_list_round_trips_as_empty() {
     let world_id = insert_test_world(&mut conn, owner_id);
 
     upsert(
-        &mut *db,
+        &mut db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Rolled.as_str().to_string(),
@@ -156,7 +156,7 @@ async fn an_empty_starting_skill_list_round_trips_as_empty() {
     .await
     .expect("stores");
 
-    let settings = read_or_default(&mut *db, world_id).await.expect("reads");
+    let settings = read_or_default(&mut db, world_id).await.expect("reads");
     assert!(settings.starting_skills.is_empty());
     // Not the same as a world with no row at all: that one is Free.
     assert_eq!(settings.difficulty_mode, DifficultyMode::Rolled);
@@ -180,7 +180,7 @@ async fn deleting_a_world_deletes_its_settings() {
     let world_id = insert_test_world(&mut conn, owner_id);
 
     upsert(
-        &mut *db,
+        &mut db,
         UpsertSettings {
             world_id,
             difficulty_mode: DifficultyMode::Target.as_str().to_string(),
