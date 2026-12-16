@@ -3,20 +3,19 @@
 //! `updateItemEffect`, `removeItemEffect`). See contracts/graphql-items.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::item_permissions::require_item_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::{
     ActorPermissionLevel, GraphQLItem, GraphQLItemEffect, ItemEffectTrigger, ItemEffectType,
 };
 use crate::graphql::{app_state, authenticated_user};
 use crate::mcp::directive::mcp;
-use crate::models::{ItemEffect, NewItemEffect, NewWorldItem, WorldItem};
+use crate::models::{ItemEffect, WorldItem};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_item_effects, world_items};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -81,44 +80,44 @@ pub async fn create_item_impl(
     }
     refuse_world_if_paused(state, input.world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let new_item = NewWorldItem {
-        weight: None,
+    let item = sqlx::query_as!(
+        WorldItem,
+        r#"INSERT INTO world_items
+               (weight, origin, world_id, name, description, icon_asset_id, created_by)
+           VALUES (NULL, $1, $2, $3, $4, NULL, $5)
+           RETURNING id, world_id, name, description, icon_asset_id, created_by, created_at,
+                     updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                     action_cost, legendary_cost,
+                     multiattack AS "multiattack: Vec<Option<Uuid>>",
+                     properties AS "properties: Vec<Option<String>>",
+                     origin AS "origin: ContentOrigin", weight"#,
         // Made here, by a person: authored (spec 048 FR-033a).
-        origin: crate::compendium::origin::ContentOrigin::Authored,
-        world_id: input.world_id,
-        name: input.name,
-        description: input.description,
-        icon_asset_id: None,
-        created_by: user_id,
-    };
-
-    tokio::task::spawn_blocking(move || {
-        let item = diesel::insert_into(world_items::table)
-            .values(&new_item)
-            .returning(WorldItem::as_returning())
-            .get_result::<WorldItem>(&mut conn)
-            .map_err(|e| format!("Failed to create item: {e}"))?;
-        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
-        if let Some(text) = item.description.as_deref() {
-            crate::markdown::links::save_links(
-                &mut conn,
-                item.world_id,
-                crate::markdown::links::LinkSource::Item(item.id),
-                text,
-                crate::auth::viewer::Viewer::caller(user_id, is_admin),
-            )
-            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
-        }
-        Ok::<_, String>(item)
-    })
+        ContentOrigin::Authored as ContentOrigin,
+        input.world_id,
+        input.name,
+        input.description,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to create item: {e}")))?;
+    // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+    if let Some(text) = item.description.as_deref() {
+        crate::markdown::links::save_links_pg(
+            &mut conn,
+            item.world_id,
+            crate::markdown::links::LinkSource::Item(item.id),
+            text,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        )
+        .await
+        .map_err(|e| Error::new(format!("Failed to save the description's links: {e}")))?;
+    }
+    Ok(item)
 }
 
 /// Testable core of `ItemMutation::update_item`. Requires Editor or Owner.
@@ -139,45 +138,51 @@ pub async fn update_item_impl(
     refuse_content_if_paused(state, PausableContent::Item(input.item_id)).await?;
 
     let item_id = input.item_id;
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let name = input.name.clone();
     let description = input.description.clone();
 
-    tokio::task::spawn_blocking(move || {
-        let existing = world_items::table
-            .filter(world_items::id.eq(item_id))
-            .select(WorldItem::as_select())
-            .first::<WorldItem>(&mut conn)
-            .map_err(|_| "Item not found".to_string())?;
-
-        // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
-        if let Some(text) = description.as_deref() {
-            crate::markdown::links::save_links(
-                &mut conn,
-                existing.world_id,
-                crate::markdown::links::LinkSource::Item(item_id),
-                text,
-                crate::auth::viewer::Viewer::caller(user_id, is_admin),
-            )
-            .map_err(|e| format!("Failed to save the description's links: {e}"))?;
-        }
-        diesel::update(world_items::table.filter(world_items::id.eq(item_id)))
-            .set((
-                world_items::name.eq(name.unwrap_or(existing.name)),
-                world_items::description.eq(description.or(existing.description)),
-                world_items::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldItem::as_returning())
-            .get_result::<WorldItem>(&mut conn)
-            .map_err(|e| format!("Failed to update item: {e}"))
-    })
+    let existing = sqlx::query!(
+        "SELECT world_id, name, description FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Item not found"))?;
+
+    // Spec 105 (T062): a description's `[[links]]`, as its writer sees.
+    if let Some(text) = description.as_deref() {
+        crate::markdown::links::save_links_pg(
+            &mut conn,
+            existing.world_id,
+            crate::markdown::links::LinkSource::Item(item_id),
+            text,
+            crate::auth::viewer::Viewer::caller(user_id, is_admin),
+        )
+        .await
+        .map_err(|e| Error::new(format!("Failed to save the description's links: {e}")))?;
+    }
+    sqlx::query_as!(
+        WorldItem,
+        r#"UPDATE world_items SET name = $2, description = $3, updated_at = $4
+           WHERE id = $1
+           RETURNING id, world_id, name, description, icon_asset_id, created_by, created_at,
+                     updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                     action_cost, legendary_cost,
+                     multiattack AS "multiattack: Vec<Option<Uuid>>",
+                     properties AS "properties: Vec<Option<String>>",
+                     origin AS "origin: ContentOrigin", weight"#,
+        item_id,
+        name.unwrap_or(existing.name),
+        description.or(existing.description),
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to update item: {e}")))
 }
 
 /// Testable core of `ItemMutation::delete_item`. Requires Owner (FR-018).
@@ -199,17 +204,14 @@ pub async fn delete_item_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Item(item_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_items::table.filter(world_items::id.eq(item_id))).execute(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to delete item"))?;
+    sqlx::query!("DELETE FROM world_items WHERE id = $1", item_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(|_| Error::new("Failed to delete item"))?;
 
     Ok(true)
 }
@@ -235,30 +237,41 @@ pub async fn add_item_effect_impl(
     validate_formula(&effect.formula)?;
     validate_target(&effect.target)?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let new_effect = NewItemEffect {
+    sqlx::query_as!(
+        ItemEffect,
+        "INSERT INTO world_item_effects
+             (item_id, effect_type, formula, target, trigger_kind, sort_order)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, item_id, effect_type, formula, target, trigger_kind, sort_order,
+                   created_at, updated_at",
         item_id,
-        effect_type: effect.effect_type.as_db_str().to_string(),
-        formula: effect.formula,
-        target: effect.target,
-        trigger_kind: effect.trigger_kind.map(|t| t.as_db_str().to_string()),
-        sort_order: effect.sort_order.unwrap_or(0),
-    };
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_item_effects::table)
-            .values(&new_effect)
-            .returning(ItemEffect::as_returning())
-            .get_result::<ItemEffect>(&mut conn)
-            .map_err(|e| format!("Failed to add item effect: {e}"))
-    })
+        effect.effect_type.as_db_str(),
+        effect.formula,
+        effect.target,
+        effect.trigger_kind.map(|t| t.as_db_str().to_string()),
+        effect.sort_order.unwrap_or(0),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to add item effect: {e}")))
+}
+
+/// The item an effect belongs to.
+async fn parent_item_of(state: &AppState, effect_id: Uuid) -> GraphQLResult<Uuid> {
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    sqlx::query_scalar!(
+        "SELECT item_id FROM world_item_effects WHERE id = $1 LIMIT 1",
+        effect_id
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| Error::new("Item effect not found"))
 }
 
 /// Testable core of `ItemMutation::update_item_effect`. Requires Editor or
@@ -273,20 +286,7 @@ pub async fn update_item_effect_impl(
     validate_formula(&effect.formula)?;
     validate_target(&effect.target)?;
 
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let parent_item_id = tokio::task::spawn_blocking(move || {
-        world_item_effects::table
-            .filter(world_item_effects::id.eq(effect_id))
-            .select(world_item_effects::item_id)
-            .first::<Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Item effect not found"))?;
+    let parent_item_id = parent_item_of(state, effect_id).await?;
 
     require_item_permission(
         state,
@@ -298,40 +298,37 @@ pub async fn update_item_effect_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Item(parent_item_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let effect_type = effect.effect_type.as_db_str().to_string();
-    let formula = effect.formula;
-    let target = effect.target;
-    let trigger_kind = effect.trigger_kind.map(|t| t.as_db_str().to_string());
-    let sort_order = effect.sort_order;
-
-    tokio::task::spawn_blocking(move || {
-        let existing = world_item_effects::table
-            .filter(world_item_effects::id.eq(effect_id))
-            .select(ItemEffect::as_select())
-            .first::<ItemEffect>(&mut conn)
-            .map_err(|_| "Item effect not found".to_string())?;
-
-        diesel::update(world_item_effects::table.filter(world_item_effects::id.eq(effect_id)))
-            .set((
-                world_item_effects::effect_type.eq(effect_type),
-                world_item_effects::formula.eq(formula),
-                world_item_effects::target.eq(target),
-                world_item_effects::trigger_kind.eq(trigger_kind),
-                world_item_effects::sort_order.eq(sort_order.unwrap_or(existing.sort_order)),
-                world_item_effects::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(ItemEffect::as_returning())
-            .get_result::<ItemEffect>(&mut conn)
-            .map_err(|e| format!("Failed to update item effect: {e}"))
-    })
+    let existing_sort_order = sqlx::query_scalar!(
+        "SELECT sort_order FROM world_item_effects WHERE id = $1 LIMIT 1",
+        effect_id
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|_| Error::new("Item effect not found"))?;
+
+    sqlx::query_as!(
+        ItemEffect,
+        "UPDATE world_item_effects
+         SET effect_type = $2, formula = $3, target = $4, trigger_kind = $5,
+             sort_order = $6, updated_at = $7
+         WHERE id = $1
+         RETURNING id, item_id, effect_type, formula, target, trigger_kind, sort_order,
+                   created_at, updated_at",
+        effect_id,
+        effect.effect_type.as_db_str(),
+        effect.formula,
+        effect.target,
+        effect.trigger_kind.map(|t| t.as_db_str().to_string()),
+        effect.sort_order.unwrap_or(existing_sort_order),
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to update item effect: {e}")))
 }
 
 /// Testable core of `ItemMutation::remove_item_effect`. Requires Editor or
@@ -342,20 +339,7 @@ pub async fn remove_item_effect_impl(
     is_admin: bool,
     effect_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let parent_item_id = tokio::task::spawn_blocking(move || {
-        world_item_effects::table
-            .filter(world_item_effects::id.eq(effect_id))
-            .select(world_item_effects::item_id)
-            .first::<Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Item effect not found"))?;
+    let parent_item_id = parent_item_of(state, effect_id).await?;
 
     require_item_permission(
         state,
@@ -367,38 +351,25 @@ pub async fn remove_item_effect_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Item(parent_item_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(world_item_effects::table.filter(world_item_effects::id.eq(effect_id)))
-            .execute(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to remove item effect"))?;
+    sqlx::query!("DELETE FROM world_item_effects WHERE id = $1", effect_id)
+        .execute(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to remove item effect"))?;
 
     Ok(true)
 }
 
 /// Loads an item's effects, ordered for display (`sort_order`).
 async fn load_item_effects(state: &AppState, item_id: Uuid) -> GraphQLResult<Vec<ItemEffect>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_item_effects::table
-            .filter(world_item_effects::item_id.eq(item_id))
-            .order(world_item_effects::sort_order.asc())
-            .select(ItemEffect::as_select())
-            .load::<ItemEffect>(&mut conn)
-    })
+    sqlx::query_as!(
+        ItemEffect,
+        "SELECT id, item_id, effect_type, formula, target, trigger_kind, sort_order,
+                created_at, updated_at
+         FROM world_item_effects WHERE item_id = $1 ORDER BY sort_order ASC",
+        item_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load item effects"))
 }
 
@@ -502,20 +473,20 @@ impl ItemMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// FR-002: only the DM may create an item.
     #[tokio::test]
     async fn only_dm_can_create_item() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
 
         let denied = create_item_impl(
             &state,
@@ -556,10 +527,9 @@ mod tests {
     #[tokio::test]
     async fn item_names_may_collide() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         for _ in 0..2 {
             create_item_impl(
@@ -581,10 +551,9 @@ mod tests {
     #[tokio::test]
     async fn add_item_effect_rejects_empty_formula() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -620,10 +589,9 @@ mod tests {
     #[tokio::test]
     async fn item_can_carry_multiple_effects() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -684,14 +652,10 @@ mod tests {
     /// a null-FK'd row as unresolved with no new code path required.
     #[tokio::test]
     async fn deleting_an_item_nulls_referencing_lore_links_instead_of_blocking() {
-        use crate::models::LoreEntry;
-        use crate::schema::{world_lore_entries, world_lore_links};
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -706,46 +670,51 @@ mod tests {
         .await
         .expect("DM should create item");
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let now = chrono::Utc::now().naive_utc();
         let lore_entry_id = uuid::Uuid::now_v7();
-        diesel::insert_into(world_lore_entries::table)
-            .values((
-                world_lore_entries::id.eq(lore_entry_id),
-                world_lore_entries::world_id.eq(world_id),
-                world_lore_entries::title.eq("Alchemist's Notes"),
-                world_lore_entries::slug.eq("alchemists-notes"),
-                world_lore_entries::content.eq("See [[Potion of Healing]]."),
-                world_lore_entries::created_by.eq(owner_id),
-                world_lore_entries::created_at.eq(now),
-                world_lore_entries::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("failed to insert test lore entry");
+        sqlx::query!(
+            "INSERT INTO world_lore_entries
+                 (id, world_id, title, slug, content, created_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $7)",
+            lore_entry_id,
+            world_id,
+            "Alchemist's Notes",
+            "alchemists-notes",
+            "See [[Potion of Healing]].",
+            owner_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test lore entry");
 
         let link_id = uuid::Uuid::now_v7();
-        diesel::insert_into(world_lore_links::table)
-            .values((
-                world_lore_links::id.eq(link_id),
-                world_lore_links::source_lore_entry_id.eq(lore_entry_id),
-                world_lore_links::raw_title.eq("Potion of Healing"),
-                world_lore_links::target_kind.eq("item"),
-                world_lore_links::target_item_id.eq(item.id),
-            ))
-            .execute(&mut conn)
-            .expect("failed to insert test lore link");
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO world_lore_links
+                 (id, source_lore_entry_id, raw_title, target_kind, target_item_id)
+             VALUES ($1, $2, $3, $4, $5)",
+            link_id,
+            lore_entry_id,
+            "Potion of Healing",
+            "item",
+            item.id,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("failed to insert test lore link");
 
         delete_item_impl(&state, owner_id, false, item.id)
             .await
             .expect("delete must not be blocked by the outstanding lore link");
 
-        let mut conn = state.db_pool.get().unwrap();
-        let target_item_id: Option<uuid::Uuid> = world_lore_links::table
-            .filter(world_lore_links::id.eq(link_id))
-            .select(world_lore_links::target_item_id)
-            .first(&mut conn)
-            .expect("lore link row must still exist");
+        let target_item_id: Option<uuid::Uuid> = sqlx::query_scalar!(
+            "SELECT target_item_id FROM world_lore_links WHERE id = $1",
+            link_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("lore link row must still exist");
         assert_eq!(
             target_item_id, None,
             "target_item_id must be nulled by ON DELETE SET NULL, not left dangling"
@@ -753,10 +722,12 @@ mod tests {
 
         // The source entry itself is untouched — only the link's target FK
         // was nulled, per data-model.md's ON DELETE SET NULL rationale.
-        let _: LoreEntry = world_lore_entries::table
-            .filter(world_lore_entries::id.eq(lore_entry_id))
-            .select(LoreEntry::as_select())
-            .first(&mut conn)
-            .expect("source lore entry must be unaffected");
+        sqlx::query_scalar!(
+            "SELECT id FROM world_lore_entries WHERE id = $1",
+            lore_entry_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("source lore entry must be unaffected");
     }
 }

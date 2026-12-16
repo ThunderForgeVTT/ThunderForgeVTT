@@ -4,7 +4,10 @@
 //! spec Assumptions). See contracts/graphql-inventory.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
+// Diesel stays only for `upsert_inventory_entry`, which area D's reward
+// grants still call on a Diesel connection (spec 109; gone in Phase 5).
 use diesel::prelude::*;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
@@ -56,28 +59,20 @@ pub async fn add_item_to_inventory_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(input.actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let actor_id = input.actor_id;
-    let item_id = input.item_id;
-    let quantity = input.quantity;
-
-    tokio::task::spawn_blocking(move || {
-        upsert_inventory_entry(
-            &mut conn,
-            actor_id,
-            item_id,
-            quantity,
-            user_id,
-            crate::objectives::tracing::Reason::Added,
-            None,
-        )
-    })
+    upsert_inventory_entry_pg(
+        &mut conn,
+        input.actor_id,
+        input.item_id,
+        input.quantity,
+        user_id,
+        crate::objectives::tracing::Reason::Added,
+        None,
+    )
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)
 }
 
@@ -170,6 +165,102 @@ fn upsert_row(
         .map_err(|e| format!("Failed to add item to inventory: {e}"))
 }
 
+/// [`upsert_inventory_entry`] through sqlx (spec 109): the row and where it
+/// came from, in a transaction of their own (a savepoint inside a caller's
+/// transaction, as Diesel's nested transaction was). The same statements in
+/// the same order, and the same messages.
+pub(crate) async fn upsert_inventory_entry_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    item_id: Uuid,
+    quantity: i32,
+    acting_user_id: Uuid,
+    reason: crate::objectives::tracing::Reason,
+    grant_id: Option<Uuid>,
+) -> Result<ActorInventoryEntry, String> {
+    let traced = |e: sqlx::Error| format!("Failed to record where the item came from: {e}");
+    let mut tx = conn.begin().await.map_err(traced)?;
+
+    // `upsert_row`. `created_by` is deliberately NOT touched on conflict: the
+    // row's author is whoever first stocked it, not whoever topped it up.
+    let item_name = sqlx::query_scalar!(
+        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|_| "Item not found".to_string())?;
+    let entry = sqlx::query_as!(
+        ActorInventoryEntry,
+        "INSERT INTO world_actor_inventory
+             (actor_id, item_id, item_name_snapshot, quantity, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         ON CONFLICT (actor_id, item_id) DO UPDATE SET
+             quantity = world_actor_inventory.quantity + $4,
+             item_name_snapshot = EXCLUDED.item_name_snapshot,
+             updated_at = $6,
+             updated_by = EXCLUDED.updated_by
+         RETURNING id, actor_id, item_id, item_name_snapshot, quantity, created_at,
+                   updated_at, created_by, updated_by, staged_id, equipped, attuned",
+        actor_id,
+        item_id,
+        item_name,
+        quantity,
+        acting_user_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(|e| format!("Failed to add item to inventory: {e}"))?;
+
+    // `objectives::tracing::record`. TODO(109): switch to area D's twin.
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        actor_id
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(traced)?;
+    let name = sqlx::query_scalar!(
+        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(traced)?
+    .unwrap_or_default();
+    sqlx::query!(
+        "INSERT INTO world_inventory_movements
+             (world_id, actor_id, item_id, item_name, quantity, reason, grant_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        world_id,
+        actor_id,
+        item_id,
+        name,
+        quantity,
+        reason.as_db_str(),
+        grant_id,
+        acting_user_id,
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(traced)?;
+
+    tx.commit().await.map_err(traced)?;
+    Ok(entry)
+}
+
+/// The actor an inventory entry belongs to.
+async fn actor_of_entry(state: &AppState, entry_id: Uuid) -> GraphQLResult<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT actor_id FROM world_actor_inventory WHERE id = $1 LIMIT 1",
+        entry_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .map_err(|_| Error::new("Inventory entry not found"))
+}
+
 /// Testable core of `InventoryMutation::adjust_inventory_quantity`. Sets
 /// an absolute value (not a delta). A resulting quantity of 0 deletes the
 /// row (FR-011) and this returns `Ok(None)`.
@@ -183,21 +274,8 @@ pub async fn adjust_inventory_quantity_impl(
         return Err(Error::new("Quantity must not be negative"));
     }
 
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
     let entry_id = input.inventory_entry_id;
-    let actor_id = tokio::task::spawn_blocking(move || {
-        world_actor_inventory::table
-            .filter(world_actor_inventory::id.eq(entry_id))
-            .select(world_actor_inventory::actor_id)
-            .first::<Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Inventory entry not found"))?;
+    let actor_id = actor_of_entry(state, entry_id).await?;
 
     require_actor_permission(
         state,
@@ -209,20 +287,13 @@ pub async fn adjust_inventory_quantity_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Spec 048 FR-036: spending an item the world has not adopted is refused.
     // Removing it is not spending it, so `removeInventoryEntry` still works.
-    let (back, unadopted) = tokio::task::spawn_blocking(move || {
-        let found = crate::staged_content::guard::carried_by_entry(&mut conn, entry_id);
-        (conn, found)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?;
-    let mut conn = back;
+    let unadopted = crate::staged_content::guard::carried_by_entry_pg(&mut conn, entry_id).await;
     if let Some(piece) = unadopted.map_err(|_| Error::new("Failed to read the entry"))? {
         return Err(piece.refusal());
     }
@@ -230,32 +301,27 @@ pub async fn adjust_inventory_quantity_impl(
     let quantity = input.quantity;
 
     if quantity == 0 {
-        tokio::task::spawn_blocking(move || {
-            diesel::delete(
-                world_actor_inventory::table.filter(world_actor_inventory::id.eq(entry_id)),
-            )
-            .execute(&mut conn)
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_| Error::new("Failed to remove inventory entry"))?;
+        sqlx::query!("DELETE FROM world_actor_inventory WHERE id = $1", entry_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(|_| Error::new("Failed to remove inventory entry"))?;
         return Ok(None);
     }
 
-    let updated = tokio::task::spawn_blocking(move || {
-        diesel::update(world_actor_inventory::table.filter(world_actor_inventory::id.eq(entry_id)))
-            .set((
-                world_actor_inventory::quantity.eq(quantity),
-                world_actor_inventory::updated_at.eq(chrono::Utc::now().naive_utc()),
-                world_actor_inventory::updated_by.eq(user_id),
-            ))
-            .returning(ActorInventoryEntry::as_returning())
-            .get_result::<ActorInventoryEntry>(&mut conn)
-            .map_err(|e| format!("Failed to adjust inventory quantity: {e}"))
-    })
+    let updated = sqlx::query_as!(
+        ActorInventoryEntry,
+        "UPDATE world_actor_inventory SET quantity = $2, updated_at = $3, updated_by = $4
+         WHERE id = $1
+         RETURNING id, actor_id, item_id, item_name_snapshot, quantity, created_at,
+                   updated_at, created_by, updated_by, staged_id, equipped, attuned",
+        entry_id,
+        quantity,
+        chrono::Utc::now().naive_utc(),
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|e| Error::new(format!("Failed to adjust inventory quantity: {e}")))?;
 
     Ok(Some(updated))
 }
@@ -268,20 +334,7 @@ pub async fn remove_inventory_entry_impl(
     is_admin: bool,
     inventory_entry_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut lookup_conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let actor_id = tokio::task::spawn_blocking(move || {
-        world_actor_inventory::table
-            .filter(world_actor_inventory::id.eq(inventory_entry_id))
-            .select(world_actor_inventory::actor_id)
-            .first::<Uuid>(&mut lookup_conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Inventory entry not found"))?;
+    let actor_id = actor_of_entry(state, inventory_entry_id).await?;
 
     require_actor_permission(
         state,
@@ -293,19 +346,12 @@ pub async fn remove_inventory_entry_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::delete(
-            world_actor_inventory::table.filter(world_actor_inventory::id.eq(inventory_entry_id)),
-        )
-        .execute(&mut conn)
-    })
+    sqlx::query!(
+        "DELETE FROM world_actor_inventory WHERE id = $1",
+        inventory_entry_id
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to remove inventory entry"))?;
 
     Ok(true)
@@ -379,21 +425,20 @@ mod tests {
     use super::*;
     use crate::graphql::mutations_actors::{CreateActorInput, create_actor_impl};
     use crate::graphql::mutations_items::{CreateItemInput, create_item_impl};
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// SC-002: repeated adds of the same item merge into a single entry's
     /// quantity, never a duplicate row.
     #[tokio::test]
     async fn adding_same_item_twice_merges_quantity() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -460,11 +505,10 @@ mod tests {
     #[tokio::test]
     async fn adjusting_quantity_to_zero_removes_entry() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -528,13 +572,12 @@ mod tests {
     #[tokio::test]
     async fn inventory_permission_follows_actor_not_item() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
 
         let item = create_item_impl(
             &state,
@@ -610,11 +653,10 @@ mod tests {
         use crate::graphql::types::{ItemEffectTrigger, ItemEffectType};
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
 
         let item = create_item_impl(
             &state,
@@ -713,13 +755,12 @@ mod tests {
     #[tokio::test]
     async fn inventory_writes_record_created_by_and_updated_by() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
 
         let item = create_item_impl(
             &state,

@@ -20,15 +20,13 @@
 
 use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::item_permissions::require_item_permission;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::{ActorPermissionLevel, GraphQLItemPrice};
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{NewWorldItemPrice, WorldItemPrice};
-use crate::schema::world_item_prices;
+use crate::models::WorldItemPrice;
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -66,9 +64,8 @@ pub async fn set_item_price_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Item(input.item_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     // Blank is not a currency. A label of whitespace would render as a
@@ -79,34 +76,29 @@ pub async fn set_item_price_impl(
         .map(|label| label.trim().to_string())
         .filter(|label| !label.is_empty());
 
-    let new_price = NewWorldItemPrice {
-        item_id: input.item_id,
-        amount: input.amount,
+    sqlx::query_as!(
+        WorldItemPrice,
+        "INSERT INTO world_item_prices
+             (item_id, amount, currency_label, is_suggested, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $5)
+         ON CONFLICT (item_id) DO UPDATE SET
+             amount = EXCLUDED.amount,
+             currency_label = EXCLUDED.currency_label,
+             is_suggested = EXCLUDED.is_suggested,
+             updated_by = EXCLUDED.updated_by,
+             updated_at = $6
+         RETURNING id, item_id, amount, currency_label, is_suggested, created_by, updated_by,
+                   created_at, updated_at",
+        input.item_id,
+        input.amount,
         currency_label,
-        is_suggested: input.is_suggested.unwrap_or(false),
-        created_by: user_id,
-        updated_by: user_id,
-    };
-
-    tokio::task::spawn_blocking(move || {
-        diesel::insert_into(world_item_prices::table)
-            .values(&new_price)
-            .on_conflict(world_item_prices::item_id)
-            .do_update()
-            .set((
-                world_item_prices::amount.eq(new_price.amount),
-                world_item_prices::currency_label.eq(new_price.currency_label.clone()),
-                world_item_prices::is_suggested.eq(new_price.is_suggested),
-                world_item_prices::updated_by.eq(user_id),
-                world_item_prices::updated_at.eq(chrono::Utc::now().naive_utc()),
-            ))
-            .returning(WorldItemPrice::as_returning())
-            .get_result::<WorldItemPrice>(&mut conn)
-            .map_err(|e| format!("Failed to record item price: {e}"))
-    })
+        input.is_suggested.unwrap_or(false),
+        user_id,
+        chrono::Utc::now().naive_utc(),
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to record item price: {e}")))
 }
 
 /// Removes the note entirely, which is distinct from a price of zero: one
@@ -127,18 +119,11 @@ pub async fn clear_item_price_impl(
     .await?;
     refuse_content_if_paused(state, PausableContent::Item(item_id)).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let deleted = tokio::task::spawn_blocking(move || {
-        diesel::delete(world_item_prices::table.filter(world_item_prices::item_id.eq(item_id)))
-            .execute(&mut conn)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to clear item price"))?;
+    let deleted = sqlx::query!("DELETE FROM world_item_prices WHERE item_id = $1", item_id)
+        .execute(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to clear item price"))?
+        .rows_affected();
 
     Ok(deleted > 0)
 }
@@ -148,20 +133,15 @@ pub async fn item_price_impl(
     state: &AppState,
     item_id: Uuid,
 ) -> GraphQLResult<Option<WorldItemPrice>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_item_prices::table
-            .filter(world_item_prices::item_id.eq(item_id))
-            .select(WorldItemPrice::as_select())
-            .first::<WorldItemPrice>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        WorldItemPrice,
+        "SELECT id, item_id, amount, currency_label, is_suggested, created_by, updated_by,
+                created_at, updated_at
+         FROM world_item_prices WHERE item_id = $1 LIMIT 1",
+        item_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load item price"))
 }
 
@@ -195,9 +175,20 @@ impl ItemPriceMutation {
 mod tests {
     use super::*;
     use crate::graphql::mutations_items::{CreateItemInput, create_item_impl};
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
+
+    async fn price_rows(state: &AppState, item_id: Uuid) -> i64 {
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_item_prices WHERE item_id = $1"#,
+            item_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .unwrap()
+    }
 
     async fn item_for_test(state: &AppState, owner_id: Uuid, world_id: Uuid) -> Uuid {
         create_item_impl(
@@ -219,10 +210,9 @@ mod tests {
     #[tokio::test]
     async fn set_item_price_records_the_note() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item_id = item_for_test(&state, owner_id, world_id).await;
         let price = set_item_price_impl(
@@ -243,12 +233,13 @@ mod tests {
         assert_eq!(price.currency_label.as_deref(), Some("gp"));
         assert!(price.is_suggested);
 
-        let mut conn = state.db_pool.get().unwrap();
-        let stored = world_item_prices::table
-            .filter(world_item_prices::item_id.eq(item_id))
-            .select(WorldItemPrice::as_select())
-            .first::<WorldItemPrice>(&mut conn)
-            .expect("the row should exist");
+        let stored = sqlx::query!(
+            "SELECT id, created_by FROM world_item_prices WHERE item_id = $1",
+            item_id
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("the row should exist");
         assert_eq!(stored.id, price.id);
         assert_eq!(stored.created_by, owner_id);
     }
@@ -257,10 +248,9 @@ mod tests {
     #[tokio::test]
     async fn set_item_price_replaces_rather_than_accumulates() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item_id = item_for_test(&state, owner_id, world_id).await;
         let first = set_item_price_impl(
@@ -295,12 +285,7 @@ mod tests {
         assert_eq!(second.currency_label, None);
         assert!(!second.is_suggested);
 
-        let mut conn = state.db_pool.get().unwrap();
-        let count: i64 = world_item_prices::table
-            .filter(world_item_prices::item_id.eq(item_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count = price_rows(&state, item_id).await;
         assert_eq!(count, 1);
     }
 
@@ -309,12 +294,11 @@ mod tests {
     #[tokio::test]
     async fn set_item_price_rejects_viewer_level_caller() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let viewer_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, viewer_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let viewer_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, viewer_id, "Player");
 
         let item_id = item_for_test(&state, owner_id, world_id).await;
         let result = set_item_price_impl(
@@ -331,12 +315,7 @@ mod tests {
         .await;
         assert!(result.is_err());
 
-        let mut conn = state.db_pool.get().unwrap();
-        let count: i64 = world_item_prices::table
-            .filter(world_item_prices::item_id.eq(item_id))
-            .count()
-            .get_result(&mut conn)
-            .unwrap();
+        let count = price_rows(&state, item_id).await;
         assert_eq!(count, 0);
     }
 
@@ -344,10 +323,9 @@ mod tests {
     #[tokio::test]
     async fn clear_item_price_removes_the_note() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item_id = item_for_test(&state, owner_id, world_id).await;
         set_item_price_impl(

@@ -22,20 +22,20 @@ mod tests {
     use super::*;
     use crate::graphql::mutations_items::{CreateItemInput, create_item_impl};
     use crate::graphql::types::ActorPermissionLevel;
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// FR-003: only the DM may view or change the ownership block.
     #[tokio::test]
     async fn only_dm_can_set_or_view_item_permissions() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let player_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let player_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, player_id, "Player");
 
         let item = create_item_impl(
             &state,

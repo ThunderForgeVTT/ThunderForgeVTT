@@ -6,11 +6,12 @@
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::prelude::*;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::auth::item_permissions::effective_item_permission;
 use crate::auth::world_membership::is_dm_of_world;
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::anonymous::caller_id;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::share_codes::generate_link_code;
@@ -19,31 +20,14 @@ use crate::graphql::types::{
     ActorPermissionLevel, GraphQLItem, GraphQLItemEffect, GraphQLItemShareLink, SharedItemPreview,
 };
 use crate::graphql::{app_state, authenticated_user};
-use crate::models::{ItemEffect, ItemShare, NewItemEffect, NewItemShare, NewWorldItem, WorldItem};
+use crate::models::{ItemEffect, ItemShare, WorldItem};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::schema::{world_item_effects, world_item_shares, world_items};
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
 pub struct CopySharedItemInput {
     pub share_code: String,
     pub destination_world_id: Uuid,
-}
-
-/// See `mutations_actor_shares.rs`'s identical `CopyError` for why this
-/// wrapper exists (orphan-rule workaround for the transaction closure).
-struct CopyError(String);
-
-impl From<diesel::result::Error> for CopyError {
-    fn from(e: diesel::result::Error) -> Self {
-        CopyError(e.to_string())
-    }
-}
-
-impl From<String> for CopyError {
-    fn from(s: String) -> Self {
-        CopyError(s)
-    }
 }
 
 /// The one sentence every failed lookup in this module produces.
@@ -55,21 +39,60 @@ impl From<String> for CopyError {
 /// which is exactly how this kind of leak is usually introduced.
 pub const UNAVAILABLE: &str = "This share link is no longer available";
 
-fn load_active_share(
-    conn: &mut diesel::PgConnection,
+async fn load_active_share(
+    conn: &mut sqlx::PgConnection,
     share_code: &str,
 ) -> Result<ItemShare, String> {
-    let share = world_item_shares::table
-        .filter(world_item_shares::share_code.eq(share_code))
-        .filter(world_item_shares::revoked.eq(false))
-        .select(ItemShare::as_select())
-        .first::<ItemShare>(conn)
-        .map_err(|_| UNAVAILABLE.to_string())?;
+    let share = sqlx::query_as!(
+        ItemShare,
+        "SELECT id, item_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_item_shares WHERE share_code = $1 AND revoked = false LIMIT 1",
+        share_code
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|_| UNAVAILABLE.to_string())?;
     // Spec 039 FR-038: a disabled owner's links resolve as dead. Fails closed.
-    if crate::moderation::standing::is_disabled_sync(conn, share.created_by).unwrap_or(true) {
+    if crate::moderation::standing::is_disabled(conn, share.created_by)
+        .await
+        .unwrap_or(true)
+    {
         return Err(UNAVAILABLE.to_string());
     }
     Ok(share)
+}
+
+/// One item's row, by id.
+async fn load_item(conn: &mut sqlx::PgConnection, item_id: Uuid) -> Result<WorldItem, sqlx::Error> {
+    sqlx::query_as!(
+        WorldItem,
+        r#"SELECT id, world_id, name, description, icon_asset_id, created_by, created_at,
+                  updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                  action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<Uuid>>",
+                  properties AS "properties: Vec<Option<String>>",
+                  origin AS "origin: ContentOrigin", weight
+           FROM world_items WHERE id = $1 LIMIT 1"#,
+        item_id
+    )
+    .fetch_one(conn)
+    .await
+}
+
+/// One item's effects, in display order.
+async fn load_effects(
+    conn: &mut sqlx::PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<ItemEffect>, sqlx::Error> {
+    sqlx::query_as!(
+        ItemEffect,
+        "SELECT id, item_id, effect_type, formula, target, trigger_kind, sort_order,
+                created_at, updated_at
+         FROM world_item_effects WHERE item_id = $1 ORDER BY sort_order ASC",
+        item_id
+    )
+    .fetch_all(conn)
+    .await
 }
 
 /// Testable core of `sharedItem` (FR-033).
@@ -95,31 +118,21 @@ pub async fn shared_item_impl(
         return Err(Error::new(rate_limit::rate_limited_message()));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let (item, effects) = tokio::task::spawn_blocking(move || {
-        let share = load_active_share(&mut conn, &share_code)?;
-
-        let item = world_items::table
-            .filter(world_items::id.eq(share.item_id))
-            .select(WorldItem::as_select())
-            .first::<WorldItem>(&mut conn)
+    let (item, effects) = async {
+        let share = load_active_share(&mut conn, &share_code).await?;
+        let item = load_item(&mut conn, share.item_id)
+            .await
             .map_err(|_| UNAVAILABLE.to_string())?;
-
-        let effects = world_item_effects::table
-            .filter(world_item_effects::item_id.eq(item.id))
-            .order(world_item_effects::sort_order.asc())
-            .select(ItemEffect::as_select())
-            .load::<ItemEffect>(&mut conn)
+        let effects = load_effects(&mut conn, item.id)
+            .await
             .map_err(|e| format!("Failed to load item effects: {e}"))?;
-
         Ok::<_, String>((item, effects))
-    })
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(Error::new)?;
 
     // Spec 015: a share link must not become a moderation bypass — a
@@ -177,22 +190,15 @@ pub async fn item_share_link_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_item_shares::table
-            .filter(world_item_shares::item_id.eq(item_id))
-            .filter(world_item_shares::revoked.eq(false))
-            .order(world_item_shares::created_at.desc())
-            .select(ItemShare::as_select())
-            .first::<ItemShare>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        ItemShare,
+        "SELECT id, item_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_item_shares WHERE item_id = $1 AND revoked = false
+         ORDER BY created_at DESC LIMIT 1",
+        item_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|e| Error::new(format!("Failed to load the share link: {e}")))
 }
 
@@ -238,47 +244,48 @@ pub async fn create_item_share_link_impl(
     )
     .await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let new_share = NewItemShare {
-            id: Uuid::now_v7(),
+    // One transaction: no interleaving leaves a share link without its
+    // attestation, or an attestation for a share that failed (FR-011).
+    async {
+        let mut tx = conn.begin().await?;
+        let share = sqlx::query_as!(
+            ItemShare,
+            "INSERT INTO world_item_shares (id, item_id, share_code, created_by)
+             VALUES ($1, $2, $3, $4)
+             RETURNING id, item_id, share_code, created_by, revoked, created_at, updated_at",
+            Uuid::now_v7(),
             item_id,
-            share_code: generate_link_code(),
-            created_by: user_id,
-        };
+            generate_link_code(),
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-        // One transaction: no interleaving leaves a share link without its
-        // attestation, or an attestation for a share that failed (FR-011).
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            let share = diesel::insert_into(world_item_shares::table)
-                .values(&new_share)
-                .returning(ItemShare::as_returning())
-                .get_result::<ItemShare>(conn)?;
+        let world_id = sqlx::query_scalar!(
+            "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+            item_id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
 
-            let world_id: Uuid = world_items::table
-                .filter(world_items::id.eq(item_id))
-                .select(world_items::world_id)
-                .first(conn)?;
-
-            crate::attestation::record_sync(
-                conn,
-                &crate::attestation::PendingAttestation {
-                    world_id: Some(world_id),
-                    ..pending
-                },
-                share.id,
-            )?;
-            Ok(share)
-        })
-        .map_err(|e| format!("Failed to create share link: {e}"))
-    })
+        crate::attestation::record(
+            &mut tx,
+            &crate::attestation::PendingAttestation {
+                world_id: Some(world_id),
+                ..pending
+            },
+            share.id,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(share)
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)
+    .map_err(|e| Error::new(format!("Failed to create share link: {e}")))
 }
 
 /// Testable core of `ItemShareMutation::revoke_item_share_link`. Allowed
@@ -289,36 +296,23 @@ pub async fn revoke_item_share_link_impl(
     is_admin: bool,
     share_id: Uuid,
 ) -> GraphQLResult<bool> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let share = tokio::task::spawn_blocking(move || {
-        world_item_shares::table
-            .filter(world_item_shares::id.eq(share_id))
-            .select(ItemShare::as_select())
-            .first::<ItemShare>(&mut conn)
-            .optional()
-    })
+    let share = sqlx::query_as!(
+        ItemShare,
+        "SELECT id, item_id, share_code, created_by, revoked, created_at, updated_at
+         FROM world_item_shares WHERE id = $1 LIMIT 1",
+        share_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load share link"))?
     .ok_or_else(|| Error::new("Share link not found"))?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let item_id = share.item_id;
-    let world_id = tokio::task::spawn_blocking(move || {
-        world_items::table
-            .filter(world_items::id.eq(item_id))
-            .select(world_items::world_id)
-            .first::<Uuid>(&mut conn)
-    })
+    let world_id = sqlx::query_scalar!(
+        "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+        share.item_id
+    )
+    .fetch_one(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load item"))?;
 
     let is_creator = share.created_by == user_id;
@@ -330,21 +324,13 @@ pub async fn revoke_item_share_link_impl(
     }
     refuse_world_if_paused(state, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        diesel::update(world_item_shares::table.filter(world_item_shares::id.eq(share_id)))
-            .set((
-                world_item_shares::revoked.eq(true),
-                world_item_shares::updated_at.eq(Utc::now().naive_utc()),
-            ))
-            .execute(&mut conn)
-    })
+    sqlx::query!(
+        "UPDATE world_item_shares SET revoked = true, updated_at = $2 WHERE id = $1",
+        share_id,
+        Utc::now().naive_utc(),
+    )
+    .execute(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to revoke share link"))?;
 
     Ok(true)
@@ -368,92 +354,89 @@ pub async fn copy_shared_item_to_world_impl(
     }
     refuse_world_if_paused(state, destination_world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let share_code = input.share_code.clone();
-    tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| {
-            let share = load_active_share(conn, &share_code)?;
+    async {
+        let mut tx = conn.begin().await.map_err(|e| e.to_string())?;
+        let share = load_active_share(&mut tx, &share_code).await?;
 
-            let source = world_items::table
-                .filter(world_items::id.eq(share.item_id))
-                .select(WorldItem::as_select())
-                .first::<WorldItem>(conn)
-                .map_err(|_| UNAVAILABLE.to_string())?;
+        let source = load_item(&mut tx, share.item_id)
+            .await
+            .map_err(|_| UNAVAILABLE.to_string())?;
 
-            let new_item_row = NewWorldItem {
-                weight: source.weight,
-                // Spec 048 FR-033a: a copy carries where its source came from.
-                origin: source.origin,
-                world_id: destination_world_id,
-                name: source.name.clone(),
-                description: source.description.clone(),
-                icon_asset_id: None,
-                created_by: user_id,
-            };
+        let created = sqlx::query_scalar!(
+            "INSERT INTO world_items
+                 (weight, origin, world_id, name, description, icon_asset_id, created_by)
+             VALUES ($1, $2, $3, $4, $5, NULL, $6)
+             RETURNING id",
+            source.weight,
+            // Spec 048 FR-033a: a copy carries where its source came from.
+            source.origin as ContentOrigin,
+            destination_world_id,
+            source.name,
+            source.description,
+            user_id,
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to create copied item: {e}"))?;
+        // Spec 046: what it is as an attack. A shared item arrives alone,
+        // so a multiattack's parts have nothing to point at here.
+        crate::combat::attack_fields::AttackFields::from(&source)
+            .in_destination(&std::collections::HashMap::new())
+            .write_to_item_pg(&mut tx, created)
+            .await
+            .map_err(|e| format!("Failed to copy what the item is as an attack: {e}"))?;
+        let created = load_item(&mut tx, created)
+            .await
+            .map_err(|e| format!("Failed to read the copied item: {e}"))?;
 
-            let created = diesel::insert_into(world_items::table)
-                .values(&new_item_row)
-                .returning(WorldItem::as_returning())
-                .get_result::<WorldItem>(conn)
-                .map_err(|e| format!("Failed to create copied item: {e}"))?;
-            // Spec 046: what it is as an attack. A shared item arrives alone,
-            // so a multiattack's parts have nothing to point at here.
-            crate::combat::attack_fields::AttackFields::from(&source)
-                .in_destination(&std::collections::HashMap::new())
-                .write_to_item(conn, created.id)
-                .map_err(|e| format!("Failed to copy what the item is as an attack: {e}"))?;
-            let created = world_items::table
-                .filter(world_items::id.eq(created.id))
-                .select(WorldItem::as_select())
-                .first::<WorldItem>(conn)
-                .map_err(|e| format!("Failed to read the copied item: {e}"))?;
+        let source_effects = load_effects(&mut tx, source.id)
+            .await
+            .map_err(|e| format!("Failed to load source item effects: {e}"))?;
 
-            let source_effects = world_item_effects::table
-                .filter(world_item_effects::item_id.eq(source.id))
-                .order(world_item_effects::sort_order.asc())
-                .select(ItemEffect::as_select())
-                .load::<ItemEffect>(conn)
-                .map_err(|e| format!("Failed to load source item effects: {e}"))?;
-
-            let mut copied_effects = Vec::with_capacity(source_effects.len());
-            for effect in &source_effects {
-                let new_effect = NewItemEffect {
-                    item_id: created.id,
-                    effect_type: effect.effect_type.clone(),
-                    formula: effect.formula.clone(),
-                    target: effect.target.clone(),
-                    trigger_kind: effect.trigger_kind.clone(),
-                    sort_order: effect.sort_order,
-                };
-                let inserted = diesel::insert_into(world_item_effects::table)
-                    .values(&new_effect)
-                    .returning(ItemEffect::as_returning())
-                    .get_result::<ItemEffect>(conn)
-                    .map_err(|e| format!("Failed to clone item effect: {e}"))?;
-                copied_effects.push(inserted);
-            }
-
-            // ADR-079: so a takedown of the source reaches this copy.
-            crate::moderation::reach::record_adoption_sync(
-                conn,
-                "world_item",
-                source.id,
+        let mut copied_effects = Vec::with_capacity(source_effects.len());
+        for effect in &source_effects {
+            let inserted = sqlx::query_as!(
+                ItemEffect,
+                "INSERT INTO world_item_effects
+                     (item_id, effect_type, formula, target, trigger_kind, sort_order)
+                 VALUES ($1, $2, $3, $4, $5, $6)
+                 RETURNING id, item_id, effect_type, formula, target, trigger_kind,
+                           sort_order, created_at, updated_at",
                 created.id,
-                destination_world_id,
-                user_id,
+                effect.effect_type,
+                effect.formula,
+                effect.target,
+                effect.trigger_kind,
+                effect.sort_order,
             )
-            .map_err(|e| format!("Failed to record the copy: {e}"))?;
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| format!("Failed to clone item effect: {e}"))?;
+            copied_effects.push(inserted);
+        }
 
-            Ok::<_, CopyError>((created, copied_effects))
-        })
-    })
+        // ADR-079: so a takedown of the source reaches this copy.
+        crate::moderation::reach::record_adoption(
+            &mut tx,
+            "world_item",
+            source.id,
+            created.id,
+            destination_world_id,
+            user_id,
+        )
+        .await
+        .map_err(|e| format!("Failed to record the copy: {e}"))?;
+
+        tx.commit().await.map_err(|e| e.to_string())?;
+        Ok::<_, String>((created, copied_effects))
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|e: CopyError| Error::new(e.0))
+    .map_err(Error::new)
 }
 
 #[derive(Default)]

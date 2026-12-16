@@ -43,14 +43,12 @@
 //! symmetry.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{app_state, authenticated_user};
-use crate::play_pause::gate::{GateError, refuse_if_paused, refuse_world_if_paused};
-use crate::schema::{world_abilities, world_actors, world_items};
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg, refuse_world_if_paused};
 use crate::state::AppState;
 
 /// World content whose world the gate has to look up.
@@ -67,35 +65,61 @@ pub(crate) async fn refuse_content_if_paused(
     state: &AppState,
     content: PausableContent,
 ) -> GraphQLResult<()> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
-    tokio::task::spawn_blocking(move || {
-        let world_id = match content {
-            PausableContent::Actor(id) => world_actors::table
-                .filter(world_actors::id.eq(id))
-                .select(world_actors::world_id)
-                .first::<Uuid>(&mut conn),
-            PausableContent::Item(id) => world_items::table
-                .filter(world_items::id.eq(id))
-                .select(world_items::world_id)
-                .first::<Uuid>(&mut conn),
-            PausableContent::Ability(id) => world_abilities::table
-                .filter(world_abilities::id.eq(id))
-                .select(world_abilities::world_id)
-                .first::<Uuid>(&mut conn),
+    let world_id = match content {
+        PausableContent::Actor(id) => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await
         }
-        .optional()
-        .map_err(|e| GateError::Unreadable(e.to_string()))?;
-        match world_id {
-            Some(world_id) => refuse_if_paused(&mut conn, world_id),
-            None => Ok(()),
+        PausableContent::Item(id) => {
+            sqlx::query_scalar!("SELECT world_id FROM world_items WHERE id = $1 LIMIT 1", id)
+                .fetch_optional(&mut *conn)
+                .await
         }
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::from)
+        PausableContent::Ability(id) => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+        }
+    }
+    .map_err(|e| Error::from(GateError::Unreadable(e.to_string())))?;
+    match world_id {
+        Some(world_id) => refuse_if_paused_pg(&mut conn, world_id)
+            .await
+            .map_err(Error::from),
+        None => Ok(()),
+    }
+}
+
+/// `world_events::announce_actor_access_changed` through sqlx (spec 109): the
+/// same event, best-effort as the original (`record_world_event_pg` logs a
+/// failure). TODO(109): switch to the owning area's twin when one lands.
+pub(crate) async fn announce_actor_access_changed_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    actor_id: Uuid,
+    caller_id: Uuid,
+) {
+    let _ = crate::world_events::record_world_event_pg(
+        conn,
+        world_id,
+        crate::world_events::EVENT_CODE_ACTOR_ACCESS_CHANGED,
+        Some(serde_json::json!({
+            "action": "changed",
+            "actorId": actor_id,
+        })),
+        caller_id,
+    )
+    .await;
 }
 
 /// Generates, per declared entity: the input object, the DM gate, the three
@@ -114,8 +138,8 @@ pub(crate) async fn refuse_content_if_paused(
 /// flagged as the claim's, and releasing the claim deletes that row while it
 /// is still flagged.
 ///
-/// * `claim_flag` names the column carrying that flag. The upsert clears it
-///   in the same statement that sets the level, so a grant a Game Master has
+/// * The flag's column is cleared by the type's `set_sql`, in the same
+///   statement that sets the level, so a grant a Game Master has
 ///   set by hand is theirs from that moment and a later release leaves it
 ///   alone (FR-008). Same statement rather than a second one: between two,
 ///   a release could land and delete the row the Game Master had just set.
@@ -140,8 +164,7 @@ macro_rules! permissioned_entity_resolvers {
                 list_field: $list_field:ident,
                 set_field: $set_field:ident,
                 remove_field: $remove_field:ident,
-                row: $row:ty,
-                new_row: $new_row:ident,
+                row: $row:ident,
                 gql: $gql:ident,
                 grants: $grants:ident,
                 content_fk: $content_fk:ident,
@@ -152,7 +175,10 @@ macro_rules! permissioned_entity_resolvers {
                 short_noun: $short_noun:expr,
                 article: $article:expr,
                 list_doc: $list_doc:expr,
-                $(claim_flag: $claim_flag:ident,)?
+                world_sql: $world_sql:literal,
+                list_sql: $list_sql:literal,
+                set_sql: $set_sql:literal,
+                remove_sql: $remove_sql:literal,
                 $(announce: $announce:path,)?
             }
         ),* $(,)?
@@ -177,22 +203,16 @@ macro_rules! permissioned_entity_resolvers {
                 is_admin: bool,
                 content_id: Uuid,
             ) -> GraphQLResult<Uuid> {
-                let mut conn = state
-                    .db_pool
-                    .get()
+                let mut conn = crate::db::acquire(&state.pg)
+                    .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-                let world_id = tokio::task::spawn_blocking(move || {
-                    crate::schema::$parent::table
-                        .filter(crate::schema::$parent::id.eq(content_id))
-                        .select(crate::schema::$parent::world_id)
-                        .first::<Uuid>(&mut conn)
-                        .optional()
-                })
-                .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
-                .ok_or_else(|| Error::new(concat!($noun_capitalized, " not found")))?;
+                let world_id = sqlx::query_scalar!($world_sql, content_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(|_| Error::new(concat!("Failed to load ", $noun)))?
+                    .ok_or_else(|| Error::new(concat!($noun_capitalized, " not found")))?;
+                // Back to the pool before the DM check takes its own.
 
                 if is_dm_of_world(state, caller_id, is_admin, world_id).await? {
                     Ok(world_id)
@@ -215,23 +235,13 @@ macro_rules! permissioned_entity_resolvers {
                 caller_id: Uuid,
                 is_admin: bool,
                 content_id: Uuid,
-            ) -> GraphQLResult<Vec<$row>> {
+            ) -> GraphQLResult<Vec<crate::models::$row>> {
                 $gate(state, caller_id, is_admin, content_id).await?;
 
-                let mut conn = state
-                    .db_pool
-                    .get()
-                    .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-                tokio::task::spawn_blocking(move || {
-                    crate::schema::$grants::table
-                        .filter(crate::schema::$grants::$content_fk.eq(content_id))
-                        .select(<$row>::as_select())
-                        .load::<$row>(&mut conn)
-                })
-                .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(|_| Error::new(concat!("Failed to load ", $noun, " permissions")))
+                sqlx::query_as!(crate::models::$row, $list_sql, content_id)
+                    .fetch_all(&state.pg)
+                    .await
+                    .map_err(|_| Error::new(concat!("Failed to load ", $noun, " permissions")))
             }
 
             #[doc = concat!(
@@ -245,59 +255,40 @@ macro_rules! permissioned_entity_resolvers {
                 caller_id: Uuid,
                 is_admin: bool,
                 input: $input,
-            ) -> GraphQLResult<$row> {
+            ) -> GraphQLResult<crate::models::$row> {
                 let world_id = $gate(state, caller_id, is_admin, input.$input_field).await?;
                 refuse_world_if_paused(state, world_id).await?;
 
-                let mut conn = state
-                    .db_pool
-                    .get()
+                let mut conn = crate::db::acquire(&state.pg)
+                    .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
 
                 let content_id = input.$input_field;
-                let target_user_id = input.user_id;
-                let level = input.level.as_db_str().to_string();
-
-                tokio::task::spawn_blocking(move || {
-                    let new_row = crate::models::$new_row {
-                        id: Uuid::now_v7(),
-                        $content_fk: content_id,
-                        $user_fk: target_user_id,
-                        level: level.clone(),
-                    };
-
-                    let row = diesel::insert_into(crate::schema::$grants::table)
-                        .values(&new_row)
-                        .on_conflict((
-                            crate::schema::$grants::$content_fk,
-                            crate::schema::$grants::$user_fk,
-                        ))
-                        .do_update()
-                        .set((
-                            crate::schema::$grants::level.eq(level),
-                            crate::schema::$grants::updated_at
-                                .eq(chrono::Utc::now().naive_utc()),
-                            // A fresh insert takes the column's default,
-                            // which already says "by hand"; only the update
-                            // arm has a flag to clear.
-                            $(
-                                crate::schema::$grants::$claim_flag.eq(false),
-                            )?
-                        ))
-                        .returning(<$row>::as_returning())
-                        .get_result::<$row>(&mut conn)
-                        .map_err(|e| {
-                            format!(concat!("Failed to set ", $short_noun, " permission: {}"), e)
-                        })?;
-
-                    $(
-                        $announce(&mut conn, world_id, content_id, caller_id);
-                    )?
-                    Ok::<_, String>(row)
-                })
+                // A fresh insert takes the claim flag's default, which
+                // already says "by hand"; only the update arm has a flag to
+                // clear, and `$set_sql` clears it where the type has one.
+                let row = sqlx::query_as!(
+                    crate::models::$row,
+                    $set_sql,
+                    Uuid::now_v7(),
+                    content_id,
+                    input.user_id,
+                    input.level.as_db_str(),
+                    chrono::Utc::now().naive_utc(),
+                )
+                .fetch_one(&mut *conn)
                 .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(Error::new)
+                .map_err(|e| {
+                    Error::new(format!(
+                        concat!("Failed to set ", $short_noun, " permission: {}"),
+                        e
+                    ))
+                })?;
+
+                $(
+                    $announce(&mut conn, world_id, content_id, caller_id).await;
+                )?
+                Ok(row)
             }
 
             #[doc = concat!(
@@ -319,34 +310,28 @@ macro_rules! permissioned_entity_resolvers {
                 let world_id = $gate(state, caller_id, is_admin, content_id).await?;
                 refuse_world_if_paused(state, world_id).await?;
 
-                let mut conn = state
-                    .db_pool
-                    .get()
+                let mut conn = crate::db::acquire(&state.pg)
+                    .await
                     .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-                tokio::task::spawn_blocking(move || {
-                    let removed = diesel::delete(
-                        crate::schema::$grants::table
-                            .filter(crate::schema::$grants::$content_fk.eq(content_id))
-                            .filter(crate::schema::$grants::$user_fk.eq(user_id)),
-                    )
-                    .execute(&mut conn)
-                    .map(|rows| rows > 0)
+                let removed = sqlx::query!($remove_sql, content_id, user_id)
+                    .execute(&mut *conn)
+                    .await
+                    .map(|done| done.rows_affected() > 0)
                     .map_err(|e| {
-                        format!(concat!("Failed to remove ", $short_noun, " permission: {}"), e)
+                        Error::new(format!(
+                            concat!("Failed to remove ", $short_noun, " permission: {}"),
+                            e
+                        ))
                     })?;
 
-                    // Removing a grant that was not there changed nothing.
-                    $(
-                        if removed {
-                            $announce(&mut conn, world_id, content_id, caller_id);
-                        }
-                    )?
-                    Ok::<_, String>(removed)
-                })
-                .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
-                .map_err(Error::new)
+                // Removing a grant that was not there changed nothing.
+                $(
+                    if removed {
+                        $announce(&mut conn, world_id, content_id, caller_id).await;
+                    }
+                )?
+                Ok(removed)
             }
 
             #[derive(Default)]
@@ -467,8 +452,7 @@ permissioned_entity_resolvers! {
         list_field: actor_permissions,
         set_field: set_actor_permission,
         remove_field: remove_actor_permission,
-        row: crate::models::ActorPermission,
-        new_row: NewActorPermission,
+        row: ActorPermission,
         gql: GraphQLActorPermission,
         grants: world_actor_permissions,
         content_fk: actor_id,
@@ -483,8 +467,18 @@ permissioned_entity_resolvers! {
                    Viewer, which the client renders itself by combining this \
                    with the full `worldMembers` roster \
                    (contracts/actor-permissions.md).",
-        claim_flag: granted_by_claim,
-        announce: crate::world_events::announce_actor_access_changed,
+        world_sql: "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
+        list_sql: "SELECT id, actor_id, user_id, level, created_at, updated_at, granted_by_claim
+                   FROM world_actor_permissions WHERE actor_id = $1",
+        set_sql: "INSERT INTO world_actor_permissions (id, actor_id, user_id, level)
+                  VALUES ($1, $2, $3, $4)
+                  ON CONFLICT (actor_id, user_id) DO UPDATE SET
+                      level = EXCLUDED.level,
+                      updated_at = $5,
+                      granted_by_claim = false
+                  RETURNING id, actor_id, user_id, level, created_at, updated_at, granted_by_claim",
+        remove_sql: "DELETE FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2",
+        announce: announce_actor_access_changed_pg,
     },
     item {
         input: SetItemPermissionInput,
@@ -498,8 +492,7 @@ permissioned_entity_resolvers! {
         list_field: item_permissions,
         set_field: set_item_permission,
         remove_field: remove_item_permission,
-        row: crate::models::ItemPermission,
-        new_row: NewItemPermission,
+        row: ItemPermission,
         gql: GraphQLItemPermission,
         grants: world_item_permissions,
         content_fk: item_id,
@@ -512,6 +505,16 @@ permissioned_entity_resolvers! {
         list_doc: "FR-003: only the DM may view or change the ownership block. \
                    Returns only explicit rows — members with no row default to \
                    Viewer.",
+        world_sql: "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
+        list_sql: "SELECT id, item_id, user_id, level, created_at, updated_at
+                   FROM world_item_permissions WHERE item_id = $1",
+        set_sql: "INSERT INTO world_item_permissions (id, item_id, user_id, level)
+                  VALUES ($1, $2, $3, $4)
+                  ON CONFLICT (item_id, user_id) DO UPDATE SET
+                      level = EXCLUDED.level,
+                      updated_at = $5
+                  RETURNING id, item_id, user_id, level, created_at, updated_at",
+        remove_sql: "DELETE FROM world_item_permissions WHERE item_id = $1 AND user_id = $2",
     },
     lore {
         input: SetLorePermissionInput,
@@ -525,8 +528,7 @@ permissioned_entity_resolvers! {
         list_field: lore_entry_permissions,
         set_field: set_lore_permission,
         remove_field: remove_lore_permission,
-        row: crate::models::LorePermission,
-        new_row: NewLorePermission,
+        row: LorePermission,
         gql: GraphQLLorePermission,
         grants: world_lore_permissions,
         content_fk: lore_entry_id,
@@ -541,6 +543,16 @@ permissioned_entity_resolvers! {
                    Viewer, which the client renders itself by combining this \
                    with the full world-member roster \
                    (contracts/lore-permissions.md).",
+        world_sql: "SELECT world_id FROM world_lore_entries WHERE id = $1 LIMIT 1",
+        list_sql: "SELECT id, lore_entry_id, world_member_user_id, level, created_at, updated_at
+                   FROM world_lore_permissions WHERE lore_entry_id = $1",
+        set_sql: "INSERT INTO world_lore_permissions (id, lore_entry_id, world_member_user_id, level)
+                  VALUES ($1, $2, $3, $4)
+                  ON CONFLICT (lore_entry_id, world_member_user_id) DO UPDATE SET
+                      level = EXCLUDED.level,
+                      updated_at = $5
+                  RETURNING id, lore_entry_id, world_member_user_id, level, created_at, updated_at",
+        remove_sql: "DELETE FROM world_lore_permissions WHERE lore_entry_id = $1 AND world_member_user_id = $2",
     },
     ability {
         input: SetAbilityPermissionInput,
@@ -554,8 +566,7 @@ permissioned_entity_resolvers! {
         list_field: ability_permissions,
         set_field: set_ability_permission,
         remove_field: remove_ability_permission,
-        row: crate::models::AbilityPermission,
-        new_row: NewAbilityPermission,
+        row: AbilityPermission,
         gql: GraphQLAbilityPermission,
         grants: world_ability_permissions,
         content_fk: ability_id,
@@ -570,17 +581,27 @@ permissioned_entity_resolvers! {
                    `world_abilities.gm_only`, changed through its own DM-gated \
                    mutation, because the ladder's lowest level (`Viewer`) is \
                    also its default and so cannot express \"hidden\".",
+        world_sql: "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",
+        list_sql: "SELECT id, ability_id, user_id, level, created_at, updated_at
+                   FROM world_ability_permissions WHERE ability_id = $1",
+        set_sql: "INSERT INTO world_ability_permissions (id, ability_id, user_id, level)
+                  VALUES ($1, $2, $3, $4)
+                  ON CONFLICT (ability_id, user_id) DO UPDATE SET
+                      level = EXCLUDED.level,
+                      updated_at = $5
+                  RETURNING id, ability_id, user_id, level, created_at, updated_at",
+        remove_sql: "DELETE FROM world_ability_permissions WHERE ability_id = $1 AND user_id = $2",
     },
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{
+    use crate::test_support::pg::{
         insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
-        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-        test_app_state,
+        insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     /// Removing a grant that is not there reports `false`, on **all four**.
     ///
@@ -598,18 +619,17 @@ mod tests {
     async fn removing_a_grant_that_is_not_there_reports_false_on_every_type() {
         crate::test_support::load_dotenv();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut db = test_db();
 
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-        let item_id = insert_test_item(&mut conn, world_id, owner_id);
-        let lore_entry_id = insert_test_lore_entry(&mut conn, world_id, owner_id);
-        let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
-        let member_id = insert_test_user(&mut conn);
-        insert_test_world_member(&mut conn, world_id, member_id, "Player");
-        drop(conn);
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = insert_test_scene(&mut db, world_id, owner_id);
+        let actor_id = insert_test_actor(&mut db, world_id, scene_id, owner_id);
+        let item_id = insert_test_item(&mut db, world_id, owner_id);
+        let lore_entry_id = insert_test_lore_entry(&mut db, world_id, owner_id);
+        let ability_id = insert_test_ability(&mut db, world_id, owner_id);
+        let member_id = insert_test_user(&mut db);
+        insert_test_world_member(&mut db, world_id, member_id, "Player");
 
         // Grant on every type, then remove twice on every type. Written out
         // per type rather than looped because the four take four different

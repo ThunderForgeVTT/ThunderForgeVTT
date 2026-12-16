@@ -12,7 +12,8 @@ use crate::graphql::mutations_items::{
 };
 use crate::graphql::types::ItemEffectType;
 use crate::publishing::an_agreement;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 /// A distinct caller per test, so the shared rate limiter's window cannot
 /// leak between them: they run concurrently in one process, and a limiter
@@ -26,17 +27,14 @@ fn a_caller() -> String {
 /// without anybody writing a fifth copy of this test.
 #[tokio::test]
 async fn an_unknown_version_refuses_and_mints_no_item_link() {
-    use crate::schema::world_item_shares;
-
     // Publishable, so the refusal below can only be the agreement's — without
     // it, a missing notice contact refuses first and this passes for the
     // wrong reason.
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,
@@ -72,12 +70,13 @@ async fn an_unknown_version_refuses_and_mints_no_item_link() {
     assert!(!message.contains(&real.terms_version_id), "{message}");
     assert!(!message.contains('@'), "{message}");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let links: i64 = world_item_shares::table
-        .filter(world_item_shares::item_id.eq(item.id))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let links = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_item_shares WHERE item_id = $1"#,
+        item.id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count");
     assert_eq!(links, 0, "a refused publish must leave no share link");
 }
 
@@ -87,11 +86,10 @@ async fn an_unknown_version_refuses_and_mints_no_item_link() {
 async fn create_share_link_requires_owner_level() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
+    let outsider_id = insert_test_user(&mut db);
 
     let item = create_item_impl(
         &state,
@@ -137,15 +135,14 @@ async fn create_share_link_requires_owner_level() {
 async fn copy_produces_independent_item_with_cloned_effects() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let source_owner_id = insert_test_user(&mut conn);
-    let source_world_id = insert_test_world(&mut conn, source_owner_id);
+    let mut db = test_db();
+    let source_owner_id = insert_test_user(&mut db);
+    let source_world_id = insert_test_world(&mut db, source_owner_id);
 
-    let dest_owner_id = insert_test_user(&mut conn);
-    let dest_world_id = insert_test_world(&mut conn, dest_owner_id);
+    let dest_owner_id = insert_test_user(&mut db);
+    let dest_world_id = insert_test_world(&mut db, dest_owner_id);
 
-    let uninvolved_id = insert_test_user(&mut conn);
-    drop(conn);
+    let uninvolved_id = insert_test_user(&mut db);
 
     let source_item = create_item_impl(
         &state,
@@ -229,10 +226,9 @@ async fn copy_produces_independent_item_with_cloned_effects() {
 async fn shared_item_is_unavailable_once_moderation_disabled() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,
@@ -295,10 +291,9 @@ async fn shared_item_is_unavailable_once_moderation_disabled() {
 async fn a_revoked_share_is_indistinguishable_from_a_code_that_never_existed() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,
@@ -349,10 +344,9 @@ async fn a_revoked_share_is_indistinguishable_from_a_code_that_never_existed() {
 async fn the_read_needs_no_account() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,
@@ -389,10 +383,9 @@ async fn the_read_needs_no_account() {
 async fn the_anonymous_read_is_rate_limited() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,
@@ -445,10 +438,9 @@ async fn the_anonymous_read_is_rate_limited() {
 async fn the_owner_can_recover_the_share_code_after_closing_the_page() {
     let _publishing = publishable_instance();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
+    let mut db = test_db();
+    let owner_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, owner_id);
 
     let item = create_item_impl(
         &state,

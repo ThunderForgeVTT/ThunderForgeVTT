@@ -2,34 +2,27 @@
 //! See contracts/graphql-items.md.
 
 use async_graphql::Context;
-use diesel::dsl::sql;
-use diesel::sql_types::{Bool, Double, Text};
 
+use crate::compendium::origin::ContentOrigin;
 use crate::graphql::types::GraphQLItem;
 use crate::graphql::*;
 use crate::mcp::directive::mcp;
 use crate::models::{ItemEffect, WorldItem};
-use crate::schema::{world_item_effects, world_items};
 use crate::state::AppState;
 
 async fn load_item_effects(
     state: &AppState,
     item_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<ItemEffect>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_item_effects::table
-            .filter(world_item_effects::item_id.eq(item_id))
-            .order(world_item_effects::sort_order.asc())
-            .select(ItemEffect::as_select())
-            .load::<ItemEffect>(&mut conn)
-    })
+    sqlx::query_as!(
+        ItemEffect,
+        "SELECT id, item_id, effect_type, formula, target, trigger_kind, sort_order,
+                created_at, updated_at
+         FROM world_item_effects WHERE item_id = $1 ORDER BY sort_order ASC",
+        item_id
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load item effects"))
 }
 
@@ -59,32 +52,28 @@ pub async fn world_items_impl(
 ) -> GraphQLResult<Vec<WorldItem>> {
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        let mut query = world_items::table
-            .filter(world_items::world_id.eq(world_id))
-            .into_boxed();
-
-        if let Some(term) = search.as_ref().filter(|s| !s.trim().is_empty()) {
-            let pattern = format!("%{}%", term.replace('%', "\\%").replace('_', "\\_"));
-            query = query.filter(
-                world_items::name
-                    .ilike(pattern.clone())
-                    .or(world_items::description.ilike(pattern)),
-            );
-        }
-
-        query
-            .order(world_items::name.asc())
-            .select(WorldItem::as_select())
-            .load::<WorldItem>(&mut conn)
-    })
+    // An absent or blank search lists everything.
+    let pattern = search
+        .as_ref()
+        .filter(|s| !s.trim().is_empty())
+        .map(|term| format!("%{}%", term.replace('%', "\\%").replace('_', "\\_")));
+    let rows = sqlx::query_as!(
+        WorldItem,
+        r#"SELECT id, world_id, name, description, icon_asset_id, created_by, created_at,
+                  updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                  action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  properties AS "properties: Vec<Option<String>>",
+                  origin AS "origin: ContentOrigin", weight
+           FROM world_items
+           WHERE world_id = $1
+             AND ($2::text IS NULL OR name ILIKE $2 OR description ILIKE $2)
+           ORDER BY name ASC"#,
+        world_id,
+        pattern,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load world items"))?;
 
     // Spec 015: excluded from list queries entirely when disabled.
@@ -102,20 +91,19 @@ pub async fn item_impl(
     is_admin: bool,
     item_id: uuid::Uuid,
 ) -> GraphQLResult<WorldItem> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let row = tokio::task::spawn_blocking(move || {
-        world_items::table
-            .filter(world_items::id.eq(item_id))
-            .select(WorldItem::as_select())
-            .first::<WorldItem>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query_as!(
+        WorldItem,
+        r#"SELECT id, world_id, name, description, icon_asset_id, created_by, created_at,
+                  updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                  action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  properties AS "properties: Vec<Option<String>>",
+                  origin AS "origin: ContentOrigin", weight
+           FROM world_items WHERE id = $1 LIMIT 1"#,
+        item_id
+    )
+    .fetch_optional(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load item"))?
     .ok_or_else(|| Error::new("Item not found"))?;
 
@@ -137,31 +125,23 @@ pub async fn suggest_item_name_impl(
 ) -> GraphQLResult<Vec<WorldItem>> {
     require_visible_world(state, user_id, is_admin, world_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    tokio::task::spawn_blocking(move || {
-        world_items::table
-            .filter(world_items::world_id.eq(world_id))
-            .filter(
-                sql::<Bool>("similarity(name, ")
-                    .bind::<Text, _>(name.clone())
-                    .sql(") > 0.4"),
-            )
-            .order(
-                sql::<Double>("similarity(name, ")
-                    .bind::<Text, _>(name)
-                    .sql(")")
-                    .desc(),
-            )
-            .limit(5)
-            .select(WorldItem::as_select())
-            .load::<WorldItem>(&mut conn)
-    })
+    sqlx::query_as!(
+        WorldItem,
+        r#"SELECT id, world_id, name, description, icon_asset_id, created_by, created_at,
+                  updated_at, reach, range_normal, range_long, needs_line_of_sight,
+                  action_cost, legendary_cost,
+                  multiattack AS "multiattack: Vec<Option<uuid::Uuid>>",
+                  properties AS "properties: Vec<Option<String>>",
+                  origin AS "origin: ContentOrigin", weight
+           FROM world_items
+           WHERE world_id = $1 AND similarity(name, $2) > 0.4
+           ORDER BY similarity(name, $2) DESC
+           LIMIT 5"#,
+        world_id,
+        name,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to search item names"))
 }
 
@@ -250,16 +230,16 @@ impl ItemQuery {
 mod tests {
     use super::*;
     use crate::graphql::mutations_items::{CreateItemInput, create_item_impl};
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     /// FR-008: every world member sees every item at at least Viewer.
     #[tokio::test]
     async fn world_items_returns_all_items_for_a_member() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         create_item_impl(
             &state,
@@ -284,10 +264,9 @@ mod tests {
     #[tokio::test]
     async fn suggest_item_name_finds_close_matches() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         create_item_impl(
             &state,
