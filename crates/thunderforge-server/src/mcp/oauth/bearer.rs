@@ -61,14 +61,10 @@ impl Bearer {
         if let Some(found) = self.grants.get(&key, now) {
             return found;
         }
-        let mut conn = self.state.db_pool.get().ok()?;
-        let owned = secret.to_owned();
-        let found = tokio::task::spawn_blocking(move || {
-            grant_for_access_token(&mut conn, &owned, chrono::Utc::now())
-        })
-        .await
-        .ok()?
-        .ok()?;
+        let mut conn = crate::db::acquire(&self.state.pg).await.ok()?;
+        let found = grant_for_access_token(&mut conn, secret, chrono::Utc::now())
+            .await
+            .ok()?;
         self.grants.put(key, found.clone(), now);
         found
     }

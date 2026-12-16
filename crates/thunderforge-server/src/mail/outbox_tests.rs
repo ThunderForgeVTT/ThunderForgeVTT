@@ -57,9 +57,10 @@ fn a_message() -> NewOutboxMessage {
     }
 }
 
-fn read(state: &AppState, id: Uuid) -> OutboxRow {
-    let mut conn = state.db_pool.get().expect("a connection");
+async fn read(state: &AppState, id: Uuid) -> OutboxRow {
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
     load(&mut conn, id)
+        .await
         .expect("the row loads")
         .expect("the row exists")
 }
@@ -150,7 +151,7 @@ async fn an_unconfigured_instance_records_a_message_rather_than_discarding_it() 
     let state = unconfigured_instance();
     let id = enqueue(&state, a_message()).await.expect("it is written");
 
-    let row = read(&state, id);
+    let row = read(&state, id).await;
     assert_eq!(row.state(), Some(OutboxState::Blocked));
     assert_ne!(row.state(), Some(OutboxState::Failed));
     assert_eq!(row.attempts, 0);
@@ -166,12 +167,12 @@ async fn configuring_mail_releases_what_was_held() {
     let state = unconfigured_instance();
     let id = enqueue(&state, a_message()).await.expect("it is written");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let released = release_blocked(&mut conn).expect("the release runs");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    let released = release_blocked(&mut conn).await.expect("the release runs");
     assert!(released >= 1);
     drop(conn);
 
-    let row = read(&state, id);
+    let row = read(&state, id).await;
     assert_eq!(row.state(), Some(OutboxState::Queued));
     assert_eq!(row.next_attempt_at, None);
 }
@@ -182,7 +183,7 @@ async fn a_configured_instance_queues_and_the_body_is_never_stored_in_the_clear(
     let (state, _) = instance_that_can_send();
     let id = enqueue(&state, a_message()).await.expect("it is written");
 
-    let row = read(&state, id);
+    let row = read(&state, id).await;
     assert_eq!(row.state(), Some(OutboxState::Queued));
     // The columns are ciphertext, in `crypto.rs`'s own format. Asserted on the
     // stored value rather than on the writer, because FR-016 is a claim about
@@ -210,11 +211,19 @@ async fn a_message_can_only_be_claimed_once() {
     let id = enqueue(&state, a_message()).await.expect("it is written");
     let now = Utc::now().naive_utc();
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    assert!(mark_sending(&mut conn, id, now).expect("the first claim runs"));
-    assert!(!mark_sending(&mut conn, id, now).expect("the second claim runs"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    assert!(
+        mark_sending(&mut conn, id, now)
+            .await
+            .expect("the first claim runs")
+    );
+    assert!(
+        !mark_sending(&mut conn, id, now)
+            .await
+            .expect("the second claim runs")
+    );
 
-    let row = load(&mut conn, id).expect("loads").expect("exists");
+    let row = load(&mut conn, id).await.expect("loads").expect("exists");
     assert_eq!(row.state(), Some(OutboxState::Sending));
     assert_eq!(row.attempts, 1);
 }
@@ -228,16 +237,20 @@ async fn a_sent_message_is_never_sent_again_by_a_retry() {
     let id = enqueue(&state, a_message()).await.expect("it is written");
     let now = Utc::now().naive_utc();
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    record_success(&mut conn, id, now).expect("it is recorded");
-    let row = load(&mut conn, id).expect("loads").expect("exists");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    record_success(&mut conn, id, now)
+        .await
+        .expect("it is recorded");
+    let row = load(&mut conn, id).await.expect("loads").expect("exists");
     assert_eq!(row.state(), Some(OutboxState::Sent));
     // Present, not compared exactly: Postgres stores microseconds and
     // `Utc::now()` has nanoseconds, so an equality here fails about half the
     // time on a number nothing depends on.
     assert!(row.sent_at.is_some());
 
-    let refusal = requeue_now(&mut conn, &row).expect_err("a sent message is not requeued");
+    let refusal = requeue_now(&mut conn, &row)
+        .await
+        .expect_err("a sent message is not requeued");
     assert!(refusal.contains("already been sent"), "{refusal}");
 }
 
@@ -250,14 +263,16 @@ async fn a_failure_is_recorded_on_the_message_rather_than_lost_with_the_attempt(
     let id = enqueue(&state, a_message()).await.expect("it is written");
     let now = Utc::now().naive_utc();
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    mark_sending(&mut conn, id, now).expect("claimed");
-    let row = load(&mut conn, id).expect("loads").expect("exists");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    mark_sending(&mut conn, id, now).await.expect("claimed");
+    let row = load(&mut conn, id).await.expect("loads").expect("exists");
     let failure = DeliveryFailure::transient("Check `mail.host` and `mail.port`.");
-    let outcome = record_failure(&mut conn, &row, &failure, now).expect("recorded");
+    let outcome = record_failure(&mut conn, &row, &failure, now)
+        .await
+        .expect("recorded");
 
     assert_eq!(outcome.state, OutboxState::Queued);
-    let row = load(&mut conn, id).expect("loads").expect("exists");
+    let row = load(&mut conn, id).await.expect("loads").expect("exists");
     assert_eq!(
         row.last_failure_reason.as_deref(),
         Some("Check `mail.host` and `mail.port`.")
@@ -284,12 +299,15 @@ async fn a_subject_is_disclosed_only_for_the_instances_own_test_message() {
 
     assert_eq!(
         read(&state, test_id)
+            .await
             .subject_if_disclosable(&state)
             .as_deref(),
         Some("Does mail work?")
     );
     assert_eq!(
-        read(&state, about_a_person).subject_if_disclosable(&state),
+        read(&state, about_a_person)
+            .await
+            .subject_if_disclosable(&state),
         None
     );
 }
@@ -300,11 +318,15 @@ async fn the_listing_is_newest_first_and_can_be_narrowed_to_one_state() {
     let state = unconfigured_instance();
     let id = enqueue(&state, a_message()).await.expect("written");
 
-    let mut conn = state.db_pool.get().expect("a connection");
-    let blocked = list(&mut conn, Some(OutboxState::Blocked), 50).expect("lists");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
+    let blocked = list(&mut conn, Some(OutboxState::Blocked), 50)
+        .await
+        .expect("lists");
     assert!(blocked.iter().any(|row| row.id == id));
     assert!(blocked.iter().all(|row| row.state == "blocked"));
 
-    let sent = list(&mut conn, Some(OutboxState::Sent), 50).expect("lists");
+    let sent = list(&mut conn, Some(OutboxState::Sent), 50)
+        .await
+        .expect("lists");
     assert!(!sent.iter().any(|row| row.id == id));
 }

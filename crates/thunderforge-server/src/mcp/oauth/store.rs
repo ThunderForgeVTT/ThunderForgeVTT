@@ -5,25 +5,23 @@
 //! own is the protocol (redirect rules, PKCE, single-use codes, refresh
 //! rotation); what stays here is the storage and the consent decision.
 //!
-//! Synchronous over one connection, so every rule is tested without HTTP.
+//! Over one connection, so every rule is tested without HTTP. The sqlx side
+//! (spec 109) is in `store_pg.rs`; the Diesel originals here stay for the
+//! assistants area's callers until they move.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::tokens::{hash_secret, issue_access_token, new_secret};
-use crate::mcp::grant::{Perspective, load_live_grant};
+use super::tokens::{hash_secret, new_secret};
+use crate::mcp::grant::Perspective;
 use crate::mcp::models::{
     AssistantClient, AssistantConnectionWorld, NewAssistantClient, NewAssistantConnection,
-    NewAssistantToken,
 };
 use crate::mcp::scopes::parse_scopes;
 use crate::schema::{
     assistant_auth_codes, assistant_clients, assistant_connection_worlds, assistant_connections,
-    assistant_consent_requests, assistant_tokens,
+    assistant_consent_requests,
 };
 
 /// How long a person has to answer a consent request.
@@ -94,11 +92,9 @@ pub struct Registration {
     pub response_types: Vec<String>,
 }
 
-/// Registers a public client; returns its `client_id`.
-pub fn register(
-    conn: &mut PgConnection,
-    request: &Registration,
-) -> Result<RegisteredClient, String> {
+/// Why a registration request is refused, or `Ok`: public clients only,
+/// with redirects this server sends to, asking only for what is offered.
+pub(super) fn check_registration(request: &Registration) -> Result<(), String> {
     let method = request
         .token_endpoint_auth_method
         .as_deref()
@@ -125,6 +121,15 @@ pub fn register(
             return Err(format!("response type `{response}` is not offered"));
         }
     }
+    Ok(())
+}
+
+/// Registers a public client; returns its `client_id`.
+pub fn register(
+    conn: &mut PgConnection,
+    request: &Registration,
+) -> Result<RegisteredClient, String> {
+    check_registration(request)?;
     let name = client_name(request.client_name.as_deref());
     let client_id = Uuid::new_v4().to_string();
     insert_client(conn, &client_id, &name, &request.redirect_uris, "dynamic")
@@ -217,14 +222,20 @@ pub enum AuthorizeError {
     },
 }
 
-/// Checks a request against its client and opens a consent request.
-pub fn begin(
-    conn: &mut PgConnection,
+/// What an authorisation request asks for, once it has passed every check:
+/// the redirect, the PKCE challenge and the scopes.
+pub(super) struct CheckedAuthorize {
+    pub(super) redirect_uri: String,
+    pub(super) challenge: String,
+    pub(super) scopes: Vec<String>,
+}
+
+/// Checks a request against its client, or says why it is refused.
+pub(super) fn check_authorize(
     client: &AssistantClient,
     request: &AuthorizeRequest,
     resource: &str,
-    now: DateTime<Utc>,
-) -> Result<Uuid, AuthorizeError> {
+) -> Result<CheckedAuthorize, AuthorizeError> {
     let Some(redirect_uri) = request.redirect_uri.clone() else {
         return Err(AuthorizeError::Page(
             "the request names no redirect URI".to_owned(),
@@ -266,6 +277,26 @@ pub fn begin(
     }
     let scopes = parse_scopes(request.scope.as_deref().unwrap_or("world:read"))
         .map_err(|e| refuse("invalid_scope", &e))?;
+    Ok(CheckedAuthorize {
+        redirect_uri,
+        challenge,
+        scopes: scopes.into_iter().collect(),
+    })
+}
+
+/// Checks a request against its client and opens a consent request.
+pub fn begin(
+    conn: &mut PgConnection,
+    client: &AssistantClient,
+    request: &AuthorizeRequest,
+    resource: &str,
+    now: DateTime<Utc>,
+) -> Result<Uuid, AuthorizeError> {
+    let CheckedAuthorize {
+        redirect_uri,
+        challenge,
+        scopes,
+    } = check_authorize(client, request, resource)?;
     diesel::insert_into(assistant_consent_requests::table)
         .values((
             assistant_consent_requests::client_id.eq(client.id),
@@ -347,7 +378,7 @@ pub struct ApprovedWorld {
     pub actor_id: Option<Uuid>,
 }
 
-fn redirect_with(uri: &str, pairs: &[(&str, &str)], state: Option<&str>) -> String {
+pub(super) fn redirect_with(uri: &str, pairs: &[(&str, &str)], state: Option<&str>) -> String {
     let mut url = url::Url::parse(uri).expect("checked when registered");
     {
         let mut query = url.query_pairs_mut();
@@ -464,23 +495,10 @@ pub struct TokenError {
     pub description: String,
 }
 
-fn invalid_grant(description: &str) -> TokenError {
+pub(super) fn invalid_grant(description: &str) -> TokenError {
     TokenError {
         error: "invalid_grant",
         description: description.to_owned(),
-    }
-}
-
-impl From<diesel::result::Error> for TokenError {
-    fn from(e: diesel::result::Error) -> Self {
-        db(e)
-    }
-}
-
-fn db(e: diesel::result::Error) -> TokenError {
-    TokenError {
-        error: "server_error",
-        description: e.to_string(),
     }
 }
 
@@ -500,221 +518,10 @@ pub fn revoke_connection(
         .execute(conn)
 }
 
-fn s256(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
-}
-
-fn pair(
-    conn: &mut PgConnection,
-    connection_id: Uuid,
-    now: DateTime<Utc>,
-) -> Result<TokenPair, TokenError> {
-    let Some(grant) = load_live_grant(conn, connection_id, now).map_err(db)? else {
-        return Err(invalid_grant("this connection has ended"));
-    };
-    let access_token = issue_access_token(conn, connection_id, now).map_err(db)?;
-    let refresh_token = new_secret();
-    diesel::insert_into(assistant_tokens::table)
-        .values(NewAssistantToken {
-            token_hash: hash_secret(&refresh_token),
-            connection_id,
-            kind: "refresh",
-            expires_at: None,
-        })
-        .execute(conn)
-        .map_err(db)?;
-    Ok(TokenPair {
-        access_token,
-        token_type: "Bearer",
-        expires_in: super::tokens::ACCESS_LIFETIME.num_seconds(),
-        refresh_token,
-        scope: grant.scopes.into_iter().collect::<Vec<_>>().join(" "),
-    })
-}
-
-/// `grant_type=authorization_code`. A code is used once; a second use ends
-/// the connection it made (RFC 6749 §4.1.2).
-pub fn exchange_code(
-    conn: &mut PgConnection,
-    code: &str,
-    redirect_uri: &str,
-    client_id: &str,
-    verifier: &str,
-    now: DateTime<Utc>,
-) -> Result<(Uuid, TokenPair), TokenError> {
-    conn.transaction(|conn| {
-        let row: Option<(Uuid, Uuid, DateTime<Utc>, Option<DateTime<Utc>>)> =
-            assistant_auth_codes::table
-                .filter(assistant_auth_codes::code_hash.eq(hash_secret(code)))
-                .select((
-                    assistant_auth_codes::connection_id,
-                    assistant_auth_codes::consent_request_id,
-                    assistant_auth_codes::expires_at,
-                    assistant_auth_codes::used_at,
-                ))
-                .for_update()
-                .first(conn)
-                .optional()
-                .map_err(db)?;
-        let Some((connection_id, request_id, expires_at, used_at)) = row else {
-            return Err(invalid_grant("unknown code"));
-        };
-        if used_at.is_some() {
-            revoke_connection(conn, connection_id, "reuse_detected", now).map_err(db)?;
-            return Ok(Err(invalid_grant(
-                "this code was already used; its connection has ended",
-            )));
-        }
-        if expires_at <= now {
-            return Err(invalid_grant("this code has expired"));
-        }
-        let (request_client, request_redirect, challenge): (Uuid, String, String) =
-            assistant_consent_requests::table
-                .find(request_id)
-                .select((
-                    assistant_consent_requests::client_id,
-                    assistant_consent_requests::redirect_uri,
-                    assistant_consent_requests::code_challenge,
-                ))
-                .first(conn)
-                .map_err(db)?;
-        let client = find_client(conn, client_id).map_err(db)?;
-        if client.is_none_or(|c| c.id != request_client) {
-            return Err(invalid_grant("the code was issued to another client"));
-        }
-        if request_redirect != redirect_uri {
-            return Err(invalid_grant(
-                "the redirect URI differs from the authorisation's",
-            ));
-        }
-        if s256(verifier) != challenge {
-            return Err(invalid_grant("the code verifier does not match"));
-        }
-        diesel::update(
-            assistant_auth_codes::table
-                .filter(assistant_auth_codes::code_hash.eq(hash_secret(code))),
-        )
-        .set(assistant_auth_codes::used_at.eq(now))
-        .execute(conn)
-        .map_err(db)?;
-        Ok(pair(conn, connection_id, now).map(|p| (connection_id, p)))
-    })
-    .and_then(|inner| inner)
-}
-
-/// `grant_type=refresh_token`. The old token is replaced; presenting a
-/// replaced one ends the connection. Scopes never widen: a narrower `scope`
-/// is refused rather than honoured, since the connection's scopes are what
-/// its person consented to.
-pub fn refresh(
-    conn: &mut PgConnection,
-    token: &str,
-    client_id: &str,
-    scope: Option<&str>,
-    now: DateTime<Utc>,
-) -> Result<(Uuid, TokenPair), TokenError> {
-    conn.transaction(|conn| {
-        let row: Option<(Uuid, String, Option<Vec<u8>>)> = assistant_tokens::table
-            .filter(assistant_tokens::token_hash.eq(hash_secret(token)))
-            .select((
-                assistant_tokens::connection_id,
-                assistant_tokens::kind,
-                assistant_tokens::replaced_by,
-            ))
-            .for_update()
-            .first(conn)
-            .optional()
-            .map_err(db)?;
-        let Some((connection_id, kind, replaced_by)) = row else {
-            return Err(invalid_grant("unknown refresh token"));
-        };
-        if kind != "refresh" {
-            return Err(invalid_grant("not a refresh token"));
-        }
-        if replaced_by.is_some() {
-            revoke_connection(conn, connection_id, "reuse_detected", now).map_err(db)?;
-            return Ok(Err(invalid_grant(
-                "this refresh token was already used; its connection has ended",
-            )));
-        }
-        let (client_uuid, scopes): (Uuid, Vec<Option<String>>) = assistant_connections::table
-            .find(connection_id)
-            .select((
-                assistant_connections::client_id,
-                assistant_connections::scopes,
-            ))
-            .first(conn)
-            .map_err(db)?;
-        if find_client(conn, client_id)
-            .map_err(db)?
-            .is_none_or(|c| c.id != client_uuid)
-        {
-            return Err(invalid_grant("the refresh token belongs to another client"));
-        }
-        if let Some(asked) = scope {
-            let have: std::collections::BTreeSet<String> = scopes.into_iter().flatten().collect();
-            let asked = parse_scopes(asked).map_err(|e| TokenError {
-                error: "invalid_scope",
-                description: e,
-            })?;
-            if asked != have {
-                return Err(TokenError {
-                    error: "invalid_scope",
-                    description: "a refresh keeps the scopes the person consented to".to_owned(),
-                });
-            }
-        }
-        // An ended connection is an answer, not a failure: committed, so an
-        // idle one found here stays marked idle.
-        let next = match pair(conn, connection_id, now) {
-            Ok(next) => next,
-            Err(refused) => return Ok(Err(refused)),
-        };
-        diesel::update(
-            assistant_tokens::table.filter(assistant_tokens::token_hash.eq(hash_secret(token))),
-        )
-        .set(assistant_tokens::replaced_by.eq(hash_secret(&next.refresh_token)))
-        .execute(conn)
-        .map_err(db)?;
-        Ok(Ok((connection_id, next)))
-    })
-    .and_then(|inner| inner)
-}
-
-/// RFC 7009: answers nothing either way. A refresh token ends its connection;
-/// an access token only itself.
-pub fn revoke(
-    conn: &mut PgConnection,
-    token: &str,
-    client_id: &str,
-    now: DateTime<Utc>,
-) -> QueryResult<()> {
-    let row: Option<(Uuid, String)> = assistant_tokens::table
-        .filter(assistant_tokens::token_hash.eq(hash_secret(token)))
-        .select((assistant_tokens::connection_id, assistant_tokens::kind))
-        .first(conn)
-        .optional()?;
-    let Some((connection_id, kind)) = row else {
-        return Ok(());
-    };
-    let client_uuid: Uuid = assistant_connections::table
-        .find(connection_id)
-        .select(assistant_connections::client_id)
-        .first(conn)?;
-    if find_client(conn, client_id)?.is_none_or(|c| c.id != client_uuid) {
-        return Ok(());
-    }
-    if kind == "refresh" {
-        // The client acting for its person: the person's own ending.
-        revoke_connection(conn, connection_id, "person", now)?;
-    } else {
-        diesel::delete(
-            assistant_tokens::table.filter(assistant_tokens::token_hash.eq(hash_secret(token))),
-        )
-        .execute(conn)?;
-    }
-    Ok(())
-}
+pub use super::store_pg::{
+    approve_pg, begin_pg, decline_pg, exchange_code, find_client_pg, insert_client_pg,
+    open_request_pg, refresh, register_pg, revoke, revoke_connection_pg,
+};
 
 #[cfg(test)]
 #[path = "store_tests.rs"]

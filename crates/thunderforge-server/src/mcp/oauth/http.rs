@@ -14,7 +14,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
-use diesel::prelude::*;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -24,7 +23,6 @@ use super::tokens::hash_secret;
 use crate::mcp::access::{Refusal, may_connect_given};
 use crate::mcp::mount::{PATH, protected_resource_metadata};
 use crate::mcp::scopes::SCOPES;
-use crate::schema::{assistant_auth_codes, assistant_connections, assistant_tokens};
 use crate::state::AppState;
 
 /// Where the person consents.
@@ -187,32 +185,23 @@ fn oauth_error(status: StatusCode, error: &str, description: &str) -> Response {
 // The error is the response the handler answers with, at once and never
 // carried further, so boxing it would only add a step.
 #[allow(clippy::result_large_err)]
-async fn blocking<T: Send + 'static>(
-    oauth: &OAuth,
-    work: impl FnOnce(&mut PgConnection) -> T + Send + 'static,
-) -> Result<T, Response> {
-    let mut conn = oauth.state.db_pool.get().map_err(|_| {
+async fn connection(oauth: &OAuth) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, Response> {
+    crate::db::acquire(&oauth.state.pg).await.map_err(|_| {
         oauth_error(
             StatusCode::SERVICE_UNAVAILABLE,
             "temporarily_unavailable",
             "no database connection",
         )
-    })?;
-    tokio::task::spawn_blocking(move || work(&mut conn))
-        .await
-        .map_err(|_| {
-            oauth_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "server_error",
-                "task failed",
-            )
-        })
+    })
 }
 
 async fn register(State(oauth): State<Arc<OAuth>>, Json(request): Json<Registration>) -> Response {
-    match blocking(&oauth, move |conn| store::register(conn, &request)).await {
-        Err(response) => response,
-        Ok(Err(why)) => {
+    let mut conn = match connection(&oauth).await {
+        Ok(conn) => conn,
+        Err(response) => return response,
+    };
+    match store::register_pg(&mut conn, &request).await {
+        Err(why) => {
             let error = if why.contains("redirect") {
                 "invalid_redirect_uri"
             } else {
@@ -220,7 +209,7 @@ async fn register(State(oauth): State<Arc<OAuth>>, Json(request): Json<Registrat
             };
             oauth_error(StatusCode::BAD_REQUEST, error, &why)
         }
-        Ok(Ok(client)) => (
+        Ok(client) => (
             StatusCode::CREATED,
             Json(json!({
                 "client_id": client.client_id,
@@ -265,9 +254,12 @@ async fn authorize(
             Err(why) => return plain_page(StatusCode::BAD_REQUEST, &why),
         }
     } else {
-        match blocking(&oauth, move |conn| store::find_client(conn, &client_id)).await {
+        match connection(&oauth).await {
             Err(response) => return response,
-            Ok(found) => found.ok().flatten(),
+            Ok(mut conn) => store::find_client_pg(&mut conn, &client_id)
+                .await
+                .ok()
+                .flatten(),
         }
     };
     let Some(client) = client else {
@@ -277,20 +269,19 @@ async fn authorize(
         );
     };
     let resource = oauth.resource();
-    match blocking(&oauth, move |conn| {
-        store::begin(conn, &client, &request, &resource, now)
-    })
-    .await
-    {
-        Err(response) => response,
-        Ok(Ok(id)) => found(&format!("{CONSENT_PAGE}?request={id}")),
-        Ok(Err(AuthorizeError::Page(why))) => plain_page(StatusCode::BAD_REQUEST, &why),
-        Ok(Err(AuthorizeError::Redirect {
+    let mut conn = match connection(&oauth).await {
+        Ok(conn) => conn,
+        Err(response) => return response,
+    };
+    match store::begin_pg(&mut conn, &client, &request, &resource, now).await {
+        Ok(id) => found(&format!("{CONSENT_PAGE}?request={id}")),
+        Err(AuthorizeError::Page(why)) => plain_page(StatusCode::BAD_REQUEST, &why),
+        Err(AuthorizeError::Redirect {
             redirect_uri,
             state,
             error,
             description,
-        })) => {
+        }) => {
             let mut url = match url::Url::parse(&redirect_uri) {
                 Ok(url) => url,
                 Err(_) => return plain_page(StatusCode::BAD_REQUEST, &description),
@@ -330,28 +321,36 @@ fn token_error(e: TokenError) -> Response {
 }
 
 /// The person behind a code or refresh token, for the access gate.
-fn person_of(conn: &mut PgConnection, request: &TokenRequest) -> QueryResult<Option<Uuid>> {
+async fn person_of(
+    conn: &mut sqlx::PgConnection,
+    request: &TokenRequest,
+) -> Result<Option<Uuid>, sqlx::Error> {
     let connection: Option<Uuid> = if let Some(code) = &request.code {
-        assistant_auth_codes::table
-            .filter(assistant_auth_codes::code_hash.eq(hash_secret(code)))
-            .select(assistant_auth_codes::connection_id)
-            .first(conn)
-            .optional()?
+        sqlx::query_scalar!(
+            "SELECT connection_id FROM assistant_auth_codes WHERE code_hash = $1 LIMIT 1",
+            hash_secret(code),
+        )
+        .fetch_optional(&mut *conn)
+        .await?
     } else if let Some(token) = &request.refresh_token {
-        assistant_tokens::table
-            .filter(assistant_tokens::token_hash.eq(hash_secret(token)))
-            .select(assistant_tokens::connection_id)
-            .first(conn)
-            .optional()?
+        sqlx::query_scalar!(
+            "SELECT connection_id FROM assistant_tokens WHERE token_hash = $1 LIMIT 1",
+            hash_secret(token),
+        )
+        .fetch_optional(&mut *conn)
+        .await?
     } else {
         None
     };
     match connection {
-        Some(id) => assistant_connections::table
-            .find(id)
-            .select(assistant_connections::user_id)
-            .first(conn)
-            .optional(),
+        Some(id) => {
+            sqlx::query_scalar!(
+                "SELECT user_id FROM assistant_connections WHERE id = $1",
+                id,
+            )
+            .fetch_optional(conn)
+            .await
+        }
         None => Ok(None),
     }
 }
@@ -366,11 +365,12 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
         );
     };
     // The access gate first: a suspended account gets no new tokens.
-    let request = Arc::new(request);
-    let asked = request.clone();
-    match blocking(&oauth, move |conn| person_of(conn, &asked)).await {
+    let person = match connection(&oauth).await {
+        Ok(mut conn) => person_of(&mut conn, &request).await,
         Err(response) => return response,
-        Ok(Ok(Some(user))) => match may_connect_given(&oauth.state, user, oauth.switch).await {
+    };
+    match person {
+        Ok(Some(user)) => match may_connect_given(&oauth.state, user, oauth.switch).await {
             Ok(Ok(())) => {}
             Ok(Err(refusal)) => {
                 return oauth_error(StatusCode::BAD_REQUEST, "invalid_grant", refusal.message());
@@ -383,7 +383,7 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
                 );
             }
         },
-        Ok(_) => {}
+        _ => {}
     }
     let answer = match request.grant_type.as_deref() {
         Some("authorization_code") => {
@@ -398,10 +398,11 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
                     "code, redirect_uri and code_verifier are required",
                 );
             };
-            blocking(&oauth, move |conn| {
-                store::exchange_code(conn, &code, &redirect_uri, &client_id, &verifier, now)
-            })
-            .await
+            let mut conn = match connection(&oauth).await {
+                Ok(conn) => conn,
+                Err(response) => return response,
+            };
+            store::exchange_code(&mut conn, &code, &redirect_uri, &client_id, &verifier, now).await
         }
         Some("refresh_token") => {
             let Some(token) = request.refresh_token.clone() else {
@@ -412,10 +413,11 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
                 );
             };
             let scope = request.scope.clone();
-            blocking(&oauth, move |conn| {
-                store::refresh(conn, &token, &client_id, scope.as_deref(), now)
-            })
-            .await
+            let mut conn = match connection(&oauth).await {
+                Ok(conn) => conn,
+                Err(response) => return response,
+            };
+            store::refresh(&mut conn, &token, &client_id, scope.as_deref(), now).await
         }
         _ => {
             return oauth_error(
@@ -426,9 +428,8 @@ async fn token(State(oauth): State<Arc<OAuth>>, Form(request): Form<TokenRequest
         }
     };
     match answer {
-        Err(response) => response,
-        Ok(Err(e)) => token_error(e),
-        Ok(Ok((_, pair))) => {
+        Err(e) => token_error(e),
+        Ok((_, pair)) => {
             let mut response = Json(pair).into_response();
             response
                 .headers_mut()
@@ -446,10 +447,9 @@ pub struct RevokeRequest {
 
 async fn revoke(State(oauth): State<Arc<OAuth>>, Form(request): Form<RevokeRequest>) -> Response {
     if let (Some(token), Some(client_id)) = (request.token, request.client_id) {
-        let _ = blocking(&oauth, move |conn| {
-            store::revoke(conn, &token, &client_id, Utc::now())
-        })
-        .await;
+        if let Ok(mut conn) = connection(&oauth).await {
+            let _ = store::revoke(&mut conn, &token, &client_id, Utc::now()).await;
+        }
     }
     StatusCode::OK.into_response()
 }

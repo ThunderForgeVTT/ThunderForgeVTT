@@ -652,14 +652,13 @@ pub(super) async fn sheet_files_of(
     if export.brought_characters.is_empty() {
         return Ok(Vec::new());
     }
-    let pool = state.db_pool.clone();
-    let keys = tokio::task::spawn_blocking(move || {
-        let mut conn = pool.get().map_err(|_| "Failed to get DB connection")?;
-        crate::sheet_import::storage::file_keys_of_sync(&mut conn, user_id)
-            .map_err(|_| "Failed to query sheet files")
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())??;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let keys = crate::sheet_import::storage::file_keys_of(&mut conn, user_id)
+        .await
+        .map_err(|_| "Failed to query sheet files".to_string())?;
+    drop(conn);
     let cfg = crate::storage::rustfs::RustFsConfig::resolve(state).await;
     let mut files = Vec::with_capacity(keys.len());
     for (character, version_no, key) in keys {

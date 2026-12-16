@@ -39,8 +39,12 @@ pub struct ExportQuery {
     format: Option<String>,
 }
 
+mod deletion_pg;
 pub mod export_content;
+mod export_content_pg;
 mod shape_cleanup;
+
+pub(crate) use deletion_pg::delete_user_data_on_pg;
 
 pub use export_content::{
     ExportedAbility, ExportedActor, ExportedCollection, ExportedItem, ExportedLoreEntry,
@@ -158,21 +162,26 @@ impl From<User> for PublicUser {
 }
 
 pub async fn load_public_user(state: &AppState, user_id: uuid::Uuid) -> Result<PublicUser, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(User::as_select())
-            .first::<User>(&mut conn)
-            .map(PublicUser::from)
-    })
+    let user = sqlx::query!(
+        "SELECT id, username, email, is_admin, created_at, updated_at FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_one(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|_| "Failed to load user".to_string())
+    .map_err(|_| "Failed to load user".to_string())?;
+    Ok(PublicUser {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        role: user_role(user.is_admin).to_string(),
+        is_admin: user.is_admin,
+        created_at: user.created_at,
+        updated_at: user.updated_at,
+    })
 }
 
 pub async fn record_auth_audit_event(
@@ -202,45 +211,57 @@ pub async fn export_user_data_payload(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> Result<UserDataExport, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
+    let loaded = async {
+        let user = sqlx::query_as!(
+            User,
+            "SELECT id, username, email, is_admin, password_hash, created_at, updated_at,
+                    two_factor_enabled, two_factor_secret_encrypted, two_factor_confirmed_at,
+                    two_factor_admin_required
+             FROM users WHERE id = $1",
+            user_id,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+
+        let owned_worlds = sqlx::query_as!(
+            World,
+            "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                    updated_by, created_at, updated_at, session_notes,
+                    allow_player_created_actors, genie_resource_carryover_enabled,
+                    default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                    allow_player_actor_art, rolls_cleared_at, players_recap,
+                    players_recap_updated_at, link_previews
+             FROM worlds WHERE created_by = $1
+             ORDER BY created_at ASC",
+            user_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+
+        let owned_events = sqlx::query_as!(
+            WorldEvent,
+            "SELECT id, world_id, event_code, token_event, created_at, schema_version,
+                    updated_at, created_by, updated_by
+             FROM world_events WHERE created_by = $1
+             ORDER BY created_at ASC",
+            user_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+
+        let owned_policies: Vec<String> = vec![]; // Policies disabled
+
+        let content = export_content_pg::load_content_pg(&mut conn, user_id).await?;
+
+        Ok::<_, sqlx::Error>((user, owned_worlds, owned_events, owned_policies, content))
+    }
+    .await;
     let (user, owned_worlds, owned_events, owned_policies, content) =
-        tokio::task::spawn_blocking(move || {
-            let user = users::table
-                .filter(users::id.eq(user_id))
-                .select(User::as_select())
-                .first::<User>(&mut conn)?;
-
-            let owned_worlds = worlds::table
-                .filter(worlds::created_by.eq(user_id))
-                .order(worlds::created_at.asc())
-                .select(World::as_select())
-                .load::<World>(&mut conn)?;
-
-            let owned_events = world_events::table
-                .filter(world_events::created_by.eq(user_id))
-                .order(world_events::created_at.asc())
-                .select(WorldEvent::as_select())
-                .load::<WorldEvent>(&mut conn)?;
-
-            let owned_policies: Vec<String> = vec![]; // Policies disabled
-
-            let content = export_content::load_content_sync(&mut conn, user_id)?;
-
-            Ok::<_, diesel::result::Error>((
-                user,
-                owned_worlds,
-                owned_events,
-                owned_policies,
-                content,
-            ))
-        })
-        .await
-        .map_err(|_| "Failed to spawn blocking task".to_string())?
-        .map_err(|_| "Failed to query export data".to_string())?;
+        loaded.map_err(|_| "Failed to query export data".to_string())?;
 
     Ok(UserDataExport {
         manifest: ExportManifest {
@@ -292,11 +313,13 @@ pub async fn delete_user_data_owned(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> Result<UserDataDeleteSummary, String> {
-    let state_for_delete = state.clone();
-    let summary =
-        tokio::task::spawn_blocking(move || delete_user_data_sync(&state_for_delete, user_id))
-            .await
-            .map_err(|_| "Failed to spawn blocking task".to_string())??;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let summary = delete_user_data_on_pg(&mut conn, user_id)
+        .await
+        .map_err(|_| "Failed to delete user data".to_string())?;
+    drop(conn);
     // Spec 048 T085: the rows are gone and committed; now the files.
     crate::sheet_import::account::delete_sheet_files(state, &summary.sheet_file_keys).await;
     Ok(summary)
@@ -418,18 +441,6 @@ async fn delete_user_data(
             summary,
         }),
     )
-}
-
-fn delete_user_data_sync(
-    state: &AppState,
-    user_id: uuid::Uuid,
-) -> Result<UserDataDeleteSummary, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-
-    delete_user_data_on(&mut conn, user_id).map_err(|_| "Failed to delete user data".to_string())
 }
 
 /// The deletion itself, on a connection the caller holds — so the termination
@@ -632,14 +643,13 @@ mod tests {
     /// with it.
     ///
     /// `attestation_tests` proves `redact_for_deleted_account` does the right
-    /// thing. This proves somebody calls it — remove the call from
-    /// `delete_user_data_sync` and the name survives the account.
+    /// thing. This proves somebody calls it — remove the redaction from
+    /// `delete_user_data_on_pg` and the name survives the account.
     #[tokio::test]
     async fn an_agreement_outlives_the_account_that_made_it() {
-        use crate::attestation::{PendingAttestation, PublishableKind, record_sync};
-        use crate::schema::{attestations, users};
-        use crate::test_support::{insert_test_user, test_app_state};
-        use diesel::prelude::*;
+        use crate::attestation::{PendingAttestation, PublishableKind, record};
+        use crate::test_support::pg::{insert_test_user, test_db};
+        use crate::test_support::test_app_state;
 
         let state = test_app_state();
         crate::legal::ensure_terms_versions_recorded(&state)
@@ -647,10 +657,10 @@ mod tests {
             .expect("archive");
         let version = crate::legal::sharing_terms().version_id;
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let user_id = insert_test_user(&mut conn);
+        let user_id = insert_test_user(&mut test_db());
         let publishable_id = uuid::Uuid::now_v7();
-        record_sync(
+        let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+        record(
             &mut conn,
             &PendingAttestation {
                 subject_user_id: user_id,
@@ -662,62 +672,60 @@ mod tests {
             },
             uuid::Uuid::now_v7(),
         )
+        .await
         .expect("record");
-        drop(conn);
 
-        let summary = super::delete_user_data_sync(&state, user_id).expect("delete");
+        let summary = super::delete_user_data_on_pg(&mut conn, user_id)
+            .await
+            .expect("delete");
         assert_eq!(summary.users_deleted, 1);
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let still_there: i64 = users::table
-            .filter(users::id.eq(user_id))
-            .count()
-            .get_result(&mut conn)
-            .expect("count");
+        let still_there = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM users WHERE id = $1"#,
+            user_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("count");
         assert_eq!(still_there, 0, "the account itself is gone");
 
-        let (username, kept_version, kept_publishable): (
-            Option<String>,
-            String,
-            Option<uuid::Uuid>,
-        ) = attestations::table
-            .filter(attestations::subject_user_id.eq(user_id))
-            .select((
-                attestations::subject_username,
-                attestations::terms_version_id,
-                attestations::publishable_id,
-            ))
-            .first(&mut conn)
-            .expect("the agreement must survive the account that made it");
-        assert_eq!(username, None, "and the name must not");
-        assert_eq!(kept_version, version);
-        assert_eq!(kept_publishable, Some(publishable_id));
+        let kept = sqlx::query!(
+            "SELECT subject_username, terms_version_id, publishable_id FROM attestations
+             WHERE subject_user_id = $1 LIMIT 1",
+            user_id,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("the agreement must survive the account that made it");
+        assert_eq!(kept.subject_username, None, "and the name must not");
+        assert_eq!(kept.terms_version_id, version);
+        assert_eq!(kept.publishable_id, Some(publishable_id));
     }
 
     /// Where each of `player`'s characters now lives: `(actor, world, world name)`.
-    fn characters_of(
-        conn: &mut diesel::PgConnection,
+    async fn characters_of(
+        conn: &mut sqlx::PgConnection,
         player: uuid::Uuid,
     ) -> Vec<(uuid::Uuid, uuid::Uuid, String)> {
-        use crate::schema::{world_actors, worlds};
-        use diesel::prelude::*;
-
-        let placed: Vec<(uuid::Uuid, uuid::Uuid)> = world_actors::table
-            .filter(world_actors::owned_by.eq(player))
-            .select((world_actors::id, world_actors::world_id))
-            .load(conn)
-            .expect("characters");
-        placed
-            .into_iter()
-            .map(|(actor, world)| {
-                let name: String = worlds::table
-                    .filter(worlds::id.eq(world))
-                    .select(worlds::name)
-                    .first(conn)
-                    .expect("world");
-                (actor, world, name)
-            })
-            .collect()
+        let placed = sqlx::query!(
+            "SELECT id, world_id FROM world_actors WHERE owned_by = $1",
+            player,
+        )
+        .fetch_all(&mut *conn)
+        .await
+        .expect("characters");
+        let mut out = Vec::new();
+        for actor in placed {
+            let name = sqlx::query_scalar!(
+                "SELECT name FROM worlds WHERE id = $1 LIMIT 1",
+                actor.world_id,
+            )
+            .fetch_one(&mut *conn)
+            .await
+            .expect("world");
+            out.push((actor.id, actor.world_id, name));
+        }
+        out
     }
 
     /// Decided 2026-09-08, and spec 039's T068 as amended by it: deleting an
@@ -727,42 +735,43 @@ mod tests {
     /// with the world.
     #[tokio::test]
     async fn a_players_character_outlives_the_world_it_was_played_in() {
-        use crate::schema::{account_notices, world_collection_members, world_collections, worlds};
-        use crate::test_support::{
-            insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-            test_app_state,
+        use crate::test_support::pg::{
+            insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_db,
         };
-        use diesel::prelude::*;
+        use crate::test_support::test_app_state;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let gm = insert_test_user(&mut conn);
-        let campaign = insert_test_world(&mut conn, gm);
-        let scene = insert_test_scene(&mut conn, campaign, gm);
-        let player = insert_test_user(&mut conn);
-        let character = insert_test_actor(&mut conn, campaign, scene, player);
-        insert_test_actor(&mut conn, campaign, scene, gm);
-        let campaign_name: String = worlds::table
-            .filter(worlds::id.eq(campaign))
-            .select(worlds::name)
-            .first(&mut conn)
-            .expect("name");
-        drop(conn);
+        let mut db = test_db();
+        let gm = insert_test_user(&mut db);
+        let campaign = insert_test_world(&mut db, gm);
+        let scene = insert_test_scene(&mut db, campaign, gm);
+        let player = insert_test_user(&mut db);
+        let character = insert_test_actor(&mut db, campaign, scene, player);
+        insert_test_actor(&mut db, campaign, scene, gm);
+        let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+        let campaign_name =
+            sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1 LIMIT 1", campaign)
+                .fetch_one(&mut *conn)
+                .await
+                .expect("name");
 
-        super::delete_user_data_sync(&state, gm).expect("delete");
+        super::delete_user_data_on_pg(&mut conn, gm)
+            .await
+            .expect("delete");
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let campaign_left: i64 = worlds::table
-            .filter(worlds::id.eq(campaign))
-            .count()
-            .get_result(&mut conn)
-            .expect("count");
+        let campaign_left = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM worlds WHERE id = $1"#,
+            campaign,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("count");
         assert_eq!(
             campaign_left, 0,
             "the world goes with its creator — decided, not a defect"
         );
 
-        let rescued = characters_of(&mut conn, player);
+        let rescued = characters_of(&mut conn, player).await;
         assert_eq!(
             rescued.len(),
             1,
@@ -775,27 +784,31 @@ mod tests {
             "a world of the player's own: {home_name}",
         );
 
-        let filed_under: String = world_collection_members::table
-            .inner_join(
-                world_collections::table
-                    .on(world_collections::id.eq(world_collection_members::collection_id)),
-            )
-            .filter(world_collection_members::member_id.eq(*copy))
-            .filter(world_collections::world_id.eq(*home))
-            .select(world_collections::name)
-            .first(&mut conn)
-            .expect("filed in a collection");
+        let filed_under = sqlx::query_scalar!(
+            "SELECT c.name FROM world_collection_members m
+             INNER JOIN world_collections c ON c.id = m.collection_id
+             WHERE m.member_id = $1 AND c.world_id = $2
+             LIMIT 1",
+            *copy,
+            *home,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("filed in a collection");
         assert_eq!(
             filed_under, campaign_name,
             "named for the world it came from"
         );
 
-        let told: i64 = account_notices::table
-            .filter(account_notices::account_id.eq(player))
-            .filter(account_notices::kind.eq(crate::notices::kind::ACTOR_RESCUED))
-            .count()
-            .get_result(&mut conn)
-            .expect("count");
+        let told = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM account_notices
+               WHERE account_id = $1 AND kind = $2"#,
+            player,
+            crate::notices::kind::ACTOR_RESCUED,
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .expect("count");
         assert_eq!(told, 1, "and the player is told where it went");
     }
 
@@ -805,49 +818,47 @@ mod tests {
     /// remedy a disabled account is offered.
     #[tokio::test]
     async fn the_export_carries_everything_a_person_made() {
-        use crate::schema::{world_actor_inventory, world_collections};
-        use crate::test_support::{
+        use crate::test_support::pg::{
             insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
-            insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+            insert_test_scene, insert_test_user, insert_test_world, test_db,
         };
-        use diesel::prelude::*;
+        use crate::test_support::test_app_state;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let author = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, author);
-        let scene = insert_test_scene(&mut conn, world, author);
-        let actor = insert_test_actor(&mut conn, world, scene, author);
-        let item = insert_test_item(&mut conn, world, author);
-        let ability = insert_test_ability(&mut conn, world, author);
-        let lore = insert_test_lore_entry(&mut conn, world, author);
+        let mut db = test_db();
+        let author = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, author);
+        let scene = insert_test_scene(&mut db, world, author);
+        let actor = insert_test_actor(&mut db, world, scene, author);
+        let item = insert_test_item(&mut db, world, author);
+        let ability = insert_test_ability(&mut db, world, author);
+        let lore = insert_test_lore_entry(&mut db, world, author);
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actor_inventory::table)
-            .values((
-                world_actor_inventory::id.eq(uuid::Uuid::now_v7()),
-                world_actor_inventory::actor_id.eq(actor),
-                world_actor_inventory::item_id.eq(Some(item)),
-                world_actor_inventory::item_name_snapshot.eq("Lantern"),
-                world_actor_inventory::quantity.eq(2),
-                world_actor_inventory::created_at.eq(now),
-                world_actor_inventory::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("inventory");
+        sqlx::query!(
+            "INSERT INTO world_actor_inventory
+                 (id, actor_id, item_id, item_name_snapshot, quantity, created_at, updated_at)
+             VALUES ($1, $2, $3, 'Lantern', 2, $4, $4)",
+            uuid::Uuid::now_v7(),
+            actor,
+            Some(item),
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("inventory");
         let collection = uuid::Uuid::now_v7();
-        diesel::insert_into(world_collections::table)
-            .values((
-                world_collections::id.eq(collection),
-                world_collections::world_id.eq(world),
-                world_collections::name.eq("Mine"),
-                world_collections::created_by.eq(author),
-                world_collections::updated_by.eq(author),
-                world_collections::created_at.eq(now),
-                world_collections::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("collection");
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO world_collections
+                 (id, world_id, name, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'Mine', $3, $3, $4, $4)",
+            collection,
+            world,
+            author,
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("collection");
 
         let export = super::export_user_data_payload(&state, author)
             .await
@@ -883,15 +894,18 @@ mod tests {
     async fn an_uploaded_book_is_withheld_from_the_export_by_name_and_reason() {
         use crate::compendium::ContentOrigin;
         use crate::compendium::store::{NewBook, import_book};
-        use crate::test_support::{
-            insert_test_item, insert_test_user, insert_test_world, test_app_state,
+        use crate::test_support::pg::{
+            insert_test_item, insert_test_user, insert_test_world, test_db,
         };
+        use crate::test_support::test_app_state;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let reader = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, reader);
-        let homebrew = insert_test_item(&mut conn, world, reader);
+        let mut db = test_db();
+        let reader = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, reader);
+        let homebrew = insert_test_item(&mut db, world, reader);
+        // `import_book` is the content area's, on a Diesel connection.
+        let mut conn = crate::test_support::try_test_connection().expect("conn");
         let book = import_book(
             &mut conn,
             reader,
@@ -945,26 +959,27 @@ mod tests {
     /// there, rather than a new world every time a campaign ends.
     #[tokio::test]
     async fn a_rescued_character_goes_to_a_world_the_player_already_has() {
-        use crate::test_support::{
-            insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-            test_app_state,
+        use crate::test_support::pg::{
+            insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_db,
         };
+        use crate::test_support::test_app_state;
 
         let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("conn");
-        let gm = insert_test_user(&mut conn);
-        let campaign = insert_test_world(&mut conn, gm);
-        let scene = insert_test_scene(&mut conn, campaign, gm);
-        let player = insert_test_user(&mut conn);
-        let their_own = insert_test_world(&mut conn, player);
-        insert_test_scene(&mut conn, their_own, player);
-        insert_test_actor(&mut conn, campaign, scene, player);
-        drop(conn);
+        let mut db = test_db();
+        let gm = insert_test_user(&mut db);
+        let campaign = insert_test_world(&mut db, gm);
+        let scene = insert_test_scene(&mut db, campaign, gm);
+        let player = insert_test_user(&mut db);
+        let their_own = insert_test_world(&mut db, player);
+        insert_test_scene(&mut db, their_own, player);
+        insert_test_actor(&mut db, campaign, scene, player);
 
-        super::delete_user_data_sync(&state, gm).expect("delete");
+        let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+        super::delete_user_data_on_pg(&mut conn, gm)
+            .await
+            .expect("delete");
 
-        let mut conn = state.db_pool.get().expect("conn");
-        let rescued = characters_of(&mut conn, player);
+        let rescued = characters_of(&mut conn, player).await;
         assert_eq!(rescued.len(), 1);
         assert_eq!(
             rescued[0].1, their_own,

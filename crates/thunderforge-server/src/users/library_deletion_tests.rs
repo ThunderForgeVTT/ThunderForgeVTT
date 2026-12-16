@@ -6,7 +6,7 @@
 //! declare: a cascade that was never there is invisible until something
 //! looks.
 
-use diesel::prelude::*;
+use diesel::PgConnection;
 use uuid::Uuid;
 
 use crate::compendium::collections;
@@ -14,14 +14,11 @@ use crate::compendium::store::{self, NewBook};
 use crate::content::{Entry, NameState, ReadValue};
 use crate::library::book_list::switch_on;
 use crate::library::deltas::{self, Content};
-use crate::schema::{
-    compendium_entries, compendiums, shelf_collection_versions, world_books, world_entry_deltas,
-    worlds,
-};
-use crate::test_support::{
+use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_app_state,
+    insert_test_world_member, test_db,
 };
+use crate::test_support::{test_app_state, try_test_connection};
 
 const SYSTEM: &str = "test-system";
 
@@ -53,47 +50,61 @@ fn a_book(conn: &mut PgConnection, owner: Uuid, title: &str) -> store::Compendiu
     .unwrap()
 }
 
-fn a_world_on_the_system(conn: &mut PgConnection, owner: Uuid) -> Uuid {
-    let world = insert_test_world(conn, owner);
-    diesel::update(worlds::table.filter(worlds::id.eq(world)))
-        .set(worlds::game_system_id.eq(Some(SYSTEM.to_string())))
-        .execute(conn)
-        .unwrap();
+async fn a_world_on_the_system(pg: &sqlx::PgPool, owner: Uuid) -> Uuid {
+    let world = insert_test_world(&mut test_db(), owner);
+    sqlx::query!(
+        "UPDATE worlds SET game_system_id = $1 WHERE id = $2",
+        SYSTEM,
+        world,
+    )
+    .execute(pg)
+    .await
+    .unwrap();
     world
 }
 
 /// How many rows anywhere still name one of `books`.
-fn rows_naming(conn: &mut PgConnection, books: &[Uuid], titles: &[&str]) -> [i64; 5] {
+async fn rows_naming(pg: &sqlx::PgPool, books: &[Uuid], titles: &[&str]) -> [i64; 5] {
+    let titles: Vec<String> = titles.iter().map(|t| t.to_string()).collect();
     [
-        compendiums::table
-            .filter(compendiums::id.eq_any(books))
-            .count()
-            .get_result(conn)
-            .unwrap(),
-        compendium_entries::table
-            .filter(compendium_entries::compendium_id.eq_any(books))
-            .count()
-            .get_result(conn)
-            .unwrap(),
-        world_books::table
-            .filter(world_books::compendium_id.eq_any(books))
-            .count()
-            .get_result(conn)
-            .unwrap(),
-        world_entry_deltas::table
-            .filter(
-                world_entry_deltas::compendium_id
-                    .eq_any(books.iter().map(|id| Some(*id)).collect::<Vec<_>>())
-                    .or(world_entry_deltas::written_beside_title.eq_any(titles)),
-            )
-            .count()
-            .get_result(conn)
-            .unwrap(),
-        shelf_collection_versions::table
-            .filter(shelf_collection_versions::compendium_id.eq_any(books))
-            .count()
-            .get_result(conn)
-            .unwrap(),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM compendiums WHERE id = ANY($1)"#,
+            books,
+        )
+        .fetch_one(pg)
+        .await
+        .unwrap(),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM compendium_entries WHERE compendium_id = ANY($1)"#,
+            books,
+        )
+        .fetch_one(pg)
+        .await
+        .unwrap(),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_books WHERE compendium_id = ANY($1)"#,
+            books,
+        )
+        .fetch_one(pg)
+        .await
+        .unwrap(),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_entry_deltas
+               WHERE compendium_id = ANY($1) OR written_beside_title = ANY($2)"#,
+            books,
+            &titles,
+        )
+        .fetch_one(pg)
+        .await
+        .unwrap(),
+        sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM shelf_collection_versions
+               WHERE compendium_id = ANY($1)"#,
+            books,
+        )
+        .fetch_one(pg)
+        .await
+        .unwrap(),
     ]
 }
 
@@ -102,12 +113,15 @@ fn rows_naming(conn: &mut PgConnection, books: &[Uuid], titles: &[&str]) -> [i64
 /// addition over it. After the account is deleted, not one row anywhere names
 /// any of them — no base, no entry, no link, no delta, no kept addition — and
 /// another account's book is exactly where it was.
-#[test]
-fn deleting_an_account_leaves_nothing_of_its_library() {
+#[tokio::test]
+async fn deleting_an_account_leaves_nothing_of_its_library() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let bystander = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let bystander = insert_test_user(&mut db);
+    // The library's own writers are the content area's, on a Diesel
+    // connection; the deletion and every read below are sqlx.
+    let mut conn = try_test_connection().expect("the test database");
 
     // Titles unique to this run: the test database is shared, and another
     // test's kept addition beside its own "Monster Manual" is not this one's.
@@ -132,7 +146,7 @@ fn deleting_an_account_leaves_nothing_of_its_library() {
     .unwrap();
     let theirs = a_book(&mut conn, bystander, "Their Own Book");
 
-    let world = a_world_on_the_system(&mut conn, owner);
+    let world = a_world_on_the_system(&state.pg, owner).await;
     switch_on(&mut conn, owner, world, used.id).unwrap();
     switch_on(&mut conn, owner, world, collection.id).unwrap();
     deltas::change_entry(
@@ -161,12 +175,18 @@ fn deleting_an_account_leaves_nothing_of_its_library() {
     .unwrap();
 
     let books = [unused.id, used.id, collection.id];
-    assert_eq!(rows_naming(&mut conn, &books, &titles), [3, 3, 2, 2, 1]);
+    assert_eq!(
+        rows_naming(&state.pg, &books, &titles).await,
+        [3, 3, 2, 2, 1]
+    );
 
-    crate::users::delete_user_data_on(&mut conn, owner).unwrap();
+    let mut pg = crate::db::acquire(&state.pg).await.unwrap();
+    crate::users::delete_user_data_on_pg(&mut pg, owner)
+        .await
+        .unwrap();
 
     assert_eq!(
-        rows_naming(&mut conn, &books, &titles),
+        rows_naming(&state.pg, &books, &titles).await,
         [0, 0, 0, 0, 0],
         "bases, entries, book-list links, deltas and earlier versions: nothing names the deleted library"
     );
@@ -183,28 +203,34 @@ fn deleting_an_account_leaves_nothing_of_its_library() {
 /// is copied to the player first, as it always was — but nothing of the book
 /// the world was running comes with it. The player's shelf is empty, none of
 /// their worlds lists the book, and none holds a change over it.
-#[test]
-fn a_rescued_character_brings_no_book_with_it() {
+#[tokio::test]
+async fn a_rescued_character_brings_no_book_with_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    // The library's own writers and readers are the content area's, on a
+    // Diesel connection; the deletion and the other reads are sqlx.
+    let mut conn = try_test_connection().expect("the test database");
 
     let title = format!("Monster Manual {}", Uuid::now_v7().simple());
     let book = a_book(&mut conn, owner, &title);
-    let campaign = a_world_on_the_system(&mut conn, owner);
-    let scene = insert_test_scene(&mut conn, campaign, owner);
-    insert_test_world_member(&mut conn, campaign, player, "Player");
+    let campaign = a_world_on_the_system(&state.pg, owner).await;
+    let scene = insert_test_scene(&mut db, campaign, owner);
+    insert_test_world_member(&mut db, campaign, player, "Player");
     switch_on(&mut conn, owner, campaign, book.id).unwrap();
-    insert_test_actor(&mut conn, campaign, scene, player);
+    insert_test_actor(&mut db, campaign, scene, player);
 
-    crate::users::delete_user_data_on(&mut conn, owner).unwrap();
-
-    let players_worlds: Vec<Uuid> = worlds::table
-        .filter(worlds::created_by.eq(player))
-        .select(worlds::id)
-        .load(&mut conn)
+    let mut pg = crate::db::acquire(&state.pg).await.unwrap();
+    crate::users::delete_user_data_on_pg(&mut pg, owner)
+        .await
         .unwrap();
+
+    let players_worlds: Vec<Uuid> =
+        sqlx::query_scalar!("SELECT id FROM worlds WHERE created_by = $1", player)
+            .fetch_all(&mut *pg)
+            .await
+            .unwrap();
     assert!(
         !players_worlds.is_empty(),
         "the character was rescued into a world of the player's"
@@ -213,19 +239,23 @@ fn a_rescued_character_brings_no_book_with_it() {
         store::library_for(&mut conn, player).unwrap().is_empty(),
         "no book moved to the player's shelf"
     );
-    let linked: i64 = world_books::table
-        .filter(world_books::world_id.eq_any(&players_worlds))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
-    let changed: i64 = world_entry_deltas::table
-        .filter(world_entry_deltas::world_id.eq_any(&players_worlds))
-        .count()
-        .get_result(&mut conn)
-        .unwrap();
+    let linked = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_books WHERE world_id = ANY($1)"#,
+        &players_worlds,
+    )
+    .fetch_one(&mut *pg)
+    .await
+    .unwrap();
+    let changed = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_entry_deltas WHERE world_id = ANY($1)"#,
+        &players_worlds,
+    )
+    .fetch_one(&mut *pg)
+    .await
+    .unwrap();
     assert_eq!((linked, changed), (0, 0), "and no world of theirs reads it");
     assert_eq!(
-        rows_naming(&mut conn, &[book.id], &[title.as_str()]),
+        rows_naming(&state.pg, &[book.id], &[title.as_str()]).await,
         [0, 0, 0, 0, 0]
     );
 }

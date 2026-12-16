@@ -59,7 +59,7 @@ use async_graphql::{Error, ErrorExtensions};
 use tokio::sync::mpsc::UnboundedReceiver;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{WorldMembershipError, require_world_member};
+use crate::auth::world_membership::{WorldMembershipError, require_world_member_pg};
 use crate::play_field::PlayFieldRegistry;
 use crate::play_pause::gate::GateError;
 use crate::state::AppState;
@@ -145,20 +145,15 @@ pub(super) async fn is_member(
     user_id: Uuid,
     world_id: Uuid,
 ) -> Result<bool, PeerSignalingError> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|e| PeerSignalingError::Database(e.to_string()))?;
 
-    tokio::task::spawn_blocking(
-        move || match require_world_member(&mut conn, user_id, world_id) {
-            Ok(_) => Ok(true),
-            Err(WorldMembershipError::NotAMember) => Ok(false),
-            Err(WorldMembershipError::Database(msg)) => Err(PeerSignalingError::Database(msg)),
-        },
-    )
-    .await
-    .map_err(|e| PeerSignalingError::Database(e.to_string()))?
+    match require_world_member_pg(&mut conn, user_id, world_id).await {
+        Ok(_) => Ok(true),
+        Err(WorldMembershipError::NotAMember) => Ok(false),
+        Err(WorldMembershipError::Database(msg)) => Err(PeerSignalingError::Database(msg)),
+    }
 }
 
 /// Does `user_id` hold the play-field claim for `world_id` right now, or take

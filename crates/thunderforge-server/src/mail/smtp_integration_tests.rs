@@ -20,12 +20,9 @@
 //! cargo test -p thunderforge-server --lib mail::smtp_integration -- --ignored
 //! ```
 
-use diesel::prelude::*;
-
 use super::outbox::{self, NewOutboxMessage, OutboxState, PURPOSE_TEST};
 use super::smtp::{MailConfig, Security, SmtpTransport};
 use super::{MailTransport, OutgoingMessage, schedule};
-use crate::schema::{instance_settings, mail_outbox};
 use crate::test_support::test_app_state;
 
 const MAILPIT_SMTP_PORT: u16 = 1025;
@@ -154,15 +151,16 @@ async fn an_enqueued_message_is_sent_by_the_tick_once_mail_is_configured() {
     // test is `#[ignore]`d and run deliberately, which is the serialisation
     // that lock would have provided.
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
     // One tick attempts a bounded batch, oldest first (`schedule::BATCH`), and
     // the other tests in this crate leave queued rows behind on purpose —
     // nothing in this product deletes an outbox row. Starting from an empty
     // table is what makes "the tick sent *this* message" the thing being
     // asserted rather than "the tick got as far as this message".
-    diesel::delete(mail_outbox::table)
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM mail_outbox")
+        .execute(&mut *conn)
+        .await
         .expect("the outbox is emptied");
 
     for (key, value) in [
@@ -172,16 +170,15 @@ async fn an_enqueued_message_is_sent_by_the_tick_once_mail_is_configured() {
         ("mail.security", "none"),
         ("mail.from_address", "no-reply@thunderforge.test"),
     ] {
-        diesel::insert_into(instance_settings::table)
-            .values((
-                instance_settings::key.eq(key),
-                instance_settings::value.eq(value),
-            ))
-            .on_conflict(instance_settings::key)
-            .do_update()
-            .set(instance_settings::value.eq(value))
-            .execute(&mut conn)
-            .expect("the setting is written");
+        sqlx::query!(
+            "INSERT INTO instance_settings (key, value) VALUES ($1, $2)
+             ON CONFLICT (key) DO UPDATE SET value = $2",
+            key,
+            value,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("the setting is written");
     }
     drop(conn);
 
@@ -200,8 +197,9 @@ async fn an_enqueued_message_is_sent_by_the_tick_once_mail_is_configured() {
 
     schedule::tick(&state).await;
 
-    let mut conn = state.db_pool.get().expect("a connection");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
     let row = outbox::load(&mut conn, id)
+        .await
         .expect("it loads")
         .expect("it is still there");
     assert_eq!(
@@ -215,8 +213,9 @@ async fn an_enqueued_message_is_sent_by_the_tick_once_mail_is_configured() {
     // Every mail setting this test wrote is removed, because the settings
     // row-set is shared by the whole test binary and a row left behind would
     // silently configure mail for every test that runs after it.
-    diesel::delete(instance_settings::table.filter(instance_settings::key.like("mail.%")))
-        .execute(&mut conn)
+    sqlx::query!("DELETE FROM instance_settings WHERE key LIKE 'mail.%'")
+        .execute(&mut *conn)
+        .await
         .expect("the settings are removed");
 
     let delivered: serde_json::Value = reqwest::get(format!("{MAILPIT_API}/messages"))

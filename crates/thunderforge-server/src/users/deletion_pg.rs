@@ -1,0 +1,115 @@
+//! [`super::delete_user_data_on`] through sqlx (spec 109). The Diesel
+//! original stays for the termination sweep and other areas' tests, which
+//! hold a Diesel connection, until they move.
+
+use sqlx::{Connection as _, PgConnection};
+
+use super::{UserDataDeleteSummary, shape_cleanup};
+
+/// The deletion itself, on a connection the caller holds: the same
+/// statements, in the same order, in one transaction.
+pub(crate) async fn delete_user_data_on_pg(
+    conn: &mut PgConnection,
+    user_id: uuid::Uuid,
+) -> Result<UserDataDeleteSummary, sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let mut summary = UserDataDeleteSummary::default();
+
+    let owned_world_ids =
+        sqlx::query_scalar!("SELECT id FROM worlds WHERE created_by = $1", user_id)
+            .fetch_all(&mut *tx)
+            .await?;
+
+    // Decided 2026-09-08 (spec 039's contract records it): the account's
+    // worlds go, including ones other people play in — but every character
+    // owned by somebody else is moved to its player first. In this
+    // transaction, so a rescue that failed means nothing was deleted.
+    crate::collections::rescue::rescue_characters(&mut tx, user_id, &owned_world_ids).await?;
+
+    if !owned_world_ids.is_empty() {
+        summary.world_events_deleted += sqlx::query!(
+            "DELETE FROM world_events WHERE world_id = ANY($1)",
+            &owned_world_ids,
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() as i64;
+
+        summary.worlds_deleted +=
+            sqlx::query!("DELETE FROM worlds WHERE id = ANY($1)", &owned_world_ids)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected() as i64;
+    }
+
+    // Spec 082 R9: their drawings in worlds that remain, before the user row
+    // goes, or its foreign keys refuse the deletion.
+    summary.shapes_deleted += shape_cleanup::forget_shapes_of_pg(&mut tx, user_id).await?;
+
+    // Spec 048 T085: the sheets the account brought go with it; the files
+    // are deleted by the caller once this commits.
+    let sheets = crate::sheet_import::account::forget_sheets_of(&mut tx, user_id).await?;
+    summary.brought_characters_deleted += sheets.characters;
+    summary.sheet_file_keys = sheets.keys;
+
+    summary.world_events_deleted +=
+        sqlx::query!("DELETE FROM world_events WHERE created_by = $1", user_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected() as i64;
+
+    summary.oauth_link_challenges_deleted += sqlx::query!(
+        "DELETE FROM oauth_link_challenges WHERE user_id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected() as i64;
+
+    summary.login_challenges_deleted += sqlx::query!(
+        "DELETE FROM login_two_factor_challenges WHERE user_id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected() as i64;
+
+    summary.oauth_links_deleted += sqlx::query!(
+        "DELETE FROM user_oauth_accounts WHERE user_id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected() as i64;
+
+    summary.sessions_deleted +=
+        sqlx::query!("DELETE FROM user_sessions WHERE user_id = $1", user_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected() as i64;
+
+    // Spec 039 FR-010/FR-037: the agreements survive the account, with the
+    // name removed, in this transaction so the redaction and the deletion
+    // are one act. `attestation::redact_for_deleted_account` through sqlx,
+    // local until that area has a twin.
+    sqlx::query!(
+        "UPDATE attestations SET subject_username = NULL WHERE subject_user_id = $1",
+        user_id,
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    // Spec 039 FR-037: a notice is addressed to a person and says nothing
+    // once they are gone, so unlike an agreement it does not survive them.
+    sqlx::query!("DELETE FROM account_notices WHERE account_id = $1", user_id)
+        .execute(&mut *tx)
+        .await?;
+
+    summary.users_deleted += sqlx::query!("DELETE FROM users WHERE id = $1", user_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected() as i64;
+
+    tx.commit().await?;
+    Ok(summary)
+}

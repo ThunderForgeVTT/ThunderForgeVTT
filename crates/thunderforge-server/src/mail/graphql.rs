@@ -158,15 +158,15 @@ impl MailQuery {
     ) -> GraphQLResult<Vec<GraphQLOutboxEntry>> {
         let app = app_state(ctx)?;
         let _ = admin_user(ctx)?;
-        let mut conn = app
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
         let rows = outbox::list(
             &mut conn,
             state.map(OutboxState::from),
             limit.unwrap_or(50).into(),
-        )?;
+        )
+        .await?;
         Ok(rows
             .iter()
             .map(|row| GraphQLOutboxEntry::from_row(app, row))
@@ -219,11 +219,11 @@ impl MailMutation {
         .await?;
 
         let outcome = schedule::attempt(app, id).await?;
-        let mut conn = app
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let row = outbox::load(&mut conn, id)?
+        let row = outbox::load(&mut conn, id)
+            .await?
             .ok_or_else(|| async_graphql::Error::new("The test message could not be read back"))?;
 
         Ok(GraphQLTestMailResult {
@@ -243,22 +243,22 @@ impl MailMutation {
         let app = app_state(ctx)?;
         let _ = admin_user(ctx)?;
 
-        let mut conn = app
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let row = outbox::load(&mut conn, id)?
+        let row = outbox::load(&mut conn, id)
+            .await?
             .ok_or_else(|| async_graphql::Error::new("There is no such message in the outbox."))?;
-        outbox::requeue_now(&mut conn, &row)?;
+        outbox::requeue_now(&mut conn, &row).await?;
         drop(conn);
 
         schedule::attempt(app, id).await?;
 
-        let mut conn = app
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
-        let row = outbox::load(&mut conn, id)?
+        let row = outbox::load(&mut conn, id)
+            .await?
             .ok_or_else(|| async_graphql::Error::new("There is no such message in the outbox."))?;
         Ok(GraphQLOutboxEntry::from_row(app, &row))
     }

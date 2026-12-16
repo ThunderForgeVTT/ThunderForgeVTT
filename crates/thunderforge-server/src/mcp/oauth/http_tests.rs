@@ -11,11 +11,11 @@ use tower::ServiceExt as _;
 
 use super::*;
 use crate::mcp::grant::Perspective;
-use crate::mcp::oauth::store::{ApprovedWorld, approve, open_request};
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
-    try_test_connection,
+use crate::mcp::oauth::store::{ApprovedWorld, approve_pg, open_request_pg};
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const ORIGIN: &str = "https://vtt.example";
 const REDIRECT: &str = "http://127.0.0.1:33418/callback";
@@ -165,15 +165,18 @@ async fn a_client_registers_is_sent_to_consent_and_exchanges_its_code() {
     );
 
     // The person approves (through GraphQL, in the app).
-    let mut conn = try_test_connection().expect("db");
-    let gm = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world, gm, "Owner");
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "Owner");
     let now = Utc::now();
-    let request = open_request(&mut conn, request_id, gm, now)
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let request = open_request_pg(&mut conn, request_id, gm, now)
+        .await
         .unwrap()
         .unwrap();
-    let back = approve(
+    let back = approve_pg(
         &mut conn,
         &request,
         gm,
@@ -185,6 +188,7 @@ async fn a_client_registers_is_sent_to_consent_and_exchanges_its_code() {
         &request.scopes(),
         now,
     )
+    .await
     .unwrap();
     let code = url::Url::parse(&back)
         .unwrap()

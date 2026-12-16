@@ -26,11 +26,9 @@
 //! administrator is shown what changed and acknowledges again, rather than the
 //! new words being applied to them silently.
 
-use diesel::prelude::*;
 use serde::Deserialize;
 
 use crate::models::Attestation;
-use crate::schema::{attestations, users};
 
 /// The version of the operator statement the person was shown, echoed back.
 /// The whole of what setup accepts about it; everything else is the server's
@@ -66,20 +64,6 @@ pub(crate) async fn is_operator_version(
 
 /// Record the acknowledgement, on the caller's connection — so the
 /// administrator and the record of what they took on commit together.
-pub(crate) fn record_sync(
-    conn: &mut PgConnection,
-    administrator: uuid::Uuid,
-    version_id: &str,
-) -> QueryResult<uuid::Uuid> {
-    let username = users::table
-        .filter(users::id.eq(administrator))
-        .select(users::username)
-        .first::<String>(conn)
-        .optional()?;
-    crate::attestation::record_operator_sync(conn, administrator, username, version_id)
-}
-
-/// [`record_sync`] through sqlx (spec 109).
 pub(crate) async fn record_pg(
     conn: &mut sqlx::PgConnection,
     administrator: uuid::Uuid,
@@ -116,13 +100,21 @@ async fn record_operator_attestation(
 }
 
 /// The most recent acknowledgement this instance holds, of any version.
-pub(crate) fn latest_sync(conn: &mut PgConnection) -> QueryResult<Option<Attestation>> {
-    attestations::table
-        .filter(attestations::purpose.eq(crate::attestation::purpose::OPERATOR))
-        .order(attestations::attested_at.desc())
-        .select(Attestation::as_select())
-        .first(conn)
-        .optional()
+pub(crate) async fn latest(
+    conn: &mut sqlx::PgConnection,
+) -> Result<Option<Attestation>, sqlx::Error> {
+    sqlx::query_as!(
+        Attestation,
+        "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,
+                publishable_kind, publishable_id, share_id, world_id, attested_at
+         FROM attestations
+         WHERE purpose = $1
+         ORDER BY attested_at DESC
+         LIMIT 1",
+        crate::attestation::purpose::OPERATOR,
+    )
+    .fetch_optional(conn)
+    .await
 }
 
 #[cfg(test)]

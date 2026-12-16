@@ -33,12 +33,11 @@
 //! the product's surfaces, and this is what the product can actually promise.
 
 use chrono::{NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::schedule::next_attempt_after;
 use super::{Availability, DeliveryFailure, OutgoingMessage};
-use crate::schema::mail_outbox;
 use crate::settings::resolver::{decrypt, encrypt};
 use crate::state::AppState;
 
@@ -105,9 +104,7 @@ pub struct NewOutboxMessage {
 /// One row, as the server reads it back. Note what a caller gets and what it
 /// has to ask for: the ciphertext columns are here because the sender needs
 /// them, and [`super::graphql`] never projects them.
-#[derive(Queryable, Selectable, Debug, Clone)]
-#[diesel(table_name = mail_outbox)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct OutboxRow {
     pub id: Uuid,
     pub purpose: String,
@@ -219,55 +216,66 @@ pub async fn enqueue(state: &AppState, message: NewOutboxMessage) -> Result<Uuid
     let body_encrypted = encrypt(state, &message.body_text)?;
     let id = Uuid::now_v7();
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    diesel::insert_into(mail_outbox::table)
-        .values((
-            mail_outbox::id.eq(id),
-            mail_outbox::purpose.eq(&message.purpose),
-            mail_outbox::to_address.eq(&message.to_address),
-            mail_outbox::subject_encrypted.eq(subject_encrypted),
-            mail_outbox::body_encrypted.eq(body_encrypted),
-            mail_outbox::state.eq(initial.as_str()),
-            mail_outbox::last_failure_reason.eq(reason),
-            mail_outbox::created_by.eq(message.created_by),
-            mail_outbox::created_at.eq(Utc::now().naive_utc()),
-        ))
-        .execute(&mut conn)
-        .map_err(|e| format!("Failed to enqueue message: {e}"))?;
+    sqlx::query!(
+        "INSERT INTO mail_outbox (id, purpose, to_address, subject_encrypted, body_encrypted,
+             state, last_failure_reason, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        id,
+        message.purpose,
+        message.to_address,
+        subject_encrypted,
+        body_encrypted,
+        initial.as_str(),
+        reason,
+        message.created_by,
+        Utc::now().naive_utc(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to enqueue message: {e}"))?;
 
     Ok(id)
 }
 
-pub fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<OutboxRow>, String> {
-    mail_outbox::table
-        .filter(mail_outbox::id.eq(id))
-        .select(OutboxRow::as_select())
-        .first(conn)
-        .optional()
-        .map_err(|e| format!("Failed to load outbox message: {e}"))
+pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<OutboxRow>, String> {
+    sqlx::query_as!(
+        OutboxRow,
+        "SELECT id, purpose, to_address, subject_encrypted, body_encrypted, state, attempts,
+                last_attempt_at, next_attempt_at, last_failure_reason, sent_at, created_by,
+                created_at
+         FROM mail_outbox WHERE id = $1",
+        id,
+    )
+    .fetch_optional(conn)
+    .await
+    .map_err(|e| format!("Failed to load outbox message: {e}"))
 }
 
 /// Newest first, optionally one state only. The operator's list.
-pub fn list(
+pub async fn list(
     conn: &mut PgConnection,
     state_filter: Option<OutboxState>,
     limit: i64,
 ) -> Result<Vec<OutboxRow>, String> {
-    let mut query = mail_outbox::table
-        .select(OutboxRow::as_select())
-        .order(mail_outbox::created_at.desc())
-        .limit(limit.clamp(1, 200))
-        .into_boxed();
-    if let Some(state) = state_filter {
-        query = query.filter(mail_outbox::state.eq(state.as_str()));
-    }
-    query
-        .load(conn)
-        .map_err(|e| format!("Failed to list the outbox: {e}"))
+    sqlx::query_as!(
+        OutboxRow,
+        "SELECT id, purpose, to_address, subject_encrypted, body_encrypted, state, attempts,
+                last_attempt_at, next_attempt_at, last_failure_reason, sent_at, created_by,
+                created_at
+         FROM mail_outbox
+         WHERE ($1::text IS NULL OR state = $1)
+         ORDER BY created_at DESC
+         LIMIT $2",
+        state_filter.map(OutboxState::as_str),
+        limit.clamp(1, 200),
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to list the outbox: {e}"))
 }
 
 /// Claim a message for sending. Returns false if somebody else already has it.
@@ -276,69 +284,88 @@ pub fn list(
 /// followed by a write because those are two statements and a second sender
 /// fits between them. `lore_sync` gets the same property from "the latest run
 /// has a null outcome"; here the in-flight marker is the state itself.
-pub fn mark_sending(conn: &mut PgConnection, id: Uuid, now: NaiveDateTime) -> Result<bool, String> {
-    let claimed = diesel::update(
-        mail_outbox::table
-            .filter(mail_outbox::id.eq(id))
-            .filter(mail_outbox::state.eq(OutboxState::Queued.as_str())),
+pub async fn mark_sending(
+    conn: &mut PgConnection,
+    id: Uuid,
+    now: NaiveDateTime,
+) -> Result<bool, String> {
+    let claimed = sqlx::query!(
+        "UPDATE mail_outbox SET state = $1, attempts = attempts + 1, last_attempt_at = $2
+         WHERE id = $3 AND state = $4",
+        OutboxState::Sending.as_str(),
+        now,
+        id,
+        OutboxState::Queued.as_str(),
     )
-    .set((
-        mail_outbox::state.eq(OutboxState::Sending.as_str()),
-        mail_outbox::attempts.eq(mail_outbox::attempts + 1),
-        mail_outbox::last_attempt_at.eq(now),
-    ))
     .execute(conn)
-    .map_err(|e| format!("Failed to claim outbox message: {e}"))?;
+    .await
+    .map_err(|e| format!("Failed to claim outbox message: {e}"))?
+    .rows_affected();
     Ok(claimed == 1)
 }
 
 /// It went. `sent_at` is written in the same statement as the state, so the
 /// idempotence guard a retry checks can never disagree with the state it
 /// guards.
-pub fn record_success(conn: &mut PgConnection, id: Uuid, now: NaiveDateTime) -> Result<(), String> {
-    diesel::update(mail_outbox::table.filter(mail_outbox::id.eq(id)))
-        .set((
-            mail_outbox::state.eq(OutboxState::Sent.as_str()),
-            mail_outbox::sent_at.eq(now),
-            mail_outbox::next_attempt_at.eq(None::<NaiveDateTime>),
-            mail_outbox::last_failure_reason.eq(None::<String>),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record a delivery: {e}"))?;
+pub async fn record_success(
+    conn: &mut PgConnection,
+    id: Uuid,
+    now: NaiveDateTime,
+) -> Result<(), String> {
+    sqlx::query!(
+        "UPDATE mail_outbox
+         SET state = $1, sent_at = $2, next_attempt_at = NULL, last_failure_reason = NULL
+         WHERE id = $3",
+        OutboxState::Sent.as_str(),
+        now,
+        id,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to record a delivery: {e}"))?;
     Ok(())
 }
 
 /// It did not go. The reason is stored as the transport phrased it, which is
 /// prose naming a setting and never a value ([`super::smtp::scrub`]).
-pub fn record_failure(
+pub async fn record_failure(
     conn: &mut PgConnection,
     row: &OutboxRow,
     failure: &DeliveryFailure,
     now: NaiveDateTime,
 ) -> Result<FailureOutcome, String> {
     let outcome = outcome_after_failure(row.attempts, failure, now);
-    diesel::update(mail_outbox::table.filter(mail_outbox::id.eq(row.id)))
-        .set((
-            mail_outbox::state.eq(outcome.state.as_str()),
-            mail_outbox::next_attempt_at.eq(outcome.next_attempt_at),
-            mail_outbox::last_failure_reason.eq(&failure.reason),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to record a delivery failure: {e}"))?;
+    sqlx::query!(
+        "UPDATE mail_outbox SET state = $1, next_attempt_at = $2, last_failure_reason = $3
+         WHERE id = $4",
+        outcome.state.as_str(),
+        outcome.next_attempt_at,
+        failure.reason,
+        row.id,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to record a delivery failure: {e}"))?;
     Ok(outcome)
 }
 
 /// The instance has nowhere to send this. Not a failure, and not a discard.
-pub fn block(conn: &mut PgConnection, id: Uuid, availability: &Availability) -> Result<(), String> {
+pub async fn block(
+    conn: &mut PgConnection,
+    id: Uuid,
+    availability: &Availability,
+) -> Result<(), String> {
     let (_, reason) = initial_state(availability);
-    diesel::update(mail_outbox::table.filter(mail_outbox::id.eq(id)))
-        .set((
-            mail_outbox::state.eq(OutboxState::Blocked.as_str()),
-            mail_outbox::next_attempt_at.eq(None::<NaiveDateTime>),
-            mail_outbox::last_failure_reason.eq(reason),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to block an outbox message: {e}"))?;
+    sqlx::query!(
+        "UPDATE mail_outbox SET state = $1, next_attempt_at = NULL, last_failure_reason = $2
+         WHERE id = $3",
+        OutboxState::Blocked.as_str(),
+        reason,
+        id,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to block an outbox message: {e}"))?;
     Ok(())
 }
 
@@ -350,14 +377,16 @@ pub fn block(conn: &mut PgConnection, id: Uuid, availability: &Availability) -> 
 /// that only happens when somebody edits a setting misses the instance whose
 /// value arrived from the environment on the next deploy, and this is asked on
 /// every tick.
-pub fn release_blocked(conn: &mut PgConnection) -> Result<usize, String> {
-    diesel::update(mail_outbox::table.filter(mail_outbox::state.eq(OutboxState::Blocked.as_str())))
-        .set((
-            mail_outbox::state.eq(OutboxState::Queued.as_str()),
-            mail_outbox::next_attempt_at.eq(None::<NaiveDateTime>),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to release blocked messages: {e}"))
+pub async fn release_blocked(conn: &mut PgConnection) -> Result<usize, String> {
+    sqlx::query!(
+        "UPDATE mail_outbox SET state = $1, next_attempt_at = NULL WHERE state = $2",
+        OutboxState::Queued.as_str(),
+        OutboxState::Blocked.as_str(),
+    )
+    .execute(conn)
+    .await
+    .map(|done| done.rows_affected() as usize)
+    .map_err(|e| format!("Failed to release blocked messages: {e}"))
 }
 
 /// An operator asking for one message to be tried again now.
@@ -365,7 +394,7 @@ pub fn release_blocked(conn: &mut PgConnection) -> Result<usize, String> {
 /// Refuses a message that already went — `sent_at` is the guard, and it is
 /// checked against the row rather than against a state string somebody could
 /// have written twice.
-pub fn requeue_now(conn: &mut PgConnection, row: &OutboxRow) -> Result<(), String> {
+pub async fn requeue_now(conn: &mut PgConnection, row: &OutboxRow) -> Result<(), String> {
     if row.sent_at.is_some() {
         return Err("That message has already been sent. It will not be sent again.".to_string());
     }
@@ -377,13 +406,14 @@ pub fn requeue_now(conn: &mut PgConnection, row: &OutboxRow) -> Result<(), Strin
             "That message is being sent right now. Wait for the attempt to finish.".to_string(),
         );
     }
-    diesel::update(mail_outbox::table.filter(mail_outbox::id.eq(row.id)))
-        .set((
-            mail_outbox::state.eq(OutboxState::Queued.as_str()),
-            mail_outbox::next_attempt_at.eq(None::<NaiveDateTime>),
-        ))
-        .execute(conn)
-        .map_err(|e| format!("Failed to requeue the message: {e}"))?;
+    sqlx::query!(
+        "UPDATE mail_outbox SET state = $1, next_attempt_at = NULL WHERE id = $2",
+        OutboxState::Queued.as_str(),
+        row.id,
+    )
+    .execute(conn)
+    .await
+    .map_err(|e| format!("Failed to requeue the message: {e}"))?;
     Ok(())
 }
 

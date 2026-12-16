@@ -33,7 +33,6 @@
 //! than one that stores it and says it has not been proven yet.
 
 use async_graphql::{Context, Object, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 
 use crate::github_apps::{
     AppScope, CredentialProblem, Field, ScopedApp, acts_for, is_configured, missing_keys,
@@ -41,7 +40,6 @@ use crate::github_apps::{
     stepped_over_guidance,
 };
 use crate::graphql::{admin_user, app_state};
-use crate::schema::instance_settings;
 use crate::settings::changes::{ChangeSource, write_setting};
 use crate::settings::graphql::GraphQLSettingSource;
 use crate::settings::resolver::{Settings, Source, resolve_all};
@@ -133,19 +131,12 @@ pub struct GraphQLGithubApplication {
 /// Read the record of the last live check for one scope.
 async fn last_check(state: &AppState, scope: AppScope) -> Option<(String, String)> {
     let key = check_key(scope);
-    let mut conn = state.db_pool.get().ok()?;
-    let raw = tokio::task::spawn_blocking(move || {
-        instance_settings::table
-            .filter(instance_settings::key.eq(key))
-            .select(instance_settings::value)
-            .first::<String>(&mut conn)
-            .optional()
-            .ok()
-            .flatten()
-    })
-    .await
-    .ok()
-    .flatten()?;
+    let mut conn = crate::db::acquire(&state.pg).await.ok()?;
+    let raw = sqlx::query_scalar!("SELECT value FROM instance_settings WHERE key = $1", key)
+        .fetch_optional(&mut *conn)
+        .await
+        .ok()
+        .flatten()?;
     let parsed: serde_json::Value = serde_json::from_str(&raw).ok()?;
     Some((
         parsed.get("at")?.as_str()?.to_string(),
@@ -157,24 +148,17 @@ async fn record_check(state: &AppState, scope: AppScope, outcome: &str) -> Strin
     let at = chrono::Utc::now();
     let json = serde_json::json!({ "at": at.to_rfc3339(), "outcome": outcome }).to_string();
     let key = check_key(scope);
-    if let Ok(mut conn) = state.db_pool.get() {
+    if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
         let now = at.naive_utc();
-        let _ = tokio::task::spawn_blocking(move || {
-            diesel::insert_into(instance_settings::table)
-                .values((
-                    instance_settings::key.eq(&key),
-                    instance_settings::value.eq(&json),
-                    instance_settings::updated_at.eq(now),
-                    instance_settings::created_at.eq(now),
-                ))
-                .on_conflict(instance_settings::key)
-                .do_update()
-                .set((
-                    instance_settings::value.eq(&json),
-                    instance_settings::updated_at.eq(now),
-                ))
-                .execute(&mut conn)
-        })
+        let _ = sqlx::query!(
+            "INSERT INTO instance_settings (key, value, updated_at, created_at)
+             VALUES ($1, $2, $3, $3)
+             ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = $3",
+            key,
+            json,
+            now,
+        )
+        .execute(&mut *conn)
         .await;
     }
     at.to_rfc3339()

@@ -9,4 +9,5 @@ pub mod bearer;
 pub mod client_metadata;
 pub mod http;
 pub mod store;
+mod store_pg;
 pub mod tokens;

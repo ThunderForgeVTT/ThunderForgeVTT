@@ -11,11 +11,10 @@ use std::net::IpAddr;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
+use sqlx::Connection as _;
 
-use super::store::{check_redirect, client_name, find_client, insert_client};
+use super::store::{check_redirect, client_name, find_client_pg, insert_client_pg};
 use crate::mcp::models::AssistantClient;
-use crate::schema::assistant_clients;
 
 pub const KEEP_FOR: chrono::Duration = chrono::Duration::hours(24);
 pub const MAX_BYTES: usize = 1024 * 1024;
@@ -135,18 +134,12 @@ pub async fn resolve(
     url: &str,
     now: DateTime<Utc>,
 ) -> Result<AssistantClient, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "no database connection".to_owned())?;
-    let kept = {
-        let url = url.to_owned();
-        tokio::task::spawn_blocking(move || find_client(&mut conn, &url).map(|c| (c, conn)))
-            .await
-            .map_err(|_| "task failed".to_owned())?
-            .map_err(|e| e.to_string())?
-    };
-    let (kept, mut conn) = kept;
+    let kept = find_client_pg(&mut conn, url)
+        .await
+        .map_err(|e| e.to_string())?;
     if let Some(client) = kept
         && client.registration == "metadata_document"
         && client.created_at + KEEP_FOR > now
@@ -154,26 +147,26 @@ pub async fn resolve(
         return Ok(client);
     }
     let (name, redirects) = fetch(http, url).await?;
-    let url = url.to_owned();
-    tokio::task::spawn_blocking(move || {
-        conn.transaction(|conn| {
-            let client = insert_client(conn, &url, &name, &redirects, "metadata_document")?;
-            // Kept a day from this fetch.
-            diesel::update(assistant_clients::table.find(client.id))
-                .set((
-                    assistant_clients::created_at.eq(now),
-                    assistant_clients::registration.eq("metadata_document"),
-                ))
-                .execute(conn)?;
-            Ok::<_, diesel::result::Error>(AssistantClient {
-                created_at: now,
-                ..client
-            })
+    let stored = async {
+        let mut tx = conn.begin().await?;
+        let client = insert_client_pg(&mut tx, url, &name, &redirects, "metadata_document").await?;
+        // Kept a day from this fetch.
+        sqlx::query!(
+            "UPDATE assistant_clients SET created_at = $1, registration = 'metadata_document'
+             WHERE id = $2",
+            now,
+            client.id,
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(AssistantClient {
+            created_at: now,
+            ..client
         })
-    })
-    .await
-    .map_err(|_| "task failed".to_owned())?
-    .map_err(|e| e.to_string())
+    }
+    .await;
+    stored.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

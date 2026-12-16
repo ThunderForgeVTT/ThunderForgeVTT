@@ -26,11 +26,10 @@
 //! to "what happened to the message" must not be "there is no record".
 
 use chrono::{Duration, NaiveDateTime, Utc};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::outbox::{self, OutboxState};
-use crate::schema::mail_outbox;
 use crate::state::AppState;
 
 /// How often the task wakes. Half of lore sync's thirty seconds, because a
@@ -69,19 +68,19 @@ pub struct Due {
 /// finds nothing to claim. `blocked` is excluded because there is nowhere to
 /// send it; [`outbox::release_blocked`] is what moves those back, and it runs
 /// on the tick where mail became available rather than on an edit.
-pub fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, String> {
-    let ids: Vec<Uuid> = mail_outbox::table
-        .filter(mail_outbox::state.eq(OutboxState::Queued.as_str()))
-        .filter(
-            mail_outbox::next_attempt_at
-                .is_null()
-                .or(mail_outbox::next_attempt_at.le(now)),
-        )
-        .order(mail_outbox::created_at.asc())
-        .limit(BATCH)
-        .select(mail_outbox::id)
-        .load(conn)
-        .map_err(|e| format!("Failed to select messages: {e}"))?;
+pub async fn due_now(conn: &mut PgConnection, now: NaiveDateTime) -> Result<Vec<Due>, String> {
+    let ids: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM mail_outbox
+         WHERE state = $1 AND (next_attempt_at IS NULL OR next_attempt_at <= $2)
+         ORDER BY created_at ASC
+         LIMIT $3",
+        OutboxState::Queued.as_str(),
+        now,
+        BATCH,
+    )
+    .fetch_all(conn)
+    .await
+    .map_err(|e| format!("Failed to select messages: {e}"))?;
 
     Ok(ids.into_iter().map(|id| Due { id }).collect())
 }
@@ -103,26 +102,27 @@ pub async fn attempt(state: &AppState, id: Uuid) -> Result<OutboxState, String> 
     let transport = state.mail.transport(&settings);
     let availability = transport.availability();
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
     if !availability.is_ready() {
-        outbox::block(&mut conn, id, &availability)?;
+        outbox::block(&mut conn, id, &availability).await?;
         return Ok(OutboxState::Blocked);
     }
 
     let now = Utc::now().naive_utc();
-    if !outbox::mark_sending(&mut conn, id, now)? {
+    if !outbox::mark_sending(&mut conn, id, now).await? {
         // Somebody else has it, or it is not in a state that may be sent. Not
         // an error: the honest answer is whatever the row says now.
-        let row = outbox::load(&mut conn, id)?
+        let row = outbox::load(&mut conn, id)
+            .await?
             .ok_or_else(|| "That message is no longer in the outbox.".to_string())?;
         return Ok(row.state().unwrap_or(OutboxState::Failed));
     }
 
-    let row = outbox::load(&mut conn, id)?
+    let row = outbox::load(&mut conn, id)
+        .await?
         .ok_or_else(|| "That message is no longer in the outbox.".to_string())?;
     let message = match row.decrypt(state) {
         Ok(message) => message,
@@ -137,18 +137,18 @@ pub async fn attempt(state: &AppState, id: Uuid) -> Result<OutboxState, String> 
                  happens when the instance secret has been rotated. It cannot \
                  be sent; whatever asked for it will need to ask again.",
             );
-            outbox::record_failure(&mut conn, &row, &failure, now)?;
+            outbox::record_failure(&mut conn, &row, &failure, now).await?;
             return Ok(OutboxState::Failed);
         }
     };
 
     match transport.send(&message).await {
         Ok(()) => {
-            outbox::record_success(&mut conn, id, Utc::now().naive_utc())?;
+            outbox::record_success(&mut conn, id, Utc::now().naive_utc()).await?;
             Ok(OutboxState::Sent)
         }
         Err(failure) => {
-            let outcome = outbox::record_failure(&mut conn, &row, &failure, now)?;
+            let outcome = outbox::record_failure(&mut conn, &row, &failure, now).await?;
             Ok(outcome.state)
         }
     }
@@ -182,12 +182,12 @@ pub async fn tick(state: &AppState) {
     // A tick that cannot read the database is not an error worth shouting
     // about every fifteen seconds — the rest of the server is already failing
     // loudly if the pool is gone.
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return;
     };
 
     if available {
-        match outbox::release_blocked(&mut conn) {
+        match outbox::release_blocked(&mut conn).await {
             Ok(0) => {}
             Ok(released) => {
                 eprintln!("[Mail] mail is configured; {released} held message(s) released")
@@ -197,7 +197,7 @@ pub async fn tick(state: &AppState) {
     }
 
     let now = Utc::now().naive_utc();
-    let due = match due_now(&mut conn, now) {
+    let due = match due_now(&mut conn, now).await {
         Ok(due) => due,
         Err(e) => {
             eprintln!("[Mail] ⚠️  could not select messages: {e}");

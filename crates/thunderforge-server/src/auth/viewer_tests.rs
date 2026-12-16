@@ -5,7 +5,8 @@ use async_graphql::{EmptySubscription, Object, Request, Schema};
 
 use super::*;
 use crate::combat::fixtures::table;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::{test_app_state, try_test_connection};
 
 fn as_header(user: Uuid) -> ViewAsRequest {
     ViewAsRequest(Some(user))
@@ -28,10 +29,11 @@ fn the_header_reads_only_a_user_id() {
 #[tokio::test]
 async fn a_game_master_reads_as_the_member_they_name() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
-    let viewer = viewer_for_sync(&mut conn, t.gm, false, as_header(t.player), t.world_id);
+    let viewer = viewer_for_sync_pg(&mut conn, t.gm, false, as_header(t.player), t.world_id).await;
 
     assert_eq!(
         viewer,
@@ -42,49 +44,54 @@ async fn a_game_master_reads_as_the_member_they_name() {
             as_character: None,
         }
     );
-    assert!(!viewer.runs_world(&mut conn, t.world_id));
+    assert!(!viewer.runs_world_pg(&mut conn, t.world_id).await);
 }
 
 #[tokio::test]
 async fn a_player_who_sends_the_header_reads_as_themselves() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
-    let viewer = viewer_for_sync(
+    let viewer = viewer_for_sync_pg(
         &mut conn,
         t.player,
         false,
         as_header(t.stranger),
         t.world_id,
-    );
+    )
+    .await;
     assert_eq!(viewer, Viewer::caller(t.player, false));
 
     // Naming the Game Master gets them nothing either.
-    let viewer = viewer_for_sync(&mut conn, t.player, false, as_header(t.gm), t.world_id);
+    let viewer = viewer_for_sync_pg(&mut conn, t.player, false, as_header(t.gm), t.world_id).await;
     assert_eq!(viewer, Viewer::caller(t.player, false));
 }
 
 #[tokio::test]
 async fn a_header_naming_someone_outside_the_world_is_ignored() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let outsider = insert_test_user(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let outsider = insert_test_user(&mut test_db());
 
-    let viewer = viewer_for_sync(&mut conn, t.gm, false, as_header(outsider), t.world_id);
+    let viewer = viewer_for_sync_pg(&mut conn, t.gm, false, as_header(outsider), t.world_id).await;
     assert_eq!(viewer, Viewer::caller(t.gm, false));
 }
 
 #[tokio::test]
 async fn running_another_world_does_not_count() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let other_gm = insert_test_user(&mut conn);
-    let _their_world = insert_test_world(&mut conn, other_gm);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let other_gm = insert_test_user(&mut test_db());
+    let _their_world = insert_test_world(&mut test_db(), other_gm);
 
-    let viewer = viewer_for_sync(&mut conn, other_gm, false, as_header(t.player), t.world_id);
+    let viewer =
+        viewer_for_sync_pg(&mut conn, other_gm, false, as_header(t.player), t.world_id).await;
     assert_eq!(viewer, Viewer::caller(other_gm, false));
 }
 
@@ -141,12 +148,13 @@ async fn reads_go_through_while_viewing_as_and_mutations_without_it() {
 #[tokio::test]
 async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
+    // `combat::fixtures::table` is the combat area's, on a Diesel connection.
+    let t = table(&mut try_test_connection().expect("connection"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let character = Uuid::now_v7();
 
     let gm = Viewer::caller(t.gm, false);
-    assert!(gm.runs_world(&mut conn, t.world_id));
+    assert!(gm.runs_world_pg(&mut conn, t.world_id).await);
     assert!(
         crate::auth::world_membership::is_dm_of_world(&state, t.gm, false, t.world_id)
             .await
@@ -163,7 +171,7 @@ async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
     .await;
     assert_eq!(inside.as_character, Some(character));
     assert!(!inside.is_admin, "not even a site admin is one inside it");
-    assert!(!inside.runs_world(&mut conn, t.world_id));
+    assert!(!inside.runs_world_pg(&mut conn, t.world_id).await);
     assert!(!dm_inside);
 
     assert_eq!(reading_as_character(), None, "the scope ends with the read");

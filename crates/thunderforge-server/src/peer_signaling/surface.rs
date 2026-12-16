@@ -239,18 +239,21 @@ mod tests {
     use super::super::admission::NOT_A_MEMBER;
     use super::super::registry::MAX_SESSION_ID_LEN;
     use super::*;
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, remove_test_world_member,
+        test_db,
+    };
     use crate::test_support::*;
 
     /// Registers a world with two members and returns
     /// `(state, world_id, member_a, member_b)`.
     fn two_member_world() -> (AppState, Uuid, Uuid, Uuid) {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let other_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, other_id, "Player");
-        drop(conn);
         (state, world_id, owner_id, other_id)
     }
 
@@ -327,9 +330,8 @@ mod tests {
     #[tokio::test]
     async fn a_non_member_cannot_send_into_a_world() {
         let (state, world_id, _a, b) = two_member_world();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let stranger = insert_test_user(&mut conn);
-        drop(conn);
 
         let peers = Arc::new(PeerRegistry::new());
         let (_gs, _rx_s) = peers.register(world_id, "sess-x".into(), stranger);
@@ -382,9 +384,8 @@ mod tests {
                 .unwrap()
         );
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         remove_test_world_member(&mut conn, world_id, b);
-        drop(conn);
 
         let err = send_peer_signal_impl(&state, &peers, b, input())
             .await
@@ -404,9 +405,8 @@ mod tests {
         let (_ga, _rx_a) = peers.register(world_id, "sess-a".into(), a);
         let (_gb, mut rx_b) = peers.register(world_id, "sess-b".into(), b);
 
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         remove_test_world_member(&mut conn, world_id, b);
-        drop(conn);
 
         let delivered = send_peer_signal_impl(
             &state,
@@ -518,9 +518,8 @@ mod tests {
     #[tokio::test]
     async fn the_roster_query_refuses_a_non_member() {
         let (state, world_id, _a, _b) = two_member_world();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let stranger = insert_test_user(&mut conn);
-        drop(conn);
 
         let peers = Arc::new(PeerRegistry::new());
         let err = peer_sessions_impl(&state, &peers, stranger, world_id)

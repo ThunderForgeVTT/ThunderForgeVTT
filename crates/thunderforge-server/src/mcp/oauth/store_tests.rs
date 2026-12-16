@@ -1,6 +1,7 @@
 //! Spec 107 T056: the authorisation server's rules (contracts/oauth.md),
 //! below HTTP.
 
+use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{Duration, Utc};
 use sha2::{Digest, Sha256};
@@ -8,10 +9,10 @@ use uuid::Uuid;
 
 use super::*;
 use crate::mcp::grant::Perspective;
-use crate::schema::assistant_connections;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, try_test_connection,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const RESOURCE: &str = "https://vtt.example/mcp";
 const REDIRECT: &str = "http://127.0.0.1:33418/callback";
@@ -21,8 +22,8 @@ fn challenge() -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(VERIFIER.as_bytes()))
 }
 
-fn client(conn: &mut PgConnection) -> AssistantClient {
-    let registered = register(
+async fn client(conn: &mut sqlx::PgConnection) -> AssistantClient {
+    let registered = register_pg(
         conn,
         &Registration {
             client_name: Some("Claude".into()),
@@ -30,8 +31,12 @@ fn client(conn: &mut PgConnection) -> AssistantClient {
             ..Registration::default()
         },
     )
+    .await
     .expect("registers");
-    find_client(conn, &registered.client_id).unwrap().unwrap()
+    find_client_pg(conn, &registered.client_id)
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 fn asking(client: &AssistantClient) -> AuthorizeRequest {
@@ -48,14 +53,20 @@ fn asking(client: &AssistantClient) -> AuthorizeRequest {
 }
 
 /// A person who runs a world approves `client`; the code from the redirect.
-fn approved_code(conn: &mut PgConnection, client: &AssistantClient) -> (Uuid, String) {
+async fn approved_code(conn: &mut sqlx::PgConnection, client: &AssistantClient) -> (Uuid, String) {
     let now = Utc::now();
-    let gm = insert_test_user(conn);
-    let world = insert_test_world(conn, gm);
-    insert_test_world_member(conn, world, gm, "Owner");
-    let id = begin(conn, client, &asking(client), RESOURCE, now).expect("opens");
-    let request = open_request(conn, id, gm, now).unwrap().expect("open");
-    let url = approve(
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "Owner");
+    let id = begin_pg(conn, client, &asking(client), RESOURCE, now)
+        .await
+        .expect("opens");
+    let request = open_request_pg(conn, id, gm, now)
+        .await
+        .unwrap()
+        .expect("open");
+    let url = approve_pg(
         conn,
         &request,
         gm,
@@ -67,6 +78,7 @@ fn approved_code(conn: &mut PgConnection, client: &AssistantClient) -> (Uuid, St
         &request.scopes(),
         now,
     )
+    .await
     .unwrap();
     let url = url::Url::parse(&url).unwrap();
     assert!(url.as_str().starts_with(REDIRECT));
@@ -75,12 +87,14 @@ fn approved_code(conn: &mut PgConnection, client: &AssistantClient) -> (Uuid, St
     (gm, pairs["code"].clone())
 }
 
-fn revoked(conn: &mut PgConnection, connection: Uuid) -> Option<String> {
-    assistant_connections::table
-        .find(connection)
-        .select(assistant_connections::revoked_reason)
-        .first(conn)
-        .unwrap()
+async fn revoked(conn: &mut sqlx::PgConnection, connection: Uuid) -> Option<String> {
+    sqlx::query_scalar!(
+        "SELECT revoked_reason FROM assistant_connections WHERE id = $1",
+        connection,
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
 }
 
 #[test]
@@ -149,22 +163,25 @@ fn a_loopback_redirect_matches_any_port_and_nothing_else_loosens() {
     }
 }
 
-#[test]
-fn registration_refuses_confidential_clients_and_bad_redirects() {
-    let mut conn = try_test_connection().expect("db");
+#[tokio::test]
+async fn registration_refuses_confidential_clients_and_bad_redirects() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
     let confidential = Registration {
         redirect_uris: vec![REDIRECT.into()],
         token_endpoint_auth_method: Some("client_secret_basic".into()),
         ..Registration::default()
     };
-    assert!(register(&mut conn, &confidential).is_err());
+    assert!(register_pg(&mut conn, &confidential).await.is_err());
     let wildcard = Registration {
         redirect_uris: vec!["https://*.example/cb".into()],
         ..Registration::default()
     };
-    assert!(register(&mut conn, &wildcard).is_err());
+    assert!(register_pg(&mut conn, &wildcard).await.is_err());
     assert!(
-        register(&mut conn, &Registration::default()).is_err(),
+        register_pg(&mut conn, &Registration::default())
+            .await
+            .is_err(),
         "no redirect"
     );
     let implicit = Registration {
@@ -172,13 +189,14 @@ fn registration_refuses_confidential_clients_and_bad_redirects() {
         response_types: vec!["token".into()],
         ..Registration::default()
     };
-    assert!(register(&mut conn, &implicit).is_err());
+    assert!(register_pg(&mut conn, &implicit).await.is_err());
 }
 
-#[test]
-fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
+#[tokio::test]
+async fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
     let now = Utc::now();
 
     let plain = AuthorizeRequest {
@@ -186,7 +204,7 @@ fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
         ..asking(&client)
     };
     assert!(matches!(
-        begin(&mut conn, &client, &plain, RESOURCE, now),
+        begin_pg(&mut conn, &client, &plain, RESOURCE, now).await,
         Err(AuthorizeError::Redirect {
             error: "invalid_request",
             ..
@@ -198,7 +216,7 @@ fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
         ..asking(&client)
     };
     assert!(matches!(
-        begin(&mut conn, &client, &elsewhere, RESOURCE, now),
+        begin_pg(&mut conn, &client, &elsewhere, RESOURCE, now).await,
         Err(AuthorizeError::Redirect {
             error: "invalid_target",
             ..
@@ -211,7 +229,7 @@ fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
         ..asking(&client)
     };
     assert!(matches!(
-        begin(&mut conn, &client, &strange, RESOURCE, now),
+        begin_pg(&mut conn, &client, &strange, RESOURCE, now).await,
         Err(AuthorizeError::Page(_))
     ));
 
@@ -220,7 +238,7 @@ fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
         ..asking(&client)
     };
     assert!(matches!(
-        begin(&mut conn, &client, &unknown_scope, RESOURCE, now),
+        begin_pg(&mut conn, &client, &unknown_scope, RESOURCE, now).await,
         Err(AuthorizeError::Redirect {
             error: "invalid_scope",
             ..
@@ -228,44 +246,62 @@ fn authorise_refuses_plain_pkce_a_wrong_resource_and_a_strange_redirect() {
     ));
 }
 
-#[test]
-fn a_consent_request_is_answered_once_by_one_person_before_it_expires() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
+#[tokio::test]
+async fn a_consent_request_is_answered_once_by_one_person_before_it_expires() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
     let now = Utc::now();
-    let (alice, bob) = (insert_test_user(&mut conn), insert_test_user(&mut conn));
-    let id = begin(&mut conn, &client, &asking(&client), RESOURCE, now).unwrap();
+    let mut db = test_db();
+    let (alice, bob) = (insert_test_user(&mut db), insert_test_user(&mut db));
+    let id = begin_pg(&mut conn, &client, &asking(&client), RESOURCE, now)
+        .await
+        .unwrap();
     assert!(
-        open_request(&mut conn, id, alice, now).unwrap().is_some(),
+        open_request_pg(&mut conn, id, alice, now)
+            .await
+            .unwrap()
+            .is_some(),
         "the first opener"
     );
     assert!(
-        open_request(&mut conn, id, bob, now).unwrap().is_none(),
+        open_request_pg(&mut conn, id, bob, now)
+            .await
+            .unwrap()
+            .is_none(),
         "not someone else's"
     );
     assert!(
-        open_request(&mut conn, id, alice, now + CONSENT_LIFETIME)
+        open_request_pg(&mut conn, id, alice, now + CONSENT_LIFETIME)
+            .await
             .unwrap()
             .is_none(),
         "expired"
     );
-    let request = open_request(&mut conn, id, alice, now).unwrap().unwrap();
-    let back = decline(&mut conn, &request, now).unwrap();
+    let request = open_request_pg(&mut conn, id, alice, now)
+        .await
+        .unwrap()
+        .unwrap();
+    let back = decline_pg(&mut conn, &request, now).await.unwrap();
     assert!(
         back.contains("error=access_denied") && back.contains("state=xyz"),
         "{back}"
     );
     assert!(
-        open_request(&mut conn, id, alice, now).unwrap().is_none(),
+        open_request_pg(&mut conn, id, alice, now)
+            .await
+            .unwrap()
+            .is_none(),
         "decided"
     );
 }
 
-#[test]
-fn a_code_is_used_once_and_a_second_use_ends_the_connection() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
-    let (_, code) = approved_code(&mut conn, &client);
+#[tokio::test]
+async fn a_code_is_used_once_and_a_second_use_ends_the_connection() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
+    let (_, code) = approved_code(&mut conn, &client).await;
     let now = Utc::now();
 
     let wrong_verifier = exchange_code(
@@ -275,7 +311,8 @@ fn a_code_is_used_once_and_a_second_use_ends_the_connection() {
         &client.client_id,
         "not-the-verifier",
         now,
-    );
+    )
+    .await;
     assert_eq!(wrong_verifier.unwrap_err().error, "invalid_grant");
     let wrong_redirect = exchange_code(
         &mut conn,
@@ -284,38 +321,47 @@ fn a_code_is_used_once_and_a_second_use_ends_the_connection() {
         &client.client_id,
         VERIFIER,
         now,
-    );
+    )
+    .await;
     assert_eq!(wrong_redirect.unwrap_err().error, "invalid_grant");
 
     let (connection, pair) =
         exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now)
+            .await
             .expect("exchanges");
     assert_eq!(pair.token_type, "Bearer");
     assert_eq!(pair.scope, "lore:write world:read");
     assert!(
         super::super::tokens::grant_for_access_token(&mut conn, &pair.access_token, now)
+            .await
             .unwrap()
             .is_some()
     );
 
-    assert!(exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now).is_err());
+    assert!(
+        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now)
+            .await
+            .is_err()
+    );
     assert_eq!(
-        revoked(&mut conn, connection).as_deref(),
+        revoked(&mut conn, connection).await.as_deref(),
         Some("reuse_detected")
     );
     assert!(
         super::super::tokens::grant_for_access_token(&mut conn, &pair.access_token, now)
+            .await
             .unwrap()
             .is_none(),
         "the access token the code gave is dead too"
     );
 }
 
-#[test]
-fn an_expired_code_is_refused() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
-    let (_, code) = approved_code(&mut conn, &client);
+#[tokio::test]
+async fn an_expired_code_is_refused() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
+    let (_, code) = approved_code(&mut conn, &client).await;
     let late = Utc::now() + CODE_LIFETIME + Duration::seconds(1);
     assert!(
         exchange_code(
@@ -326,18 +372,22 @@ fn an_expired_code_is_refused() {
             VERIFIER,
             late
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
-    let (_, code) = approved_code(&mut conn, &client);
+#[tokio::test]
+async fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
+    let (_, code) = approved_code(&mut conn, &client).await;
     let now = Utc::now();
     let (connection, first) =
-        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now).unwrap();
+        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now)
+            .await
+            .unwrap();
 
     let wider = refresh(
         &mut conn,
@@ -345,7 +395,8 @@ fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
         &client.client_id,
         Some("world:read lore:write items:write"),
         now,
-    );
+    )
+    .await;
     assert_eq!(wider.unwrap_err().error, "invalid_scope");
 
     let (_, second) = refresh(
@@ -355,10 +406,11 @@ fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
         None,
         now,
     )
+    .await
     .expect("rotates");
     assert_ne!(second.refresh_token, first.refresh_token);
     assert_eq!(second.scope, first.scope);
-    assert!(revoked(&mut conn, connection).is_none());
+    assert!(revoked(&mut conn, connection).await.is_none());
 
     assert!(
         refresh(
@@ -368,11 +420,12 @@ fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
             None,
             now
         )
+        .await
         .is_err(),
         "a replaced token"
     );
     assert_eq!(
-        revoked(&mut conn, connection).as_deref(),
+        revoked(&mut conn, connection).await.as_deref(),
         Some("reuse_detected")
     );
     assert!(
@@ -383,17 +436,19 @@ fn a_refresh_rotates_reuse_ends_the_connection_and_scopes_never_widen() {
             None,
             now
         )
+        .await
         .is_err(),
         "the connection has ended"
     );
 }
 
-#[test]
-fn a_refresh_token_belongs_to_its_client() {
-    let mut conn = try_test_connection().expect("db");
-    let client_a = client(&mut conn);
-    let client_b = client(&mut conn);
-    let (_, code) = approved_code(&mut conn, &client_a);
+#[tokio::test]
+async fn a_refresh_token_belongs_to_its_client() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client_a = client(&mut conn).await;
+    let client_b = client(&mut conn).await;
+    let (_, code) = approved_code(&mut conn, &client_a).await;
     let now = Utc::now();
     let (_, pair) = exchange_code(
         &mut conn,
@@ -403,6 +458,7 @@ fn a_refresh_token_belongs_to_its_client() {
         VERIFIER,
         now,
     )
+    .await
     .unwrap();
     assert!(
         refresh(
@@ -412,40 +468,60 @@ fn a_refresh_token_belongs_to_its_client() {
             None,
             now
         )
+        .await
         .is_err()
     );
 }
 
-#[test]
-fn revoking_a_refresh_token_ends_the_connection_and_an_access_token_only_itself() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
+#[tokio::test]
+async fn revoking_a_refresh_token_ends_the_connection_and_an_access_token_only_itself() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
     let now = Utc::now();
-    let (_, code) = approved_code(&mut conn, &client);
+    let (_, code) = approved_code(&mut conn, &client).await;
     let (connection, pair) =
-        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now).unwrap();
+        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now)
+            .await
+            .unwrap();
 
-    revoke(&mut conn, &pair.access_token, &client.client_id, now).unwrap();
+    revoke(&mut conn, &pair.access_token, &client.client_id, now)
+        .await
+        .unwrap();
     assert!(
         super::super::tokens::grant_for_access_token(&mut conn, &pair.access_token, now)
+            .await
             .unwrap()
             .is_none()
     );
-    assert!(revoked(&mut conn, connection).is_none(), "only the token");
+    assert!(
+        revoked(&mut conn, connection).await.is_none(),
+        "only the token"
+    );
 
-    revoke(&mut conn, "never-issued", &client.client_id, now).unwrap();
-    revoke(&mut conn, &pair.refresh_token, &client.client_id, now).unwrap();
-    assert_eq!(revoked(&mut conn, connection).as_deref(), Some("person"));
+    revoke(&mut conn, "never-issued", &client.client_id, now)
+        .await
+        .unwrap();
+    revoke(&mut conn, &pair.refresh_token, &client.client_id, now)
+        .await
+        .unwrap();
+    assert_eq!(
+        revoked(&mut conn, connection).await.as_deref(),
+        Some("person")
+    );
 }
 
-#[test]
-fn an_idle_connection_cannot_refresh() {
-    let mut conn = try_test_connection().expect("db");
-    let client = client(&mut conn);
+#[tokio::test]
+async fn an_idle_connection_cannot_refresh() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client = client(&mut conn).await;
     let now = Utc::now();
-    let (_, code) = approved_code(&mut conn, &client);
+    let (_, code) = approved_code(&mut conn, &client).await;
     let (connection, pair) =
-        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now).unwrap();
+        exchange_code(&mut conn, &code, REDIRECT, &client.client_id, VERIFIER, now)
+            .await
+            .unwrap();
     let later = now + crate::mcp::grant::IDLE_LIMIT + Duration::days(1);
     assert!(
         refresh(
@@ -455,7 +531,11 @@ fn an_idle_connection_cannot_refresh() {
             None,
             later
         )
+        .await
         .is_err()
     );
-    assert_eq!(revoked(&mut conn, connection).as_deref(), Some("idle"));
+    assert_eq!(
+        revoked(&mut conn, connection).await.as_deref(),
+        Some("idle")
+    );
 }

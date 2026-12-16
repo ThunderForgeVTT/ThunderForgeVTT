@@ -12,7 +12,7 @@
 
 use async_graphql::{Context, Object, SimpleObject};
 
-use crate::auth::operator_acknowledgement::{ACKNOWLEDGEMENT_REFUSED, latest_sync, record_sync};
+use crate::auth::operator_acknowledgement::{ACKNOWLEDGEMENT_REFUSED, latest, record_pg};
 use crate::graphql::queries::legal::{GraphQLAttestation, with_archived_terms};
 use crate::graphql::{Error, GraphQLResult, admin_user, app_state};
 use crate::publishing::AttestationInput;
@@ -32,14 +32,13 @@ pub struct GraphQLOperatorAcknowledgementState {
 }
 
 async fn state_of(state: &AppState) -> GraphQLResult<GraphQLOperatorAcknowledgementState> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let latest = tokio::task::spawn_blocking(move || latest_sync(&mut conn))
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let latest = latest(&mut conn)
+        .await
         .map_err(|_| Error::new("Failed to read the operator acknowledgement"))?;
+    drop(conn);
 
     let current_version_id = crate::legal::operator_statement().version_id;
     let is_current = latest
@@ -98,13 +97,11 @@ impl OperatorAcknowledgementMutation {
         }
 
         if !state_of(state).await?.is_current {
-            let mut conn = state
-                .db_pool
-                .get()
-                .map_err(|_| Error::new("Failed to get DB connection"))?;
-            tokio::task::spawn_blocking(move || record_sync(&mut conn, administrator, &offered))
+            let mut conn = crate::db::acquire(&state.pg)
                 .await
-                .map_err(|_| Error::new("Failed to spawn blocking task"))?
+                .map_err(|_| Error::new("Failed to get DB connection"))?;
+            record_pg(&mut conn, administrator, &offered)
+                .await
                 .map_err(|_| Error::new("Failed to record the acknowledgement"))?;
         }
         state_of(state).await

@@ -12,24 +12,61 @@ pub async fn me_impl(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> GraphQLResult<Option<crate::models::User>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::models::User;
-        use crate::schema::users;
-        use diesel::prelude::*;
-        users::table
-            .filter(users::id.eq(user_id))
-            .select(User::as_select())
-            .first::<User>(&mut conn)
-            .optional()
-    })
+    sqlx::query_as!(
+        crate::models::User,
+        "SELECT id, username, email, is_admin, password_hash, created_at, updated_at,
+                two_factor_enabled, two_factor_secret_encrypted, two_factor_confirmed_at,
+                two_factor_admin_required
+         FROM users WHERE id = $1",
+        user_id,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load user"))
+}
+
+/// Every world `created_by` this user.
+async fn worlds_created_by(
+    conn: &mut sqlx::PgConnection,
+    user_id: uuid::Uuid,
+) -> Result<Vec<crate::models::World>, sqlx::Error> {
+    sqlx::query_as!(
+        crate::models::World,
+        "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                updated_by, created_at, updated_at, session_notes,
+                allow_player_created_actors, genie_resource_carryover_enabled,
+                default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                allow_player_actor_art, rolls_cleared_at, players_recap,
+                players_recap_updated_at, link_previews
+         FROM worlds WHERE created_by = $1",
+        user_id,
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// The worlds with these ids.
+async fn worlds_with_ids(
+    conn: &mut sqlx::PgConnection,
+    ids: &[uuid::Uuid],
+) -> Result<Vec<crate::models::World>, sqlx::Error> {
+    sqlx::query_as!(
+        crate::models::World,
+        "SELECT id, name, description, game_system_id, interface_pack_id, created_by,
+                updated_by, created_at, updated_at, session_notes,
+                allow_player_created_actors, genie_resource_carryover_enabled,
+                default_scene_grid_type, active_scene_id, auto_apply_npc_damage,
+                allow_player_actor_art, rolls_cleared_at, players_recap,
+                players_recap_updated_at, link_previews
+         FROM worlds WHERE id = ANY($1)",
+        ids,
+    )
+    .fetch_all(conn)
+    .await
 }
 
 /// Testable core of `UserQuery::my_worlds_with_role` — every world the
@@ -43,32 +80,26 @@ pub async fn my_worlds_with_role_impl(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<(crate::models::World, String)>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::models::World;
-        use crate::schema::{world_members, worlds};
-        use diesel::prelude::*;
+    let combined = async {
+        let owned = worlds_created_by(&mut conn, user_id).await?;
 
-        let owned = worlds::table
-            .filter(worlds::created_by.eq(user_id))
-            .select(World::as_select())
-            .load::<World>(&mut conn)?;
-
-        let member_rows: Vec<(uuid::Uuid, String)> = world_members::table
-            .filter(world_members::user_id.eq(user_id))
-            .select((world_members::world_id, world_members::role))
-            .load::<(uuid::Uuid, String)>(&mut conn)?;
+        let member_rows: Vec<(uuid::Uuid, String)> = sqlx::query!(
+            "SELECT world_id, role FROM world_members WHERE user_id = $1",
+            user_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| (r.world_id, r.role))
+        .collect();
         let member_world_ids: Vec<uuid::Uuid> = member_rows.iter().map(|(id, _)| *id).collect();
-        let member_worlds = worlds::table
-            .filter(worlds::id.eq_any(member_world_ids))
-            .select(World::as_select())
-            .load::<World>(&mut conn)?;
+        let member_worlds = worlds_with_ids(&mut conn, &member_world_ids).await?;
 
-        let mut combined: Vec<(World, String)> = owned
+        let mut combined: Vec<(crate::models::World, String)> = owned
             .into_iter()
             .map(|w| (w, "Owner".to_string()))
             .collect();
@@ -84,11 +115,10 @@ pub async fn my_worlds_with_role_impl(
             combined.push((world, role));
         }
 
-        Ok::<_, diesel::result::Error>(combined)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to query worlds"))
+        Ok::<_, sqlx::Error>(combined)
+    }
+    .await;
+    combined.map_err(|_| Error::new("Failed to query worlds"))
 }
 
 /// Testable core of `UserQuery::my_dm_worlds` — combines owned worlds with
@@ -98,33 +128,24 @@ pub async fn my_dm_worlds_impl(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> GraphQLResult<Vec<crate::models::World>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        use crate::models::World;
-        use crate::schema::{world_members, worlds};
-        use diesel::prelude::*;
+    let combined = async {
+        let owned = worlds_created_by(&mut conn, user_id).await?;
 
-        let owned = worlds::table
-            .filter(worlds::created_by.eq(user_id))
-            .select(World::as_select())
-            .load::<World>(&mut conn)?;
+        // Exactly GM, not "at least a Trusted Player": this is the list
+        // of worlds the caller runs, and owned worlds were loaded above.
+        let gm_world_ids = sqlx::query_scalar!(
+            "SELECT world_id FROM world_members WHERE user_id = $1 AND role = $2",
+            user_id,
+            thunderforge_authz::Role::GameMaster.as_stored(),
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
-        let gm_world_ids = world_members::table
-            .filter(world_members::user_id.eq(user_id))
-            // Exactly GM, not "at least a Trusted Player": this is the list
-            // of worlds the caller runs, and owned worlds were loaded above.
-            .filter(world_members::role.eq(thunderforge_authz::Role::GameMaster.as_stored()))
-            .select(world_members::world_id)
-            .load::<uuid::Uuid>(&mut conn)?;
-
-        let gm_worlds = worlds::table
-            .filter(worlds::id.eq_any(gm_world_ids))
-            .select(World::as_select())
-            .load::<World>(&mut conn)?;
+        let gm_worlds = worlds_with_ids(&mut conn, &gm_world_ids).await?;
 
         let mut combined = owned;
         for world in gm_worlds {
@@ -133,11 +154,10 @@ pub async fn my_dm_worlds_impl(
             }
         }
 
-        Ok::<_, diesel::result::Error>(combined)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load DM worlds"))
+        Ok::<_, sqlx::Error>(combined)
+    }
+    .await;
+    combined.map_err(|_| Error::new("Failed to load DM worlds"))
 }
 
 #[derive(Default)]
@@ -259,16 +279,16 @@ impl UserQuery {
 #[cfg(test)]
 mod tests {
     use super::{me_impl, my_dm_worlds_impl, my_worlds_with_role_impl};
-    use crate::test_support::{
-        insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_user, insert_test_world, insert_test_world_member, test_db,
     };
+    use crate::test_support::test_app_state;
 
     #[tokio::test]
     async fn me_returns_the_matching_user_row() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
-        drop(conn);
 
         let user = me_impl(&state, user_id)
             .await
@@ -292,7 +312,7 @@ mod tests {
     #[tokio::test]
     async fn my_dm_worlds_includes_owned_and_gm_worlds_deduplicated() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
         let owned_world_id = insert_test_world(&mut conn, user_id);
         let other_owner_id = insert_test_user(&mut conn);
@@ -302,7 +322,6 @@ mod tests {
         let player_world_owner = insert_test_user(&mut conn);
         let player_world_id = insert_test_world(&mut conn, player_world_owner);
         insert_test_world_member(&mut conn, player_world_id, user_id, "Player");
-        drop(conn);
 
         let worlds = my_dm_worlds_impl(&state, user_id)
             .await
@@ -331,7 +350,7 @@ mod tests {
     #[tokio::test]
     async fn my_worlds_with_role_includes_owned_gm_and_player_worlds_with_correct_roles() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let user_id = insert_test_user(&mut conn);
         let owned_world_id = insert_test_world(&mut conn, user_id);
 
@@ -346,7 +365,6 @@ mod tests {
         // A world this user has no relationship to must never appear.
         let stranger_id = insert_test_user(&mut conn);
         let _stranger_world_id = insert_test_world(&mut conn, stranger_id);
-        drop(conn);
 
         let entries = my_worlds_with_role_impl(&state, user_id)
             .await
