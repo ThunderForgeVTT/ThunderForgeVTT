@@ -9,7 +9,8 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::mutations_moderation::{
     SubmitTakedownNoticeInput, submit_takedown_notice_impl,
 };
-use crate::test_support::{insert_test_item, insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_item, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 use async_graphql::Request;
 
 fn schema(state: crate::state::AppState) -> crate::graphql::AppSchema {
@@ -54,12 +55,11 @@ fn a_valid_notice(item_id: Uuid) -> SubmitTakedownNoticeInput {
 #[tokio::test]
 async fn two_takedowns_are_two_strikes_the_person_sees_and_a_share_refused() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     let first = insert_test_item(&mut conn, world, owner);
     let second = insert_test_item(&mut conn, world, owner);
-    drop(conn);
 
     for item in [first, second] {
         submit_takedown_notice_impl(&state, a_valid_notice(item))
@@ -141,13 +141,13 @@ async fn two_takedowns_are_two_strikes_the_person_sees_and_a_share_refused() {
 /// into permissions, and this is what notices if something ever does.
 #[tokio::test]
 async fn a_suspended_account_keeps_every_permission_it_had() {
-    use crate::test_support::{
+    use crate::test_support::pg::{
         count_content_permissions, grant_all_content_permissions, insert_test_ability,
         insert_test_actor, insert_test_lore_entry, insert_test_scene,
     };
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let gm = insert_test_user(&mut conn);
     let tables = insert_test_world(&mut conn, gm);
     let scene = insert_test_scene(&mut conn, tables, gm);
@@ -166,7 +166,6 @@ async fn a_suspended_account_keeps_every_permission_it_had() {
         insert_test_item(&mut conn, own_world, player),
         insert_test_item(&mut conn, own_world, player),
     ];
-    drop(conn);
     for own in own_items {
         submit_takedown_notice_impl(&state, a_valid_notice(own))
             .await
@@ -178,7 +177,7 @@ async fn a_suspended_account_keeps_every_permission_it_had() {
         .expect("standing");
     assert!(!standing.may_publish, "the fixture must actually suspend");
 
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     assert_eq!(
         count_content_permissions(&mut conn, tables, player),
         before,
@@ -218,11 +217,8 @@ fn standing_is_readable_in_the_contracted_shape() {
 /// account is restored there and then — the window closed as `counter_notice`.
 #[tokio::test]
 async fn a_disabled_accounts_counter_notice_is_the_way_back() {
-    use crate::schema::account_terminations;
-    use diesel::prelude::*;
-
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     let items = [
@@ -230,7 +226,6 @@ async fn a_disabled_accounts_counter_notice_is_the_way_back() {
         insert_test_item(&mut conn, world, owner),
         insert_test_item(&mut conn, world, owner),
     ];
-    drop(conn);
 
     let mut cases = Vec::new();
     for item in items {
@@ -270,12 +265,13 @@ async fn a_disabled_accounts_counter_notice_is_the_way_back() {
     assert!(!after.disabled, "restored when they filed, not at the tick");
     assert_eq!(after.strike_count(), 2);
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let reason: Option<String> = account_terminations::table
-        .filter(account_terminations::account_id.eq(owner))
-        .select(account_terminations::closed_reason)
-        .first(&mut conn)
-        .expect("the window");
+    let reason = sqlx::query_scalar!(
+        "SELECT closed_reason FROM account_terminations WHERE account_id = $1 LIMIT 1",
+        owner,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("the window");
     assert_eq!(
         reason.as_deref(),
         Some(crate::moderation::standing::closed_reason::COUNTER_NOTICE)

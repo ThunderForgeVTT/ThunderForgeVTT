@@ -99,7 +99,43 @@ pub fn strikes_by_account(
         .order(content_moderation_actions::created_at.asc())
         .select(ContentModerationAction::as_select())
         .load::<ContentModerationAction>(conn)?;
+    Ok(strikes_from_rows(rows))
+}
 
+/// [`strikes_by_account`] through sqlx (spec 109): the same rows, judged by
+/// the same rule. `only` narrows with a bound `NULL`-or-equal rather than a
+/// second statement.
+pub async fn strikes_by_account_pg(
+    conn: &mut sqlx::PgConnection,
+    only: Option<Uuid>,
+    lookback_days: i64,
+) -> Result<std::collections::BTreeMap<Uuid, Vec<Strike>>, sqlx::Error> {
+    let cutoff = Utc::now() - chrono::Duration::days(lookback_days);
+    let rows = sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE created_at >= $1
+             AND account_id IS NOT NULL
+             AND ($2::uuid IS NULL OR account_id = $2)
+           ORDER BY created_at ASC"#,
+        cutoff,
+        only,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(strikes_from_rows(rows))
+}
+
+/// Each case judged by its latest event, oldest event first in `rows`.
+fn strikes_from_rows(
+    rows: Vec<ContentModerationAction>,
+) -> std::collections::BTreeMap<Uuid, Vec<Strike>> {
     let mut latest: std::collections::BTreeMap<Uuid, ContentModerationAction> =
         std::collections::BTreeMap::new();
     for row in rows {
@@ -133,7 +169,7 @@ pub fn strikes_by_account(
     for list in strikes.values_mut() {
         list.sort_by_key(|strike| strike.recorded_at);
     }
-    Ok(strikes)
+    strikes
 }
 
 /// One account's strikes inside the lookback, oldest first.
@@ -147,9 +183,33 @@ pub fn strikes_of(
         .unwrap_or_default())
 }
 
+/// [`strikes_of`] through sqlx (spec 109).
+pub async fn strikes_of_pg(
+    conn: &mut sqlx::PgConnection,
+    account_id: Uuid,
+    lookback_days: i64,
+) -> Result<Vec<Strike>, sqlx::Error> {
+    Ok(strikes_by_account_pg(conn, Some(account_id), lookback_days)
+        .await?
+        .remove(&account_id)
+        .unwrap_or_default())
+}
+
 /// How many strikes one account holds under the lookback in force.
 pub fn strike_count(conn: &mut PgConnection, account_id: Uuid) -> QueryResult<i64> {
     Ok(strikes_of(conn, account_id, repeat_infringer_lookback_days())?.len() as i64)
+}
+
+/// [`strike_count`] through sqlx (spec 109).
+pub async fn strike_count_pg(
+    conn: &mut sqlx::PgConnection,
+    account_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    Ok(
+        strikes_of_pg(conn, account_id, repeat_infringer_lookback_days())
+            .await?
+            .len() as i64,
+    )
 }
 
 /// Action-type string constants — kept centralized so every module that
@@ -199,6 +259,31 @@ fn latest_event(
         .optional()
 }
 
+/// [`latest_event`] through sqlx (spec 109).
+async fn latest_event_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<Option<ContentModerationAction>, sqlx::Error> {
+    sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE entity_type = $1 AND entity_id = $2
+           ORDER BY created_at DESC
+           LIMIT 1"#,
+        entity_type,
+        entity_id,
+    )
+    .fetch_optional(conn)
+    .await
+}
+
 /// The enforcement primitive (contracts/graphql-moderation.md's
 /// `moderationStatus` query, and every content read path's gate).
 /// Returns `None` when the entity is fully visible (no case, or its
@@ -211,19 +296,13 @@ pub async fn effective_status(
     entity_type: &str,
     entity_id: Uuid,
 ) -> GraphQLResult<Option<String>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let entity_type_owned = entity_type.to_string();
-
-    tokio::task::spawn_blocking(move || {
-        effective_status_sync(&mut conn, &entity_type_owned, entity_id)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load moderation status"))
+    effective_status_pg(&mut conn, entity_type, entity_id)
+        .await
+        .map_err(|_| Error::new("Failed to load moderation status"))
 }
 
 /// [`effective_status`], on a connection the caller already holds.
@@ -293,6 +372,60 @@ pub fn effective_status_sync(
     }
 }
 
+/// [`effective_status_sync`] through sqlx (spec 109): the same rule, statement
+/// for statement, including the lazy restoration it writes and the adopter's
+/// notice that restoration sends ([`reach::tell_of_restoration`]). For a
+/// caller that already holds a connection — a scene path, or a transaction.
+pub async fn effective_status_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    let Some(event) = latest_event_pg(conn, entity_type, entity_id).await? else {
+        return Ok(None);
+    };
+
+    // Lazy auto-restoration: a forwarded counter-notice whose waiting
+    // period has elapsed, with no newer event recorded, restores now.
+    if event.action_type == action_type::COUNTER_NOTICE_FORWARDED {
+        if let Some(due_at) = event.restoration_due_at
+            && Utc::now() >= due_at
+        {
+            sqlx::query!(
+                "INSERT INTO content_moderation_actions
+                     (case_id, action_type, entity_type, entity_id, world_id, account_id,
+                      claimant_name, claimant_contact, copyrighted_work_description,
+                      infringing_material_location, good_faith_statement, accuracy_statement,
+                      signature, validity_result, missing_elements, counter_notice_id,
+                      restoration_due_at, created_by)
+                 VALUES ($1, $2, $3, $4, $5, NULL, '', '', '', '', false, false, '',
+                         NULL, NULL, NULL, NULL, NULL)",
+                event.case_id,
+                action_type::CONTENT_RESTORED,
+                event.entity_type,
+                event.entity_id,
+                event.world_id,
+            )
+            .execute(&mut *conn)
+            .await?;
+            // Spec 039 FR-023d: a copy that comes back with its source is
+            // announced to its adopter. Any other case returns quietly.
+            reach::tell_of_restoration(conn, event.case_id, &event.entity_type, event.entity_id)
+                .await?;
+
+            return Ok(None);
+        }
+        // Waiting period not yet elapsed: content stays disabled while forwarded.
+        return Ok(Some(action_type::CONTENT_DISABLED.to_string()));
+    }
+
+    if is_disabled_status(&event.action_type) {
+        Ok(Some(event.action_type))
+    } else {
+        Ok(None)
+    }
+}
+
 /// The `case_id` of the entity's currently-active disabling case, if any —
 /// used so an owner-facing moderation placeholder can link straight into
 /// `submitCounterNotice` (FR-005) without a separate staff-only lookup.
@@ -303,17 +436,13 @@ pub async fn active_case_id(
     entity_type: &str,
     entity_id: Uuid,
 ) -> GraphQLResult<Option<Uuid>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let entity_type_owned = entity_type.to_string();
-    let latest =
-        tokio::task::spawn_blocking(move || latest_event(&mut conn, &entity_type_owned, entity_id))
-            .await
-            .map_err(|_| Error::new("Failed to spawn blocking task"))?
-            .map_err(|_| Error::new("Failed to load moderation status"))?;
+    let latest = latest_event_pg(&mut conn, entity_type, entity_id)
+        .await
+        .map_err(|_| Error::new("Failed to load moderation status"))?;
 
     let Some(event) = latest else {
         return Ok(None);
@@ -365,8 +494,8 @@ mod tests {
     use crate::test_support::test_app_state;
     use chrono::Duration;
 
-    fn insert_event(
-        conn: &mut PgConnection,
+    async fn insert_event(
+        conn: &mut sqlx::PgConnection,
         case_id: Uuid,
         action: &str,
         entity_type: &str,
@@ -374,29 +503,27 @@ mod tests {
         world_id: Uuid,
         restoration_due_at: Option<chrono::DateTime<chrono::Utc>>,
     ) {
-        diesel::insert_into(content_moderation_actions::table)
-            .values(NewContentModerationAction {
-                case_id,
-                action_type: action.to_string(),
-                entity_type: entity_type.to_string(),
-                entity_id,
-                world_id,
-                account_id: None,
-                claimant_name: "Acme Corp".to_string(),
-                claimant_contact: "legal@acme.example".to_string(),
-                copyrighted_work_description: "Acme Sourcebook Vol. 1".to_string(),
-                infringing_material_location: entity_id.to_string(),
-                good_faith_statement: true,
-                accuracy_statement: true,
-                signature: "Jane Claimant".to_string(),
-                validity_result: Some("valid".to_string()),
-                missing_elements: None,
-                counter_notice_id: None,
-                restoration_due_at,
-                created_by: None,
-            })
-            .execute(conn)
-            .expect("failed to insert test moderation event");
+        sqlx::query!(
+            "INSERT INTO content_moderation_actions
+                 (case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result, missing_elements, counter_notice_id,
+                  restoration_due_at, created_by)
+             VALUES ($1, $2, $3, $4, $5, NULL, 'Acme Corp', 'legal@acme.example',
+                     'Acme Sourcebook Vol. 1', $6, true, true, 'Jane Claimant', 'valid',
+                     NULL, NULL, $7, NULL)",
+            case_id,
+            action,
+            entity_type,
+            entity_id,
+            world_id,
+            entity_id.to_string(),
+            restoration_due_at,
+        )
+        .execute(conn)
+        .await
+        .expect("failed to insert test moderation event");
     }
 
     #[tokio::test]
@@ -411,7 +538,7 @@ mod tests {
     #[tokio::test]
     async fn disabled_entity_reports_content_disabled() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let entity_id = Uuid::now_v7();
         let world_id = Uuid::now_v7();
         let case_id = Uuid::now_v7();
@@ -423,7 +550,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         insert_event(
             &mut conn,
             case_id,
@@ -432,7 +560,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         drop(conn);
 
         let status = effective_status(&state, "world_actor", entity_id)
@@ -444,7 +573,7 @@ mod tests {
     #[tokio::test]
     async fn forwarded_counter_notice_past_due_auto_restores() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let entity_id = Uuid::now_v7();
         let world_id = Uuid::now_v7();
         let case_id = Uuid::now_v7();
@@ -456,7 +585,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         insert_event(
             &mut conn,
             case_id,
@@ -465,7 +595,8 @@ mod tests {
             entity_id,
             world_id,
             Some(Utc::now() - Duration::days(1)),
-        );
+        )
+        .await;
         drop(conn);
 
         let status = effective_status(&state, "world_item", entity_id)
@@ -477,8 +608,9 @@ mod tests {
         );
 
         // The restoration should now be a real, durable event.
-        let mut conn = state.db_pool.get().unwrap();
-        let latest = latest_event(&mut conn, "world_item", entity_id)
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        let latest = latest_event_pg(&mut conn, "world_item", entity_id)
+            .await
             .expect("load should succeed")
             .expect("a latest event must exist");
         assert_eq!(latest.action_type, action_type::CONTENT_RESTORED);
@@ -487,7 +619,7 @@ mod tests {
     #[tokio::test]
     async fn forwarded_counter_notice_not_yet_due_stays_disabled() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let entity_id = Uuid::now_v7();
         let world_id = Uuid::now_v7();
         let case_id = Uuid::now_v7();
@@ -499,7 +631,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         insert_event(
             &mut conn,
             case_id,
@@ -508,7 +641,8 @@ mod tests {
             entity_id,
             world_id,
             Some(Utc::now() + Duration::days(5)),
-        );
+        )
+        .await;
         drop(conn);
 
         let status = effective_status(&state, "world_lore_entry", entity_id)
@@ -520,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn content_remains_disabled_blocks_auto_restoration() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let entity_id = Uuid::now_v7();
         let world_id = Uuid::now_v7();
         let case_id = Uuid::now_v7();
@@ -532,7 +666,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         insert_event(
             &mut conn,
             case_id,
@@ -541,7 +676,8 @@ mod tests {
             entity_id,
             world_id,
             Some(Utc::now() - Duration::days(1)),
-        );
+        )
+        .await;
         insert_event(
             &mut conn,
             case_id,
@@ -550,7 +686,8 @@ mod tests {
             entity_id,
             world_id,
             None,
-        );
+        )
+        .await;
         drop(conn);
 
         let status = effective_status(&state, "world_actor", entity_id)

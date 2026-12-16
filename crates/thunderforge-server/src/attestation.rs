@@ -208,26 +208,25 @@ pub async fn record(
 /// words twice is a `unique_violation` rather than a second row — the right
 /// answer to "setup ran twice" — and changed words, after an upgrade, are
 /// acknowledged afresh (FR-044).
-pub fn record_operator_sync(
-    conn: &mut PgConnection,
+pub async fn record_operator(
+    conn: &mut sqlx::PgConnection,
     subject_user_id: uuid::Uuid,
     subject_username: Option<String>,
     terms_version_id: &str,
-) -> Result<uuid::Uuid, diesel::result::Error> {
+) -> Result<uuid::Uuid, sqlx::Error> {
     let id = uuid::Uuid::now_v7();
-    diesel::insert_into(attestations::table)
-        .values(&NewAttestation {
-            id,
-            purpose: purpose::OPERATOR.to_string(),
-            subject_user_id,
-            subject_username,
-            terms_version_id: terms_version_id.to_string(),
-            publishable_kind: None,
-            publishable_id: None,
-            share_id: None,
-            world_id: None,
-        })
-        .execute(conn)?;
+    sqlx::query!(
+        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
+             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL)",
+        id,
+        purpose::OPERATOR,
+        subject_user_id,
+        subject_username,
+        terms_version_id,
+    )
+    .execute(conn)
+    .await?;
     Ok(id)
 }
 
@@ -253,40 +252,31 @@ pub async fn for_content(
     kind: CoveredKind,
     id: uuid::Uuid,
 ) -> Result<Vec<Attestation>, String> {
-    use crate::schema::world_collection_members as members;
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-
-    tokio::task::spawn_blocking(move || {
-        let mut query = attestations::table.into_boxed();
-        if let Some(alone) = kind.published_alone_as() {
-            query = query.or_filter(
-                attestations::publishable_kind
-                    .eq(alone.as_str())
-                    .and(attestations::publishable_id.eq(id)),
-            );
-        }
-        if let Some(member_type) = kind.member_type() {
-            let containing = members::table
-                .filter(members::member_type.eq(member_type))
-                .filter(members::member_id.eq(id))
-                .select(members::collection_id.nullable());
-            query = query.or_filter(
-                attestations::publishable_kind
-                    .eq(PublishableKind::Collection.as_str())
-                    .and(attestations::publishable_id.eq_any(containing)),
-            );
-        }
-        query
-            .order(attestations::attested_at.desc())
-            .select(Attestation::as_select())
-            .load(&mut conn)
-    })
+    // Spec 109: one statement for every kind. A kind that is never published
+    // alone binds NULL for its own arm, and one that is never a member binds
+    // NULL for the collection arm, so each arm is off exactly where the
+    // Diesel original left out its `or_filter`.
+    let alone = kind.published_alone_as().map(PublishableKind::as_str);
+    let member_type = kind.member_type();
+    sqlx::query_as!(
+        Attestation,
+        "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,
+                publishable_kind, publishable_id, share_id, world_id, attested_at
+         FROM attestations
+         WHERE ($1::text IS NOT NULL AND publishable_kind = $1 AND publishable_id = $2)
+            OR ($3::text IS NOT NULL
+                AND publishable_kind = $4
+                AND publishable_id IN (
+                    SELECT collection_id FROM world_collection_members
+                    WHERE member_type = $3 AND member_id = $2))
+         ORDER BY attested_at DESC",
+        alone,
+        id,
+        member_type,
+        PublishableKind::Collection.as_str(),
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the attestations".to_string())
 }
 
@@ -299,21 +289,19 @@ pub async fn for_subject(
     subject_user_id: uuid::Uuid,
     limit: i64,
 ) -> Result<Vec<Attestation>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-
-    tokio::task::spawn_blocking(move || {
-        attestations::table
-            .filter(attestations::subject_user_id.eq(subject_user_id))
-            .order(attestations::attested_at.desc())
-            .limit(limit)
-            .select(Attestation::as_select())
-            .load(&mut conn)
-    })
+    sqlx::query_as!(
+        Attestation,
+        "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,
+                publishable_kind, publishable_id, share_id, world_id, attested_at
+         FROM attestations
+         WHERE subject_user_id = $1
+         ORDER BY attested_at DESC
+         LIMIT $2",
+        subject_user_id,
+        limit,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the attestations".to_string())
 }
 
@@ -337,6 +325,21 @@ pub fn redact_for_deleted_account(
     diesel::update(attestations::table.filter(attestations::subject_user_id.eq(subject_user_id)))
         .set(attestations::subject_username.eq::<Option<String>>(None))
         .execute(conn)
+}
+
+/// [`redact_for_deleted_account`] through sqlx (spec 109): the same update,
+/// inside the caller's transaction.
+pub async fn redact_for_deleted_account_pg(
+    conn: &mut sqlx::PgConnection,
+    subject_user_id: uuid::Uuid,
+) -> Result<u64, sqlx::Error> {
+    Ok(sqlx::query!(
+        "UPDATE attestations SET subject_username = NULL WHERE subject_user_id = $1",
+        subject_user_id,
+    )
+    .execute(conn)
+    .await?
+    .rows_affected())
 }
 
 #[cfg(test)]

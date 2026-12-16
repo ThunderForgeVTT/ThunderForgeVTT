@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use chrono::{DateTime, Utc};
 use diesel::prelude::*;
 use serde_json::json;
+use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::moderation::action_type;
@@ -108,36 +109,36 @@ struct Reached {
 /// each copy found is walked from in turn. `seen` makes it terminate whatever
 /// the graph looks like, and it is bounded in practice by `MAX_MEMBERS` per
 /// copy (ADR-079).
-fn copies_of(
-    conn: &mut PgConnection,
+async fn copies_of(
+    conn: &mut sqlx::PgConnection,
     entity_type: &str,
     entity_id: Uuid,
-) -> QueryResult<Vec<Reached>> {
+) -> Result<Vec<Reached>, sqlx::Error> {
     let mut seen: BTreeSet<(String, Uuid)> = BTreeSet::from([(entity_type.to_string(), entity_id)]);
     let mut frontier = VecDeque::from([(entity_type.to_string(), entity_id)]);
     let mut reached = Vec::new();
 
     while let Some((source_type, source_id)) = frontier.pop_front() {
-        let rows: Vec<(String, Uuid, Uuid, Uuid)> = content_adoptions::table
-            .filter(content_adoptions::source_entity_type.eq(&source_type))
-            .filter(content_adoptions::source_entity_id.eq(source_id))
-            .order(content_adoptions::adopted_at.asc())
-            .select((
-                content_adoptions::copy_entity_type,
-                content_adoptions::copy_entity_id,
-                content_adoptions::destination_world_id,
-                content_adoptions::adopted_by,
-            ))
-            .load(conn)?;
+        let rows = sqlx::query!(
+            "SELECT copy_entity_type, copy_entity_id, destination_world_id, adopted_by
+             FROM content_adoptions
+             WHERE source_entity_type = $1 AND source_entity_id = $2
+             ORDER BY adopted_at ASC",
+            source_type,
+            source_id,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
 
-        for (copy_type, copy_id, world_id, adopted_by) in rows {
+        for row in rows {
+            let (copy_type, copy_id) = (row.copy_entity_type, row.copy_entity_id);
             if seen.insert((copy_type.clone(), copy_id)) {
                 frontier.push_back((copy_type.clone(), copy_id));
                 reached.push(Reached {
                     entity_type: copy_type,
                     entity_id: copy_id,
-                    world_id,
-                    adopted_by,
+                    world_id: row.destination_world_id,
+                    adopted_by: row.adopted_by,
                 });
             }
         }
@@ -205,6 +206,75 @@ fn name_of(
     }
 }
 
+/// [`adopter_of`] through sqlx (spec 109).
+async fn adopter_of_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT adopted_by FROM content_adoptions
+         WHERE copy_entity_type = $1 AND copy_entity_id = $2
+         LIMIT 1",
+        entity_type,
+        entity_id,
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// [`name_of`] through sqlx (spec 109): the same arms.
+async fn name_of_pg(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    match entity_type {
+        "world_actor" => {
+            sqlx::query_scalar!(
+                "SELECT label FROM world_actors WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
+        "world_item" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
+        "world_ability" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM world_abilities WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
+        "world_lore_entry" => {
+            sqlx::query_scalar!(
+                "SELECT title FROM world_lore_entries WHERE id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
+        // Spec 015 T042: see `name_of`.
+        "scene" => {
+            sqlx::query_scalar!(
+                "SELECT name FROM scenes WHERE scene_id = $1 LIMIT 1",
+                entity_id
+            )
+            .fetch_optional(conn)
+            .await
+        }
+        _ => Ok(None),
+    }
+}
+
 /// One child case, as its opening row describes it.
 struct Child {
     case_id: Uuid,
@@ -213,27 +283,29 @@ struct Child {
     world_id: Uuid,
 }
 
-fn child_cases(conn: &mut PgConnection, parent_case_id: Uuid) -> QueryResult<Vec<Child>> {
-    let rows: Vec<(Uuid, String, Uuid, Uuid)> = content_moderation_actions::table
-        .filter(content_moderation_actions::parent_case_id.eq(parent_case_id))
-        .order(content_moderation_actions::created_at.asc())
-        .select((
-            content_moderation_actions::case_id,
-            content_moderation_actions::entity_type,
-            content_moderation_actions::entity_id,
-            content_moderation_actions::world_id,
-        ))
-        .load(conn)?;
+async fn child_cases(
+    conn: &mut sqlx::PgConnection,
+    parent_case_id: Uuid,
+) -> Result<Vec<Child>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT case_id, entity_type, entity_id, world_id
+         FROM content_moderation_actions
+         WHERE parent_case_id = $1
+         ORDER BY created_at ASC",
+        parent_case_id,
+    )
+    .fetch_all(conn)
+    .await?;
 
     let mut seen = BTreeSet::new();
     Ok(rows
         .into_iter()
-        .filter(|(case_id, ..)| seen.insert(*case_id))
-        .map(|(case_id, entity_type, entity_id, world_id)| Child {
-            case_id,
-            entity_type,
-            entity_id,
-            world_id,
+        .filter(|row| seen.insert(row.case_id))
+        .map(|row| Child {
+            case_id: row.case_id,
+            entity_type: row.entity_type,
+            entity_id: row.entity_id,
+            world_id: row.world_id,
         })
         .collect())
 }
@@ -257,8 +329,8 @@ pub struct DisabledCopy {
 /// claimant's columns: the claimant made no claim about this copy, and the
 /// adopter is not a party to the notice.
 #[allow(clippy::too_many_arguments)]
-fn insert_child_event(
-    conn: &mut PgConnection,
+async fn insert_child_event(
+    conn: &mut sqlx::PgConnection,
     case_id: Uuid,
     parent_case_id: Uuid,
     action: &str,
@@ -266,27 +338,25 @@ fn insert_child_event(
     entity_id: Uuid,
     world_id: Uuid,
     restoration_due_at: Option<DateTime<Utc>>,
-) -> QueryResult<Uuid> {
-    diesel::insert_into(content_moderation_actions::table)
-        .values((
-            content_moderation_actions::case_id.eq(case_id),
-            content_moderation_actions::parent_case_id.eq(Some(parent_case_id)),
-            content_moderation_actions::action_type.eq(action),
-            content_moderation_actions::entity_type.eq(entity_type),
-            content_moderation_actions::entity_id.eq(entity_id),
-            content_moderation_actions::world_id.eq(world_id),
-            content_moderation_actions::account_id.eq(None::<Uuid>),
-            content_moderation_actions::claimant_name.eq(""),
-            content_moderation_actions::claimant_contact.eq(""),
-            content_moderation_actions::copyrighted_work_description.eq(""),
-            content_moderation_actions::infringing_material_location.eq(""),
-            content_moderation_actions::good_faith_statement.eq(false),
-            content_moderation_actions::accuracy_statement.eq(false),
-            content_moderation_actions::signature.eq(""),
-            content_moderation_actions::restoration_due_at.eq(restoration_due_at),
-        ))
-        .returning(content_moderation_actions::id)
-        .get_result(conn)
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        "INSERT INTO content_moderation_actions
+             (case_id, parent_case_id, action_type, entity_type, entity_id, world_id,
+              account_id, claimant_name, claimant_contact, copyrighted_work_description,
+              infringing_material_location, good_faith_statement, accuracy_statement,
+              signature, restoration_due_at)
+         VALUES ($1, $2, $3, $4, $5, $6, NULL, '', '', '', '', false, false, '', $7)
+         RETURNING id",
+        case_id,
+        parent_case_id,
+        action,
+        entity_type,
+        entity_id,
+        world_id,
+        restoration_due_at,
+    )
+    .fetch_one(conn)
+    .await
 }
 
 /// A takedown was upheld against `(entity_type, entity_id)`: disable every
@@ -296,24 +366,25 @@ fn insert_child_event(
 /// One transaction of its own, so a takedown never reaches half the copies. A
 /// copy its adopter has since deleted is skipped — there is nothing to disable
 /// — but the walk still passes through it to the copies made of it.
-pub fn fan_out_disable(
-    conn: &mut PgConnection,
+pub async fn fan_out_disable(
+    conn: &mut sqlx::PgConnection,
     parent_case_id: Uuid,
     entity_type: &str,
     entity_id: Uuid,
     sharer: Option<Uuid>,
 ) -> Result<Vec<DisabledCopy>, String> {
-    conn.transaction::<_, diesel::result::Error, _>(|conn| {
+    async {
+        let mut tx = conn.begin().await?;
         let mut children = Vec::new();
         let mut by_adopter: BTreeMap<Uuid, (Vec<Uuid>, Vec<String>)> = BTreeMap::new();
 
-        for copy in copies_of(conn, entity_type, entity_id)? {
-            let Some(name) = name_of(conn, &copy.entity_type, copy.entity_id)? else {
+        for copy in copies_of(&mut tx, entity_type, entity_id).await? {
+            let Some(name) = name_of_pg(&mut tx, &copy.entity_type, copy.entity_id).await? else {
                 continue;
             };
             let child = Uuid::now_v7();
             let action_id = insert_child_event(
-                conn,
+                &mut tx,
                 child,
                 parent_case_id,
                 action_type::CONTENT_DISABLED_AS_COPY,
@@ -321,7 +392,8 @@ pub fn fan_out_disable(
                 copy.entity_id,
                 copy.world_id,
                 None,
-            )?;
+            )
+            .await?;
             children.push(DisabledCopy {
                 case_id: child,
                 action_id,
@@ -337,13 +409,14 @@ pub fn fan_out_disable(
         // FR-023b: told, and not accused. The payload names their own copies
         // and nothing else — no claimant, no source, no sharer.
         for (adopter, (cases, names)) in by_adopter {
-            notices::record_sync(
-                conn,
+            notices::record(
+                &mut tx,
                 adopter,
                 notices::kind::ADOPTED_COPY_DISABLED,
                 Some(json!({ "caseIds": cases })),
                 Some(json!({ "copies": names })),
-            )?;
+            )
+            .await?;
         }
 
         // FR-024: the sharer already has `strike_recorded` for the source;
@@ -351,33 +424,37 @@ pub fn fan_out_disable(
         if !children.is_empty()
             && let Some(sharer) = sharer
         {
-            notices::record_sync(
-                conn,
+            notices::record(
+                &mut tx,
                 sharer,
                 notices::kind::SHARE_TAKEN_DOWN,
                 Some(json!({ "caseId": parent_case_id })),
                 Some(json!({ "copiesDisabled": children.len() })),
-            )?;
+            )
+            .await?;
         }
 
-        Ok(children)
-    })
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(children)
+    }
+    .await
     .map_err(|e| format!("Failed to reach the copies: {e}"))
 }
 
 /// A counter-notice was forwarded on `parent_case_id`: forward it, with the
 /// **same** due date, in every child case — so each copy comes back when the
 /// source does and not a moment apart (FR-023d). Returns how many.
-pub fn fan_out_forward(
-    conn: &mut PgConnection,
+pub async fn fan_out_forward(
+    conn: &mut sqlx::PgConnection,
     parent_case_id: Uuid,
     restoration_due_at: DateTime<Utc>,
 ) -> Result<usize, String> {
-    conn.transaction::<_, diesel::result::Error, _>(|conn| {
-        let children = child_cases(conn, parent_case_id)?;
+    async {
+        let mut tx = conn.begin().await?;
+        let children = child_cases(&mut tx, parent_case_id).await?;
         for child in &children {
             insert_child_event(
-                conn,
+                &mut tx,
                 child.case_id,
                 parent_case_id,
                 action_type::COUNTER_NOTICE_FORWARDED,
@@ -385,26 +462,30 @@ pub fn fan_out_forward(
                 child.entity_id,
                 child.world_id,
                 Some(restoration_due_at),
-            )?;
+            )
+            .await?;
         }
-        Ok(children.len())
-    })
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(children.len())
+    }
+    .await
     .map_err(|e| format!("Failed to forward to the copies: {e}"))
 }
 
 /// An administrator resolved `parent_case_id`: the same resolution in every
 /// child case. Without this the source comes back while its copies stay dark,
 /// and nobody notices until an adopter complains. Returns how many.
-pub fn fan_out_resolve(
-    conn: &mut PgConnection,
+pub async fn fan_out_resolve(
+    conn: &mut sqlx::PgConnection,
     parent_case_id: Uuid,
     resolution: &str,
 ) -> Result<usize, String> {
-    conn.transaction::<_, diesel::result::Error, _>(|conn| {
-        let children = child_cases(conn, parent_case_id)?;
+    async {
+        let mut tx = conn.begin().await?;
+        let children = child_cases(&mut tx, parent_case_id).await?;
         for child in &children {
             insert_child_event(
-                conn,
+                &mut tx,
                 child.case_id,
                 parent_case_id,
                 resolution,
@@ -412,13 +493,17 @@ pub fn fan_out_resolve(
                 child.entity_id,
                 child.world_id,
                 None,
-            )?;
+            )
+            .await?;
             if resolution == action_type::CONTENT_RESTORED {
-                tell_of_restoration_sync(conn, child.case_id, &child.entity_type, child.entity_id)?;
+                tell_of_restoration(&mut tx, child.case_id, &child.entity_type, child.entity_id)
+                    .await?;
             }
         }
-        Ok(children.len())
-    })
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(children.len())
+    }
+    .await
     .map_err(|e| format!("Failed to resolve the copies: {e}"))
 }
 
@@ -453,6 +538,43 @@ pub fn tell_of_restoration_sync(
         Some(json!({ "caseIds": [case_id] })),
         Some(json!({ "copies": [name] })),
     )
+    .map(|_| ())
+}
+
+/// [`tell_of_restoration_sync`] through sqlx (spec 109): the same checks and
+/// the same notice, on the caller's connection.
+pub async fn tell_of_restoration(
+    conn: &mut sqlx::PgConnection,
+    case_id: Uuid,
+    entity_type: &str,
+    entity_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let is_child = sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM content_moderation_actions
+               WHERE case_id = $1 AND parent_case_id IS NOT NULL
+           ) AS "is_child!""#,
+        case_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !is_child {
+        return Ok(());
+    }
+    let Some(adopter) = adopter_of_pg(conn, entity_type, entity_id).await? else {
+        return Ok(());
+    };
+    let Some(name) = name_of_pg(conn, entity_type, entity_id).await? else {
+        return Ok(());
+    };
+    notices::record(
+        conn,
+        adopter,
+        notices::kind::ADOPTED_COPY_RESTORED,
+        Some(json!({ "caseIds": [case_id] })),
+        Some(json!({ "copies": [name] })),
+    )
+    .await
     .map(|_| ())
 }
 

@@ -1,7 +1,22 @@
 //! The record, and the four things that must remain true about it years later.
 
 use super::*;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
+
+/// One record by id, as the database holds it.
+async fn row_of(state: &AppState, id: uuid::Uuid) -> Attestation {
+    sqlx::query_as!(
+        Attestation,
+        "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,
+                publishable_kind, publishable_id, share_id, world_id, attested_at
+         FROM attestations WHERE id = $1",
+        id,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("row")
+}
 
 /// A version to attest to, archived the way startup archives one.
 async fn archived_version(state: &AppState) -> String {
@@ -28,12 +43,16 @@ fn pending(user_id: uuid::Uuid, username: &str, version: &str) -> PendingAttesta
 async fn each_publish_writes_its_own_record() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
     let approved = pending(user_id, "someone", &version);
-    let first = record_sync(&mut conn, &approved, uuid::Uuid::now_v7()).expect("first");
-    let second = record_sync(&mut conn, &approved, uuid::Uuid::now_v7()).expect("second");
+    let first = record(&mut conn, &approved, uuid::Uuid::now_v7())
+        .await
+        .expect("first");
+    let second = record(&mut conn, &approved, uuid::Uuid::now_v7())
+        .await
+        .expect("second");
     assert_ne!(first, second);
     drop(conn);
 
@@ -60,11 +79,13 @@ async fn each_publish_writes_its_own_record() {
 async fn an_attestation_survives_its_share_being_deleted() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
     let approved = pending(user_id, "someone", &version);
     let share_id = uuid::Uuid::now_v7();
-    record_sync(&mut conn, &approved, share_id).expect("record");
+    record(&mut conn, &approved, share_id)
+        .await
+        .expect("record");
     drop(conn);
 
     // There was never a row for this `share_id` — which is the point. The
@@ -82,25 +103,30 @@ async fn an_attestation_survives_its_share_being_deleted() {
 async fn deleting_an_account_removes_the_name_and_nothing_else() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
     let approved = pending(user_id, "someone", &version);
-    record_sync(&mut conn, &approved, uuid::Uuid::now_v7()).expect("record");
+    let id = record(&mut conn, &approved, uuid::Uuid::now_v7())
+        .await
+        .expect("record");
 
-    let before: Attestation = attestations::table
-        .filter(attestations::subject_user_id.eq(user_id))
-        .select(Attestation::as_select())
-        .first(&mut conn)
-        .expect("read");
+    let before = row_of(&state, id).await;
 
-    let redacted = redact_for_deleted_account(&mut conn, user_id).expect("redact");
+    let redacted = redact_for_deleted_account_pg(&mut conn, user_id)
+        .await
+        .expect("redact");
     assert_eq!(redacted, 1);
 
-    let after: Attestation = attestations::table
-        .filter(attestations::subject_user_id.eq(user_id))
-        .select(Attestation::as_select())
-        .first(&mut conn)
-        .expect("the row must survive the account");
+    let after = sqlx::query_as!(
+        Attestation,
+        "SELECT id, purpose, subject_user_id, subject_username, terms_version_id,
+                publishable_kind, publishable_id, share_id, world_id, attested_at
+         FROM attestations WHERE subject_user_id = $1 LIMIT 1",
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the row must survive the account");
 
     assert_eq!(
         after.subject_username, None,
@@ -142,53 +168,56 @@ async fn deleting_an_account_removes_the_name_and_nothing_else() {
 /// with no agreement at all, which is what a notice handler saw before.
 #[tokio::test]
 async fn a_collections_agreement_covers_what_is_inside_it() {
-    use crate::schema::{world_collection_members, world_collections};
-    use crate::test_support::{
+    use crate::test_support::pg::{
         insert_test_item, insert_test_lore_entry, insert_test_scene, insert_test_world,
     };
 
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
-    let world_id = insert_test_world(&mut conn, user_id);
-    let item_id = insert_test_item(&mut conn, world_id, user_id);
-    let lore_id = insert_test_lore_entry(&mut conn, world_id, user_id);
-    let scene_id = insert_test_scene(&mut conn, world_id, user_id);
+    let mut db = test_db();
+    let user_id = insert_test_user(&mut db);
+    let world_id = insert_test_world(&mut db, user_id);
+    let item_id = insert_test_item(&mut db, world_id, user_id);
+    let lore_id = insert_test_lore_entry(&mut db, world_id, user_id);
+    let scene_id = insert_test_scene(&mut db, world_id, user_id);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
     let now = chrono::Utc::now().naive_utc();
-    let mut collection = |name: &str| {
+    let mut collection = async |name: &str| {
         let id = uuid::Uuid::now_v7();
-        diesel::insert_into(world_collections::table)
-            .values((
-                world_collections::id.eq(id),
-                world_collections::world_id.eq(world_id),
-                world_collections::name.eq(name),
-                world_collections::created_by.eq(user_id),
-                world_collections::updated_by.eq(user_id),
-                world_collections::created_at.eq(now),
-                world_collections::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("collection");
+        sqlx::query!(
+            "INSERT INTO world_collections
+                 (id, world_id, name, created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $4, $5, $5)",
+            id,
+            world_id,
+            name,
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("collection");
         id
     };
-    let containing = collection("holds both");
-    let unrelated = collection("holds neither");
+    let containing = collection("holds both").await;
+    let unrelated = collection("holds neither").await;
 
     for (member_type, member_id) in [("item", item_id), ("lore", lore_id), ("scene", scene_id)] {
-        diesel::insert_into(world_collection_members::table)
-            .values((
-                world_collection_members::id.eq(uuid::Uuid::now_v7()),
-                world_collection_members::collection_id.eq(containing),
-                world_collection_members::member_type.eq(member_type),
-                world_collection_members::member_id.eq(member_id),
-                world_collection_members::sort_order.eq(0),
-                world_collection_members::added_by.eq(user_id),
-                world_collection_members::created_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("member");
+        sqlx::query!(
+            "INSERT INTO world_collection_members
+                 (id, collection_id, member_type, member_id, sort_order, added_by, created_at)
+             VALUES ($1, $2, $3, $4, 0, $5, $6)",
+            uuid::Uuid::now_v7(),
+            containing,
+            member_type,
+            member_id,
+            user_id,
+            now,
+        )
+        .execute(&mut *conn)
+        .await
+        .expect("member");
     }
 
     let about = |kind: PublishableKind, publishable_id: uuid::Uuid| PendingAttestation {
@@ -201,7 +230,9 @@ async fn a_collections_agreement_covers_what_is_inside_it() {
         (PublishableKind::Collection, containing),
         (PublishableKind::Collection, unrelated),
     ] {
-        record_sync(&mut conn, &about(kind, id), uuid::Uuid::now_v7()).expect("record");
+        record(&mut conn, &about(kind, id), uuid::Uuid::now_v7())
+            .await
+            .expect("record");
     }
     drop(conn);
 
@@ -258,20 +289,22 @@ async fn a_collections_agreement_covers_what_is_inside_it() {
 async fn a_persons_history_is_theirs_alone() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let mine = insert_test_user(&mut conn);
-    let theirs = insert_test_user(&mut conn);
-    record_sync(
+    let mine = insert_test_user(&mut test_db());
+    let theirs = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    record(
         &mut conn,
         &pending(mine, "me", &version),
         uuid::Uuid::now_v7(),
     )
+    .await
     .expect("mine");
-    record_sync(
+    record(
         &mut conn,
         &pending(theirs, "them", &version),
         uuid::Uuid::now_v7(),
     )
+    .await
     .expect("theirs");
     drop(conn);
 
@@ -296,48 +329,51 @@ async fn operator_rows() -> tokio::sync::MutexGuard<'static, ()> {
 /// that changes them can be acknowledged, and the same words cannot be twice.
 #[tokio::test]
 async fn each_version_is_acknowledged_once_and_a_new_version_again() {
-    use crate::schema::terms_versions;
-
     let _rows = operator_rows().await;
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let operator = insert_test_user(&mut conn);
+    let operator = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
-    let archive = |conn: &mut PgConnection| -> String {
+    async fn archive(conn: &mut sqlx::PgConnection) -> String {
         let body = format!("## Operator words\n\n{}", uuid::Uuid::now_v7());
         let version = crate::legal::version_id(crate::legal::OPERATOR_RESPONSIBILITIES_SLUG, &body);
-        diesel::insert_into(terms_versions::table)
-            .values(&crate::models::TermsVersion {
-                version_id: version.clone(),
-                document_slug: crate::legal::OPERATOR_RESPONSIBILITIES_SLUG.to_string(),
-                body,
-                first_seen_at: chrono::Utc::now().naive_utc(),
-            })
-            .execute(conn)
-            .expect("archive");
+        sqlx::query!(
+            "INSERT INTO terms_versions (version_id, document_slug, body, first_seen_at)
+             VALUES ($1, $2, $3, $4)",
+            version,
+            crate::legal::OPERATOR_RESPONSIBILITIES_SLUG,
+            body,
+            chrono::Utc::now().naive_utc(),
+        )
+        .execute(conn)
+        .await
+        .expect("archive");
         version
-    };
-    let before_upgrade = archive(&mut conn);
-    let after_upgrade = archive(&mut conn);
+    }
+    let before_upgrade = archive(&mut conn).await;
+    let after_upgrade = archive(&mut conn).await;
 
-    record_operator_sync(
+    record_operator(
         &mut conn,
         operator,
         Some("operator".into()),
         &before_upgrade,
     )
+    .await
     .expect("the words setup showed");
     assert!(
-        record_operator_sync(
+        record_operator(
             &mut conn,
             operator,
             Some("operator".into()),
             &before_upgrade
         )
+        .await
         .is_err(),
         "the same words, twice, is one acknowledgement too many",
     );
-    record_operator_sync(&mut conn, operator, Some("operator".into()), &after_upgrade)
+    record_operator(&mut conn, operator, Some("operator".into()), &after_upgrade)
+        .await
         .expect("changed words are acknowledged afresh (FR-044)");
 }
 
@@ -351,21 +387,26 @@ async fn an_instance_acknowledges_once_on_the_same_record() {
     crate::legal::ensure_terms_versions_recorded(&state)
         .await
         .expect("archive");
-    let mut conn = state.db_pool.get().expect("conn");
-    let operator = insert_test_user(&mut conn);
+    let operator = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
     // The table is global and the index allows one row per version, so a
     // previous run of this test may already hold the row for the words this
     // build ships. Clear it first: the assertion is about the constraint, not
     // about test ordering.
-    diesel::delete(attestations::table.filter(attestations::purpose.eq(purpose::OPERATOR)))
-        .execute(&mut conn)
-        .expect("clear");
+    sqlx::query!(
+        "DELETE FROM attestations WHERE purpose = $1",
+        purpose::OPERATOR
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("clear");
 
-    record_operator_sync(&mut conn, operator, Some("operator".into()), &version)
+    record_operator(&mut conn, operator, Some("operator".into()), &version)
+        .await
         .expect("the first acknowledgement");
 
-    let second = record_operator_sync(&mut conn, operator, Some("operator".into()), &version);
+    let second = record_operator(&mut conn, operator, Some("operator".into()), &version).await;
     assert!(
         second.is_err(),
         "an instance acknowledges once; a second row would make \"who took this \
@@ -382,41 +423,39 @@ async fn an_instance_acknowledges_once_on_the_same_record() {
 async fn the_database_refuses_a_record_that_describes_neither() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let mut conn = state.db_pool.get().expect("conn");
-    let user_id = insert_test_user(&mut conn);
+    let user_id = insert_test_user(&mut test_db());
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
-    let malformed = diesel::insert_into(attestations::table)
-        .values(&NewAttestation {
-            id: uuid::Uuid::now_v7(),
-            purpose: purpose::SHARE.to_string(),
-            subject_user_id: user_id,
-            subject_username: None,
-            terms_version_id: version.clone(),
-            // A share that names nothing.
-            publishable_kind: None,
-            publishable_id: None,
-            share_id: None,
-            world_id: None,
-        })
-        .execute(&mut conn);
+    // A share that names nothing.
+    let malformed = sqlx::query!(
+        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
+             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, NULL, $4, NULL, NULL, NULL, NULL)",
+        uuid::Uuid::now_v7(),
+        purpose::SHARE,
+        user_id,
+        version,
+    )
+    .execute(&mut *conn)
+    .await;
     assert!(
         malformed.is_err(),
         "a share attestation about nothing is not a record of anything",
     );
 
-    let unarchived = diesel::insert_into(attestations::table)
-        .values(&NewAttestation {
-            id: uuid::Uuid::now_v7(),
-            purpose: purpose::SHARE.to_string(),
-            subject_user_id: user_id,
-            subject_username: None,
-            terms_version_id: "sharing-terms@0000000000000000".to_string(),
-            publishable_kind: Some("actor".to_string()),
-            publishable_id: Some(uuid::Uuid::now_v7()),
-            share_id: None,
-            world_id: None,
-        })
-        .execute(&mut conn);
+    let unarchived = sqlx::query!(
+        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
+             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, NULL, $4, $5, $6, NULL, NULL)",
+        uuid::Uuid::now_v7(),
+        purpose::SHARE,
+        user_id,
+        "sharing-terms@0000000000000000",
+        "actor",
+        uuid::Uuid::now_v7(),
+    )
+    .execute(&mut *conn)
+    .await;
     assert!(
         unarchived.is_err(),
         "an attestation naming a version that was never archived is the failure \
@@ -429,10 +468,10 @@ async fn the_database_refuses_a_record_that_describes_neither() {
 async fn the_sqlx_record_writes_what_the_diesel_one_writes() {
     let state = test_app_state();
     let version = archived_version(&state).await;
-    let (diesel_user, sqlx_user) = {
-        let mut conn = state.db_pool.get().expect("conn");
-        (insert_test_user(&mut conn), insert_test_user(&mut conn))
-    };
+    let (diesel_user, sqlx_user) = (
+        insert_test_user(&mut test_db()),
+        insert_test_user(&mut test_db()),
+    );
     let by_diesel = pending(diesel_user, "someone", &version);
     let by_sqlx = PendingAttestation {
         subject_user_id: sqlx_user,
@@ -448,15 +487,10 @@ async fn the_sqlx_record_writes_what_the_diesel_one_writes() {
     let sqlx_id = record(&mut pg, &by_sqlx, share).await.expect("sqlx");
     drop(pg);
 
-    let mut conn = state.db_pool.get().expect("conn");
-    let row = |id: uuid::Uuid, conn: &mut PgConnection| {
-        attestations::table
-            .find(id)
-            .select(Attestation::as_select())
-            .first::<Attestation>(conn)
-            .expect("row")
-    };
-    let (a, b) = (row(diesel_id, &mut conn), row(sqlx_id, &mut conn));
+    let (a, b) = (
+        row_of(&state, diesel_id).await,
+        row_of(&state, sqlx_id).await,
+    );
     assert_eq!(a.subject_user_id, diesel_user);
     assert_eq!(b.subject_user_id, sqlx_user);
     assert_eq!(

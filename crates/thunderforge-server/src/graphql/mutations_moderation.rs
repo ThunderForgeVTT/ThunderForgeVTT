@@ -2,7 +2,7 @@
 //! mutations. See contracts/graphql-moderation.md.
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
@@ -11,12 +11,10 @@ use crate::graphql::types::{
 };
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{ContentModerationAction, NewContentModerationAction};
-use crate::moderation::reach::DisabledCopy;
 use crate::moderation::validation::{
     CounterNoticeFields, TakedownNoticeFields, validate_counter_notice, validate_takedown_notice,
 };
 use crate::moderation::{action_type, counter_notice_waiting_period_days};
-use crate::schema::content_moderation_actions;
 use crate::state::AppState;
 
 #[derive(InputObject, Debug, Clone)]
@@ -47,64 +45,141 @@ pub struct SubmitCounterNoticeInput {
 /// denormalized onto every `content_moderation_actions` row at write
 /// time (data-model.md), since the moderation table itself carries no
 /// FK to any content table.
-fn resolve_entity_owner(
+async fn resolve_entity_owner(
     conn: &mut PgConnection,
     entity_type: ModerationEntityType,
     entity_id: Uuid,
 ) -> Result<(Uuid, Option<Uuid>), String> {
-    use crate::schema::{world_abilities, world_actors, world_items, world_lore_entries};
-
-    match entity_type {
-        ModerationEntityType::WorldActor => world_actors::table
-            .filter(world_actors::id.eq(entity_id))
-            .select((world_actors::world_id, world_actors::created_by))
-            .first::<(Uuid, Uuid)>(conn)
-            .map(|(w, a)| (w, Some(a)))
-            .map_err(|_| "Actor not found".to_string()),
-        ModerationEntityType::WorldItem => world_items::table
-            .filter(world_items::id.eq(entity_id))
-            .select((world_items::world_id, world_items::created_by))
-            .first::<(Uuid, Uuid)>(conn)
-            .map(|(w, a)| (w, Some(a)))
-            .map_err(|_| "Item not found".to_string()),
-        ModerationEntityType::WorldLoreEntry => world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entity_id))
-            .select((world_lore_entries::world_id, world_lore_entries::created_by))
-            .first::<(Uuid, Uuid)>(conn)
-            .map(|(w, a)| (w, Some(a)))
-            .map_err(|_| "Lore entry not found".to_string()),
+    let found = match entity_type {
+        ModerationEntityType::WorldActor => sqlx::query!(
+            "SELECT world_id, created_by FROM world_actors WHERE id = $1 LIMIT 1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.created_by))
+        .map_err(|_| "Actor not found".to_string()),
+        ModerationEntityType::WorldItem => sqlx::query!(
+            "SELECT world_id, created_by FROM world_items WHERE id = $1 LIMIT 1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.created_by))
+        .map_err(|_| "Item not found".to_string()),
+        ModerationEntityType::WorldLoreEntry => sqlx::query!(
+            "SELECT world_id, created_by FROM world_lore_entries WHERE id = $1 LIMIT 1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.created_by))
+        .map_err(|_| "Lore entry not found".to_string()),
         // Spec 025 (T010): abilities are moderatable at individual-entry
         // granularity, per spec 015 FR-010.
-        ModerationEntityType::WorldAbility => world_abilities::table
-            .filter(world_abilities::id.eq(entity_id))
-            .select((world_abilities::world_id, world_abilities::created_by))
-            .first::<(Uuid, Uuid)>(conn)
-            .map(|(w, a)| (w, Some(a)))
-            .map_err(|_| "Ability not found".to_string()),
+        ModerationEntityType::WorldAbility => sqlx::query!(
+            "SELECT world_id, created_by FROM world_abilities WHERE id = $1 LIMIT 1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.created_by))
+        .map_err(|_| "Ability not found".to_string()),
         // Spec 015 T042. `owner_id` is the account that made the scene — a
         // copied scene's is its copier (`scene_copy.rs`) — so the strike falls
         // where the others' `created_by` puts it.
-        ModerationEntityType::Scene => {
-            use crate::schema::scenes;
-            scenes::table
-                .filter(scenes::scene_id.eq(entity_id))
-                .select((scenes::world_id, scenes::owner_id))
-                .first::<(Uuid, Uuid)>(conn)
-                .map(|(w, a)| (w, Some(a)))
-                .map_err(|_| "Scene not found".to_string())
-        }
-    }
+        ModerationEntityType::Scene => sqlx::query!(
+            "SELECT world_id, owner_id FROM scenes WHERE scene_id = $1 LIMIT 1",
+            entity_id
+        )
+        .fetch_one(conn)
+        .await
+        .map(|row| (row.world_id, row.owner_id))
+        .map_err(|_| "Scene not found".to_string()),
+    };
+    found.map(|(world, account)| (world, Some(account)))
 }
 
-fn load_case_events(
+async fn load_case_events(
     conn: &mut PgConnection,
     case_id: Uuid,
-) -> Result<Vec<ContentModerationAction>, diesel::result::Error> {
-    content_moderation_actions::table
-        .filter(content_moderation_actions::case_id.eq(case_id))
-        .order(content_moderation_actions::created_at.asc())
-        .select(ContentModerationAction::as_select())
-        .load::<ContentModerationAction>(conn)
+) -> Result<Vec<ContentModerationAction>, sqlx::Error> {
+    sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE case_id = $1
+           ORDER BY created_at ASC"#,
+        case_id,
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// The latest event of a case, or `None` when there is no such case.
+async fn last_case_event(
+    conn: &mut PgConnection,
+    case_id: Uuid,
+) -> Result<Option<ContentModerationAction>, sqlx::Error> {
+    sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE case_id = $1
+           ORDER BY created_at DESC
+           LIMIT 1"#,
+        case_id,
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// One moderation event, as the Diesel `insert_into(…).values(New…)` wrote it.
+async fn insert_event(
+    conn: &mut PgConnection,
+    event: NewContentModerationAction,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO content_moderation_actions
+             (case_id, action_type, entity_type, entity_id, world_id, account_id,
+              claimant_name, claimant_contact, copyrighted_work_description,
+              infringing_material_location, good_faith_statement, accuracy_statement,
+              signature, validity_result, missing_elements, counter_notice_id,
+              restoration_due_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
+                 $17, $18)",
+        event.case_id,
+        event.action_type,
+        event.entity_type,
+        event.entity_id,
+        event.world_id,
+        event.account_id,
+        event.claimant_name,
+        event.claimant_contact,
+        event.copyrighted_work_description,
+        event.infringing_material_location,
+        event.good_faith_statement,
+        event.accuracy_statement,
+        event.signature,
+        event.validity_result,
+        event.missing_elements.as_deref(),
+        event.counter_notice_id,
+        event.restoration_due_at,
+        event.created_by,
+    )
+    .execute(conn)
+    .await
+    .map(|_| ())
 }
 
 fn to_graphql_case(events: Vec<ContentModerationAction>) -> GraphQLResult<GraphQLModerationCase> {
@@ -151,129 +226,99 @@ pub async fn submit_takedown_notice_impl(
         signature: &input.signature,
     });
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let entity_type = input.entity_type;
     let entity_id = input.entity_id;
     let case_id = Uuid::now_v7();
 
-    let (events, copies) = tokio::task::spawn_blocking(
-        move || -> Result<(Vec<ContentModerationAction>, Vec<DisabledCopy>), String> {
-            let (world_id, account_id) = resolve_entity_owner(&mut conn, entity_type, entity_id)?;
+    let (events, copies) = async {
+        let conn = &mut *conn;
+        let (world_id, account_id) = resolve_entity_owner(conn, entity_type, entity_id).await?;
+        let event = |action: &str, validity: &str| NewContentModerationAction {
+            case_id,
+            action_type: action.to_string(),
+            entity_type: entity_type.as_db_str().to_string(),
+            entity_id,
+            world_id,
+            account_id,
+            claimant_name: input.claimant_name.clone(),
+            claimant_contact: input.claimant_contact.clone(),
+            copyrighted_work_description: input.copyrighted_work_description.clone(),
+            infringing_material_location: input.infringing_material_location.clone(),
+            good_faith_statement: input.good_faith_statement,
+            accuracy_statement: input.accuracy_statement,
+            signature: input.signature.clone(),
+            validity_result: Some(validity.to_string()),
+            missing_elements: None,
+            counter_notice_id: None,
+            restoration_due_at: None,
+            created_by: None,
+        };
 
-            if !missing.is_empty() {
-                diesel::insert_into(content_moderation_actions::table)
-                    .values(NewContentModerationAction {
-                        case_id,
-                        action_type: action_type::NOTICE_REJECTED_INCOMPLETE.to_string(),
-                        entity_type: entity_type.as_db_str().to_string(),
-                        entity_id,
-                        world_id,
-                        account_id,
-                        claimant_name: input.claimant_name.clone(),
-                        claimant_contact: input.claimant_contact.clone(),
-                        copyrighted_work_description: input.copyrighted_work_description.clone(),
-                        infringing_material_location: input.infringing_material_location.clone(),
-                        good_faith_statement: input.good_faith_statement,
-                        accuracy_statement: input.accuracy_statement,
-                        signature: input.signature.clone(),
-                        validity_result: Some("invalid_missing_elements".to_string()),
-                        missing_elements: Some(missing.clone()),
-                        counter_notice_id: None,
-                        restoration_due_at: None,
-                        created_by: None,
-                    })
-                    .execute(&mut conn)
-                    .map_err(|e| e.to_string())?;
-                return load_case_events(&mut conn, case_id)
-                    .map(|events| (events, Vec::new()))
-                    .map_err(|e| e.to_string());
-            }
+        if !missing.is_empty() {
+            insert_event(
+                conn,
+                NewContentModerationAction {
+                    missing_elements: Some(missing.clone()),
+                    ..event(
+                        action_type::NOTICE_REJECTED_INCOMPLETE,
+                        "invalid_missing_elements",
+                    )
+                },
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            return load_case_events(conn, case_id)
+                .await
+                .map(|events| (events, Vec::new()))
+                .map_err(|e| e.to_string());
+        }
 
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id,
-                    action_type: action_type::NOTICE_RECEIVED.to_string(),
-                    entity_type: entity_type.as_db_str().to_string(),
-                    entity_id,
-                    world_id,
-                    account_id,
-                    claimant_name: input.claimant_name.clone(),
-                    claimant_contact: input.claimant_contact.clone(),
-                    copyrighted_work_description: input.copyrighted_work_description.clone(),
-                    infringing_material_location: input.infringing_material_location.clone(),
-                    good_faith_statement: input.good_faith_statement,
-                    accuracy_statement: input.accuracy_statement,
-                    signature: input.signature.clone(),
-                    validity_result: Some("valid".to_string()),
-                    missing_elements: None,
-                    counter_notice_id: None,
-                    restoration_due_at: None,
-                    created_by: None,
-                })
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
+        insert_event(conn, event(action_type::NOTICE_RECEIVED, "valid"))
+            .await
+            .map_err(|e| e.to_string())?;
+        insert_event(conn, event(action_type::CONTENT_DISABLED, "valid"))
+            .await
+            .map_err(|e| e.to_string())?;
 
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id,
-                    action_type: action_type::CONTENT_DISABLED.to_string(),
-                    entity_type: entity_type.as_db_str().to_string(),
-                    entity_id,
-                    world_id,
-                    account_id,
-                    claimant_name: input.claimant_name.clone(),
-                    claimant_contact: input.claimant_contact.clone(),
-                    copyrighted_work_description: input.copyrighted_work_description.clone(),
-                    infringing_material_location: input.infringing_material_location.clone(),
-                    good_faith_statement: input.good_faith_statement,
-                    accuracy_statement: input.accuracy_statement,
-                    signature: input.signature.clone(),
-                    validity_result: Some("valid".to_string()),
-                    missing_elements: None,
-                    counter_notice_id: None,
-                    restoration_due_at: None,
-                    created_by: None,
-                })
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
-
-            // Spec 039 FR-028: the content is disabled, which makes this a
-            // strike — and the person is told on this connection, straight
-            // after it exists, so nobody reaches a third strike having never
-            // heard about the first two.
-            if let Some(owner) = account_id {
-                crate::moderation::standing::tell_of_strike_sync(
-                    &mut conn,
-                    owner,
-                    case_id,
-                    crate::moderation::standing::Ladder::from_env(),
-                )
-                .map_err(|e| e.to_string())?;
-            }
-
-            // Spec 039 FR-022/FR-023: the copies people took go dark with it,
-            // each in a child case that is nobody's strike, and each adopter
-            // is told they are accused of nothing.
-            let copies = crate::moderation::reach::fan_out_disable(
-                &mut conn,
+        // Spec 039 FR-028: the content is disabled, which makes this a
+        // strike — and the person is told on this connection, straight
+        // after it exists, so nobody reaches a third strike having never
+        // heard about the first two.
+        if let Some(owner) = account_id {
+            crate::moderation::standing::tell_of_strike(
+                conn,
+                owner,
                 case_id,
-                entity_type.as_db_str(),
-                entity_id,
-                account_id,
-            )?;
+                crate::moderation::standing::Ladder::from_env(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
 
-            load_case_events(&mut conn, case_id)
-                .map(|events| (events, copies))
-                .map_err(|e| e.to_string())
-        },
-    )
+        // Spec 039 FR-022/FR-023: the copies people took go dark with it,
+        // each in a child case that is nobody's strike, and each adopter
+        // is told they are accused of nothing.
+        let copies = crate::moderation::reach::fan_out_disable(
+            conn,
+            case_id,
+            entity_type.as_db_str(),
+            entity_id,
+            account_id,
+        )
+        .await?;
+
+        load_case_events(conn, case_id)
+            .await
+            .map(|events| (events, copies))
+            .map_err(|e| e.to_string())
+    }
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(Error::new)?;
+    .map_err(|e: String| Error::new(e))?;
+    drop(conn);
 
     // Spec 051 FR-030: and if a table is playing that world, an operator is
     // asked whether to pause it. Like the lore hook below, it cannot fail
@@ -338,23 +383,16 @@ pub async fn submit_counter_notice_impl(
     }
 
     let case_id = input.case_id;
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let (world_id, entity_type, entity_id) =
-        tokio::task::spawn_blocking(move || -> Result<(Uuid, String, Uuid), String> {
-            let last = content_moderation_actions::table
-                .filter(content_moderation_actions::case_id.eq(case_id))
-                .order(content_moderation_actions::created_at.desc())
-                .select(ContentModerationAction::as_select())
-                .first::<ContentModerationAction>(&mut conn)
-                .map_err(|_| "Case not found".to_string())?;
-            Ok((last.world_id, last.entity_type, last.entity_id))
-        })
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let last = last_case_event(&mut conn, case_id)
+        .await
+        .ok()
+        .flatten()
+        .ok_or_else(|| Error::new("Case not found"))?;
+    let (world_id, entity_type, entity_id) = (last.world_id, last.entity_type, last.entity_id);
+    drop(conn);
 
     if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
         return Err(Error::new(
@@ -365,70 +403,74 @@ pub async fn submit_counter_notice_impl(
     let waiting_days = counter_notice_waiting_period_days();
     let restoration_due_at = chrono::Utc::now() + chrono::Duration::days(waiting_days);
 
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let events =
-        tokio::task::spawn_blocking(move || -> Result<Vec<ContentModerationAction>, String> {
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id,
-                    action_type: action_type::COUNTER_NOTICE_RECEIVED.to_string(),
-                    entity_type: entity_type.clone(),
-                    entity_id,
-                    world_id,
-                    account_id: Some(user_id),
-                    claimant_name: String::new(),
-                    claimant_contact: String::new(),
-                    copyrighted_work_description: String::new(),
-                    infringing_material_location: input.removed_material_description.clone(),
-                    good_faith_statement: input.good_faith_mistake_statement,
-                    accuracy_statement: input.consent_to_jurisdiction,
-                    signature: input.signature.clone(),
-                    validity_result: Some("valid".to_string()),
-                    missing_elements: None,
-                    counter_notice_id: Some(case_id),
-                    restoration_due_at: None,
-                    created_by: Some(user_id),
-                })
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
-
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id,
-                    action_type: action_type::COUNTER_NOTICE_FORWARDED.to_string(),
-                    entity_type,
-                    entity_id,
-                    world_id,
-                    account_id: Some(user_id),
-                    claimant_name: String::new(),
-                    claimant_contact: input.contact_information.clone(),
-                    copyrighted_work_description: String::new(),
-                    infringing_material_location: String::new(),
-                    good_faith_statement: true,
-                    accuracy_statement: true,
-                    signature: String::new(),
-                    validity_result: None,
-                    missing_elements: None,
-                    counter_notice_id: Some(case_id),
-                    restoration_due_at: Some(restoration_due_at),
-                    created_by: Some(user_id),
-                })
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
-
-            // Spec 039 FR-023d: the copies are forwarded with the same date,
-            // so they come back when the source does — through the lazy
-            // restoration that already exists, without an adopter asking.
-            crate::moderation::reach::fan_out_forward(&mut conn, case_id, restoration_due_at)?;
-
-            load_case_events(&mut conn, case_id).map_err(|e| e.to_string())
-        })
+    let mut conn = crate::db::acquire(&state.pg)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        .map_err(|_| Error::new("Failed to get DB connection"))?;
+    let events = async {
+        let conn = &mut *conn;
+        insert_event(
+            conn,
+            NewContentModerationAction {
+                case_id,
+                action_type: action_type::COUNTER_NOTICE_RECEIVED.to_string(),
+                entity_type: entity_type.clone(),
+                entity_id,
+                world_id,
+                account_id: Some(user_id),
+                claimant_name: String::new(),
+                claimant_contact: String::new(),
+                copyrighted_work_description: String::new(),
+                infringing_material_location: input.removed_material_description.clone(),
+                good_faith_statement: input.good_faith_mistake_statement,
+                accuracy_statement: input.consent_to_jurisdiction,
+                signature: input.signature.clone(),
+                validity_result: Some("valid".to_string()),
+                missing_elements: None,
+                counter_notice_id: Some(case_id),
+                restoration_due_at: None,
+                created_by: Some(user_id),
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        insert_event(
+            conn,
+            NewContentModerationAction {
+                case_id,
+                action_type: action_type::COUNTER_NOTICE_FORWARDED.to_string(),
+                entity_type,
+                entity_id,
+                world_id,
+                account_id: Some(user_id),
+                claimant_name: String::new(),
+                claimant_contact: input.contact_information.clone(),
+                copyrighted_work_description: String::new(),
+                infringing_material_location: String::new(),
+                good_faith_statement: true,
+                accuracy_statement: true,
+                signature: String::new(),
+                validity_result: None,
+                missing_elements: None,
+                counter_notice_id: Some(case_id),
+                restoration_due_at: Some(restoration_due_at),
+                created_by: Some(user_id),
+            },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+
+        // Spec 039 FR-023d: the copies are forwarded with the same date,
+        // so they come back when the source does — through the lazy
+        // restoration that already exists, without an adopter asking.
+        crate::moderation::reach::fan_out_forward(conn, case_id, restoration_due_at).await?;
+
+        load_case_events(conn, case_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+    .await
+    .map_err(|e: String| Error::new(e))?;
 
     to_graphql_case(events)
 }
@@ -449,93 +491,96 @@ pub async fn resolve_moderation_case_impl(
         ));
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    let events =
-        tokio::task::spawn_blocking(move || -> Result<Vec<ContentModerationAction>, String> {
-            let last = content_moderation_actions::table
-                .filter(content_moderation_actions::case_id.eq(case_id))
-                .order(content_moderation_actions::created_at.desc())
-                .select(ContentModerationAction::as_select())
-                .first::<ContentModerationAction>(&mut conn)
-                .map_err(|_| "Case not found".to_string())?;
+    let events = async {
+        let conn = &mut *conn;
+        let last = last_case_event(conn, case_id)
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| "Case not found".to_string())?;
 
-            // Spec 039 FR-028: a resolution that upholds a case which was not
-            // already counting is a new strike, and the person is told. One
-            // that re-affirms a case already counting is not news.
-            // A copy is disabled by its source's takedown and never by hand:
-            // an administrator keeps it dark or restores it through the
-            // notice's case, which reaches every copy at once.
-            if resolution == ModerationActionType::ContentDisabledAsCopy {
-                return Err("A copy is disabled only by its source's takedown. \
-                     Resolve the notice's case instead."
-                    .to_string());
-            }
+        // Spec 039 FR-028: a resolution that upholds a case which was not
+        // already counting is a new strike, and the person is told. One
+        // that re-affirms a case already counting is not news.
+        // A copy is disabled by its source's takedown and never by hand:
+        // an administrator keeps it dark or restores it through the
+        // notice's case, which reaches every copy at once.
+        if resolution == ModerationActionType::ContentDisabledAsCopy {
+            return Err("A copy is disabled only by its source's takedown. \
+                 Resolve the notice's case instead."
+                .to_string());
+        }
 
-            let becomes_strike = !crate::moderation::counts_as_strike(&last.action_type)
-                && crate::moderation::counts_as_strike(resolution.as_db_str());
-            let owner = last.account_id;
-            let resolved_type = last.entity_type.clone();
-            let resolved_id = last.entity_id;
+        let becomes_strike = !crate::moderation::counts_as_strike(&last.action_type)
+            && crate::moderation::counts_as_strike(resolution.as_db_str());
+        let owner = last.account_id;
+        let resolved_type = last.entity_type.clone();
+        let resolved_id = last.entity_id;
 
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id,
-                    action_type: resolution.as_db_str().to_string(),
-                    entity_type: last.entity_type,
-                    entity_id: last.entity_id,
-                    world_id: last.world_id,
-                    account_id: last.account_id,
-                    claimant_name: String::new(),
-                    claimant_contact: String::new(),
-                    copyrighted_work_description: String::new(),
-                    infringing_material_location: String::new(),
-                    good_faith_statement: false,
-                    accuracy_statement: false,
-                    signature: String::new(),
-                    validity_result: None,
-                    missing_elements: None,
-                    counter_notice_id: None,
-                    restoration_due_at: None,
-                    created_by: None,
-                })
-                .execute(&mut conn)
-                .map_err(|e| e.to_string())?;
-
-            if becomes_strike && let Some(owner) = owner {
-                crate::moderation::standing::tell_of_strike_sync(
-                    &mut conn,
-                    owner,
-                    case_id,
-                    crate::moderation::standing::Ladder::from_env(),
-                )
-                .map_err(|e| e.to_string())?;
-            }
-
-            // Spec 039 FR-023d: the resolution reaches the copies — restored
-            // with the source or kept dark with it, never the source alone.
-            crate::moderation::reach::fan_out_resolve(&mut conn, case_id, resolution.as_db_str())?;
-
-            // A copy's own case resolved directly: its adopter hears it is
-            // back. Any other case returns quietly.
-            if resolution == ModerationActionType::ContentRestored {
-                crate::moderation::reach::tell_of_restoration_sync(
-                    &mut conn,
-                    case_id,
-                    &resolved_type,
-                    resolved_id,
-                )
-                .map_err(|e| e.to_string())?;
-            }
-
-            load_case_events(&mut conn, case_id).map_err(|e| e.to_string())
-        })
+        insert_event(
+            conn,
+            NewContentModerationAction {
+                case_id,
+                action_type: resolution.as_db_str().to_string(),
+                entity_type: last.entity_type,
+                entity_id: last.entity_id,
+                world_id: last.world_id,
+                account_id: last.account_id,
+                claimant_name: String::new(),
+                claimant_contact: String::new(),
+                copyrighted_work_description: String::new(),
+                infringing_material_location: String::new(),
+                good_faith_statement: false,
+                accuracy_statement: false,
+                signature: String::new(),
+                validity_result: None,
+                missing_elements: None,
+                counter_notice_id: None,
+                restoration_due_at: None,
+                created_by: None,
+            },
+        )
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        .map_err(|e| e.to_string())?;
+
+        if becomes_strike && let Some(owner) = owner {
+            crate::moderation::standing::tell_of_strike(
+                conn,
+                owner,
+                case_id,
+                crate::moderation::standing::Ladder::from_env(),
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+
+        // Spec 039 FR-023d: the resolution reaches the copies — restored
+        // with the source or kept dark with it, never the source alone.
+        crate::moderation::reach::fan_out_resolve(conn, case_id, resolution.as_db_str()).await?;
+
+        // A copy's own case resolved directly: its adopter hears it is
+        // back. Any other case returns quietly.
+        if resolution == ModerationActionType::ContentRestored {
+            crate::moderation::reach::tell_of_restoration(
+                conn,
+                case_id,
+                &resolved_type,
+                resolved_id,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+
+        load_case_events(conn, case_id)
+            .await
+            .map_err(|e| e.to_string())
+    }
+    .await
+    .map_err(|e: String| Error::new(e))?;
 
     to_graphql_case(events)
 }
@@ -596,7 +641,8 @@ impl ModerationMutation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     fn valid_notice_input(
         entity_type: ModerationEntityType,
@@ -629,53 +675,43 @@ mod tests {
     /// hook genuinely fails rather than being skipped.
     #[tokio::test]
     async fn a_takedown_succeeds_even_when_the_worlds_mirror_cannot_be_reached() {
-        use crate::models::LoreRepositoryConnection;
-        use crate::schema::lore_repository_connections as c;
-
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let entry_id = crate::test_support::insert_test_lore_entry(&mut conn, world_id, owner_id);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let entry_id = crate::test_support::pg::insert_test_lore_entry(&mut db, world_id, owner_id);
 
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(c::table)
-            .values(LoreRepositoryConnection {
-                id: Uuid::now_v7(),
-                world_id,
-                host_kind: "test".into(),
-                // Not a number, so the withdrawal fails while parsing the
-                // installation reference — before any HTTP. The test then
-                // needs no network and fails the same way on every machine,
-                // where an unreachable *host* would make it depend on whether
-                // this one is online.
-                installation_ref: "not-an-installation".into(),
-                // Unique per run: FR-033's constraint is instance-wide, so a
-                // fixed name here makes the second run of this test fail on
-                // the previous run's row rather than on anything it asserts.
-                repository_ref: format!("no-such-owner/no-such-repository-{}", Uuid::now_v7()),
-                branch: "main".into(),
-                directory: "lore".into(),
-                incoming_enabled: false,
-                notice_acknowledged_at: Some(now),
-                state: "working".into(),
-                state_reason: None,
-                // Public, so the hook tries to lodge and fails against a
-                // repository that does not exist — the failure is real rather
-                // than short-circuited by the private skip.
-                repository_is_public: Some(true),
-                visibility_checked_at: Some(now),
-                deactivated_at: None,
-                deactivated_reason: None,
-                last_synced_at: None,
-                last_written_commit: None,
-                created_by: owner_id,
-                updated_by: owner_id,
-                created_at: now,
-                updated_at: now,
-            })
-            .execute(&mut conn)
-            .unwrap();
+        // Not a number, so the withdrawal fails while parsing the
+        // installation reference — before any HTTP. The test then
+        // needs no network and fails the same way on every machine,
+        // where an unreachable *host* would make it depend on whether
+        // this one is online.
+        //
+        // The repository is unique per run: FR-033's constraint is
+        // instance-wide, so a fixed name here makes the second run of this
+        // test fail on the previous run's row rather than on anything it
+        // asserts. And public, so the hook tries to lodge and fails against
+        // a repository that does not exist — the failure is real rather
+        // than short-circuited by the private skip.
+        sqlx::query!(
+            "INSERT INTO lore_repository_connections
+                 (id, world_id, host_kind, installation_ref, repository_ref, branch,
+                  directory, incoming_enabled, notice_acknowledged_at, state, state_reason,
+                  repository_is_public, visibility_checked_at, deactivated_at,
+                  deactivated_reason, last_synced_at, last_written_commit,
+                  created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, 'test', 'not-an-installation', $3, 'main', 'lore', false, $4,
+                     'working', NULL, true, $4, NULL, NULL, NULL, NULL, $5, $5, $4, $4)",
+            Uuid::now_v7(),
+            world_id,
+            format!("no-such-owner/no-such-repository-{}", Uuid::now_v7()),
+            now,
+            owner_id,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         let case = submit_takedown_notice_impl(
             &state,
@@ -693,10 +729,17 @@ mod tests {
 
         // And the obligation was recorded as unmet rather than silently
         // dropped — FR-040d requires an administrator to be able to find it.
-        let unmet = crate::lore_sync::disassociate::failed_notices(&mut conn)
-            .expect("the failed notices are queryable");
+        // `lore_sync::disassociate::failed_notices`'s question, asked through
+        // sqlx: that function is another area's and still takes Diesel.
+        let unmet = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM lore_disassociation_notices
+               WHERE outcome = 'failed'"#
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("the failed notices are queryable");
         assert!(
-            !unmet.is_empty(),
+            unmet > 0,
             "a failed withdrawal left no record for an administrator",
         );
     }
@@ -704,32 +747,29 @@ mod tests {
     #[tokio::test]
     async fn valid_notice_disables_the_target_actor() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let scene_id = crate::test_support::insert_test_scene(&mut conn, world_id, owner_id);
-        use crate::schema::world_actors;
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let scene_id = crate::test_support::pg::insert_test_scene(&mut db, world_id, owner_id);
         let actor_id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(world_actors::table)
-            .values((
-                world_actors::origin.eq(crate::compendium::origin::ContentOrigin::Authored),
-                world_actors::id.eq(actor_id),
-                world_actors::world_id.eq(world_id),
-                world_actors::scene_id.eq(scene_id),
-                world_actors::actor_type.eq("npc"),
-                world_actors::game_system_id.eq("dnd5e"),
-                world_actors::label.eq("Infringing NPC"),
-                world_actors::created_by.eq(owner_id),
-                world_actors::owned_by.eq(owner_id),
-                world_actors::is_public.eq(false),
-                world_actors::is_npc.eq(true),
-                world_actors::created_at.eq(now),
-                world_actors::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .unwrap();
-        drop(conn);
+        sqlx::query!(
+            "INSERT INTO world_actors
+                 (origin, id, world_id, scene_id, actor_type, game_system_id, label,
+                  created_by, owned_by, is_public, is_npc, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, 'npc', 'dnd5e', 'Infringing NPC', $5, $5, false, true,
+                     $6, $6)",
+            crate::compendium::origin::ContentOrigin::Authored
+                as crate::compendium::origin::ContentOrigin,
+            actor_id,
+            world_id,
+            scene_id,
+            owner_id,
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .unwrap();
 
         let case = submit_takedown_notice_impl(
             &state,
@@ -752,10 +792,9 @@ mod tests {
     #[tokio::test]
     async fn incomplete_notice_is_rejected_without_disabling_content() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item_id = crate::graphql::mutations_items::create_item_impl(
             &state,
@@ -807,11 +846,10 @@ mod tests {
     #[tokio::test]
     async fn counter_notice_requires_owner_and_forwards_without_restoring() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        let outsider_id = insert_test_user(&mut conn);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        let outsider_id = insert_test_user(&mut db);
 
         let item = crate::graphql::mutations_items::create_item_impl(
             &state,
@@ -873,10 +911,9 @@ mod tests {
     #[tokio::test]
     async fn staff_can_block_restoration_before_waiting_period_elapses() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item = crate::graphql::mutations_items::create_item_impl(
             &state,

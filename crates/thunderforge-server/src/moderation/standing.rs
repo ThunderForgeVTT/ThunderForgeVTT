@@ -36,17 +36,23 @@
 //! thirty-one sees the truth rather than a stale window.
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use serde_json::json;
+use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;
 
 use super::Strike;
-use crate::models::{
-    AccountTermination, ContentModerationAction, NewAccountTermination, NewContentModerationAction,
-};
+use crate::models::AccountTermination;
 use crate::notices;
-use crate::schema::{account_terminations, content_moderation_actions, users};
 use crate::state::AppState;
+
+// Spec 109: the Diesel forms other areas still call on a Diesel connection
+// (`auth_middleware`, the share paths, `graphql::mutations_standing`). Their
+// bodies are unchanged; Phase 5 deletes the file.
+#[path = "standing_sync.rs"]
+mod sync;
+pub use sync::{
+    execute_by_administrator_sync, file_appeal_sync, is_disabled_sync, resolve_appeal_sync,
+};
 
 /// Config: the strike at which the person is warned. A notice; publishing is
 /// unaffected.
@@ -188,55 +194,51 @@ impl Standing {
     }
 }
 
-fn open_termination_of(
+async fn open_termination_of(
     conn: &mut PgConnection,
     account_id: Uuid,
-) -> QueryResult<Option<AccountTermination>> {
-    account_terminations::table
-        .filter(account_terminations::account_id.eq(account_id))
-        .filter(account_terminations::closed_at.is_null())
-        .select(AccountTermination::as_select())
-        .first(conn)
-        .optional()
+) -> Result<Option<AccountTermination>, sqlx::Error> {
+    sqlx::query_as!(
+        AccountTermination,
+        "SELECT id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                requires_human, disables_account, appeal_state, appeal_statement,
+                appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                closed_at, closed_reason
+         FROM account_terminations
+         WHERE account_id = $1 AND closed_at IS NULL
+         LIMIT 1",
+        account_id,
+    )
+    .fetch_optional(conn)
+    .await
 }
 
-pub fn standing_of_sync(
+/// One account's standing under `ladder`, on the caller's connection.
+pub async fn standing_of_pg(
     conn: &mut PgConnection,
     account_id: Uuid,
     ladder: Ladder,
-) -> QueryResult<Standing> {
-    let strikes = super::strikes_of(conn, account_id, ladder.lookback_days)?;
-    let termination = open_termination_of(conn, account_id)?;
+) -> Result<Standing, sqlx::Error> {
+    let strikes = super::strikes_of_pg(conn, account_id, ladder.lookback_days).await?;
+    let termination = open_termination_of(conn, account_id).await?;
     Ok(Standing::with_termination(ladder, strikes, termination))
 }
 
 /// One account's standing under the ladder in force.
 pub async fn standing_of(state: &AppState, account_id: Uuid) -> Result<Standing, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let ladder = Ladder::from_env();
 
-    tokio::task::spawn_blocking(move || standing_of_sync(&mut conn, account_id, ladder))
+    standing_of_pg(&mut conn, account_id, ladder)
         .await
-        .map_err(|_| "Failed to spawn blocking task".to_string())?
         .map_err(|_| "Failed to read the account's standing".to_string())
 }
 
 /// Is this account disabled right now? The one question every authenticated
-/// request asks, so it is one indexed `EXISTS` and nothing more.
-pub fn is_disabled_sync(conn: &mut PgConnection, account_id: Uuid) -> QueryResult<bool> {
-    diesel::select(diesel::dsl::exists(
-        account_terminations::table
-            .filter(account_terminations::account_id.eq(account_id))
-            .filter(account_terminations::closed_at.is_null())
-            .filter(account_terminations::disables_account.eq(true)),
-    ))
-    .get_result(conn)
-}
-
-/// [`is_disabled_sync`] through sqlx (spec 109): the same `EXISTS`.
+/// request asks, so it is one indexed `EXISTS` and nothing more. The sqlx form
+/// of [`is_disabled_sync`] (spec 109).
 pub async fn is_disabled(
     conn: &mut sqlx::PgConnection,
     account_id: Uuid,
@@ -272,56 +274,74 @@ pub fn termination_terms(ladder: Ladder, is_admin: bool, other_admins: i64) -> (
 ///
 /// `None` when nothing was opened — below the threshold, or already open —
 /// so calling it from both the strike path and the sweep is harmless.
-pub fn open_termination_sync(
+pub async fn open_termination(
     conn: &mut PgConnection,
     account_id: Uuid,
     ladder: Ladder,
     now: DateTime<Utc>,
-) -> QueryResult<Option<AccountTermination>> {
-    if open_termination_of(conn, account_id)?.is_some() {
+) -> Result<Option<AccountTermination>, sqlx::Error> {
+    if open_termination_of(conn, account_id).await?.is_some() {
         return Ok(None);
     }
-    let count = super::strikes_of(conn, account_id, ladder.lookback_days)?.len() as i64;
+    let count = super::strikes_of_pg(conn, account_id, ladder.lookback_days)
+        .await?
+        .len() as i64;
     if count < ladder.threshold {
         return Ok(None);
     }
 
-    let is_admin = users::table
-        .filter(users::id.eq(account_id))
-        .select(users::is_admin)
-        .first::<bool>(conn)
-        .optional()?
-        .unwrap_or(false);
-    let other_admins: i64 = users::table
-        .filter(users::is_admin.eq(true))
-        .filter(users::id.ne(account_id))
-        .count()
-        .get_result(conn)?;
+    let is_admin = sqlx::query_scalar!(
+        "SELECT is_admin FROM users WHERE id = $1 LIMIT 1",
+        account_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
+    let other_admins = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM users WHERE is_admin = true AND id <> $1"#,
+        account_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     let (disables_account, requires_human) = termination_terms(ladder, is_admin, other_admins);
 
-    let opened = diesel::insert_into(account_terminations::table)
-        .values(&NewAccountTermination {
-            id: Uuid::now_v7(),
-            account_id,
-            opened_at: now,
-            deletion_due_at: now + chrono::Duration::days(ladder.window_days),
-            strike_count_at_open: count as i32,
-            requires_human,
-            disables_account,
-        })
-        .returning(AccountTermination::as_returning())
-        .get_result(conn)?;
+    let opened = sqlx::query_as!(
+        AccountTermination,
+        "INSERT INTO account_terminations
+             (id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+              requires_human, disables_account)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         RETURNING id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                   requires_human, disables_account, appeal_state, appeal_statement,
+                   appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                   closed_at, closed_reason",
+        Uuid::now_v7(),
+        account_id,
+        now,
+        now + chrono::Duration::days(ladder.window_days),
+        count as i32,
+        requires_human,
+        disables_account,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     // Spec 107 FR-041: a termination that disables the account ends its
     // assistants' connections; the access gate already refuses their calls.
     if disables_account {
-        crate::mcp::ending::revoke_all(conn, account_id, "suspended", now)?;
+        crate::auth::session_registry::revoke_assistant_connections(
+            conn,
+            account_id,
+            "suspended",
+            now,
+        )
+        .await?;
     }
 
     // FR-030/FR-036: told at the **start** of the window what happens at the
     // end of it. The last administrator is not disabled, so is not told they
     // are; the administrators' view shows the window instead.
     if disables_account {
-        notices::record_sync(
+        notices::record(
             conn,
             account_id,
             notices::kind::ACCOUNT_DISABLED,
@@ -332,26 +352,39 @@ pub fn open_termination_sync(
                 "deletionDueAt": opened.deletion_due_at.to_rfc3339(),
                 "requiresHuman": opened.requires_human,
             })),
-        )?;
+        )
+        .await?;
     }
     Ok(Some(opened))
 }
 
 /// Close a window, and tell the person why when there is still a person.
-fn close_termination_sync(
+async fn close_termination(
     conn: &mut PgConnection,
     termination: &AccountTermination,
     reason: &str,
     now: DateTime<Utc>,
-) -> QueryResult<()> {
-    diesel::update(account_terminations::table.filter(account_terminations::id.eq(termination.id)))
-        .set((
-            account_terminations::closed_at.eq(Some(now)),
-            account_terminations::closed_reason.eq(Some(reason)),
-        ))
-        .execute(conn)?;
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE account_terminations SET closed_at = $2, closed_reason = $3 WHERE id = $1",
+        termination.id,
+        now,
+        reason,
+    )
+    .execute(&mut *conn)
+    .await?;
 
-    let notice = match reason {
+    if let Some((kind, payload)) = closing_notice(reason)
+        && termination.disables_account
+    {
+        notices::record(conn, termination.account_id, kind, None, Some(payload)).await?;
+    }
+    Ok(())
+}
+
+/// What the person is told when a window closes for `reason`, if anything.
+fn closing_notice(reason: &str) -> Option<(&'static str, serde_json::Value)> {
+    match reason {
         closed_reason::STRIKES_AGED_OUT
         | closed_reason::COUNTER_NOTICE
         | closed_reason::ADMIN_REVERSED => {
@@ -362,13 +395,7 @@ fn close_termination_sync(
         }
         // Deleted: there is nobody left to tell.
         _ => None,
-    };
-    if let Some((kind, payload)) = notice
-        && termination.disables_account
-    {
-        notices::record_sync(conn, termination.account_id, kind, None, Some(payload))?;
     }
-    Ok(())
 }
 
 /// Whether a window's end has come and nothing stands in its way: past the
@@ -387,53 +414,59 @@ pub fn is_due_for_deletion(termination: &AccountTermination, now: DateTime<Utc>)
 /// What survives is stated in `contracts/standing-and-termination.md`: the
 /// agreements with the name removed, the moderation cases, and this row —
 /// nothing that names the person.
-pub fn execute_termination_sync(
+pub async fn execute_termination(
     conn: &mut PgConnection,
     termination: &AccountTermination,
     now: DateTime<Utc>,
-) -> QueryResult<Vec<String>> {
-    conn.transaction(|conn| {
-        let summary = crate::users::delete_user_data_on(conn, termination.account_id)?;
-        close_termination_sync(conn, termination, closed_reason::DELETED, now)?;
-        // Spec 048: the stored sheet files, for the caller to delete once
-        // this has committed.
-        Ok(summary.sheet_file_keys)
-    })
+) -> Result<Vec<String>, sqlx::Error> {
+    let mut tx = conn.begin().await?;
+    let summary = crate::users::delete_user_data_on_pg(&mut tx, termination.account_id).await?;
+    close_termination(&mut tx, termination, closed_reason::DELETED, now).await?;
+    tx.commit().await?;
+    // Spec 048: the stored sheet files, for the caller to delete once
+    // this has committed.
+    Ok(summary.sheet_file_keys)
 }
 
 /// Whether an event of this kind happened on the account's cases since a
 /// window opened.
-fn happened_since(
+async fn happened_since(
     conn: &mut PgConnection,
     account_id: Uuid,
     action: &str,
     since: DateTime<Utc>,
-) -> QueryResult<bool> {
-    diesel::select(diesel::dsl::exists(
-        content_moderation_actions::table
-            .filter(content_moderation_actions::account_id.eq(account_id))
-            .filter(content_moderation_actions::action_type.eq(action))
-            .filter(content_moderation_actions::created_at.ge(since)),
-    ))
-    .get_result(conn)
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM content_moderation_actions
+               WHERE account_id = $1 AND action_type = $2 AND created_at >= $3
+           ) AS "happened!""#,
+        account_id,
+        action,
+        since,
+    )
+    .fetch_one(conn)
+    .await
 }
 
 /// Why an account fell below the threshold, so the closed window says so:
 /// the person's own counter-notice, an administrator restoring a case, or the
 /// calendar.
-fn why_below_threshold(
+async fn why_below_threshold(
     conn: &mut PgConnection,
     termination: &AccountTermination,
-) -> QueryResult<&'static str> {
+) -> Result<&'static str, sqlx::Error> {
     let (account, since) = (termination.account_id, termination.opened_at);
     if happened_since(
         conn,
         account,
         super::action_type::COUNTER_NOTICE_RECEIVED,
         since,
-    )? {
+    )
+    .await?
+    {
         Ok(closed_reason::COUNTER_NOTICE)
-    } else if happened_since(conn, account, super::action_type::CONTENT_RESTORED, since)? {
+    } else if happened_since(conn, account, super::action_type::CONTENT_RESTORED, since).await? {
         Ok(closed_reason::ADMIN_REVERSED)
     } else {
         Ok(closed_reason::STRIKES_AGED_OUT)
@@ -459,12 +492,12 @@ pub struct SweepReport {
 /// 3. Carries out every window that is due, unblocked and set to end without
 ///    a person (the snapshot, not today's setting). The rest wait in the
 ///    administrators' queue.
-pub fn sweep_sync(
+pub async fn sweep(
     conn: &mut PgConnection,
     ladder: Ladder,
     now: DateTime<Utc>,
-) -> QueryResult<SweepReport> {
-    sweep_scoped_sync(conn, ladder, now, None)
+) -> Result<SweepReport, sqlx::Error> {
+    sweep_scoped(conn, ladder, now, None).await
 }
 
 /// The sweep, narrowed to one account when `only` is given.
@@ -472,40 +505,50 @@ pub fn sweep_sync(
 /// The narrowing exists for tests, and it is not a convenience: the database
 /// is shared, and an unscoped sweep under a test's ladder would open windows
 /// for — and disable — every account at the threshold in it.
-pub fn sweep_scoped_sync(
+pub async fn sweep_scoped(
     conn: &mut PgConnection,
     ladder: Ladder,
     now: DateTime<Utc>,
     only: Option<Uuid>,
-) -> QueryResult<SweepReport> {
+) -> Result<SweepReport, sqlx::Error> {
     let mut report = SweepReport::default();
 
-    for (account_id, strikes) in super::strikes_by_account(conn, only, ladder.lookback_days)? {
+    for (account_id, strikes) in
+        super::strikes_by_account_pg(conn, only, ladder.lookback_days).await?
+    {
         if strikes.len() as i64 >= ladder.threshold
-            && open_termination_sync(conn, account_id, ladder, now)?.is_some()
+            && open_termination(conn, account_id, ladder, now)
+                .await?
+                .is_some()
         {
             report.opened += 1;
         }
     }
 
-    let mut query = account_terminations::table
-        .filter(account_terminations::closed_at.is_null())
-        .into_boxed();
-    if let Some(account_id) = only {
-        query = query.filter(account_terminations::account_id.eq(account_id));
-    }
-    let open: Vec<AccountTermination> = query.select(AccountTermination::as_select()).load(conn)?;
+    let open = sqlx::query_as!(
+        AccountTermination,
+        "SELECT id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                requires_human, disables_account, appeal_state, appeal_statement,
+                appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                closed_at, closed_reason
+         FROM account_terminations
+         WHERE closed_at IS NULL AND ($1::uuid IS NULL OR account_id = $1)",
+        only,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
     for termination in open {
-        let count =
-            super::strikes_of(conn, termination.account_id, ladder.lookback_days)?.len() as i64;
+        let count = super::strikes_of_pg(conn, termination.account_id, ladder.lookback_days)
+            .await?
+            .len() as i64;
         if count < ladder.threshold {
-            let reason = why_below_threshold(conn, &termination)?;
-            close_termination_sync(conn, &termination, reason, now)?;
+            let reason = why_below_threshold(conn, &termination).await?;
+            close_termination(conn, &termination, reason, now).await?;
             report.closed += 1;
             continue;
         }
         if is_due_for_deletion(&termination, now) && !termination.requires_human {
-            let files = execute_termination_sync(conn, &termination, now)?;
+            let files = execute_termination(conn, &termination, now).await?;
             report.sheet_files.extend(files);
             report.deleted += 1;
         }
@@ -515,15 +558,13 @@ pub fn sweep_scoped_sync(
 
 /// The sweep under the ladder in force, now.
 pub async fn run_due_standing_work(state: &AppState) -> Result<SweepReport, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let ladder = Ladder::from_env();
 
-    let report = tokio::task::spawn_blocking(move || sweep_sync(&mut conn, ladder, Utc::now()))
+    let report = sweep(&mut conn, ladder, Utc::now())
         .await
-        .map_err(|_| "Failed to spawn blocking task".to_string())?
         .map_err(|e| format!("Failed to sweep account standing: {e}"))?;
     crate::sheet_import::account::delete_sheet_files(state, &report.sheet_files).await;
     Ok(report)
@@ -536,18 +577,14 @@ pub async fn run_due_standing_work_for(
     state: &AppState,
     account_id: Uuid,
 ) -> Result<SweepReport, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let ladder = Ladder::from_env();
 
-    let report = tokio::task::spawn_blocking(move || {
-        sweep_scoped_sync(&mut conn, ladder, Utc::now(), Some(account_id))
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|e| format!("Failed to sweep account standing: {e}"))?;
+    let report = sweep_scoped(&mut conn, ladder, Utc::now(), Some(account_id))
+        .await
+        .map_err(|e| format!("Failed to sweep account standing: {e}"))?;
     crate::sheet_import::account::delete_sheet_files(state, &report.sheet_files).await;
     Ok(report)
 }
@@ -578,60 +615,70 @@ pub fn spawn_standing_task(state: AppState) {
 }
 
 /// FR-031: the person appeals. One appeal per window, in their own words.
-pub fn file_appeal_sync(
+pub async fn file_appeal(
     conn: &mut PgConnection,
     account_id: Uuid,
     statement: &str,
     now: DateTime<Utc>,
 ) -> Result<AccountTermination, String> {
     let termination = open_termination_of(conn, account_id)
+        .await
         .map_err(|_| "Failed to read the account's standing".to_string())?
         .ok_or_else(|| "There is no open decision on this account to appeal".to_string())?;
     if termination.appeal_state != appeal_state::NONE {
         return Err("An appeal has already been filed against this decision".to_string());
     }
 
-    diesel::update(account_terminations::table.filter(account_terminations::id.eq(termination.id)))
-        .set((
-            account_terminations::appeal_state.eq(appeal_state::OPEN),
-            account_terminations::appeal_statement.eq(Some(statement)),
-            account_terminations::appeal_filed_at.eq(Some(now)),
-        ))
-        .returning(AccountTermination::as_returning())
-        .get_result(conn)
-        .map_err(|_| "Failed to file the appeal".to_string())
+    sqlx::query_as!(
+        AccountTermination,
+        "UPDATE account_terminations
+         SET appeal_state = $2, appeal_statement = $3, appeal_filed_at = $4
+         WHERE id = $1
+         RETURNING id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                   requires_human, disables_account, appeal_state, appeal_statement,
+                   appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                   closed_at, closed_reason",
+        termination.id,
+        appeal_state::OPEN,
+        statement,
+        now,
+    )
+    .fetch_one(conn)
+    .await
+    .map_err(|_| "Failed to file the appeal".to_string())
 }
 
 /// Put a case back the way the moderation programme always has: a
 /// `content_restored` event, which is what stops a case counting (FR-033).
-fn restore_case_sync(conn: &mut PgConnection, case_id: Uuid) -> QueryResult<()> {
-    let last: ContentModerationAction = content_moderation_actions::table
-        .filter(content_moderation_actions::case_id.eq(case_id))
-        .order(content_moderation_actions::created_at.desc())
-        .select(ContentModerationAction::as_select())
-        .first(conn)?;
-    diesel::insert_into(content_moderation_actions::table)
-        .values(NewContentModerationAction {
-            case_id,
-            action_type: super::action_type::CONTENT_RESTORED.to_string(),
-            entity_type: last.entity_type,
-            entity_id: last.entity_id,
-            world_id: last.world_id,
-            account_id: last.account_id,
-            claimant_name: String::new(),
-            claimant_contact: String::new(),
-            copyrighted_work_description: String::new(),
-            infringing_material_location: String::new(),
-            good_faith_statement: false,
-            accuracy_statement: false,
-            signature: String::new(),
-            validity_result: None,
-            missing_elements: None,
-            counter_notice_id: None,
-            restoration_due_at: None,
-            created_by: None,
-        })
-        .execute(conn)?;
+async fn restore_case(conn: &mut PgConnection, case_id: Uuid) -> Result<(), sqlx::Error> {
+    let last = sqlx::query!(
+        "SELECT entity_type, entity_id, world_id, account_id
+         FROM content_moderation_actions
+         WHERE case_id = $1
+         ORDER BY created_at DESC
+         LIMIT 1",
+        case_id,
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    sqlx::query!(
+        "INSERT INTO content_moderation_actions
+             (case_id, action_type, entity_type, entity_id, world_id, account_id,
+              claimant_name, claimant_contact, copyrighted_work_description,
+              infringing_material_location, good_faith_statement, accuracy_statement,
+              signature, validity_result, missing_elements, counter_notice_id,
+              restoration_due_at, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, '', '', '', '', false, false, '',
+                 NULL, NULL, NULL, NULL, NULL)",
+        case_id,
+        super::action_type::CONTENT_RESTORED,
+        last.entity_type,
+        last.entity_id,
+        last.world_id,
+        last.account_id,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -645,8 +692,8 @@ impl From<String> for Refused {
     }
 }
 
-impl From<diesel::result::Error> for Refused {
-    fn from(error: diesel::result::Error) -> Self {
+impl From<sqlx::Error> for Refused {
+    fn from(error: sqlx::Error) -> Self {
         Self(format!("Failed to record the decision: {error}"))
     }
 }
@@ -666,7 +713,7 @@ pub struct AppealDecision {
 /// **Upheld** (FR-033): the case it overturned is restored, the window closes
 /// and the account is restored. **Rejected**: the window resumes from the date
 /// already fixed, so filing on day 29 bought no second window (FR-034).
-pub fn resolve_appeal_sync(
+pub async fn resolve_appeal(
     conn: &mut PgConnection,
     account_id: Uuid,
     resolved_by: Uuid,
@@ -677,34 +724,43 @@ pub fn resolve_appeal_sync(
     let upheld = decision.upheld;
     let note = decision.note.as_deref();
     let overturned_case = decision.overturned_case;
-    conn.transaction::<_, Refused, _>(|conn| {
-        let termination = open_termination_of(conn, account_id)
+    let outcome: Result<AccountTermination, Refused> = async {
+        let mut tx = conn.begin().await?;
+        let termination = open_termination_of(&mut tx, account_id)
+            .await
             .map_err(|_| "Failed to read the account's standing".to_string())?
             .ok_or_else(|| "There is no open decision on this account".to_string())?;
         if termination.appeal_state != appeal_state::OPEN {
             return Err("There is no open appeal on this account".to_string().into());
         }
 
-        let decided = diesel::update(
-            account_terminations::table.filter(account_terminations::id.eq(termination.id)),
-        )
-        .set((
-            account_terminations::appeal_state.eq(if upheld {
+        let decided = sqlx::query_as!(
+            AccountTermination,
+            "UPDATE account_terminations
+             SET appeal_state = $2, appeal_resolved_at = $3, appeal_resolved_by = $4,
+                 appeal_note = $5
+             WHERE id = $1
+             RETURNING id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                       requires_human, disables_account, appeal_state, appeal_statement,
+                       appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                       closed_at, closed_reason",
+            termination.id,
+            if upheld {
                 appeal_state::UPHELD
             } else {
                 appeal_state::REJECTED
-            }),
-            account_terminations::appeal_resolved_at.eq(Some(now)),
-            account_terminations::appeal_resolved_by.eq(Some(resolved_by)),
-            account_terminations::appeal_note.eq(note),
-        ))
-        .returning(AccountTermination::as_returning())
-        .get_result(conn)
+            },
+            now,
+            resolved_by,
+            note,
+        )
+        .fetch_one(&mut *tx)
+        .await
         .map_err(|_| "Failed to record the decision".to_string())?;
 
         if !upheld {
-            notices::record_sync(
-                conn,
+            notices::record(
+                &mut tx,
                 account_id,
                 notices::kind::APPEAL_RESOLVED,
                 None,
@@ -714,11 +770,14 @@ pub fn resolve_appeal_sync(
                     "requiresHuman": decided.requires_human,
                 })),
             )
+            .await
             .map_err(|_| "Failed to tell the person".to_string())?;
+            tx.commit().await?;
             return Ok(decided);
         }
 
-        let strikes = super::strikes_of(conn, account_id, ladder.lookback_days)
+        let strikes = super::strikes_of_pg(&mut tx, account_id, ladder.lookback_days)
+            .await
             .map_err(|_| "Failed to read the account's strikes".to_string())?;
         let case = match overturned_case {
             Some(case) if strikes.iter().any(|s| s.case_id == case) => case,
@@ -734,27 +793,42 @@ pub fn resolve_appeal_sync(
                     .case_id
             }
         };
-        restore_case_sync(conn, case).map_err(|_| "Failed to restore the case".to_string())?;
-        close_termination_sync(conn, &decided, closed_reason::APPEAL_UPHELD, now)
+        restore_case(&mut tx, case)
+            .await
+            .map_err(|_| "Failed to restore the case".to_string())?;
+        close_termination(&mut tx, &decided, closed_reason::APPEAL_UPHELD, now)
+            .await
             .map_err(|_| "Failed to close the decision".to_string())?;
 
         // The row as it now stands — closed — rather than as it was a moment
         // ago, so the caller shows the administrator what actually happened.
-        Ok(account_terminations::table
-            .filter(account_terminations::id.eq(decided.id))
-            .select(AccountTermination::as_select())
-            .first(conn)?)
-    })
-    .map_err(|Refused(message)| message)
+        let closed = sqlx::query_as!(
+            AccountTermination,
+            "SELECT id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                requires_human, disables_account, appeal_state, appeal_statement,
+                appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                closed_at, closed_reason
+         FROM account_terminations
+             WHERE id = $1",
+            decided.id,
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(closed)
+    }
+    .await;
+    outcome.map_err(|Refused(message)| message)
 }
 
 /// An administrator carries out a window that waits for a person.
-pub fn execute_by_administrator_sync(
+pub async fn execute_by_administrator(
     conn: &mut PgConnection,
     account_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<Vec<String>, String> {
     let termination = open_termination_of(conn, account_id)
+        .await
         .map_err(|_| "Failed to read the account's standing".to_string())?
         .ok_or_else(|| "There is no open decision on this account".to_string())?;
     if !termination.disables_account {
@@ -770,7 +844,8 @@ pub fn execute_by_administrator_sync(
     if !is_due_for_deletion(&termination, now) {
         return Err("The window has not ended".to_string());
     }
-    execute_termination_sync(conn, &termination, now)
+    execute_termination(conn, &termination, now)
+        .await
         .map_err(|e| format!("Failed to delete the account: {e}"))
 }
 
@@ -785,13 +860,13 @@ pub fn execute_by_administrator_sync(
 /// and when it stops counting. The strike that reaches the suspension rung
 /// also gets a second notice saying so, and the one that reaches the threshold
 /// opens the window there and then (FR-030) rather than at the next sweep.
-pub fn tell_of_strike_sync(
+pub async fn tell_of_strike(
     conn: &mut PgConnection,
     account_id: Uuid,
     case_id: Uuid,
     ladder: Ladder,
-) -> QueryResult<()> {
-    let standing = standing_of_sync(conn, account_id, ladder)?;
+) -> Result<(), sqlx::Error> {
+    let standing = standing_of_pg(conn, account_id, ladder).await?;
     let Some(strike) = standing.strikes.iter().find(|s| s.case_id == case_id) else {
         return Ok(());
     };
@@ -803,7 +878,7 @@ pub fn tell_of_strike_sync(
         "worldId": strike.world_id,
     });
 
-    notices::record_sync(
+    notices::record(
         conn,
         account_id,
         notices::kind::STRIKE_RECORDED,
@@ -814,10 +889,11 @@ pub fn tell_of_strike_sync(
             "threshold": ladder.threshold,
             "agesOutAt": ladder.ages_out_at(strike.recorded_at).to_rfc3339(),
         })),
-    )?;
+    )
+    .await?;
 
     if count == ladder.suspend_publishing_at && count < ladder.threshold {
-        notices::record_sync(
+        notices::record(
             conn,
             account_id,
             notices::kind::PUBLISHING_SUSPENDED,
@@ -826,11 +902,12 @@ pub fn tell_of_strike_sync(
                 "strikeCount": count,
                 "threshold": ladder.threshold,
             })),
-        )?;
+        )
+        .await?;
     }
 
     if count >= ladder.threshold {
-        open_termination_sync(conn, account_id, ladder, Utc::now())?;
+        open_termination(conn, account_id, ladder, Utc::now()).await?;
     }
     Ok(())
 }

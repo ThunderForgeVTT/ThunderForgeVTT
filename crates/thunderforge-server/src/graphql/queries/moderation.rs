@@ -10,18 +10,27 @@ use crate::graphql::types::{
 use crate::graphql::*;
 use crate::models::ContentModerationAction;
 use crate::moderation::{repeat_infringer_lookback_days, repeat_infringer_threshold};
-use crate::schema::content_moderation_actions;
 use crate::state::AppState;
 
-fn load_case_events(
-    conn: &mut PgConnection,
+async fn load_case_events(
+    pool: &sqlx::PgPool,
     case_id: Uuid,
-) -> Result<Vec<ContentModerationAction>, diesel::result::Error> {
-    content_moderation_actions::table
-        .filter(content_moderation_actions::case_id.eq(case_id))
-        .order(content_moderation_actions::created_at.asc())
-        .select(ContentModerationAction::as_select())
-        .load::<ContentModerationAction>(conn)
+) -> Result<Vec<ContentModerationAction>, sqlx::Error> {
+    sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE case_id = $1
+           ORDER BY created_at ASC"#,
+        case_id,
+    )
+    .fetch_all(pool)
+    .await
 }
 
 fn to_graphql_case(events: Vec<ContentModerationAction>) -> Option<GraphQLModerationCase> {
@@ -60,14 +69,8 @@ pub async fn moderation_case_impl(
     state: &AppState,
     case_id: Uuid,
 ) -> GraphQLResult<Option<GraphQLModerationCase>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let events = tokio::task::spawn_blocking(move || load_case_events(&mut conn, case_id))
+    let events = load_case_events(&state.pg, case_id)
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load case"))?;
 
     Ok(to_graphql_case(events))
@@ -78,20 +81,21 @@ pub async fn moderation_history_for_account_impl(
     state: &AppState,
     account_id: Uuid,
 ) -> GraphQLResult<Vec<GraphQLModerationCase>> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let rows = tokio::task::spawn_blocking(move || {
-        content_moderation_actions::table
-            .filter(content_moderation_actions::account_id.eq(account_id))
-            .order(content_moderation_actions::created_at.asc())
-            .select(ContentModerationAction::as_select())
-            .load::<ContentModerationAction>(&mut conn)
-    })
+    let rows = sqlx::query_as!(
+        ContentModerationAction,
+        r#"SELECT id, case_id, action_type, entity_type, entity_id, world_id, account_id,
+                  claimant_name, claimant_contact, copyrighted_work_description,
+                  infringing_material_location, good_faith_statement, accuracy_statement,
+                  signature, validity_result,
+                  missing_elements AS "missing_elements: Vec<Option<String>>",
+                  counter_notice_id, restoration_due_at, created_at, created_by
+           FROM content_moderation_actions
+           WHERE account_id = $1
+           ORDER BY created_at ASC"#,
+        account_id,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load account moderation history"))?;
 
     let mut by_case: std::collections::BTreeMap<Uuid, Vec<ContentModerationAction>> =
@@ -110,20 +114,16 @@ pub async fn moderation_history_for_account_impl(
 /// this function's (spec 039 T057) — the standing ladder reads the same
 /// definition, so the flag and the consequence cannot disagree.
 pub async fn repeat_infringer_flags_impl(state: &AppState) -> GraphQLResult<Vec<Uuid>> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
     let lookback_days = repeat_infringer_lookback_days();
     let threshold = repeat_infringer_threshold();
 
-    let strikes = tokio::task::spawn_blocking(move || {
-        crate::moderation::strikes_by_account(&mut conn, None, lookback_days)
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|_| Error::new("Failed to load moderation history"))?;
+    let strikes = crate::moderation::strikes_by_account_pg(&mut conn, None, lookback_days)
+        .await
+        .map_err(|_| Error::new("Failed to load moderation history"))?;
 
     Ok(strikes
         .into_iter()
@@ -186,15 +186,15 @@ mod tests {
     use crate::graphql::mutations_moderation::{
         SubmitTakedownNoticeInput, submit_takedown_notice_impl,
     };
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
     #[tokio::test]
     async fn moderation_status_reflects_a_disabled_entity() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         let item_id = crate::graphql::mutations_items::create_item_impl(
             &state,
@@ -236,10 +236,9 @@ mod tests {
     #[tokio::test]
     async fn repeat_infringer_flags_includes_accounts_at_threshold() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
 
         // Default threshold is 3 (moderation::repeat_infringer_threshold).
         for i in 0..3 {

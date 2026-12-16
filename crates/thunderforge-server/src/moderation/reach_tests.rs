@@ -7,9 +7,18 @@ use crate::graphql::mutations_moderation::{
     submit_counter_notice_impl, submit_takedown_notice_impl,
 };
 use crate::graphql::types::{ModerationActionType, ModerationEntityType};
-use crate::moderation::{effective_status, strikes_of};
+use crate::moderation::{effective_status, strikes_of_pg};
 use crate::state::AppState;
-use crate::test_support::{insert_test_item, insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_item, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
+
+/// Records an adoption through the sqlx path, on a connection of its own.
+async fn adopt(state: &AppState, source: Uuid, copy: Uuid, world: Uuid, adopter: Uuid) {
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    record_adoption(&mut conn, "world_item", source, copy, world, adopter)
+        .await
+        .expect("adoption recorded");
+}
 
 const CLAIMANT: &str = "Reach Test Claimant";
 
@@ -37,8 +46,8 @@ struct Scene {
     neighbour: Uuid,
 }
 
-fn one_adoption(state: &AppState) -> Scene {
-    let mut conn = state.db_pool.get().expect("connection");
+async fn one_adoption(state: &AppState) -> Scene {
+    let mut conn = test_db();
     let sharer = insert_test_user(&mut conn);
     let adopter = insert_test_user(&mut conn);
     let source_world = insert_test_world(&mut conn, sharer);
@@ -46,15 +55,7 @@ fn one_adoption(state: &AppState) -> Scene {
     let source = insert_test_item(&mut conn, source_world, sharer);
     let copy = insert_test_item(&mut conn, adopter_world, adopter);
     let neighbour = insert_test_item(&mut conn, adopter_world, adopter);
-    record_adoption_sync(
-        &mut conn,
-        "world_item",
-        source,
-        copy,
-        adopter_world,
-        adopter,
-    )
-    .expect("adoption recorded");
+    adopt(state, source, copy, adopter_world, adopter).await;
     Scene {
         sharer,
         adopter,
@@ -84,7 +85,7 @@ async fn kinds_for(state: &AppState, account: Uuid) -> Vec<String> {
 #[tokio::test]
 async fn a_copy_taken_down_with_its_source_is_nobodys_strike() {
     let state = test_app_state();
-    let scene = one_adoption(&state);
+    let scene = one_adoption(&state).await;
 
     let case = submit_takedown_notice_impl(&state, notice(scene.source))
         .await
@@ -96,30 +97,35 @@ async fn a_copy_taken_down_with_its_source_is_nobodys_strike() {
         "the copy must go dark with its source (FR-023)",
     );
 
-    let mut conn = state.db_pool.get().expect("connection");
-    let child_rows: Vec<(Option<Uuid>, Option<Uuid>, Uuid)> = content_moderation_actions::table
-        .filter(content_moderation_actions::entity_id.eq(scene.copy))
-        .select((
-            content_moderation_actions::account_id,
-            content_moderation_actions::parent_case_id,
-            content_moderation_actions::case_id,
-        ))
-        .load(&mut conn)
-        .expect("child rows");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
+    let child_rows = sqlx::query!(
+        "SELECT account_id, parent_case_id, case_id
+         FROM content_moderation_actions WHERE entity_id = $1",
+        scene.copy,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .expect("child rows");
     assert_eq!(child_rows.len(), 1, "one child case, opened once");
-    let (account, parent, child_case) = child_rows[0];
+    let (account, parent, child_case) = (
+        child_rows[0].account_id,
+        child_rows[0].parent_case_id,
+        child_rows[0].case_id,
+    );
     assert_eq!(account, None, "a child case carries no account (FR-023b)");
     assert_eq!(parent, Some(case.case_id), "and points back at the notice");
     assert_ne!(child_case, case.case_id, "in a case of its own");
 
     assert!(
-        strikes_of(&mut conn, scene.adopter, 365)
+        strikes_of_pg(&mut conn, scene.adopter, 365)
+            .await
             .expect("strikes")
             .is_empty(),
         "an adopter accrues no strike for somebody else's upload",
     );
     assert_eq!(
-        strikes_of(&mut conn, scene.sharer, 365)
+        strikes_of_pg(&mut conn, scene.sharer, 365)
+            .await
             .expect("strikes")
             .len(),
         1,
@@ -132,7 +138,7 @@ async fn a_copy_taken_down_with_its_source_is_nobodys_strike() {
 #[tokio::test]
 async fn the_adopters_own_work_is_untouched_and_nothing_is_deleted() {
     let state = test_app_state();
-    let scene = one_adoption(&state);
+    let scene = one_adoption(&state).await;
 
     submit_takedown_notice_impl(&state, notice(scene.source))
         .await
@@ -140,13 +146,13 @@ async fn the_adopters_own_work_is_untouched_and_nothing_is_deleted() {
 
     assert_eq!(status(&state, scene.neighbour).await, None);
 
-    let mut conn = state.db_pool.get().expect("connection");
-    use crate::schema::world_items;
-    let still_there: i64 = world_items::table
-        .filter(world_items::id.eq(scene.copy))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let still_there = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM world_items WHERE id = $1"#,
+        scene.copy,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("count");
     assert_eq!(still_there, 1, "a disabled copy is never deleted");
 }
 
@@ -156,7 +162,7 @@ async fn the_adopters_own_work_is_untouched_and_nothing_is_deleted() {
 #[tokio::test]
 async fn the_adopter_is_told_without_being_told_who_or_what_from() {
     let state = test_app_state();
-    let scene = one_adoption(&state);
+    let scene = one_adoption(&state).await;
 
     submit_takedown_notice_impl(&state, notice(scene.source))
         .await
@@ -202,7 +208,7 @@ async fn the_adopter_is_told_without_being_told_who_or_what_from() {
 async fn the_walk_is_transitive_and_passes_through_a_deleted_copy() {
     let state = test_app_state();
     let (source, middle, last) = {
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let sharer = insert_test_user(&mut conn);
         let first = insert_test_user(&mut conn);
         let second = insert_test_user(&mut conn);
@@ -212,10 +218,8 @@ async fn the_walk_is_transitive_and_passes_through_a_deleted_copy() {
         let source = insert_test_item(&mut conn, source_world, sharer);
         let middle = insert_test_item(&mut conn, first_world, first);
         let last = insert_test_item(&mut conn, second_world, second);
-        record_adoption_sync(&mut conn, "world_item", source, middle, first_world, first)
-            .expect("first adoption");
-        record_adoption_sync(&mut conn, "world_item", middle, last, second_world, second)
-            .expect("second adoption");
+        adopt(&state, source, middle, first_world, first).await;
+        adopt(&state, middle, last, second_world, second).await;
         (source, middle, last)
     };
 
@@ -234,7 +238,7 @@ async fn the_walk_is_transitive_and_passes_through_a_deleted_copy() {
 
     // Again, with the middle copy deleted by its adopter first.
     let (source, last) = {
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let sharer = insert_test_user(&mut conn);
         let first = insert_test_user(&mut conn);
         let second = insert_test_user(&mut conn);
@@ -244,13 +248,11 @@ async fn the_walk_is_transitive_and_passes_through_a_deleted_copy() {
         let source = insert_test_item(&mut conn, source_world, sharer);
         let middle = insert_test_item(&mut conn, first_world, first);
         let last = insert_test_item(&mut conn, second_world, second);
-        record_adoption_sync(&mut conn, "world_item", source, middle, first_world, first)
-            .expect("first adoption");
-        record_adoption_sync(&mut conn, "world_item", middle, last, second_world, second)
-            .expect("second adoption");
-        use crate::schema::world_items;
-        diesel::delete(world_items::table.filter(world_items::id.eq(middle)))
-            .execute(&mut conn)
+        adopt(&state, source, middle, first_world, first).await;
+        adopt(&state, middle, last, second_world, second).await;
+        sqlx::query!("DELETE FROM world_items WHERE id = $1", middle)
+            .execute(&state.pg)
+            .await
             .expect("middle copy deleted");
         (source, last)
     };
@@ -270,7 +272,7 @@ async fn the_walk_is_transitive_and_passes_through_a_deleted_copy() {
 #[tokio::test]
 async fn a_counter_notice_brings_the_copies_back_with_the_source() {
     let state = test_app_state();
-    let scene = one_adoption(&state);
+    let scene = one_adoption(&state).await;
 
     let case = submit_takedown_notice_impl(&state, notice(scene.source))
         .await
@@ -291,44 +293,29 @@ async fn a_counter_notice_brings_the_copies_back_with_the_source() {
     .await
     .expect("counter-notice accepted");
 
-    let mut conn = state.db_pool.get().expect("connection");
-    let forwarded = |conn: &mut PgConnection| -> Vec<Option<DateTime<Utc>>> {
-        content_moderation_actions::table
-            .filter(
-                content_moderation_actions::case_id
-                    .eq(case.case_id)
-                    .or(content_moderation_actions::parent_case_id.eq(case.case_id)),
-            )
-            .filter(
-                content_moderation_actions::action_type.eq(action_type::COUNTER_NOTICE_FORWARDED),
-            )
-            .select(content_moderation_actions::restoration_due_at)
-            .load(conn)
-            .expect("forwarded rows")
-    };
-    let dates = forwarded(&mut conn);
+    let dates: Vec<Option<DateTime<Utc>>> = sqlx::query_scalar!(
+        "SELECT restoration_due_at FROM content_moderation_actions
+         WHERE (case_id = $1 OR parent_case_id = $1) AND action_type = $2",
+        case.case_id,
+        action_type::COUNTER_NOTICE_FORWARDED,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("forwarded rows");
     assert_eq!(dates.len(), 2, "forwarded on the source and on the copy");
     assert_eq!(dates[0], dates[1], "with the same restoration date");
 
     // The waiting period passes.
-    diesel::update(
-        content_moderation_actions::table
-            .filter(
-                content_moderation_actions::case_id
-                    .eq(case.case_id)
-                    .or(content_moderation_actions::parent_case_id.eq(case.case_id)),
-            )
-            .filter(
-                content_moderation_actions::action_type.eq(action_type::COUNTER_NOTICE_FORWARDED),
-            ),
+    sqlx::query!(
+        "UPDATE content_moderation_actions SET restoration_due_at = $3
+         WHERE (case_id = $1 OR parent_case_id = $1) AND action_type = $2",
+        case.case_id,
+        action_type::COUNTER_NOTICE_FORWARDED,
+        Utc::now() - chrono::Duration::days(1),
     )
-    .set(
-        content_moderation_actions::restoration_due_at
-            .eq(Some(Utc::now() - chrono::Duration::days(1))),
-    )
-    .execute(&mut conn)
+    .execute(&state.pg)
+    .await
     .expect("waiting period moved");
-    drop(conn);
 
     assert_eq!(
         status(&state, scene.source).await,
@@ -351,7 +338,7 @@ async fn a_counter_notice_brings_the_copies_back_with_the_source() {
 async fn an_administrators_resolution_reaches_the_copies() {
     let state = test_app_state();
 
-    let restored = one_adoption(&state);
+    let restored = one_adoption(&state).await;
     let case = submit_takedown_notice_impl(&state, notice(restored.source))
         .await
         .expect("notice accepted");
@@ -371,7 +358,7 @@ async fn an_administrators_resolution_reaches_the_copies() {
             .any(|kind| kind == crate::notices::kind::ADOPTED_COPY_RESTORED),
     );
 
-    let upheld = one_adoption(&state);
+    let upheld = one_adoption(&state).await;
     let case = submit_takedown_notice_impl(&state, notice(upheld.source))
         .await
         .expect("notice accepted");
@@ -398,7 +385,7 @@ async fn a_copy_made_through_an_item_link_is_reached() {
         crate::graphql::mutations_collection_shares::publishing_gate::publishable_instance();
     let state = test_app_state();
     let (sharer, adopter, adopter_world, source) = {
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let sharer = insert_test_user(&mut conn);
         let adopter = insert_test_user(&mut conn);
         let source_world = insert_test_world(&mut conn, sharer);
@@ -443,7 +430,7 @@ async fn a_copy_made_through_an_item_link_is_reached() {
 async fn the_sqlx_adoption_writes_what_the_diesel_one_writes() {
     let state = test_app_state();
     let (adopter, world, source, diesel_copy, sqlx_copy) = {
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let adopter = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, adopter);
         (
@@ -465,20 +452,28 @@ async fn the_sqlx_adoption_writes_what_the_diesel_one_writes() {
         .expect("sqlx");
     drop(pg);
 
-    let mut conn = state.db_pool.get().expect("connection");
-    let rows: Vec<(String, Uuid, String, Uuid, Uuid, Uuid)> = content_adoptions::table
-        .filter(content_adoptions::source_entity_id.eq(source))
-        .order(content_adoptions::adopted_at.asc())
-        .select((
-            content_adoptions::source_entity_type,
-            content_adoptions::source_entity_id,
-            content_adoptions::copy_entity_type,
-            content_adoptions::copy_entity_id,
-            content_adoptions::destination_world_id,
-            content_adoptions::adopted_by,
-        ))
-        .load(&mut conn)
-        .expect("rows");
+    let rows: Vec<(String, Uuid, String, Uuid, Uuid, Uuid)> = sqlx::query!(
+        "SELECT source_entity_type, source_entity_id, copy_entity_type, copy_entity_id,
+                destination_world_id, adopted_by
+         FROM content_adoptions WHERE source_entity_id = $1
+         ORDER BY adopted_at ASC",
+        source,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("rows")
+    .into_iter()
+    .map(|r| {
+        (
+            r.source_entity_type,
+            r.source_entity_id,
+            r.copy_entity_type,
+            r.copy_entity_id,
+            r.destination_world_id,
+            r.adopted_by,
+        )
+    })
+    .collect();
     let expected = |copy| {
         (
             "world_item".to_string(),

@@ -1,10 +1,9 @@
 //! The ladder, rung by rung, and the two ways a strike stops counting.
 
 use super::*;
-use crate::models::NewContentModerationAction;
 use crate::moderation::action_type;
-use crate::schema::{account_notices, content_moderation_actions};
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 /// The shipped defaults, stated rather than read from the environment.
 const LADDER: Ladder = Ladder {
@@ -65,47 +64,84 @@ fn a_suspension_rung_above_the_threshold_does_not_reopen_publishing() {
 
 /// One case against `account`, upheld: a notice received and the content
 /// disabled — what a valid takedown writes.
-fn an_upheld_case(conn: &mut PgConnection, account: Uuid, world: Uuid) -> Uuid {
+async fn an_upheld_case(conn: &mut PgConnection, account: Uuid, world: Uuid) -> Uuid {
     let case_id = Uuid::now_v7();
-    diesel::insert_into(content_moderation_actions::table)
-        .values(NewContentModerationAction {
-            case_id,
-            action_type: action_type::CONTENT_DISABLED.to_string(),
-            entity_type: "world_item".to_string(),
-            entity_id: Uuid::now_v7(),
-            world_id: world,
-            account_id: Some(account),
-            claimant_name: "Jane Claimant".to_string(),
-            claimant_contact: "jane@realdomain.org".to_string(),
-            copyrighted_work_description: "An original work.".to_string(),
-            infringing_material_location: "An item.".to_string(),
-            good_faith_statement: true,
-            accuracy_statement: true,
-            signature: "Jane Claimant".to_string(),
-            validity_result: Some("valid".to_string()),
-            missing_elements: None,
-            counter_notice_id: None,
-            restoration_due_at: None,
-            created_by: None,
-        })
-        .execute(conn)
-        .expect("case");
+    sqlx::query!(
+        "INSERT INTO content_moderation_actions
+             (case_id, action_type, entity_type, entity_id, world_id, account_id,
+              claimant_name, claimant_contact, copyrighted_work_description,
+              infringing_material_location, good_faith_statement, accuracy_statement,
+              signature, validity_result, missing_elements, counter_notice_id,
+              restoration_due_at, created_by)
+         VALUES ($1, $2, 'world_item', $3, $4, $5, 'Jane Claimant', 'jane@realdomain.org',
+                 'An original work.', 'An item.', true, true, 'Jane Claimant', 'valid',
+                 NULL, NULL, NULL, NULL)",
+        case_id,
+        action_type::CONTENT_DISABLED,
+        Uuid::now_v7(),
+        world,
+        account,
+    )
+    .execute(conn)
+    .await
+    .expect("case");
     case_id
 }
 
-fn an_account_in_a_world(conn: &mut PgConnection) -> (Uuid, Uuid) {
-    let account = insert_test_user(conn);
-    let world = insert_test_world(conn, account);
+fn an_account_in_a_world() -> (Uuid, Uuid) {
+    let mut db = test_db();
+    let account = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, account);
     (account, world)
 }
 
-fn notices_for(conn: &mut PgConnection, account: Uuid) -> Vec<(String, Option<serde_json::Value>)> {
-    account_notices::table
-        .filter(account_notices::account_id.eq(account))
-        .order(account_notices::created_at.asc())
-        .select((account_notices::kind, account_notices::payload))
-        .load(conn)
-        .expect("notices")
+async fn notices_for(
+    conn: &mut PgConnection,
+    account: Uuid,
+) -> Vec<(String, Option<serde_json::Value>)> {
+    sqlx::query!(
+        "SELECT kind, payload FROM account_notices
+         WHERE account_id = $1
+         ORDER BY created_at ASC",
+        account,
+    )
+    .fetch_all(conn)
+    .await
+    .expect("notices")
+    .into_iter()
+    .map(|row| (row.kind, row.payload))
+    .collect()
+}
+
+async fn moderation_rows_of(conn: &mut PgConnection, account: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM content_moderation_actions WHERE account_id = $1"#,
+        account,
+    )
+    .fetch_one(conn)
+    .await
+    .expect("count")
+}
+
+async fn age_case(conn: &mut PgConnection, case_id: Uuid) {
+    sqlx::query!(
+        "UPDATE content_moderation_actions SET created_at = $2 WHERE case_id = $1",
+        case_id,
+        Utc::now() - chrono::Duration::days(400),
+    )
+    .execute(conn)
+    .await
+    .expect("age it");
+}
+
+async fn closed_reason_of(conn: &mut PgConnection, termination: Uuid) -> Option<String> {
+    sqlx::query_scalar!(
+        "SELECT closed_reason FROM account_terminations WHERE id = $1",
+        termination,
+    )
+    .fetch_one(conn)
+    .await
+    .expect("the row outlives the account")
 }
 
 /// T055 / FR-035: a strike that ages past the lookback stops counting because
@@ -114,43 +150,35 @@ fn notices_for(conn: &mut PgConnection, account: Uuid) -> Vec<(String, Option<se
 #[tokio::test]
 async fn a_strike_ageing_past_the_lookback_restores_publishing_and_nothing_else() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, world) = an_account_in_a_world(&mut conn);
-    an_upheld_case(&mut conn, account, world);
-    let ageing = an_upheld_case(&mut conn, account, world);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, world) = an_account_in_a_world();
+    an_upheld_case(&mut conn, account, world).await;
+    let ageing = an_upheld_case(&mut conn, account, world).await;
 
-    let suspended = standing_of_sync(&mut conn, account, LADDER).expect("standing");
+    let suspended = standing_of_pg(&mut conn, account, LADDER)
+        .await
+        .expect("standing");
     assert_eq!(suspended.strike_count(), 2);
     assert!(!suspended.may_publish);
 
     // A year and a bit ago. The only thing this test changes is when the
     // case happened, which is what the passage of time changes.
-    diesel::update(content_moderation_actions::table)
-        .filter(content_moderation_actions::case_id.eq(ageing))
-        .set(content_moderation_actions::created_at.eq(Utc::now() - chrono::Duration::days(400)))
-        .execute(&mut conn)
-        .expect("age it");
-    let rows_before: i64 = content_moderation_actions::table
-        .filter(content_moderation_actions::account_id.eq(account))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    age_case(&mut conn, ageing).await;
+    let rows_before = moderation_rows_of(&mut conn, account).await;
 
-    let restored = standing_of_sync(&mut conn, account, LADDER).expect("standing");
+    let restored = standing_of_pg(&mut conn, account, LADDER)
+        .await
+        .expect("standing");
     assert_eq!(restored.strike_count(), 1);
     assert!(
         restored.may_publish,
         "publishing comes back on its own (FR-035)"
     );
 
-    let rows_after: i64 = content_moderation_actions::table
-        .filter(content_moderation_actions::account_id.eq(account))
-        .count()
-        .get_result(&mut conn)
-        .expect("count");
+    let rows_after = moderation_rows_of(&mut conn, account).await;
     assert_eq!(rows_before, rows_after, "reading a standing writes nothing");
     assert!(
-        notices_for(&mut conn, account).is_empty(),
+        notices_for(&mut conn, account).await.is_empty(),
         "and tells nobody anything — an ageing strike is not an event",
     );
 }
@@ -160,41 +188,39 @@ async fn a_strike_ageing_past_the_lookback_restores_publishing_and_nothing_else(
 #[tokio::test]
 async fn a_restored_case_stops_counting() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, world) = an_account_in_a_world(&mut conn);
-    an_upheld_case(&mut conn, account, world);
-    let restored = an_upheld_case(&mut conn, account, world);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, world) = an_account_in_a_world();
+    an_upheld_case(&mut conn, account, world).await;
+    let restored = an_upheld_case(&mut conn, account, world).await;
     assert!(
-        !standing_of_sync(&mut conn, account, LADDER)
+        !standing_of_pg(&mut conn, account, LADDER)
+            .await
             .expect("standing")
             .may_publish
     );
 
-    diesel::insert_into(content_moderation_actions::table)
-        .values(NewContentModerationAction {
-            case_id: restored,
-            action_type: action_type::CONTENT_RESTORED.to_string(),
-            entity_type: "world_item".to_string(),
-            entity_id: Uuid::now_v7(),
-            world_id: world,
-            account_id: Some(account),
-            claimant_name: String::new(),
-            claimant_contact: String::new(),
-            copyrighted_work_description: String::new(),
-            infringing_material_location: String::new(),
-            good_faith_statement: false,
-            accuracy_statement: false,
-            signature: String::new(),
-            validity_result: None,
-            missing_elements: None,
-            counter_notice_id: None,
-            restoration_due_at: None,
-            created_by: None,
-        })
-        .execute(&mut conn)
-        .expect("restore");
+    sqlx::query!(
+        "INSERT INTO content_moderation_actions
+             (case_id, action_type, entity_type, entity_id, world_id, account_id,
+              claimant_name, claimant_contact, copyrighted_work_description,
+              infringing_material_location, good_faith_statement, accuracy_statement,
+              signature, validity_result, missing_elements, counter_notice_id,
+              restoration_due_at, created_by)
+         VALUES ($1, $2, 'world_item', $3, $4, $5, '', '', '', '', false, false, '',
+                 NULL, NULL, NULL, NULL, NULL)",
+        restored,
+        action_type::CONTENT_RESTORED,
+        Uuid::now_v7(),
+        world,
+        account,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("restore");
 
-    let after = standing_of_sync(&mut conn, account, LADDER).expect("standing");
+    let after = standing_of_pg(&mut conn, account, LADDER)
+        .await
+        .expect("standing");
     assert_eq!(after.strike_count(), 1);
     assert!(after.may_publish);
 }
@@ -205,12 +231,14 @@ async fn a_restored_case_stops_counting() {
 #[tokio::test]
 async fn each_strike_is_told_and_the_suspending_one_says_so() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, world) = an_account_in_a_world(&mut conn);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, world) = an_account_in_a_world();
 
-    let first = an_upheld_case(&mut conn, account, world);
-    tell_of_strike_sync(&mut conn, account, first, LADDER).expect("tell");
-    let told = notices_for(&mut conn, account);
+    let first = an_upheld_case(&mut conn, account, world).await;
+    tell_of_strike(&mut conn, account, first, LADDER)
+        .await
+        .expect("tell");
+    let told = notices_for(&mut conn, account).await;
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, notices::kind::STRIKE_RECORDED);
     let payload = told[0].1.clone().expect("payload");
@@ -222,9 +250,12 @@ async fn each_strike_is_told_and_the_suspending_one_says_so() {
         "when it stops counting is part of being told (FR-028)",
     );
 
-    let second = an_upheld_case(&mut conn, account, world);
-    tell_of_strike_sync(&mut conn, account, second, LADDER).expect("tell");
+    let second = an_upheld_case(&mut conn, account, world).await;
+    tell_of_strike(&mut conn, account, second, LADDER)
+        .await
+        .expect("tell");
     let kinds: Vec<String> = notices_for(&mut conn, account)
+        .await
         .into_iter()
         .map(|(kind, _)| kind)
         .collect();
@@ -243,11 +274,13 @@ async fn each_strike_is_told_and_the_suspending_one_says_so() {
 #[tokio::test]
 async fn a_case_that_does_not_count_tells_nobody_anything() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, _) = an_account_in_a_world(&mut conn);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, _) = an_account_in_a_world();
 
-    tell_of_strike_sync(&mut conn, account, Uuid::now_v7(), LADDER).expect("tell");
-    assert!(notices_for(&mut conn, account).is_empty());
+    tell_of_strike(&mut conn, account, Uuid::now_v7(), LADDER)
+        .await
+        .expect("tell");
+    assert!(notices_for(&mut conn, account).await.is_empty());
 }
 
 // ---------------------------------------------------------------------------
@@ -265,28 +298,30 @@ const TIMER_LADDER: Ladder = Ladder {
 
 /// Three strikes, and a window opened `days_ago` — so a window of thirty days
 /// opened forty days ago is ten days past due.
-fn a_window(conn: &mut PgConnection, days_ago: i64) -> (Uuid, AccountTermination) {
-    let (account, world) = an_account_in_a_world(conn);
+async fn a_window(conn: &mut PgConnection, days_ago: i64) -> (Uuid, AccountTermination) {
+    let (account, world) = an_account_in_a_world();
     for _ in 0..3 {
-        an_upheld_case(conn, account, world);
+        an_upheld_case(conn, account, world).await;
     }
-    let opened = open_termination_sync(
+    let opened = open_termination(
         conn,
         account,
         TIMER_LADDER,
         Utc::now() - chrono::Duration::days(days_ago),
     )
+    .await
     .expect("open")
     .expect("three strikes open a window");
     (account, opened)
 }
 
-fn account_exists(conn: &mut PgConnection, account: Uuid) -> bool {
-    use crate::schema::users;
-    diesel::select(diesel::dsl::exists(
-        users::table.filter(users::id.eq(account)),
-    ))
-    .get_result(conn)
+async fn account_exists(conn: &mut PgConnection, account: Uuid) -> bool {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (SELECT 1 FROM users WHERE id = $1) AS "exists!""#,
+        account
+    )
+    .fetch_one(conn)
+    .await
     .expect("exists")
 }
 
@@ -295,21 +330,24 @@ fn account_exists(conn: &mut PgConnection, account: Uuid) -> bool {
 #[tokio::test]
 async fn an_open_appeal_blocks_deletion_past_the_due_date() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, opened) = a_window(&mut conn, 40);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, opened) = a_window(&mut conn, 40).await;
     assert!(opened.disables_account);
     assert!(
         opened.deletion_due_at < Utc::now(),
         "the fixture is past due"
     );
 
-    file_appeal_sync(&mut conn, account, "The work is mine.", Utc::now()).expect("appeal");
-    let report =
-        sweep_scoped_sync(&mut conn, TIMER_LADDER, Utc::now(), Some(account)).expect("sweep");
+    file_appeal(&mut conn, account, "The work is mine.", Utc::now())
+        .await
+        .expect("appeal");
+    let report = sweep_scoped(&mut conn, TIMER_LADDER, Utc::now(), Some(account))
+        .await
+        .expect("sweep");
 
     assert_eq!(report.deleted, 0);
     assert!(
-        account_exists(&mut conn, account),
+        account_exists(&mut conn, account).await,
         "nothing is deleted while an appeal is open"
     );
 }
@@ -319,12 +357,14 @@ async fn an_open_appeal_blocks_deletion_past_the_due_date() {
 #[tokio::test]
 async fn a_rejected_appeal_resumes_from_the_date_already_passed() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, opened) = a_window(&mut conn, 40);
-    let admin = insert_test_user(&mut conn);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, opened) = a_window(&mut conn, 40).await;
+    let admin = insert_test_user(&mut test_db());
 
-    file_appeal_sync(&mut conn, account, "Please reconsider.", Utc::now()).expect("appeal");
-    let rejected = resolve_appeal_sync(
+    file_appeal(&mut conn, account, "Please reconsider.", Utc::now())
+        .await
+        .expect("appeal");
+    let rejected = resolve_appeal(
         &mut conn,
         account,
         admin,
@@ -336,25 +376,23 @@ async fn a_rejected_appeal_resumes_from_the_date_already_passed() {
         TIMER_LADDER,
         Utc::now(),
     )
+    .await
     .expect("reject");
     assert_eq!(
         rejected.deletion_due_at, opened.deletion_due_at,
         "a rejection does not move the date"
     );
 
-    let report =
-        sweep_scoped_sync(&mut conn, TIMER_LADDER, Utc::now(), Some(account)).expect("sweep");
+    let report = sweep_scoped(&mut conn, TIMER_LADDER, Utc::now(), Some(account))
+        .await
+        .expect("sweep");
     assert_eq!(report.deleted, 1);
     assert!(
-        !account_exists(&mut conn, account),
+        !account_exists(&mut conn, account).await,
         "real deletion (FR-036)"
     );
 
-    let closed: Option<String> = account_terminations::table
-        .filter(account_terminations::id.eq(opened.id))
-        .select(account_terminations::closed_reason)
-        .first(&mut conn)
-        .expect("the row outlives the account");
+    let closed = closed_reason_of(&mut conn, opened.id).await;
     assert_eq!(closed.as_deref(), Some(closed_reason::DELETED));
 }
 
@@ -363,13 +401,15 @@ async fn a_rejected_appeal_resumes_from_the_date_already_passed() {
 #[tokio::test]
 async fn an_upheld_appeal_restores_and_removes_the_strike() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, _) = a_window(&mut conn, 5);
-    let admin = insert_test_user(&mut conn);
-    assert!(is_disabled_sync(&mut conn, account).expect("disabled"));
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, _) = a_window(&mut conn, 5).await;
+    let admin = insert_test_user(&mut test_db());
+    assert!(is_disabled(&mut conn, account).await.expect("disabled"));
 
-    file_appeal_sync(&mut conn, account, "The third was never mine.", Utc::now()).expect("appeal");
-    resolve_appeal_sync(
+    file_appeal(&mut conn, account, "The third was never mine.", Utc::now())
+        .await
+        .expect("appeal");
+    resolve_appeal(
         &mut conn,
         account,
         admin,
@@ -381,9 +421,12 @@ async fn an_upheld_appeal_restores_and_removes_the_strike() {
         TIMER_LADDER,
         Utc::now(),
     )
+    .await
     .expect("uphold");
 
-    let after = standing_of_sync(&mut conn, account, TIMER_LADDER).expect("standing");
+    let after = standing_of_pg(&mut conn, account, TIMER_LADDER)
+        .await
+        .expect("standing");
     assert!(!after.disabled, "restored");
     assert!(after.termination.is_none(), "the window is closed");
     assert_eq!(
@@ -393,6 +436,7 @@ async fn an_upheld_appeal_restores_and_removes_the_strike() {
     );
     assert!(
         notices_for(&mut conn, account)
+            .await
             .iter()
             .any(|(kind, payload)| kind == notices::kind::APPEAL_RESOLVED
                 && payload.as_ref().is_some_and(|p| p["upheld"] == true)),
@@ -405,34 +449,32 @@ async fn an_upheld_appeal_restores_and_removes_the_strike() {
 #[tokio::test]
 async fn a_strike_ageing_out_while_disabled_restores_the_account() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, opened) = a_window(&mut conn, 5);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, opened) = a_window(&mut conn, 5).await;
 
-    let oldest: Uuid = content_moderation_actions::table
-        .filter(content_moderation_actions::account_id.eq(account))
-        .order(content_moderation_actions::created_at.asc())
-        .select(content_moderation_actions::case_id)
-        .first(&mut conn)
-        .expect("a case");
-    diesel::update(content_moderation_actions::table)
-        .filter(content_moderation_actions::case_id.eq(oldest))
-        .set(content_moderation_actions::created_at.eq(Utc::now() - chrono::Duration::days(400)))
-        .execute(&mut conn)
-        .expect("age it");
+    let oldest = sqlx::query_scalar!(
+        "SELECT case_id FROM content_moderation_actions
+         WHERE account_id = $1
+         ORDER BY created_at ASC
+         LIMIT 1",
+        account,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("a case");
+    age_case(&mut conn, oldest).await;
 
-    let report =
-        sweep_scoped_sync(&mut conn, TIMER_LADDER, Utc::now(), Some(account)).expect("sweep");
+    let report = sweep_scoped(&mut conn, TIMER_LADDER, Utc::now(), Some(account))
+        .await
+        .expect("sweep");
     assert_eq!(report.closed, 1);
-    assert!(!is_disabled_sync(&mut conn, account).expect("disabled"));
+    assert!(!is_disabled(&mut conn, account).await.expect("disabled"));
 
-    let reason: Option<String> = account_terminations::table
-        .filter(account_terminations::id.eq(opened.id))
-        .select(account_terminations::closed_reason)
-        .first(&mut conn)
-        .expect("row");
+    let reason = closed_reason_of(&mut conn, opened.id).await;
     assert_eq!(reason.as_deref(), Some(closed_reason::STRIKES_AGED_OUT));
     assert!(
         notices_for(&mut conn, account)
+            .await
             .iter()
             .any(|(kind, _)| kind == notices::kind::ACCOUNT_RESTORED),
         "told they are back",
@@ -444,14 +486,18 @@ async fn a_strike_ageing_out_while_disabled_restores_the_account() {
 #[tokio::test]
 async fn the_third_strike_opens_the_window_there_and_then() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, world) = an_account_in_a_world(&mut conn);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, world) = an_account_in_a_world();
     for _ in 0..3 {
-        let case = an_upheld_case(&mut conn, account, world);
-        tell_of_strike_sync(&mut conn, account, case, LADDER).expect("tell");
+        let case = an_upheld_case(&mut conn, account, world).await;
+        tell_of_strike(&mut conn, account, case, LADDER)
+            .await
+            .expect("tell");
     }
 
-    let standing = standing_of_sync(&mut conn, account, LADDER).expect("standing");
+    let standing = standing_of_pg(&mut conn, account, LADDER)
+        .await
+        .expect("standing");
     assert!(standing.disabled);
     let window = standing.termination.expect("open");
     assert!(
@@ -459,6 +505,7 @@ async fn the_third_strike_opens_the_window_there_and_then() {
         "the shipped default waits for a person"
     );
     let disabled_notice = notices_for(&mut conn, account)
+        .await
         .into_iter()
         .find(|(kind, _)| kind == notices::kind::ACCOUNT_DISABLED)
         .expect("told at the start of the window (FR-036)");
@@ -492,30 +539,31 @@ fn the_last_administrator_is_never_disabled_by_the_counting() {
 #[tokio::test]
 async fn no_administrator_can_delete_the_last_one() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let (account, world) = an_account_in_a_world(&mut conn);
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+    let (account, world) = an_account_in_a_world();
     for _ in 0..3 {
-        an_upheld_case(&mut conn, account, world);
+        an_upheld_case(&mut conn, account, world).await;
     }
     // Written directly with the terms FR-039 gives the last administrator,
     // because making this database hold exactly one would change global state.
-    diesel::insert_into(account_terminations::table)
-        .values(&NewAccountTermination {
-            id: Uuid::now_v7(),
-            account_id: account,
-            opened_at: Utc::now() - chrono::Duration::days(40),
-            deletion_due_at: Utc::now() - chrono::Duration::days(10),
-            strike_count_at_open: 3,
-            requires_human: true,
-            disables_account: false,
-        })
-        .execute(&mut conn)
-        .expect("window");
+    sqlx::query!(
+        "INSERT INTO account_terminations
+             (id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+              requires_human, disables_account)
+         VALUES ($1, $2, $3, $4, 3, true, false)",
+        Uuid::now_v7(),
+        account,
+        Utc::now() - chrono::Duration::days(40),
+        Utc::now() - chrono::Duration::days(10),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("window");
 
-    let refused = execute_by_administrator_sync(&mut conn, account, Utc::now());
+    let refused = execute_by_administrator(&mut conn, account, Utc::now()).await;
     assert!(refused.is_err());
-    assert!(account_exists(&mut conn, account));
-    assert!(!is_disabled_sync(&mut conn, account).expect("disabled"));
+    assert!(account_exists(&mut conn, account).await);
+    assert!(!is_disabled(&mut conn, account).await.expect("disabled"));
 }
 
 /// T065 / FR-032: downloading writes nothing to the window, and appealing
@@ -530,44 +578,49 @@ async fn downloading_and_appealing_leave_each_other_alone_in_either_order() {
         json["manifest"]["exported_at"] = serde_json::Value::Null;
         json
     };
-    let window_of = |conn: &mut PgConnection, account: Uuid| -> AccountTermination {
-        account_terminations::table
-            .filter(account_terminations::account_id.eq(account))
-            .select(AccountTermination::as_select())
-            .first(conn)
-            .expect("window")
+    let window_of = async |account: Uuid| -> AccountTermination {
+        sqlx::query_as!(
+            AccountTermination,
+            "SELECT id, account_id, opened_at, deletion_due_at, strike_count_at_open,
+                    requires_human, disables_account, appeal_state, appeal_statement,
+                    appeal_filed_at, appeal_resolved_at, appeal_resolved_by, appeal_note,
+                    closed_at, closed_reason
+             FROM account_terminations WHERE account_id = $1 LIMIT 1",
+            account,
+        )
+        .fetch_one(&state.pg)
+        .await
+        .expect("window")
     };
 
     for appeal_first in [false, true] {
-        let mut conn = state.db_pool.get().expect("conn");
-        let (account, _) = a_window(&mut conn, 5);
+        let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+        let (account, _) = a_window(&mut conn, 5).await;
         drop(conn);
 
         let download = || crate::users::export_user_data_payload(&state, account);
-        let appeal = || {
-            let mut conn = state.db_pool.get().expect("conn");
-            file_appeal_sync(&mut conn, account, "Mine.", Utc::now()).expect("appeal");
+        let appeal = async || {
+            let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+            file_appeal(&mut conn, account, "Mine.", Utc::now())
+                .await
+                .expect("appeal");
         };
 
         let before_download = exported(download().await.expect("export"));
         if appeal_first {
-            appeal();
+            appeal().await;
         }
-        let mut conn = state.db_pool.get().expect("conn");
-        let window_before = window_of(&mut conn, account);
-        drop(conn);
+        let window_before = window_of(account).await;
 
         let after_download = exported(download().await.expect("export"));
-        let mut conn = state.db_pool.get().expect("conn");
         assert_eq!(
-            window_of(&mut conn, account),
+            window_of(account).await,
             window_before,
             "downloading moved nothing in the window (appeal first: {appeal_first})",
         );
-        drop(conn);
 
         if !appeal_first {
-            appeal();
+            appeal().await;
         }
         assert_eq!(
             exported(download().await.expect("export")),
@@ -585,7 +638,7 @@ async fn downloading_and_appealing_leave_each_other_alone_in_either_order() {
 async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
     let state = test_app_state();
     let accounts: Vec<(Uuid, bool)> = {
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
         let mut accounts = Vec::new();
         for (window, disables, closed) in [
             (false, false, false),
@@ -593,22 +646,23 @@ async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
             (true, false, false),
             (true, true, true),
         ] {
-            let account = insert_test_user(&mut conn);
+            let account = insert_test_user(&mut test_db());
             if window {
-                diesel::insert_into(account_terminations::table)
-                    .values((
-                        account_terminations::id.eq(Uuid::now_v7()),
-                        account_terminations::account_id.eq(account),
-                        account_terminations::deletion_due_at
-                            .eq(Utc::now() + chrono::Duration::days(30)),
-                        account_terminations::strike_count_at_open.eq(3),
-                        account_terminations::requires_human.eq(true),
-                        account_terminations::disables_account.eq(disables),
-                        account_terminations::closed_at.eq(closed.then(Utc::now)),
-                        account_terminations::closed_reason.eq(closed.then_some("admin_reversed")),
-                    ))
-                    .execute(&mut conn)
-                    .expect("window");
+                sqlx::query!(
+                    "INSERT INTO account_terminations
+                         (id, account_id, deletion_due_at, strike_count_at_open,
+                          requires_human, disables_account, closed_at, closed_reason)
+                     VALUES ($1, $2, $3, 3, true, $4, $5, $6)",
+                    Uuid::now_v7(),
+                    account,
+                    Utc::now() + chrono::Duration::days(30),
+                    disables,
+                    closed.then(Utc::now),
+                    closed.then_some("admin_reversed"),
+                )
+                .execute(&mut *conn)
+                .await
+                .expect("window");
             }
             accounts.push((account, disables && !closed));
         }
@@ -619,7 +673,7 @@ async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
     for (account, expected) in accounts {
         let by_diesel = {
             let mut conn = state.db_pool.get().expect("connection");
-            is_disabled_sync(&mut conn, account).expect("diesel")
+            sync::is_disabled_sync(&mut conn, account).expect("diesel")
         };
         let by_sqlx = is_disabled(&mut pg, account).await.expect("sqlx");
         assert_eq!(by_diesel, expected);

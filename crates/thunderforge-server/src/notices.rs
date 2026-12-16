@@ -104,20 +104,17 @@ pub async fn for_account(
     account_id: uuid::Uuid,
     limit: i64,
 ) -> Result<Vec<AccountNotice>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| "Failed to get DB connection".to_string())?;
-
-    tokio::task::spawn_blocking(move || {
-        account_notices::table
-            .filter(account_notices::account_id.eq(account_id))
-            .order(account_notices::created_at.desc())
-            .limit(limit)
-            .select(AccountNotice::as_select())
-            .load(&mut conn)
-    })
+    sqlx::query_as!(
+        AccountNotice,
+        "SELECT id, account_id, kind, subject_ref, payload, created_at, read_at
+         FROM account_notices
+         WHERE account_id = $1
+         ORDER BY created_at DESC
+         LIMIT $2",
+        account_id,
+        limit,
+    )
+    .fetch_all(&state.pg)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to read the notices".to_string())
 }
