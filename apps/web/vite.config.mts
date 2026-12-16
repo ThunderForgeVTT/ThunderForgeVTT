@@ -286,12 +286,14 @@ export default defineConfig({
         target: backendOrigin,
         changeOrigin: true,
       },
-      // Only the server's own OAuth endpoints (mcp/oauth/http.rs). A bare
-      // "/oauth" also caught the client's sign-in page,
-      // /oauth/callback/:providerKey, and sent it to the server's 404.
-      "^/oauth/(register|authorize|token|revoke)(\\?|$)": {
+      // The server's own OAuth endpoints (mcp/oauth/http.rs), but not the
+      // client's sign-in page, /oauth/callback/:providerKey: proxied, that
+      // reached the server's 404. Returning a path serves it from Vite.
+      "/oauth": {
         target: backendOrigin,
         changeOrigin: true,
+        bypass: (req) =>
+          req.url?.startsWith("/oauth/callback/") ? "/index.html" : undefined,
       },
     },
   },
