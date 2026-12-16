@@ -38,9 +38,12 @@ export function sourcesOf(packages) {
 }
 
 /** The checkout's test database URL, from its e2e stack. */
+/** An exported TEST_DATABASE_URL wins, so a worktree without a stack of its
+ * own (an area agent's) can use another checkout's. */
 export function testDatabaseUrl(root) {
+  if (process.env.TEST_DATABASE_URL) return process.env.TEST_DATABASE_URL;
   const env = execFileSync("node", ["scripts/e2e/stack.mjs", "env"], { cwd: root, encoding: "utf8" });
-  const url = /TEST_DATABASE_URL=['"]?([^'"\n]+)/.exec(env)?.[1] ?? process.env.TEST_DATABASE_URL;
+  const url = /TEST_DATABASE_URL=['"]?([^'"\n]+)/.exec(env)?.[1];
   if (!url) throw new Error("no TEST_DATABASE_URL: start the checkout's stack with `make e2e-stacks`");
   return url;
 }
