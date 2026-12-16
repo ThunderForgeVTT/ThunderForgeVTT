@@ -6,14 +6,12 @@ use super::{GraphQLCreateWorldInput, create_world_impl, prepare_world_input, val
 /// immediately, with no separate "create a scene" step.
 #[tokio::test]
 async fn create_world_always_yields_exactly_one_scene() {
-    use crate::schema::scenes;
-    use crate::test_support::*;
-    use diesel::prelude::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let user_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let world = create_world_impl(
         &state,
@@ -29,12 +27,13 @@ async fn create_world_always_yields_exactly_one_scene() {
     .await
     .expect("world creation should succeed");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let scene_count = scenes::table
-        .filter(scenes::world_id.eq(world.id))
-        .count()
-        .get_result::<i64>(&mut conn)
-        .expect("scene count query should succeed");
+    let scene_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM scenes WHERE world_id = $1"#,
+        world.id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("scene count query should succeed");
 
     assert_eq!(
         scene_count, 1,
@@ -50,24 +49,24 @@ async fn create_world_always_yields_exactly_one_scene() {
 /// §1 describes for the transaction itself.
 #[tokio::test]
 async fn create_world_rejects_invalid_name_before_any_write() {
-    use crate::schema::worlds;
-    use crate::test_support::*;
-    use diesel::prelude::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let user_id = insert_test_user(&mut conn);
     // Scoped to this test's own throwaway user, NOT a global world count.
     // A global count is not isolation-safe: any concurrently-running test
     // that creates a world lands between the two reads and fails this
     // assertion spuriously. Scoping preserves the intent exactly — "this
     // rejected call wrote nothing" — while being immune to neighbours.
-    let before_count = worlds::table
-        .filter(worlds::created_by.eq(user_id))
-        .count()
-        .get_result::<i64>(&mut conn)
-        .expect("world count query should succeed");
-    drop(conn);
+    let before_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM worlds WHERE created_by = $1"#,
+        user_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("world count query should succeed");
 
     let result = create_world_impl(
         &state,
@@ -84,12 +83,13 @@ async fn create_world_rejects_invalid_name_before_any_write() {
 
     assert!(result.is_err(), "a too-short name must be rejected");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let after_count = worlds::table
-        .filter(worlds::created_by.eq(user_id))
-        .count()
-        .get_result::<i64>(&mut conn)
-        .expect("world count query should succeed");
+    let after_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "n!" FROM worlds WHERE created_by = $1"#,
+        user_id
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("world count query should succeed");
     assert_eq!(
         before_count, after_count,
         "a rejected create_world call must not write a world row"
@@ -162,14 +162,12 @@ fn world_name_validation_rejects_xss_attempts() {
 /// to be the wrong one.
 #[tokio::test]
 async fn the_starter_scene_is_not_named_after_its_world() {
-    use crate::schema::scenes;
-    use crate::test_support::*;
-    use diesel::prelude::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let user_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let world_name = format!("Ambleside {}", uuid::Uuid::now_v7());
     let world = create_world_impl(
@@ -186,12 +184,11 @@ async fn the_starter_scene_is_not_named_after_its_world() {
     .await
     .expect("world created");
 
-    let mut conn = state.db_pool.get().expect("connection");
-    let names: Vec<String> = scenes::table
-        .filter(scenes::world_id.eq(world.id))
-        .select(scenes::name)
-        .load(&mut conn)
-        .expect("its scenes");
+    let names: Vec<String> =
+        sqlx::query_scalar!("SELECT name FROM scenes WHERE world_id = $1", world.id)
+            .fetch_all(&state.pg)
+            .await
+            .expect("its scenes");
 
     assert_eq!(names.len(), 1, "one starter scene");
     assert!(
@@ -275,13 +272,13 @@ fn world_name_validation_allows_dnd_style_names() {
 #[tokio::test]
 async fn dm_can_update_session_notes_and_read_it_back() {
     use super::{UpdateWorldSessionNotesInput, update_world_session_notes_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let updated = update_world_session_notes_impl(
         &state,
@@ -304,13 +301,13 @@ async fn dm_can_update_session_notes_and_read_it_back() {
 #[tokio::test]
 async fn saving_empty_session_notes_succeeds() {
     use super::{UpdateWorldSessionNotesInput, update_world_session_notes_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let updated = update_world_session_notes_impl(
         &state,
@@ -330,15 +327,15 @@ async fn saving_empty_session_notes_succeeds() {
 #[tokio::test]
 async fn player_role_cannot_update_session_notes() {
     use super::{UpdateWorldSessionNotesInput, update_world_session_notes_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let result = update_world_session_notes_impl(
         &state,
@@ -360,14 +357,14 @@ async fn player_role_cannot_update_session_notes() {
 #[tokio::test]
 async fn non_member_cannot_update_session_notes() {
     use super::{UpdateWorldSessionNotesInput, update_world_session_notes_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let result = update_world_session_notes_impl(
         &state,
@@ -398,14 +395,14 @@ async fn non_member_cannot_update_session_notes() {
 #[tokio::test]
 async fn a_world_with_content_refuses_an_unacknowledged_system_change() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_ability(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let refused = update_world_game_system_impl(
         &state,
@@ -433,26 +430,27 @@ async fn a_world_with_content_refuses_an_unacknowledged_system_change() {
 #[tokio::test]
 async fn a_stale_acknowledgement_is_refused() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::graphql::queries::world_content::inventory_of;
-    use crate::test_support::*;
+    use crate::graphql::queries::world_content::inventory_of_pg;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_ability(&mut conn, world_id, owner_id);
 
-    let taken = inventory_of(
-        &mut conn,
+    let taken = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
     )
+    .await
     .expect("counting a seeded world should work");
 
     // The world moves on while the dialog is open.
     insert_test_ability(&mut conn, world_id, owner_id);
-    drop(conn);
 
     let refused = update_world_game_system_impl(
         &state,
@@ -477,24 +475,25 @@ async fn a_stale_acknowledgement_is_refused() {
 #[tokio::test]
 async fn a_matching_acknowledgement_applies_the_change() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::graphql::queries::world_content::inventory_of;
-    use crate::test_support::*;
+    use crate::graphql::queries::world_content::inventory_of_pg;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_ability(&mut conn, world_id, owner_id);
 
-    let inventory = inventory_of(
-        &mut conn,
+    let inventory = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
     )
+    .await
     .expect("counting a seeded world should work");
     assert!(!inventory.is_empty, "the world was seeded with an ability");
-    drop(conn);
 
     let updated = update_world_game_system_impl(
         &state,
@@ -516,27 +515,34 @@ async fn a_matching_acknowledgement_applies_the_change() {
 #[tokio::test]
 async fn a_system_change_alters_no_authored_content() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::graphql::queries::world_content::inventory_of;
-    use crate::test_support::*;
+    use crate::graphql::queries::world_content::inventory_of_pg;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     insert_test_ability(&mut conn, world_id, owner_id);
     insert_test_item(&mut conn, world_id, owner_id);
 
-    let before = inventory_of(&mut conn, &state.directories.systems_dir, world_id, None)
-        .expect("counting should work");
-    let digest = inventory_of(
-        &mut conn,
+    let before = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
+        &state.directories.systems_dir,
+        world_id,
+        None,
+    )
+    .await
+    .expect("counting should work");
+    let digest = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
         &state.directories.systems_dir,
         world_id,
         Some("dnd5e"),
     )
+    .await
     .expect("counting should work")
     .digest;
-    drop(conn);
 
     update_world_game_system_impl(
         &state,
@@ -551,9 +557,14 @@ async fn a_system_change_alters_no_authored_content() {
     .await
     .expect("the change should apply");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let after = inventory_of(&mut conn, &state.directories.systems_dir, world_id, None)
-        .expect("counting should work");
+    let after = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
+        &state.directories.systems_dir,
+        world_id,
+        None,
+    )
+    .await
+    .expect("counting should work");
 
     assert_eq!(
         before.counts.len(),
@@ -573,16 +584,23 @@ async fn a_system_change_alters_no_authored_content() {
 /// FR-029: an empty world switches with no acknowledgement at all.
 #[tokio::test]
 async fn an_empty_world_needs_no_acknowledgement() {
-    use crate::graphql::queries::world_content::inventory_of;
-    use crate::test_support::*;
+    use crate::graphql::queries::world_content::inventory_of_pg;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
 
-    let inventory = inventory_of(&mut conn, &state.directories.systems_dir, world_id, None)
-        .expect("counting should work");
+    let inventory = inventory_of_pg(
+        &mut *state.pg.acquire().await.unwrap(),
+        &state.directories.systems_dir,
+        world_id,
+        None,
+    )
+    .await
+    .expect("counting should work");
 
     // Its auto-created default scene does not make it non-empty: every
     // world has one (spec 010), so counting scenes would put the red
@@ -596,13 +614,13 @@ async fn an_empty_world_needs_no_acknowledgement() {
 #[tokio::test]
 async fn dm_can_assign_a_world_game_system() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let updated = update_world_game_system_impl(
         &state,
@@ -624,13 +642,13 @@ async fn dm_can_assign_a_world_game_system() {
 #[tokio::test]
 async fn assigning_an_empty_game_system_id_is_rejected() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let result = update_world_game_system_impl(
         &state,
@@ -650,15 +668,15 @@ async fn assigning_an_empty_game_system_id_is_rejected() {
 #[tokio::test]
 async fn player_role_cannot_assign_a_world_game_system() {
     use super::{UpdateWorldGameSystemInput, update_world_game_system_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let result = update_world_game_system_impl(
         &state,
@@ -684,16 +702,16 @@ async fn player_role_cannot_assign_a_world_game_system() {
 #[tokio::test]
 async fn update_scene_hidden_requires_dm_role() {
     use super::update_scene_hidden_impl;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let result = update_scene_hidden_impl(&state, player_id, false, scene_id, false).await;
     assert!(
@@ -713,18 +731,16 @@ async fn update_scene_hidden_requires_dm_role() {
 #[tokio::test]
 async fn update_scene_ambient_light_requires_dm_role_and_is_announced() {
     use super::update_scene_ambient_light_impl;
-    use crate::schema::world_events;
-    use crate::test_support::*;
-    use diesel::prelude::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     assert!(
         update_scene_ambient_light_impl(&state, player_id, false, scene_id, "dark".into())
@@ -744,13 +760,14 @@ async fn update_scene_ambient_light_requires_dm_role_and_is_announced() {
         .expect("the DM (Owner) may change the scene's light");
     assert_eq!(updated.ambient_light, "dim");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let payloads: Vec<Option<serde_json::Value>> = world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .filter(world_events::event_code.eq(crate::world_events::EVENT_CODE_SCENE_LIGHTING_CHANGED))
-        .select(world_events::token_event)
-        .load(&mut conn)
-        .expect("world events should load");
+    let payloads: Vec<Option<serde_json::Value>> = sqlx::query_scalar!(
+        "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+        world_id,
+        crate::world_events::EVENT_CODE_SCENE_LIGHTING_CHANGED
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("world events should load");
     assert_eq!(
         payloads.len(),
         1,
@@ -766,10 +783,11 @@ async fn update_scene_ambient_light_requires_dm_role_and_is_announced() {
 #[tokio::test]
 async fn launch_scene_requires_dm_role_and_rejects_cross_world_scene() {
     use super::launch_scene_impl;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -782,7 +800,6 @@ async fn launch_scene_requires_dm_role_and_rejects_cross_world_scene() {
     let other_owner_id = insert_test_user(&mut conn);
     let other_world_id = insert_test_world(&mut conn, other_owner_id);
     let other_scene_id = insert_test_scene(&mut conn, other_world_id, other_owner_id);
-    drop(conn);
 
     let player_result = launch_scene_impl(&state, player_id, false, world_id, scene_id).await;
     assert!(
@@ -810,15 +827,15 @@ async fn launch_scene_requires_dm_role_and_rejects_cross_world_scene() {
 #[tokio::test]
 async fn update_world_default_scene_grid_type_requires_dm_role_and_valid_value() {
     use super::{UpdateWorldDefaultSceneGridTypeInput, update_world_default_scene_grid_type_impl};
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let player_result = update_world_default_scene_grid_type_impl(
         &state,
@@ -886,10 +903,11 @@ async fn a_trusted_player_is_refused_what_a_game_master_may_do() {
     use super::update_scene_hidden_impl;
     use crate::graphql::mutations_invites::{GenerateInviteCodeInput, generate_invite_code_impl};
     use crate::graphql::queries::invite::world_invites_impl;
-    use crate::test_support::*;
+    use crate::test_support::pg::*;
+    use crate::test_support::test_app_state;
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = crate::test_support::pg::test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
@@ -900,14 +918,26 @@ async fn a_trusted_player_is_refused_what_a_game_master_may_do() {
 
     // Walls, lights and shapes all ask this one question.
     assert!(
-        !crate::auth::world_membership::is_dm_of_scene(&mut conn, trusted_id, false, scene_id)
-            .unwrap(),
+        !crate::auth::world_membership::is_dm_of_scene_pg(
+            &mut *state.pg.acquire().await.unwrap(),
+            trusted_id,
+            false,
+            scene_id
+        )
+        .await
+        .unwrap(),
         "a Trusted Player must not author walls"
     );
     assert!(
-        crate::auth::world_membership::is_dm_of_scene(&mut conn, gm_id, false, scene_id).unwrap()
+        crate::auth::world_membership::is_dm_of_scene_pg(
+            &mut *state.pg.acquire().await.unwrap(),
+            gm_id,
+            false,
+            scene_id
+        )
+        .await
+        .unwrap()
     );
-    drop(conn);
 
     assert!(
         update_scene_hidden_impl(&state, trusted_id, false, scene_id, true)

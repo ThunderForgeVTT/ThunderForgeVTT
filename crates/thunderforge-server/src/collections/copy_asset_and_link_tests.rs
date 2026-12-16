@@ -345,11 +345,11 @@ async fn a_copy_carries_each_images_hero_spec_and_then_owns_its_own() {
         "the original is untouched"
     );
 
-    // FR-040: the personal export carries it. `load_content_sync` is area
-    // A's and has no sqlx twin yet, so it runs on a Diesel connection (spec 109).
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let exported =
-        crate::users::export_content::load_content_sync(&mut conn, s.owner_id).expect("export");
+    // FR-040: the personal export carries it.
+    let mut conn = s.state.pg.acquire().await.expect("connection");
+    let exported = crate::users::export_content_pg::load_content_pg(&mut conn, s.owner_id)
+        .await
+        .expect("export");
     let actor = exported
         .actors
         .iter()

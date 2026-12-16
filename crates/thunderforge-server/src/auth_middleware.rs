@@ -1,6 +1,4 @@
 use crate::admin::user_role;
-use crate::models::UserSession;
-use crate::schema::{user_sessions, users};
 use crate::state::AppState;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -8,7 +6,6 @@ use axum::middleware::Next;
 use axum::response::IntoResponse;
 use axum::response::Response;
 use chrono::Utc;
-use diesel::prelude::*;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 // The CSRF rule itself lives in `thunderforge_axum_auth_core`, where it can be
@@ -306,34 +303,34 @@ pub async fn resolve_authenticated_user(
     };
     let now = Utc::now().naive_utc();
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let session = tokio::task::spawn_blocking(move || {
-        let found = user_sessions::table
-            .inner_join(users::table.on(users::id.eq(user_sessions::user_id)))
-            .filter(user_sessions::id.eq(session_id))
-            .filter(user_sessions::revoked_at.is_null())
-            .filter(user_sessions::expires_at.gt(now))
-            .select((UserSession::as_select(), users::is_admin))
-            .first::<(UserSession, bool)>(&mut conn)
-            .optional()?;
-        // Spec 039 US7: one indexed EXISTS, on the connection already held.
-        match found {
-            Some((session, is_admin)) => {
-                let disabled =
-                    crate::moderation::standing::is_disabled_sync(&mut conn, session.user_id)?;
-                Ok::<_, diesel::result::Error>(Some((session, is_admin, disabled)))
-            }
-            None => Ok(None),
-        }
-    })
+    let found = sqlx::query!(
+        r#"SELECT s.id, s.user_id, s.expires_at, s.last_seen_at, u.is_admin
+           FROM user_sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.id = $1 AND s.revoked_at IS NULL AND s.expires_at > $2
+           LIMIT 1"#,
+        session_id,
+        now,
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Spec 039 US7: one indexed EXISTS, on the connection already held.
+    let session = match found {
+        Some(session) => {
+            let disabled = crate::moderation::standing::is_disabled(&mut conn, session.user_id)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            Some((session, disabled))
+        }
+        None => None,
+    };
+    drop(conn);
 
-    let Some((session, is_admin, disabled)) = session else {
+    let Some((session, disabled)) = session else {
         cookies
             .private(&state.key)
             .remove(Cookie::new("session", ""));
@@ -350,17 +347,14 @@ pub async fn resolve_authenticated_user(
     // into a write path for a value nobody reads at that resolution.
     if session.last_seen_at + chrono::Duration::minutes(1) < now {
         let session_id = session.id;
-        let mut conn = state
-            .db_pool
-            .get()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         // Best effort: a failed touch must not fail a request that is
         // otherwise perfectly authenticated.
-        let _ = tokio::task::spawn_blocking(move || {
-            diesel::update(user_sessions::table.filter(user_sessions::id.eq(session_id)))
-                .set(user_sessions::last_seen_at.eq(now))
-                .execute(&mut conn)
-        })
+        let _ = sqlx::query!(
+            "UPDATE user_sessions SET last_seen_at = $1 WHERE id = $2",
+            now,
+            session_id,
+        )
+        .execute(&state.pg)
         .await;
     }
 
@@ -368,8 +362,8 @@ pub async fn resolve_authenticated_user(
         user_id: session.user_id,
         session_id: session.id,
         expires_at: session.expires_at,
-        is_admin,
-        role: user_role(is_admin).to_string(),
+        is_admin: session.is_admin,
+        role: user_role(session.is_admin).to_string(),
         disabled,
     })
 }
@@ -377,25 +371,26 @@ pub async fn resolve_authenticated_user(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::user_sessions;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
     use tower_cookies::Cookie;
     use uuid::Uuid;
 
     /// Inserts a live, non-revoked, non-expired session row for `user_id`
     /// and returns its id — mirrors what a real login flow leaves behind.
-    fn insert_test_session(conn: &mut diesel::PgConnection, user_id: Uuid) -> Uuid {
+    async fn insert_test_session(state: &AppState, user_id: Uuid) -> Uuid {
         let id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(user_sessions::table)
-            .values((
-                user_sessions::id.eq(id),
-                user_sessions::user_id.eq(user_id),
-                user_sessions::expires_at.eq(now + chrono::Duration::hours(1)),
-                user_sessions::created_at.eq(now),
-            ))
-            .execute(conn)
-            .expect("failed to insert test session");
+        sqlx::query!(
+            "INSERT INTO user_sessions (id, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
+            id,
+            user_id,
+            now + chrono::Duration::hours(1),
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to insert test session");
         id
     }
 
@@ -445,19 +440,19 @@ mod tests {
     #[tokio::test]
     async fn resolve_authenticated_user_rejects_expired_session() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
+        let user_id = insert_test_user(&mut test_db());
         let session_id = Uuid::now_v7();
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(user_sessions::table)
-            .values((
-                user_sessions::id.eq(session_id),
-                user_sessions::user_id.eq(user_id),
-                user_sessions::expires_at.eq(now - chrono::Duration::hours(1)),
-                user_sessions::created_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("failed to insert expired test session");
+        sqlx::query!(
+            "INSERT INTO user_sessions (id, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
+            session_id,
+            user_id,
+            now - chrono::Duration::hours(1),
+            now,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to insert expired test session");
         let cookies = cookies_with_session(&state, session_id);
 
         let result = resolve_authenticated_user(&state, &cookies).await;
@@ -468,13 +463,16 @@ mod tests {
     #[tokio::test]
     async fn resolve_authenticated_user_rejects_revoked_session() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        let session_id = insert_test_session(&mut conn, user_id);
-        diesel::update(user_sessions::table.filter(user_sessions::id.eq(session_id)))
-            .set(user_sessions::revoked_at.eq(chrono::Utc::now().naive_utc()))
-            .execute(&mut conn)
-            .expect("failed to revoke test session");
+        let user_id = insert_test_user(&mut test_db());
+        let session_id = insert_test_session(&state, user_id).await;
+        sqlx::query!(
+            "UPDATE user_sessions SET revoked_at = $1 WHERE id = $2",
+            chrono::Utc::now().naive_utc(),
+            session_id,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to revoke test session");
         let cookies = cookies_with_session(&state, session_id);
 
         let result = resolve_authenticated_user(&state, &cookies).await;
@@ -485,9 +483,8 @@ mod tests {
     #[tokio::test]
     async fn resolve_authenticated_user_accepts_valid_non_admin_session() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        let session_id = insert_test_session(&mut conn, user_id);
+        let user_id = insert_test_user(&mut test_db());
+        let session_id = insert_test_session(&state, user_id).await;
         let cookies = cookies_with_session(&state, session_id);
 
         let authenticated = resolve_authenticated_user(&state, &cookies)
@@ -502,13 +499,12 @@ mod tests {
     #[tokio::test]
     async fn resolve_authenticated_user_accepts_valid_admin_session() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        diesel::update(crate::schema::users::table.filter(crate::schema::users::id.eq(user_id)))
-            .set(crate::schema::users::is_admin.eq(true))
-            .execute(&mut conn)
+        let user_id = insert_test_user(&mut test_db());
+        sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", user_id)
+            .execute(&state.pg)
+            .await
             .expect("failed to mark test user admin");
-        let session_id = insert_test_session(&mut conn, user_id);
+        let session_id = insert_test_session(&state, user_id).await;
         let cookies = cookies_with_session(&state, session_id);
 
         let authenticated = resolve_authenticated_user(&state, &cookies)
@@ -523,9 +519,8 @@ mod tests {
     #[tokio::test]
     async fn require_admin_user_rejects_authenticated_non_admin() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        let session_id = insert_test_session(&mut conn, user_id);
+        let user_id = insert_test_user(&mut test_db());
+        let session_id = insert_test_session(&state, user_id).await;
         let cookies = cookies_with_session(&state, session_id);
 
         // Mirrors what `require_admin_user`'s body does internally, without

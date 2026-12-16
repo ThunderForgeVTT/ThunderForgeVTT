@@ -769,11 +769,11 @@ async fn attack_fields_travel_with_a_copy_and_an_export() {
     assert_eq!(item.multiattack, vec![Some(ability_copy)]);
     assert_eq!(item.properties, vec![Some("two_handed".to_string())]);
 
-    // A personal export says the same of the originals. `load_content_sync`
-    // is area A's and has no sqlx twin yet, so it runs on a Diesel connection.
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let exported =
-        crate::users::export_content::load_content_sync(&mut conn, s.owner_id).expect("export");
+    // A personal export says the same of the originals.
+    let mut conn = s.state.pg.acquire().await.expect("connection");
+    let exported = crate::users::export_content_pg::load_content_pg(&mut conn, s.owner_id)
+        .await
+        .expect("export");
     let ability = exported
         .abilities
         .iter()
@@ -841,10 +841,10 @@ async fn an_npcs_visibility_to_players_travels_with_a_copy_and_an_export() {
     );
     assert!(visible_copy("Shown NPC").await, "a shown NPC arrives shown");
 
-    // `load_content_sync` is area A's and has no sqlx twin yet (spec 109).
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let exported =
-        crate::users::export_content::load_content_sync(&mut conn, s.owner_id).expect("export");
+    let mut conn = s.state.pg.acquire().await.expect("connection");
+    let exported = crate::users::export_content_pg::load_content_pg(&mut conn, s.owner_id)
+        .await
+        .expect("export");
     let flag = |id: Uuid| {
         exported
             .actors
@@ -913,10 +913,10 @@ async fn an_npcs_uniqueness_travels_with_a_copy_and_an_export() {
         "an ordinary NPC arrives ordinary"
     );
 
-    // `load_content_sync` is area A's and has no sqlx twin yet (spec 109).
-    let mut conn = s.state.db_pool.get().expect("connection");
-    let exported =
-        crate::users::export_content::load_content_sync(&mut conn, s.owner_id).expect("export");
+    let mut conn = s.state.pg.acquire().await.expect("connection");
+    let exported = crate::users::export_content_pg::load_content_pg(&mut conn, s.owner_id)
+        .await
+        .expect("export");
     let flag = |id: Uuid| {
         exported
             .actors

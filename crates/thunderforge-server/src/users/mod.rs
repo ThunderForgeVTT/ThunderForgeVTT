@@ -41,7 +41,7 @@ pub struct ExportQuery {
 
 mod deletion_pg;
 pub mod export_content;
-mod export_content_pg;
+pub mod export_content_pg;
 mod shape_cleanup;
 
 pub(crate) use deletion_pg::delete_user_data_on_pg;
@@ -893,7 +893,7 @@ mod tests {
     #[tokio::test]
     async fn an_uploaded_book_is_withheld_from_the_export_by_name_and_reason() {
         use crate::compendium::ContentOrigin;
-        use crate::compendium::store::{NewBook, import_book};
+        use crate::compendium::store::{NewBook, import_book_pg};
         use crate::test_support::pg::{
             insert_test_item, insert_test_user, insert_test_world, test_db,
         };
@@ -904,9 +904,8 @@ mod tests {
         let reader = insert_test_user(&mut db);
         let world = insert_test_world(&mut db, reader);
         let homebrew = insert_test_item(&mut db, world, reader);
-        // `import_book` is the content area's, on a Diesel connection.
-        let mut conn = crate::test_support::try_test_connection().expect("conn");
-        let book = import_book(
+        let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
+        let book = import_book_pg(
             &mut conn,
             reader,
             NewBook {
@@ -928,6 +927,7 @@ mod tests {
                 extras: None,
             }],
         )
+        .await
         .expect("import");
         drop(conn);
 
