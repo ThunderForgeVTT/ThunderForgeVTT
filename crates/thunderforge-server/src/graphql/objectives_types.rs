@@ -13,7 +13,8 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::rewards_types::{
-    GraphQLPlannedReward, GraphQLRewardGrant, grants_view, planned_view,
+    GraphQLPlannedReward, GraphQLRewardGrant, grants_view, grants_view_pg, planned_view,
+    planned_view_pg,
 };
 use crate::objectives::manifest::{SystemRewards, rewards_for_system};
 
@@ -372,6 +373,203 @@ pub fn objectives_view(
     rows.into_iter()
         .map(|o| objective_view(conn, view, o, &tasks))
         .collect()
+}
+
+// Spec 109: the views through sqlx, beside the Diesel ones until those go.
+
+impl View {
+    /// [`View::new`] through sqlx. The link reader is the caller's: it is
+    /// area C's and has no sqlx twin yet (`graphql::objectives::view_pg`
+    /// builds one). TODO(109): build it here when area C's twin lands.
+    pub async fn new_pg(
+        conn: &mut sqlx::PgConnection,
+        viewer: Viewer,
+        world_id: Uuid,
+        systems_dir: &str,
+        reader: LinkReader,
+    ) -> Result<Self, sqlx::Error> {
+        let sight = ObjectiveSight::for_viewer_pg(&mut *conn, viewer, world_id).await?;
+        let held = if sight.runs_world() {
+            HashSet::new()
+        } else {
+            crate::auth::npc_visibility::held_in_world_pg(&mut *conn, viewer.user_id, world_id)
+                .await?
+        };
+        let units =
+            match crate::world_system_settings::system_of_world_pg(&mut *conn, world_id).await? {
+                Some(system) => rewards_for_system(systems_dir, &system),
+                None => Arc::new(SystemRewards::default()),
+            };
+        Ok(View {
+            world_id,
+            viewer,
+            sight,
+            reader,
+            held,
+            units,
+        })
+    }
+}
+
+/// [`render`] through sqlx.
+pub async fn render_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    markdown: &str,
+) -> Result<String, sqlx::Error> {
+    if markdown.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let writer = LinkReader::game_master();
+    crate::objectives::links_pg::render_links_by_pg(
+        conn,
+        view.world_id,
+        markdown,
+        &writer,
+        &view.reader,
+        view.runs_world(),
+    )
+    .await
+}
+
+async fn link_if_seen_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    target: LinkTarget,
+) -> Result<Option<GraphQLBacklink>, sqlx::Error> {
+    if crate::objectives::links_pg::sees_pg(&view.reader, &mut *conn, target).await? != Some(true) {
+        return Ok(None);
+    }
+    let (kind, id, title) = match target {
+        LinkTarget::Actor(id) => (
+            LinkKind::Actor,
+            id,
+            sqlx::query_scalar!("SELECT label FROM world_actors WHERE id = $1", id)
+                .fetch_one(&mut *conn)
+                .await?,
+        ),
+        LinkTarget::LoreEntry(id) => (
+            LinkKind::LoreEntry,
+            id,
+            sqlx::query_scalar!("SELECT title FROM world_lore_entries WHERE id = $1", id)
+                .fetch_one(&mut *conn)
+                .await?,
+        ),
+        LinkTarget::Scene(id) => (
+            LinkKind::Scene,
+            id,
+            sqlx::query_scalar!("SELECT name FROM scenes WHERE scene_id = $1", id)
+                .fetch_one(&mut *conn)
+                .await?,
+        ),
+        _ => return Ok(None),
+    };
+    Ok(Some(GraphQLBacklink {
+        kind,
+        id,
+        title,
+        href: target.href(view.world_id),
+    }))
+}
+
+async fn task_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    task: ObjectiveTask,
+) -> Result<GraphQLObjectiveTask, sqlx::Error> {
+    let shown_to = if view.runs_world() {
+        crate::graphql::reveals::reveals_of(&mut *conn, RevealTarget::ObjectiveTask, task.id)
+            .await?
+    } else {
+        Vec::new()
+    };
+    Ok(GraphQLObjectiveTask {
+        id: task.id,
+        objective_id: task.objective_id,
+        body_html: render_pg(&mut *conn, view, &task.body).await?,
+        title: task.title,
+        body: task.body,
+        optional: task.optional,
+        hidden: task.hidden && view.runs_world(),
+        status: GraphQLTaskStatus::from_db(&task.status),
+        status_changed_at: task.status_changed_at,
+        position: task.position,
+        shown_to,
+        secret: view.sight.secret_task(task.id),
+    })
+}
+
+/// [`objective_view`] through sqlx.
+pub async fn objective_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    objective: Objective,
+    tasks: &[ObjectiveTask],
+) -> Result<GraphQLObjective, sqlx::Error> {
+    let mut visible_tasks = Vec::new();
+    for task in tasks.iter().filter(|t| t.objective_id == objective.id) {
+        if view.sight.sees_task(objective.id, task.id, task.hidden) {
+            visible_tasks.push(task_view_pg(&mut *conn, view, task.clone()).await?);
+        }
+    }
+    let giver = match objective.giver_actor_id {
+        Some(id) => link_if_seen_pg(&mut *conn, view, LinkTarget::Actor(id)).await?,
+        None => None,
+    };
+    let place = match (objective.place_lore_entry_id, objective.place_scene_id) {
+        (Some(id), _) => link_if_seen_pg(&mut *conn, view, LinkTarget::LoreEntry(id)).await?,
+        (_, Some(id)) => link_if_seen_pg(&mut *conn, view, LinkTarget::Scene(id)).await?,
+        _ => None,
+    };
+    let shown_to = if view.runs_world() {
+        crate::graphql::reveals::reveals_of(&mut *conn, RevealTarget::Objective, objective.id)
+            .await?
+    } else {
+        Vec::new()
+    };
+    let tags = objective.tag_list();
+    let task_ids: Vec<Uuid> = visible_tasks.iter().map(|t| t.id).collect();
+    let rewards = planned_view_pg(&mut *conn, view, objective.id, &task_ids).await?;
+    let grants = grants_view_pg(&mut *conn, view, objective.id).await?;
+    Ok(GraphQLObjective {
+        rewards,
+        grants,
+        id: objective.id,
+        world_id: objective.world_id,
+        body_html: render_pg(&mut *conn, view, &objective.body).await?,
+        title: objective.title,
+        body: objective.body,
+        giver,
+        place,
+        status: GraphQLObjectiveStatus::from_db(&objective.status),
+        status_changed_at: objective.status_changed_at,
+        tags,
+        position: objective.position,
+        tasks: visible_tasks,
+        shown_to,
+        secret: view.sight.secret_objective(objective.id),
+        created_at: objective.created_at,
+        updated_at: objective.updated_at,
+    })
+}
+
+/// [`objectives_view`] through sqlx.
+pub async fn objectives_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    rows: Vec<Objective>,
+) -> Result<Vec<GraphQLObjective>, sqlx::Error> {
+    let rows: Vec<Objective> = rows
+        .into_iter()
+        .filter(|o| view.sight.sees_objective(o.id))
+        .collect();
+    let ids: Vec<Uuid> = rows.iter().map(|o| o.id).collect();
+    let tasks = store::tasks_of_pg(&mut *conn, &ids).await?;
+    let mut out = Vec::new();
+    for o in rows {
+        out.push(objective_view_pg(&mut *conn, view, o, &tasks).await?);
+    }
+    Ok(out)
 }
 
 #[async_graphql::ComplexObject]

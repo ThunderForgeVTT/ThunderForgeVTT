@@ -94,6 +94,74 @@ pub fn receipts_of_item(conn: &mut PgConnection, item_id: Uuid) -> QueryResult<V
         .load(conn)
 }
 
+/// [`record`] through sqlx (spec 109).
+pub async fn record_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+    item_id: Uuid,
+    quantity: i32,
+    reason: Reason,
+    grant_id: Option<Uuid>,
+    by: Uuid,
+) -> Result<(), sqlx::Error> {
+    let world_id = sqlx::query_scalar!("SELECT world_id FROM world_actors WHERE id = $1", actor_id)
+        .fetch_one(&mut *conn)
+        .await?;
+    let name = sqlx::query_scalar!("SELECT name FROM world_items WHERE id = $1", item_id)
+        .fetch_optional(&mut *conn)
+        .await?
+        .unwrap_or_default();
+    sqlx::query!(
+        "INSERT INTO world_inventory_movements
+             (world_id, actor_id, item_id, item_name, quantity, reason, grant_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        world_id,
+        actor_id,
+        item_id,
+        name,
+        quantity,
+        reason.as_db_str(),
+        grant_id,
+        by,
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
+}
+
+/// [`origins`] through sqlx (spec 109).
+pub async fn origins_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Uuid,
+) -> Result<Vec<Movement>, sqlx::Error> {
+    sqlx::query_as!(
+        Movement,
+        "SELECT id, world_id, actor_id, item_id, item_name, quantity, reason, grant_id,
+                created_by, created_at
+         FROM world_inventory_movements WHERE actor_id = $1 ORDER BY created_at DESC",
+        actor_id
+    )
+    .fetch_all(conn)
+    .await
+}
+
+/// [`receipts_of_item`] through sqlx (spec 109).
+pub async fn receipts_of_item_pg(
+    conn: &mut sqlx::PgConnection,
+    item_id: Uuid,
+) -> Result<Vec<Movement>, sqlx::Error> {
+    sqlx::query_as!(
+        Movement,
+        "SELECT id, world_id, actor_id, item_id, item_name, quantity, reason, grant_id,
+                created_by, created_at
+         FROM world_inventory_movements WHERE item_id = $1 AND quantity > 0
+         ORDER BY created_at DESC",
+        item_id
+    )
+    .fetch_all(conn)
+    .await
+}
+
 #[cfg(test)]
 #[path = "tracing_tests.rs"]
 mod tracing_tests;

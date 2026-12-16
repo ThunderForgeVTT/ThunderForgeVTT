@@ -5,14 +5,11 @@
 
 use async_graphql::{Context, Enum, Result as GraphQLResult, SimpleObject};
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::app_state;
-use crate::graphql::objectives::{db, member_view, with_conn};
-use crate::graphql::objectives_types::View;
-use crate::objectives::log::{Action, LogFilter, ReadRow, read_log};
-use crate::schema::users;
+use crate::graphql::objectives::{conn_of, db_pg, member_view, view_pg};
+use crate::objectives::log::{Action, LogFilter, ReadRow, read_log_pg};
 
 #[derive(Enum, Clone, Copy, Debug, PartialEq, Eq)]
 #[graphql(name = "ObjectiveLogAction")]
@@ -78,11 +75,11 @@ pub struct GraphQLLogPage {
 }
 
 /// One read row as the API gives it.
-pub fn entry(
-    conn: &mut PgConnection,
+pub async fn entry(
+    conn: &mut sqlx::PgConnection,
     read: ReadRow,
     gm: bool,
-) -> QueryResult<Option<GraphQLLogEntry>> {
+) -> Result<Option<GraphQLLogEntry>, sqlx::Error> {
     let ReadRow {
         row,
         objective_visible,
@@ -92,11 +89,9 @@ pub fn entry(
     let Some(action) = Action::from_db(&row.action) else {
         return Ok(None);
     };
-    let by_name = users::table
-        .find(row.created_by)
-        .select(users::username)
-        .first::<String>(conn)
-        .optional()?
+    let by_name = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", row.created_by)
+        .fetch_optional(conn)
+        .await?
         .unwrap_or_default();
     Ok(Some(GraphQLLogEntry {
         id: row.id,
@@ -139,30 +134,29 @@ impl ObjectiveLogQuery {
     ) -> GraphQLResult<GraphQLLogPage> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let filter = LogFilter {
-                objective_id,
-                actor_id,
-                before,
-                after,
-                limit: i64::from(limit.unwrap_or(50)),
-            };
-            let (rows, next_before) =
-                read_log(conn, world_id, &view.sight, &view.held, &filter).map_err(db)?;
-            let gm = view.runs_world();
-            let mut entries = Vec::new();
-            for read in rows {
-                if let Some(e) = entry(conn, read, gm).map_err(db)? {
-                    entries.push(e);
-                }
+        let mut conn = conn_of(state).await?;
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        let filter = LogFilter {
+            objective_id,
+            actor_id,
+            before,
+            after,
+            limit: i64::from(limit.unwrap_or(50)),
+        };
+        let (rows, next_before) =
+            read_log_pg(&mut conn, world_id, &view.sight, &view.held, &filter)
+                .await
+                .map_err(db_pg)?;
+        let gm = view.runs_world();
+        let mut entries = Vec::new();
+        for read in rows {
+            if let Some(e) = entry(&mut conn, read, gm).await.map_err(db_pg)? {
+                entries.push(e);
             }
-            Ok(GraphQLLogPage {
-                entries,
-                next_before,
-            })
+        }
+        Ok(GraphQLLogPage {
+            entries,
+            next_before,
         })
-        .await
     }
 }

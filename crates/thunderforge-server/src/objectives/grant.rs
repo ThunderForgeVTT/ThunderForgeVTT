@@ -29,6 +29,11 @@ use crate::schema::{
 };
 use crate::world_events::{EVENT_CODE_ACTOR_SHEET_CHANGED, record_world_event};
 
+/// Spec 109: the sqlx path, beside the Diesel one until that goes (T035).
+#[path = "grant_pg.rs"]
+mod pg;
+pub use pg::*;
+
 /// How an amount reaches several characters (FR-020).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Share {

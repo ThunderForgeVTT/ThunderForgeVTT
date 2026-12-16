@@ -27,6 +27,13 @@ impl From<diesel::result::Error> for Refusal {
     }
 }
 
+/// Spec 109: the same words for a sqlx failure.
+impl From<sqlx::Error> for Refusal {
+    fn from(e: sqlx::Error) -> Self {
+        Refusal(format!("Failed to save: {e}"))
+    }
+}
+
 impl From<String> for Refusal {
     fn from(message: String) -> Self {
         Refusal(message)
@@ -48,6 +55,12 @@ pub const FAILED: &str = "failed";
 /// A sub-task's.
 pub const OPEN: &str = "open";
 pub const CLEARED: &str = "cleared";
+
+/// Spec 109: the sqlx path of every function here, beside the Diesel one
+/// until that goes (T035).
+#[path = "store_pg.rs"]
+mod pg;
+pub use pg::*;
 
 /// What the Game Master writes for an objective.
 #[derive(Debug, Clone, Default)]

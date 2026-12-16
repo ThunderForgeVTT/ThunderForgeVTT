@@ -1,24 +1,33 @@
 //! Spec 106 US6: every arrival records where it came from.
 
-use super::{Reason, origins, receipts_of_item};
-use crate::combat::fixtures::table;
+use super::{Reason, origins_pg, receipts_of_item_pg};
+use crate::combat::fixtures::pg::table;
 use crate::graphql::mutations_inventory::upsert_inventory_entry;
-use crate::objectives::grant::{GrantDraft, Share, grant, revoke};
+use crate::objectives::grant::{GrantDraft, Share, grant_pg, revoke_pg};
 use crate::objectives::manifest::SystemRewards;
 use crate::objectives::rewards::Kind;
 use crate::objectives::store::{self, ObjectiveDraft};
-use crate::test_support::{insert_test_item, test_app_state};
+use crate::test_support::pg::{insert_test_item, test_db};
+use crate::test_support::test_app_state;
 
-#[test]
-fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
+#[tokio::test]
+async fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("connection");
-    let t = table(&mut conn);
-    let rope = insert_test_item(&mut conn, t.world_id, t.gm);
-    upsert_inventory_entry(&mut conn, t.aria_actor, rope, 1, t.gm, Reason::Added, None)
-        .expect("added");
+    let mut conn = state.pg.acquire().await.expect("connection");
+    let t = table(&mut test_db());
+    let rope = insert_test_item(&mut test_db(), t.world_id, t.gm);
+    // `upsert_inventory_entry` is area B2's and still Diesel: on a Diesel
+    // connection of its own (TODO(109): its twin).
+    let (aria, gm) = (t.aria_actor, t.gm);
+    tokio::task::spawn_blocking(move || {
+        let mut dconn = test_app_state().db_pool.get().expect("connection");
+        upsert_inventory_entry(&mut dconn, aria, rope, 1, gm, Reason::Added, None)
+    })
+    .await
+    .expect("join")
+    .expect("added");
 
-    let objective = store::create(
+    let objective = store::create_pg(
         &mut conn,
         t.world_id,
         t.gm,
@@ -27,9 +36,10 @@ fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
             ..Default::default()
         },
     )
+    .await
     .expect("objective")
     .id;
-    let granted = grant(
+    let granted = grant_pg(
         &mut conn,
         &SystemRewards::default(),
         t.gm,
@@ -48,10 +58,13 @@ fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
             share: Share::Each,
         },
     )
+    .await
     .expect("grant");
-    revoke(&mut conn, &SystemRewards::default(), t.gm, granted.grant.id).expect("revoke");
+    revoke_pg(&mut conn, &SystemRewards::default(), t.gm, granted.grant.id)
+        .await
+        .expect("revoke");
 
-    let moved = origins(&mut conn, t.aria_actor).expect("origins");
+    let moved = origins_pg(&mut conn, t.aria_actor).await.expect("origins");
     let seen: Vec<(String, i32)> = moved
         .iter()
         .map(|m| (m.reason.clone(), m.quantity))
@@ -66,6 +79,8 @@ fn an_added_item_a_reward_and_a_revocation_are_each_traced() {
     );
     assert_eq!(moved[1].grant_id, Some(granted.grant.id));
 
-    let arrivals = receipts_of_item(&mut conn, rope).expect("receipts");
+    let arrivals = receipts_of_item_pg(&mut conn, rope)
+        .await
+        .expect("receipts");
     assert_eq!(arrivals.len(), 2, "arrivals only, not what was taken back");
 }

@@ -11,41 +11,38 @@ use uuid::Uuid;
 use crate::auth::viewer::viewer_for;
 use crate::graphql::app_state;
 use crate::graphql::objectives::{
-    db, member_view, not_found, reread, with_conn, world_of_objective, write,
+    conn_of, db_pg, member_view, not_found, refused, reread, view_pg, world_of_objective, writer,
 };
-use crate::graphql::objectives_types::{GraphQLObjective, View};
+use crate::graphql::objectives_types::GraphQLObjective;
 use crate::graphql::rewards_types::{
-    GrantRewardInput, GraphQLRewardGrant, GraphQLRewardUnit, PlannedRewardInput, grant_view,
+    GrantRewardInput, GraphQLRewardGrant, GraphQLRewardUnit, PlannedRewardInput, grant_view_pg,
     units_view,
 };
 use crate::objectives::grant::{self, GrantDraft, Granted, Share};
 use crate::objectives::manifest::{SystemRewards, rewards_for_system};
 use crate::objectives::rewards;
-use crate::schema::world_reward_grants;
 
 /// The world's reward units, read from its system's manifest.
 async fn units_of(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<SystemRewards> {
     let state = app_state(ctx)?;
-    let dir = state.directories.systems_dir.clone();
-    with_conn(state, move |conn| {
-        let system = crate::world_system_settings::system_of_world(conn, world_id).map_err(db)?;
-        Ok(match system {
-            Some(system) => (*rewards_for_system(&dir, &system)).clone(),
-            None => SystemRewards::default(),
-        })
+    let mut conn = conn_of(state).await?;
+    let system = crate::world_system_settings::system_of_world_pg(&mut conn, world_id)
+        .await
+        .map_err(db_pg)?;
+    Ok(match system {
+        Some(system) => (*rewards_for_system(&state.directories.systems_dir, &system)).clone(),
+        None => SystemRewards::default(),
     })
-    .await
 }
 
 async fn world_of_reward(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<Uuid> {
     let state = app_state(ctx)?;
-    with_conn(state, move |conn| {
-        rewards::owner(conn, id)
-            .map_err(db)?
-            .map(|(world, _)| world)
-            .ok_or_else(|| Error::new("Reward not found"))
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    rewards::owner_pg(&mut conn, id)
+        .await
+        .map_err(db_pg)?
+        .map(|(world, _)| world)
+        .ok_or_else(|| Error::new("Reward not found"))
 }
 
 /// The grant as the Game Master who just changed it reads it.
@@ -56,14 +53,12 @@ async fn grant_for(
 ) -> GraphQLResult<GraphQLRewardGrant> {
     let viewer = viewer_for(ctx, world_id).await?;
     let state = app_state(ctx)?;
-    let dir = state.directories.systems_dir.clone();
-    with_conn(state, move |conn| {
-        let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-        grant_view(conn, &view, granted)
-            .map_err(db)?
-            .ok_or_else(not_found)
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    let view = view_pg(state, &mut conn, viewer, world_id).await?;
+    grant_view_pg(&mut conn, &view, granted)
+        .await
+        .map_err(db_pg)?
+        .ok_or_else(not_found)
 }
 
 #[derive(Default)]
@@ -81,12 +76,9 @@ impl RewardsQuery {
     ) -> GraphQLResult<Vec<GraphQLRewardUnit>> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            Ok(units_view(&view))
-        })
-        .await
+        let mut conn = conn_of(state).await?;
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        Ok(units_view(&view))
     }
 }
 
@@ -107,10 +99,11 @@ impl RewardsMutation {
         let world_id = world_of_objective(ctx, objective_id).await?;
         let units = units_of(ctx, world_id).await?;
         let draft = input.into();
-        write(ctx, world_id, move |conn, by| {
-            rewards::add(conn, &units, objective_id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        rewards::add_pg(&mut conn, &units, objective_id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -124,10 +117,11 @@ impl RewardsMutation {
         let world_id = world_of_reward(ctx, id).await?;
         let units = units_of(ctx, world_id).await?;
         let draft = input.into();
-        let objective_id = write(ctx, world_id, move |conn, by| {
-            rewards::update(conn, &units, id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        let objective_id = rewards::update_pg(&mut conn, &units, id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -139,8 +133,11 @@ impl RewardsMutation {
         id: Uuid,
     ) -> GraphQLResult<GraphQLObjective> {
         let world_id = world_of_reward(ctx, id).await?;
-        let objective_id =
-            write(ctx, world_id, move |conn, by| rewards::remove(conn, id, by)).await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        let objective_id = rewards::remove_pg(&mut conn, id, by)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -168,10 +165,11 @@ impl RewardsMutation {
             actor_ids: input.actor_ids,
             share: input.share.map(Into::into).unwrap_or(Share::Each),
         };
-        let granted = write(ctx, world_id, move |conn, by| {
-            grant::grant(conn, &units, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        let granted = grant::grant_pg(&mut conn, &units, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         grant_for(ctx, world_id, granted).await
     }
 
@@ -183,22 +181,23 @@ impl RewardsMutation {
         grant_id: Uuid,
     ) -> GraphQLResult<GraphQLRewardGrant> {
         let state = app_state(ctx)?;
-        let world_id = with_conn(state, move |conn| {
-            use diesel::prelude::*;
-            world_reward_grants::table
-                .find(grant_id)
-                .select(world_reward_grants::world_id)
-                .first::<Uuid>(conn)
-                .optional()
-                .map_err(db)?
-                .ok_or_else(|| Error::new("Grant not found"))
-        })
-        .await?;
+        let world_id = {
+            let mut conn = conn_of(state).await?;
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_reward_grants WHERE id = $1",
+                grant_id
+            )
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db_pg)?
+            .ok_or_else(|| Error::new("Grant not found"))?
+        };
         let units = units_of(ctx, world_id).await?;
-        let granted = write(ctx, world_id, move |conn, by| {
-            grant::revoke(conn, &units, by, grant_id)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        let granted = grant::revoke_pg(&mut conn, &units, by, grant_id)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         grant_for(ctx, world_id, granted).await
     }
 }

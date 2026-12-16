@@ -450,3 +450,80 @@ pub fn read_log(
     next = before;
     Ok((out, next))
 }
+
+/// [`read_log`] through sqlx (spec 109). The optional filters are
+/// `IS NULL OR` parameters of one query rather than a query built per
+/// filter.
+pub async fn read_log_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    sight: &ObjectiveSight,
+    held: &HashSet<Uuid>,
+    filter: &LogFilter,
+) -> Result<(Vec<ReadRow>, Option<DateTime<Utc>>), sqlx::Error> {
+    let limit = filter.limit.clamp(1, 100);
+    let mut out = Vec::new();
+    let mut before = filter.before;
+    let mut next = None;
+    for _ in 0..10 {
+        let shown: Vec<Uuid> = match filter.actor_id {
+            Some(actor) => {
+                crate::objectives::store::objectives_shown_to_actor_pg(&mut *conn, world_id, actor)
+                    .await?
+            }
+            None => Vec::new(),
+        };
+        let rows: Vec<LogRow> = sqlx::query_as!(
+            LogRow,
+            r#"SELECT id, world_id, world_event_id, action, objective_id, task_id,
+                      objective_title, task_title, detail,
+                      actor_ids AS "actor_ids: Vec<Option<Uuid>>", to_party, created_by,
+                      created_at, grant_id
+               FROM world_objective_log
+               WHERE world_id = $1
+                 AND ($2::uuid IS NULL OR objective_id = $2)
+                 AND ($3::uuid IS NULL OR actor_ids @> ARRAY[$3::uuid] OR objective_id = ANY($4))
+                 AND ($5::timestamptz IS NULL OR created_at < $5)
+                 AND ($6::timestamptz IS NULL OR created_at > $6)
+               ORDER BY created_at DESC
+               LIMIT $7"#,
+            world_id,
+            filter.objective_id,
+            filter.actor_id,
+            &shown,
+            before,
+            filter.after,
+            limit * 2,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        let batch_len = rows.len() as i64;
+        let task_ids: Vec<Uuid> = rows.iter().filter_map(|r| r.task_id).collect();
+        let hidden: std::collections::HashMap<Uuid, bool> = sqlx::query!(
+            "SELECT id, hidden FROM world_objective_tasks WHERE id = ANY($1)",
+            &task_ids,
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.hidden))
+        .collect();
+        let lookup = |id: Uuid| hidden.get(&id).copied();
+        for row in rows {
+            let at = row.created_at;
+            before = Some(at);
+            if let Some(read) = read_row(row, sight, held, &lookup) {
+                out.push(read);
+                if out.len() as i64 == limit {
+                    next = Some(at);
+                    return Ok((out, next));
+                }
+            }
+        }
+        if batch_len < limit * 2 {
+            return Ok((out, next));
+        }
+    }
+    next = before;
+    Ok((out, next))
+}

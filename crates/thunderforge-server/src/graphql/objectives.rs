@@ -11,17 +11,20 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::viewer::{Viewer, viewer_for};
-use crate::auth::world_membership::{is_dm_of_world, require_world_member};
+use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
 use crate::graphql::objectives_types::{
     GraphQLObjective, GraphQLObjectiveStatus, GraphQLTaskStatus, ObjectiveInput,
-    ObjectiveTaskInput, View, objectives_view,
+    ObjectiveTaskInput, View, objectives_view_pg,
 };
 use crate::graphql::{app_state, authenticated_user};
+use crate::markdown::links::LinkReader;
 use crate::mcp::directive::mcp;
 use crate::objectives::store::{self, ListFilter, Refusal};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 
+/// A Diesel connection for a closure, for `graphql/inventory_origins.rs`
+/// (area E), which still reads through Diesel. TODO(109): goes with it.
 pub(crate) async fn with_conn<T: Send + 'static>(
     state: &AppState,
     f: impl FnOnce(&mut PgConnection) -> GraphQLResult<T> + Send + 'static,
@@ -37,6 +40,58 @@ pub(crate) async fn with_conn<T: Send + 'static>(
 
 pub(crate) fn db(e: diesel::result::Error) -> Error {
     Error::new(format!("Failed to load objectives: {e}"))
+}
+
+/// [`db`] for a sqlx failure: the same words.
+pub(crate) fn db_pg(e: sqlx::Error) -> Error {
+    Error::new(format!("Failed to load objectives: {e}"))
+}
+
+/// A pooled sqlx connection, refused in the words `with_conn` used.
+pub(crate) async fn conn_of(
+    state: &AppState,
+) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| Error::new("Failed to get DB connection"))
+}
+
+/// The reader's link view. Someone who runs the world sees every link;
+/// anyone else's view is built by `LinkReader::for_viewer`, area C's and
+/// still Diesel, on a Diesel connection of its own.
+/// TODO(109): switch to area C's `LinkReader` twin when it lands (T031).
+pub(crate) async fn link_reader(
+    state: &AppState,
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    world_id: Uuid,
+) -> GraphQLResult<LinkReader> {
+    if viewer.runs_world_pg(conn, world_id).await {
+        return Ok(LinkReader::game_master());
+    }
+    with_conn(state, move |conn| {
+        LinkReader::for_viewer(conn, viewer, world_id).map_err(db)
+    })
+    .await
+}
+
+/// [`View::new_pg`] with its link reader: one reader's eyes on one world.
+pub(crate) async fn view_pg(
+    state: &AppState,
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    world_id: Uuid,
+) -> GraphQLResult<View> {
+    let reader = link_reader(state, &mut *conn, viewer, world_id).await?;
+    View::new_pg(
+        conn,
+        viewer,
+        world_id,
+        &state.directories.systems_dir,
+        reader,
+    )
+    .await
+    .map_err(db_pg)
 }
 
 pub(crate) fn refused(refusal: Refusal) -> Error {
@@ -56,13 +111,11 @@ fn only_the_gm() -> Error {
 pub(crate) async fn member_view(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<Viewer> {
     let state = app_state(ctx)?;
     let user = authenticated_user(ctx)?;
-    let (user_id, is_admin) = (user.user_id, user.is_admin);
-    if !is_admin {
-        with_conn(state, move |conn| {
-            require_world_member(conn, user_id, world_id)
-                .map_err(|_| Error::new("You must be a member of this world"))
-        })
-        .await?;
+    if !user.is_admin {
+        let mut conn = conn_of(state).await?;
+        require_world_member_pg(&mut conn, user.user_id, world_id)
+            .await
+            .map_err(|_| Error::new("You must be a member of this world"))?;
     }
     viewer_for(ctx, world_id).await
 }
@@ -85,51 +138,50 @@ pub(crate) async fn reread(
 ) -> GraphQLResult<GraphQLObjective> {
     let state = app_state(ctx)?;
     let viewer = viewer_for(ctx, world_id).await?;
-    let dir = state.directories.systems_dir.clone();
-    with_conn(state, move |conn| {
-        let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-        let row = store::load(conn, objective_id).map_err(db)?;
-        objectives_view(conn, &view, vec![row])
-            .map_err(db)?
-            .pop()
-            .ok_or_else(not_found)
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    let view = view_pg(state, &mut conn, viewer, world_id).await?;
+    let row = store::load_pg(&mut conn, objective_id)
+        .await
+        .map_err(db_pg)?;
+    objectives_view_pg(&mut conn, &view, vec![row])
+        .await
+        .map_err(db_pg)?
+        .pop()
+        .ok_or_else(not_found)
 }
 
 pub(crate) async fn world_of_objective(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<Uuid> {
     let state = app_state(ctx)?;
-    with_conn(state, move |conn| {
-        store::world_of_objective(conn, id)
-            .map_err(db)?
-            .ok_or_else(not_found)
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    store::world_of_objective_pg(&mut conn, id)
+        .await
+        .map_err(db_pg)?
+        .ok_or_else(not_found)
 }
 
 async fn world_of_task(ctx: &Context<'_>, id: Uuid) -> GraphQLResult<(Uuid, Uuid)> {
     let state = app_state(ctx)?;
-    with_conn(state, move |conn| {
-        store::world_of_task(conn, id)
-            .map_err(db)?
-            .ok_or_else(|| Error::new("Sub-task not found"))
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    store::world_of_task_pg(&mut conn, id)
+        .await
+        .map_err(db_pg)?
+        .ok_or_else(|| Error::new("Sub-task not found"))
 }
 
-/// Runs a Game Master's write in `world_id`, refused while play is paused.
-pub(crate) async fn write<T: Send + 'static>(
+/// A Game Master's write in `world_id`, refused while play is paused: the
+/// connection to write on and who writes. The caller runs the write and
+/// turns its refusal into an error with [`refused`].
+pub(crate) async fn writer(
     ctx: &Context<'_>,
     world_id: Uuid,
-    f: impl FnOnce(&mut PgConnection, Uuid) -> store::Outcome<T> + Send + 'static,
-) -> GraphQLResult<T> {
+) -> GraphQLResult<(sqlx::pool::PoolConnection<sqlx::Postgres>, Uuid)> {
     let by = game_master(ctx, world_id).await?;
     let state = app_state(ctx)?;
-    with_conn(state, move |conn| {
-        refuse_if_paused(conn, world_id).map_err(Error::from)?;
-        f(conn, by).map_err(refused)
-    })
-    .await
+    let mut conn = conn_of(state).await?;
+    refuse_if_paused_pg(&mut conn, world_id)
+        .await
+        .map_err(Error::from)?;
+    Ok((conn, by))
 }
 
 #[derive(Default)]
@@ -155,13 +207,14 @@ impl ObjectivesQuery {
             tag,
             search,
         };
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let rows = store::list(conn, world_id, &filter).map_err(db)?;
-            objectives_view(conn, &view, rows).map_err(db)
-        })
-        .await
+        let mut conn = conn_of(state).await?;
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        let rows = store::list_pg(&mut conn, world_id, &filter)
+            .await
+            .map_err(db_pg)?;
+        objectives_view_pg(&mut conn, &view, rows)
+            .await
+            .map_err(db_pg)
     }
 
     /// One objective, or "not found" when the caller may not see it.
@@ -174,16 +227,20 @@ impl ObjectivesQuery {
     ) -> GraphQLResult<Option<GraphQLObjective>> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            if store::world_of_objective(conn, id).map_err(db)? != Some(world_id) {
-                return Ok(None);
-            }
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let row = store::load(conn, id).map_err(db)?;
-            Ok(objectives_view(conn, &view, vec![row]).map_err(db)?.pop())
-        })
-        .await
+        let mut conn = conn_of(state).await?;
+        if store::world_of_objective_pg(&mut conn, id)
+            .await
+            .map_err(db_pg)?
+            != Some(world_id)
+        {
+            return Ok(None);
+        }
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        let row = store::load_pg(&mut conn, id).await.map_err(db_pg)?;
+        Ok(objectives_view_pg(&mut conn, &view, vec![row])
+            .await
+            .map_err(db_pg)?
+            .pop())
     }
 
     /// Tags on the objectives the caller may see, in use order.
@@ -195,22 +252,21 @@ impl ObjectivesQuery {
     ) -> GraphQLResult<Vec<String>> {
         let viewer = member_view(ctx, world_id).await?;
         let state = app_state(ctx)?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let rows = store::list(conn, world_id, &ListFilter::default()).map_err(db)?;
-            let mut tags: Vec<String> = Vec::new();
-            for row in rows.iter().filter(|o| view.sight.sees_objective(o.id)) {
-                for tag in row.tag_list() {
-                    if !tags.contains(&tag) {
-                        tags.push(tag);
-                    }
+        let mut conn = conn_of(state).await?;
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        let rows = store::list_pg(&mut conn, world_id, &ListFilter::default())
+            .await
+            .map_err(db_pg)?;
+        let mut tags: Vec<String> = Vec::new();
+        for row in rows.iter().filter(|o| view.sight.sees_objective(o.id)) {
+            for tag in row.tag_list() {
+                if !tags.contains(&tag) {
+                    tags.push(tag);
                 }
             }
-            tags.sort();
-            Ok(tags)
-        })
-        .await
+        }
+        tags.sort();
+        Ok(tags)
     }
 }
 
@@ -229,10 +285,11 @@ impl ObjectivesMutation {
         input: ObjectiveInput,
     ) -> GraphQLResult<GraphQLObjective> {
         let draft = input.into();
-        let created = write(ctx, world_id, move |conn, by| {
-            store::create(conn, world_id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        let created = store::create_pg(&mut conn, world_id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, created.id).await
     }
 
@@ -245,10 +302,11 @@ impl ObjectivesMutation {
     ) -> GraphQLResult<GraphQLObjective> {
         let world_id = world_of_objective(ctx, id).await?;
         let draft = input.into();
-        write(ctx, world_id, move |conn, by| {
-            store::update(conn, id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::update_pg(&mut conn, id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, id).await
     }
 
@@ -257,14 +315,17 @@ impl ObjectivesMutation {
     #[graphql(directive = crate::mcp::directive::mcp::apply(crate::mcp::scopes::CONTENT_DELETE.to_owned(), None))]
     async fn delete_objective(&self, ctx: &Context<'_>, id: Uuid) -> GraphQLResult<bool> {
         let state = app_state(ctx)?;
-        let world_id = with_conn(state, move |conn| {
-            store::world_of_objective(conn, id).map_err(db)
-        })
-        .await?;
+        let world_id = {
+            let mut conn = conn_of(state).await?;
+            store::world_of_objective_pg(&mut conn, id)
+                .await
+                .map_err(db_pg)?
+        };
         let Some(world_id) = world_id else {
             return Ok(false);
         };
-        write(ctx, world_id, move |conn, by| store::delete(conn, id, by)).await
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::delete_pg(&mut conn, id, by).await.map_err(refused)
     }
 
     /// Puts the listed objectives first, in that order.
@@ -275,19 +336,19 @@ impl ObjectivesMutation {
         world_id: Uuid,
         ids: Vec<Uuid>,
     ) -> GraphQLResult<Vec<GraphQLObjective>> {
-        write(ctx, world_id, move |conn, by| {
-            store::reorder(conn, world_id, by, &ids)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::reorder_pg(&mut conn, world_id, by, &ids)
+            .await
+            .map_err(refused)?;
         let viewer = viewer_for(ctx, world_id).await?;
         let state = app_state(ctx)?;
-        let dir = state.directories.systems_dir.clone();
-        with_conn(state, move |conn| {
-            let view = View::new(conn, viewer, world_id, &dir).map_err(db)?;
-            let rows = store::list(conn, world_id, &ListFilter::default()).map_err(db)?;
-            objectives_view(conn, &view, rows).map_err(db)
-        })
-        .await
+        let view = view_pg(state, &mut conn, viewer, world_id).await?;
+        let rows = store::list_pg(&mut conn, world_id, &ListFilter::default())
+            .await
+            .map_err(db_pg)?;
+        objectives_view_pg(&mut conn, &view, rows)
+            .await
+            .map_err(db_pg)
     }
 
     #[graphql(directive = mcp::apply("objectives:write".to_owned(), Some("objective".to_owned())))]
@@ -299,10 +360,11 @@ impl ObjectivesMutation {
     ) -> GraphQLResult<GraphQLObjective> {
         let world_id = world_of_objective(ctx, objective_id).await?;
         let draft = input.into();
-        write(ctx, world_id, move |conn, by| {
-            store::add_task(conn, objective_id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::add_task_pg(&mut conn, objective_id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -315,10 +377,11 @@ impl ObjectivesMutation {
     ) -> GraphQLResult<GraphQLObjective> {
         let (world_id, objective_id) = world_of_task(ctx, task_id).await?;
         let draft = input.into();
-        write(ctx, world_id, move |conn, by| {
-            store::update_task(conn, task_id, by, draft)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::update_task_pg(&mut conn, task_id, by, draft)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -329,10 +392,11 @@ impl ObjectivesMutation {
         task_id: Uuid,
     ) -> GraphQLResult<GraphQLObjective> {
         let (world_id, objective_id) = world_of_task(ctx, task_id).await?;
-        write(ctx, world_id, move |conn, by| {
-            store::delete_task(conn, task_id, by)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::delete_task_pg(&mut conn, task_id, by)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -344,10 +408,11 @@ impl ObjectivesMutation {
         ids: Vec<Uuid>,
     ) -> GraphQLResult<GraphQLObjective> {
         let world_id = world_of_objective(ctx, objective_id).await?;
-        write(ctx, world_id, move |conn, by| {
-            store::reorder_tasks(conn, objective_id, by, &ids)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::reorder_tasks_pg(&mut conn, objective_id, by, &ids)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -360,10 +425,11 @@ impl ObjectivesMutation {
         status: GraphQLObjectiveStatus,
     ) -> GraphQLResult<GraphQLObjective> {
         let world_id = world_of_objective(ctx, objective_id).await?;
-        write(ctx, world_id, move |conn, by| {
-            store::set_status(conn, objective_id, by, status.as_db_str())
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::set_status_pg(&mut conn, objective_id, by, status.as_db_str())
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 
@@ -379,10 +445,11 @@ impl ObjectivesMutation {
         show: Option<bool>,
     ) -> GraphQLResult<GraphQLObjective> {
         let (world_id, objective_id) = world_of_task(ctx, task_id).await?;
-        write(ctx, world_id, move |conn, by| {
-            store::settle_task(conn, task_id, by, status.as_db_str(), show)
-        })
-        .await?;
+        let (mut conn, by) = writer(ctx, world_id).await?;
+        store::settle_task_pg(&mut conn, task_id, by, status.as_db_str(), show)
+            .await
+            .map_err(refused)?;
+        drop(conn);
         reread(ctx, world_id, objective_id).await
     }
 }

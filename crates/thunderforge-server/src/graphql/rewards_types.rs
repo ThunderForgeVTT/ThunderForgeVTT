@@ -350,3 +350,169 @@ pub fn grants_view(
     }
     Ok(out)
 }
+
+// Spec 109: the views through sqlx, beside the Diesel ones until those go.
+
+/// [`planned_view`] through sqlx.
+pub async fn planned_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    objective_id: Uuid,
+    task_ids: &[Uuid],
+) -> Result<Vec<GraphQLPlannedReward>, sqlx::Error> {
+    let rows = rewards::of_objectives_pg(&mut *conn, &[objective_id]).await?;
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.id).collect();
+    let standing: Vec<Option<Uuid>> = sqlx::query_scalar!(
+        "SELECT planned_reward_id FROM world_reward_grants
+         WHERE planned_reward_id = ANY($1) AND revoked_at IS NULL",
+        &ids,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let gm = view.runs_world();
+    Ok(rows
+        .into_iter()
+        .map(|r: PlannedReward| {
+            let granted = standing.contains(&Some(r.id));
+            (r, granted)
+        })
+        .filter(|(r, granted)| {
+            gm || (r.known && !granted && r.task_id.is_none_or(|t| task_ids.contains(&t)))
+        })
+        .map(|(r, granted)| GraphQLPlannedReward {
+            id: r.id,
+            objective_id: r.objective_id,
+            task_id: r.task_id,
+            kind: GraphQLRewardKind::from_db(&r.kind),
+            item_id: r.item_id,
+            item_name: r.item_name,
+            unit_label: unit_label(view, &r.unit),
+            amount: r.amount,
+            unit: r.unit,
+            title: r.title,
+            body: r.body,
+            known: r.known,
+            granted,
+            position: r.position,
+        })
+        .collect())
+}
+
+/// [`grant_view`] through sqlx: the one read it makes, the granter's name.
+pub async fn grant_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    granted: Granted,
+) -> Result<Option<GraphQLRewardGrant>, sqlx::Error> {
+    if !view.runs_world()
+        && !granted
+            .receipts
+            .iter()
+            .any(|r| view.held.contains(&r.actor_id))
+    {
+        return Ok(None);
+    }
+    let granted_by_name = sqlx::query_scalar!(
+        "SELECT username FROM users WHERE id = $1",
+        granted.grant.granted_by
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or_default();
+    Ok(grant_view_named(view, granted, granted_by_name))
+}
+
+/// [`grants_view`] through sqlx.
+pub async fn grants_view_pg(
+    conn: &mut sqlx::PgConnection,
+    view: &View,
+    objective_id: Uuid,
+) -> Result<Vec<GraphQLRewardGrant>, sqlx::Error> {
+    let ids: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM world_reward_grants WHERE objective_id = $1 ORDER BY granted_at DESC",
+        objective_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if !view.runs_world() {
+        let held: Vec<Uuid> = view.held.iter().copied().collect();
+        let mine = sqlx::query_scalar!(
+            "SELECT grant_id FROM world_reward_receipts
+             WHERE grant_id = ANY($1) AND actor_id = ANY($2)",
+            &ids,
+            &held,
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        if mine.is_empty() {
+            return Ok(Vec::new());
+        }
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        let granted = crate::objectives::grant::load_pg(&mut *conn, id).await?;
+        if let Some(g) = grant_view_pg(&mut *conn, view, granted).await? {
+            out.push(g);
+        }
+    }
+    Ok(out)
+}
+
+/// [`grant_view`] once the granter's name is read: what the reader sees.
+fn grant_view_named(
+    view: &View,
+    granted: Granted,
+    granted_by_name: String,
+) -> Option<GraphQLRewardGrant> {
+    let Granted { grant, receipts } = granted;
+    let receipts = receipts_view(view, receipts);
+    if !view.runs_world() && receipts.is_empty() {
+        return None;
+    }
+    let seen = grant
+        .objective_id
+        .is_some_and(|o| view.sight.sees_objective(o));
+    let Grant {
+        id,
+        objective_id,
+        objective_title,
+        task_id,
+        planned_reward_id,
+        kind,
+        item_id,
+        item_name,
+        amount,
+        unit,
+        unit_label,
+        title,
+        body,
+        share,
+        granted_at,
+        revoked_at,
+        ..
+    } = grant;
+    Some(GraphQLRewardGrant {
+        id,
+        objective_id: objective_id.filter(|_| seen),
+        objective_title: objective_title.filter(|_| seen || view.runs_world()),
+        task_id: task_id.filter(|_| seen),
+        planned_reward_id,
+        kind: GraphQLRewardKind::from_db(&kind),
+        item_id,
+        item_name,
+        amount,
+        unit,
+        unit_label,
+        title,
+        body,
+        share: if share == "shared" {
+            GraphQLRewardShare::Shared
+        } else {
+            GraphQLRewardShare::Each
+        },
+        granted_at,
+        granted_by_name,
+        revoked_at,
+        receipts,
+    })
+}
