@@ -3,7 +3,7 @@ root='crates/thunderforge-server/src/'
 files=subprocess.run(['grep','-rl','diesel','--include=*.rs',root],capture_output=True,text=True).stdout.split()
 files=[f[len(root):] for f in files]
 R=[ # (area, regex on path)
- ('Foundation', r'^(models|schema|state|test_support|db_types|graphql|auth_middleware|graphql_tests|db_parity_tests|db_parity_errors_tests)\.rs$'),
+ ('Foundation', r'^(models|schema|state|test_support|db_types|graphql|auth_middleware|graphql_tests|db_parity_tests|db_parity_errors_tests|test_support_pg)\.rs$|^db/'),
  ('Reference', r'^settings/'),
  ('A', r'^(auth/(?!reveals|lore_visibility)|users/|mail/|session|mcp/oauth/|graphql/(two_factor|session_lifetime|mutations_invites|queries/invite|queries/user|mutations_instance_access|mutations_github_apps)|admin/|oauth|accounts?)'),
  ('C', r'^(markdown/|lore_sync/|lore_kinds|graphql/(lore|types_lore|backlinks|mutations_lore|queries/lore|reveals|world_notes)|auth/(reveals|lore_visibility))'),
