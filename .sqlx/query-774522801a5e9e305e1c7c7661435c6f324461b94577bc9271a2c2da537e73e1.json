@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT game_system_id FROM world_actors WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "game_system_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "774522801a5e9e305e1c7c7661435c6f324461b94577bc9271a2c2da537e73e1"
+}

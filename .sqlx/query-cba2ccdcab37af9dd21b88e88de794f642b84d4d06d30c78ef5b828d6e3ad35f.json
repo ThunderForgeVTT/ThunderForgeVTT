@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT allow_player_created_actors, game_system_id FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allow_player_created_actors",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "allow_player_created_actors"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "game_system_id",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "game_system_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "cba2ccdcab37af9dd21b88e88de794f642b84d4d06d30c78ef5b828d6e3ad35f"
+}

@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, lore_entry_id, world_member_user_id, level, created_at, updated_at\n                   FROM world_lore_permissions WHERE lore_entry_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_member_user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "world_member_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "level",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "level"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_lore_permissions",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "00c4f545a4152a8963c51a28cbdbdac3e193779497ee60561bab6e4ba9e133e8"
+}

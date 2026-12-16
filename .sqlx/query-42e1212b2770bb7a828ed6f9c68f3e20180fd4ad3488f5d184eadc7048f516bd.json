@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_permissions\n         WHERE actor_id = $1 AND user_id = $2 AND granted_by_claim = true",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "42e1212b2770bb7a828ed6f9c68f3e20180fd4ad3488f5d184eadc7048f516bd"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE worlds SET game_system_id = 'roll_for_shoes' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0320a4aa92b94b2e6f00de0838e07e40cea64cf155cafd4106127c5422e98c7"
+}

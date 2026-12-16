@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ia.id AS \"id!\", ia.ability_id, ia.ability_name_snapshot AS \"ability_name_snapshot!\",\n                      a.classification AS \"classification?\", a.grade AS \"grade?\"\n               FROM world_item_abilities ia\n               LEFT JOIN world_abilities a ON a.id = ia.ability_id\n               WHERE ia.item_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_item_abilities",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_item_abilities",
+            "name": "ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "ability_name_snapshot!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_item_abilities",
+            "name": "ability_name_snapshot"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "classification?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "classification"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "grade?",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "grade"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "77edc56e6be480bb4b732d37282e7578b12b2be88f1a26aa273078112966138d"
+}

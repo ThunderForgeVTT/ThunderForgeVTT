@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET name = 'Renamed Source' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d906cc1bbab9bd1c4afbc8795ee028eb83c8e4c5d15495b2d965a63794930c1"
+}

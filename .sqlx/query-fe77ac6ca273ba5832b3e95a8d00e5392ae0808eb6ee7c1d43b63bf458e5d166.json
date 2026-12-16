@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_system_data (id, actor_id, game_system_id, ability_data,\n                 resource_data, trait_data, created_by, updated_by, created_at, updated_at)\n             VALUES ($1, $2, 'genie', $3, $4, $5, $6, $6, $7, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Jsonb",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fe77ac6ca273ba5832b3e95a8d00e5392ae0808eb6ee7c1d43b63bf458e5d166"
+}

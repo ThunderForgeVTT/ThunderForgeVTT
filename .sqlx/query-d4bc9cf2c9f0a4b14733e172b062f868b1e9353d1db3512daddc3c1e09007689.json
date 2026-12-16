@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ability_id FROM world_ability_effects WHERE id = $1 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "ability_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d4bc9cf2c9f0a4b14733e172b062f868b1e9353d1db3512daddc3c1e09007689"
+}

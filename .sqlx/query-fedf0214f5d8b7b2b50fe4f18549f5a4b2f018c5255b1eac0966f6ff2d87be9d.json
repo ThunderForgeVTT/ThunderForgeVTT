@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_claims (actor_id, world_member_id) VALUES ($1, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fedf0214f5d8b7b2b50fe4f18549f5a4b2f018c5255b1eac0966f6ff2d87be9d"
+}

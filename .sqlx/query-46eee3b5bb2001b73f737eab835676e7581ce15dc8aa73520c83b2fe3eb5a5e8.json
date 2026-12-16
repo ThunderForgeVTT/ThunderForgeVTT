@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_links\n             (id, source_lore_entry_id, raw_title, target_kind, target_ability_id)\n         VALUES ($1, $2, 'Linked', 'ability', $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "46eee3b5bb2001b73f737eab835676e7581ce15dc8aa73520c83b2fe3eb5a5e8"
+}

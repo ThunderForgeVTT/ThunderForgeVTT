@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT level, granted_by_claim FROM world_actor_permissions\n                 WHERE actor_id = $1 AND user_id = $2 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "level",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "level"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "granted_by_claim",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actor_permissions",
+            "name": "granted_by_claim"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6323d1e5477cf311dbea47ebf33bc1f6b90d3f8d8b9b211f06004c5c60b12215"
+}

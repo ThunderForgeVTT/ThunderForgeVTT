@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_permissions (id, actor_id, user_id, level, granted_by_claim)\n         VALUES ($1, $2, $3, $4, true)\n         ON CONFLICT (actor_id, user_id) DO UPDATE\n             SET level = $4, granted_by_claim = true, updated_at = $5\n             WHERE world_actor_permissions.level <> ALL($6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Timestamp",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c340c57b60c9e0fb653097452c3483ef7071b081b85c56899694f510b49ec671"
+}

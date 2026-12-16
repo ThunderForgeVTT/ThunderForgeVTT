@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_entries (id, world_id, title, slug, content, created_by)\n         VALUES ($1, $2, 'Source Entry', $3, 'Refers to [[Linked]].', $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ac9717bf6f7fe694d14bc48a4712132f057cc24aaec0c2fcc57c76b9da9159c"
+}

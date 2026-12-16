@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, ability_id, effect_type, formula, target, trigger_kind, sort_order,\n                created_at, updated_at\n         FROM world_ability_effects WHERE ability_id = $1 ORDER BY sort_order ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ability_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "ability_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "effect_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "effect_type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "formula"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "trigger_kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "trigger_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "sort_order"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "eb9a8183314857b20dbb53c5ef36f7781db05548734a912c47ef6f90151c170e"
+}

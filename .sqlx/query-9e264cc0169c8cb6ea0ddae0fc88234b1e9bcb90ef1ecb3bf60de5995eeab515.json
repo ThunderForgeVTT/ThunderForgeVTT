@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_actor_claims\n             WHERE actor_id = $1 AND ($2::uuid IS NULL OR world_member_id = $2)\n             RETURNING world_member_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_member_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_claims",
+            "name": "world_member_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9e264cc0169c8cb6ea0ddae0fc88234b1e9bcb90ef1ecb3bf60de5995eeab515"
+}

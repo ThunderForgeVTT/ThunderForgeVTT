@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities SET classification = 'enchantment' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5c3fe26e2677d12440d6150ed4b79beffab4b42bdf1b2ef92ae9a36cfd0ea31b"
+}

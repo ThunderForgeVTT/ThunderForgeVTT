@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_abilities\n         SET range_normal = 150.0, range_long = 600.0, needs_line_of_sight = false,\n             action_cost = 'bonus_action'\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6647a18b538efc3be1582d1af98de8f1e2309db24056ff893fbba12039a2d68"
+}
