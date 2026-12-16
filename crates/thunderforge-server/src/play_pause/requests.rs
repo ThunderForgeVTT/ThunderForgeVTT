@@ -31,7 +31,10 @@ use super::live_play::in_live_play;
 use super::models::{
     NewPauseTrigger, PauseRequest, PauseRequestState, PauseTrigger, PauseTriggerKind, PlayPause,
 };
-use super::{PauseError, PauseOrigin, TriggerDetail, grounds_of, operator_name, pause_in};
+use super::{
+    PauseError, PauseOrigin, TriggerDetail, grounds_of, operator_name, operator_name_pg, pause_in,
+    pause_in_pg,
+};
 use crate::models::ContentModerationAction;
 use crate::moderation::action_type;
 use crate::moderation::reach::DisabledCopy;
@@ -166,8 +169,8 @@ pub(crate) static FAIL_RAISES_FOR: std::sync::LazyLock<
 /// Raise for a takedown on content of `reach.world_id`, if that world is in
 /// live play (FR-030, US3 AS4). A takedown on content nobody is playing needs
 /// no pause: the takedown alone withholds it from the next load.
-pub fn raise_for_takedown(
-    conn: &mut PgConnection,
+pub async fn raise_for_takedown(
+    conn: &mut sqlx::PgConnection,
     reach: &TakedownReach,
 ) -> Result<RaiseOutcome, PauseError> {
     #[cfg(test)]
@@ -179,10 +182,10 @@ pub fn raise_for_takedown(
         return Err(PauseError::Database("forced by a test".into()));
     }
 
-    if !in_live_play(conn, reach.world_id)? {
+    if !in_live_play(conn, reach.world_id).await? {
         return Ok(RaiseOutcome::NotLive);
     }
-    raise(
+    raise_pg(
         conn,
         reach.world_id,
         &TriggerDetail {
@@ -193,6 +196,7 @@ pub fn raise_for_takedown(
             note: None,
         },
     )
+    .await
 }
 
 /// [`raise_for_takedown`] for every world a takedown reached, after the
@@ -202,10 +206,13 @@ pub fn raise_for_takedown(
 /// a request could not be written; each failure is logged at `error` with the
 /// moderation action id, so an operator can raise it by hand. Returns the
 /// lines it logged.
-pub fn raise_for_takedowns(conn: &mut PgConnection, reached: &[TakedownReach]) -> Vec<String> {
+pub async fn raise_for_takedowns(
+    conn: &mut sqlx::PgConnection,
+    reached: &[TakedownReach],
+) -> Vec<String> {
     let mut logged = Vec::new();
     for reach in reached {
-        if let Err(error) = raise_for_takedown(conn, reach) {
+        if let Err(error) = raise_for_takedown(conn, reach).await {
             let line = format!(
                 "could not ask for a pause of world {} after moderation action {}: {}",
                 reach.world_id,
@@ -257,7 +264,7 @@ pub async fn ask_for_pauses(
         return Vec::new();
     }
 
-    let mut conn = match state.db_pool.get() {
+    let mut conn = match crate::db::acquire(&state.pg).await {
         Ok(conn) => conn,
         Err(error) => {
             let lines: Vec<String> = reached
@@ -275,16 +282,7 @@ pub async fn ask_for_pauses(
             return lines;
         }
     };
-    let actions: Vec<Uuid> = reached.iter().map(|r| r.moderation_action_id).collect();
-    tokio::task::spawn_blocking(move || raise_for_takedowns(&mut conn, &reached))
-        .await
-        .unwrap_or_else(|error| {
-            let line = format!(
-                "the pause request hook for moderation actions {actions:?} did not finish: {error}"
-            );
-            tracing::error!("{line}");
-            vec![line]
-        })
+    raise_for_takedowns(&mut conn, &reached).await
 }
 
 /// An operator's decision on a request.
@@ -433,5 +431,250 @@ pub fn decide(
             decided_here: false,
             pause,
         })
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: raising and deciding through sqlx. `raise`, `decide` and
+// `triggers_of_request` above keep their Diesel bodies for callers outside
+// this area (`graphql::mutations_play_pause`, other areas' tests) until
+// Phase 5.
+// ---------------------------------------------------------------------------
+
+async fn active_pause_id_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_play_pauses WHERE world_id = $1 AND lifted_at IS NULL LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`insert_trigger`] through sqlx.
+async fn insert_trigger_pg(
+    conn: &mut sqlx::PgConnection,
+    request_id: Option<Uuid>,
+    pause_id: Option<Uuid>,
+    trigger: &TriggerDetail,
+) -> Result<(), sqlx::Error> {
+    // Raised by the system: a takedown's claimant is nobody's account.
+    sqlx::query!(
+        "INSERT INTO world_play_pause_triggers
+             (id, request_id, pause_id, kind, moderation_action_id, entity_type,
+              entity_id, note, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL)
+         ON CONFLICT DO NOTHING",
+        Uuid::now_v7(),
+        request_id,
+        pause_id,
+        trigger.kind as PauseTriggerKind,
+        trigger.moderation_action_id,
+        trigger.entity_type.as_deref(),
+        trigger.entity_id,
+        trigger.note.as_deref(),
+    )
+    .execute(&mut *conn)
+    .await
+    .map(|_| ())
+}
+
+/// [`raise`] through sqlx: one transaction, as there.
+pub async fn raise_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    trigger: &TriggerDetail,
+) -> Result<RaiseOutcome, PauseError> {
+    use sqlx::Connection as _;
+
+    let mut tx = conn.begin().await?;
+    let world_name: String =
+        sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1 LIMIT 1", world_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(PauseError::WorldNotFound)?;
+
+    // Twice at most, as in `raise`.
+    for _ in 0..2 {
+        if let Some(pause_id) = active_pause_id_pg(&mut tx, world_id).await? {
+            insert_trigger_pg(&mut tx, None, Some(pause_id), trigger).await?;
+            tx.commit().await?;
+            return Ok(RaiseOutcome::AddedToPause { pause_id });
+        }
+
+        // The only unique constraint a fresh v7 id can meet is
+        // `world_play_pause_requests_one_pending`.
+        sqlx::query!(
+            "INSERT INTO world_play_pause_requests (id, world_id, world_name)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            Uuid::now_v7(),
+            world_id,
+            world_name,
+        )
+        .execute(&mut *tx)
+        .await?;
+
+        let pending: Option<Uuid> = sqlx::query_scalar!(
+            "SELECT id FROM world_play_pause_requests WHERE world_id = $1 AND state = $2 LIMIT 1",
+            world_id,
+            PauseRequestState::Pending as PauseRequestState,
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+
+        if let Some(request_id) = pending {
+            insert_trigger_pg(&mut tx, Some(request_id), None, trigger).await?;
+            tx.commit().await?;
+            return Ok(RaiseOutcome::Requested { request_id });
+        }
+    }
+
+    Err(PauseError::Database(format!(
+        "world {world_id} had neither a pause nor a pending request to take a trigger; \
+         operators are deciding it as it is raised"
+    )))
+}
+
+/// [`triggers_of_request`] through sqlx.
+pub async fn triggers_of_request_pg(
+    conn: &mut sqlx::PgConnection,
+    request_id: Uuid,
+) -> Result<Vec<PauseTrigger>, sqlx::Error> {
+    sqlx::query_as!(
+        PauseTrigger,
+        r#"SELECT id, request_id, pause_id, kind AS "kind: PauseTriggerKind",
+                  moderation_action_id, entity_type, entity_id, note, recorded_at, created_by
+           FROM world_play_pause_triggers WHERE request_id = $1
+           ORDER BY recorded_at ASC, id ASC"#,
+        request_id
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`pause_of_approved`] through sqlx.
+async fn pause_of_approved_pg(
+    conn: &mut sqlx::PgConnection,
+    request: &PauseRequest,
+) -> Result<Option<PlayPause>, sqlx::Error> {
+    let named = sqlx::query_as!(
+        PlayPause,
+        "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                created_by, updated_by, updated_at
+         FROM world_play_pauses WHERE request_id = $1 LIMIT 1",
+        request.id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if named.is_some() {
+        return Ok(named);
+    }
+    sqlx::query_as!(
+        PlayPause,
+        "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                created_by, updated_by, updated_at
+         FROM world_play_pauses WHERE world_id = $1 AND lifted_at IS NULL LIMIT 1",
+        request.world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`decide`] through sqlx: one transaction, as there.
+pub async fn decide_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+    request_id: Uuid,
+    decision: Decision,
+    note: &str,
+) -> Result<DecisionOutcome, PauseError> {
+    use sqlx::Connection as _;
+
+    let note = grounds_of(note)?;
+    let mut tx = conn.begin().await?;
+    let operator_name = operator_name_pg(&mut tx, operator).await?;
+    let now = Utc::now().naive_utc();
+    let state = match decision {
+        Decision::Approve => PauseRequestState::Approved,
+        Decision::Decline => PauseRequestState::Declined,
+    };
+
+    let decided: Option<PauseRequest> = sqlx::query_as!(
+        PauseRequest,
+        r#"UPDATE world_play_pause_requests
+           SET state = $3, decided_by = $4, decided_by_name = $5, decided_at = $6,
+               decision_note = $7, updated_by = $4, updated_at = $6
+           WHERE id = $1 AND state = $2
+           RETURNING id, world_id, world_name, raised_at, state AS "state: PauseRequestState",
+                     decided_by, decided_by_name, decided_at, decision_note,
+                     created_by, updated_by, updated_at"#,
+        request_id,
+        PauseRequestState::Pending as PauseRequestState,
+        state as PauseRequestState,
+        operator,
+        operator_name,
+        now,
+        note,
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    if let Some(request) = decided {
+        let pause = match decision {
+            Decision::Decline => None,
+            Decision::Approve => {
+                let triggers = triggers_of_request_pg(&mut tx, request.id).await?;
+                let outcome = pause_in_pg(
+                    &mut tx,
+                    operator,
+                    request.world_id,
+                    note,
+                    PauseOrigin::Request {
+                        id: request.id,
+                        triggers: &triggers,
+                    },
+                )
+                .await?;
+                Some(outcome.pause)
+            }
+        };
+        tx.commit().await?;
+        return Ok(DecisionOutcome {
+            request,
+            decided_here: true,
+            pause,
+        });
+    }
+
+    // Nothing updated: no such request, or somebody decided it first.
+    let request: PauseRequest = sqlx::query_as!(
+        PauseRequest,
+        r#"SELECT id, world_id, world_name, raised_at, state AS "state: PauseRequestState",
+                  decided_by, decided_by_name, decided_at, decision_note,
+                  created_by, updated_by, updated_at
+           FROM world_play_pause_requests WHERE id = $1 LIMIT 1"#,
+        request_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(PauseError::RequestNotFound)?;
+    if request.state == PauseRequestState::Pending {
+        return Err(PauseError::Database(format!(
+            "request {request_id} is pending and could not be decided"
+        )));
+    }
+    let pause = match request.state {
+        PauseRequestState::Approved => pause_of_approved_pg(&mut tx, &request).await?,
+        _ => None,
+    };
+    tx.commit().await?;
+    Ok(DecisionOutcome {
+        request,
+        decided_here: false,
+        pause,
     })
 }

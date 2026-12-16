@@ -1,6 +1,4 @@
 use crate::auth_middleware::AuthenticatedUser;
-use crate::models::NewGameSystem;
-use crate::schema::game_systems;
 use crate::state::AppState;
 use axum::{
     Router,
@@ -9,7 +7,6 @@ use axum::{
     response::{Json, Response},
     routing::{get, post},
 };
-use diesel::prelude::*;
 use serde_json::json;
 use std::path::PathBuf;
 use thunderforge_pack_system_spec::{SystemManifest, validate_system_manifest};
@@ -516,35 +513,18 @@ async fn install_game_system(
         ));
     }
 
-    // Clone pool + slug for first closure
-    let pool_for_check = state.db_pool.clone();
-    let slug_for_check = system_slug.clone();
-
-    let existing_system_count = tokio::task::spawn_blocking(move || {
-        let mut conn = pool_for_check.get().map_err(|_| {
-            (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({"error": "Failed to get DB connection"})),
-            )
-        })?;
-        game_systems::table
-            .filter(game_systems::slug.eq(&slug_for_check))
-            .count()
-            .get_result::<i64>(&mut conn)
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({"error": format!("Failed to query existing systems: {}", e)})),
-                )
-            })
-    })
+    let existing_system_count = sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM game_systems WHERE slug = $1"#,
+        system_slug
+    )
+    .fetch_one(&state.pg)
     .await
     .map_err(|e| {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": format!("Failed to spawn blocking task: {}", e)})),
+            Json(json!({"error": format!("Failed to query existing systems: {}", e)})),
         )
-    })??; // Propagate the error from the blocking task
+    })?;
 
     if existing_system_count > 0 {
         return Err((
@@ -574,27 +554,23 @@ async fn install_game_system(
     })?;
 
     // Insert into database
-    let new_system = NewGameSystem {
-        slug: system_slug.clone(),
-        title: system_title.clone(),
-        manifest_url: format!("/api/systems/{}/manifest.json", system_slug),
-        version: system_version.clone(),
-        installed_by: auth_user.user_id,
-    };
-
-    // Clone pool again for second closure
-    let pool_for_insert = state.db_pool.clone();
-
-    tokio::task::spawn_blocking(move || {
-        let mut conn = pool_for_insert
-            .get()
-            .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": "Failed to get DB connection for insertion"}))))?;
-        diesel::insert_into(game_systems::table)
-            .values(&new_system)
-            .execute(&mut conn)
-            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("Failed to insert new game system into DB: {}", e)}))))
-    }).await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({"error": format!("Failed to spawn blocking task for DB insertion: {}", e)}))))??; // Propagate the error from the blocking task
+    sqlx::query!(
+        "INSERT INTO game_systems (slug, title, manifest_url, version, installed_by)
+         VALUES ($1, $2, $3, $4, $5)",
+        system_slug,
+        system_title,
+        format!("/api/systems/{}/manifest.json", system_slug),
+        system_version,
+        auth_user.user_id,
+    )
+    .execute(&state.pg)
+    .await
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": format!("Failed to insert new game system into DB: {}", e)})),
+        )
+    })?;
 
     Ok(Json(
         json!({"message": format!("Game system '{}' (v{}) installed successfully!", system_title, system_version)}),

@@ -4,7 +4,6 @@
 //! cycles `down.sql`, and a lift racing a dropped table reads as a flake.
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -13,13 +12,12 @@ use crate::graphql::mutations_moderation::{
     SubmitTakedownNoticeInput, submit_takedown_notice_impl,
 };
 use crate::graphql::types::ModerationEntityType;
-use crate::moderation::effective_status_sync;
-use crate::play_pause::{TriggerDetail, pause_world};
-use crate::schema::world_members;
-use crate::test_support::{
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state,
+use crate::moderation::effective_status;
+use crate::play_pause::{TriggerDetail, pause_world_pg};
+use crate::test_support::pg::{
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 fn schema(state: crate::state::AppState) -> crate::graphql::AppSchema {
     async_graphql::Schema::build(
@@ -66,9 +64,9 @@ struct Paused {
     pause: Uuid,
 }
 
-fn a_paused_world() -> Paused {
+async fn a_paused_world() -> Paused {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let operator = insert_test_user(&mut conn);
     let owner = insert_test_user(&mut conn);
     let gm = insert_test_user(&mut conn);
@@ -76,17 +74,17 @@ fn a_paused_world() -> Paused {
     let world = insert_test_world(&mut conn, owner);
     insert_test_world_member(&mut conn, world, gm, "GM");
     insert_test_world_member(&mut conn, world, player, "Player");
-    let pause = pause_world(
-        &mut conn,
+    let pause = pause_world_pg(
+        &mut *state.pg.acquire().await.unwrap(),
         operator,
         world,
         "Abuse at this table.",
         TriggerDetail::operator(),
     )
+    .await
     .unwrap()
     .pause
     .id;
-    drop(conn);
     Paused {
         state,
         operator,
@@ -105,9 +103,9 @@ fn a_paused_world() -> Paused {
 #[allow(clippy::await_holding_lock)]
 async fn an_operator_lifts_and_a_second_lift_is_told_who_and_when() {
     let _lock = crate::play_pause::test_lock();
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let second = {
-        let mut conn = p.state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_user(&mut conn)
     };
     let schema = schema(p.state.clone());
@@ -156,7 +154,7 @@ async fn an_operator_lifts_and_a_second_lift_is_told_who_and_when() {
 #[allow(clippy::await_holding_lock)]
 async fn a_worlds_owner_and_gm_cannot_lift_its_pause() {
     let _lock = crate::play_pause::test_lock();
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
 
     for who in [p.owner, p.gm] {
@@ -190,9 +188,9 @@ async fn a_worlds_owner_and_gm_cannot_lift_its_pause() {
 #[allow(clippy::await_holding_lock)]
 async fn a_lift_restores_play_and_nothing_else() {
     let _lock = crate::play_pause::test_lock();
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let scene = {
-        let mut conn = p.state.db_pool.get().unwrap();
+        let mut conn = test_db();
         insert_test_scene(&mut conn, p.world, p.owner)
     };
     let schema = schema(p.state.clone());
@@ -235,20 +233,20 @@ async fn a_lift_restores_play_and_nothing_else() {
     .await
     .expect("a notice can be filed against a scene in a paused world");
 
-    let members = |state: &crate::state::AppState| -> Vec<(Uuid, String)> {
-        let mut conn = state.db_pool.get().unwrap();
-        world_members::table
-            .filter(world_members::world_id.eq(p.world))
-            .order(world_members::user_id)
-            .select((world_members::user_id, world_members::role))
-            .load(&mut conn)
-            .unwrap()
-    };
-    let members_before = members(&p.state);
-    let withheld_before = {
-        let mut conn = p.state.db_pool.get().unwrap();
-        effective_status_sync(&mut conn, "scene", scene).unwrap()
-    };
+    async fn members(state: &crate::state::AppState, world: Uuid) -> Vec<(Uuid, String)> {
+        sqlx::query!(
+            "SELECT user_id, role FROM world_members WHERE world_id = $1 ORDER BY user_id",
+            world
+        )
+        .fetch_all(&state.pg)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|row| (row.user_id, row.role))
+        .collect()
+    }
+    let members_before = members(&p.state, p.world).await;
+    let withheld_before = effective_status(&p.state, "scene", scene).await.unwrap();
     assert!(withheld_before.is_some(), "the scene is taken down");
 
     let lifted = schema
@@ -272,12 +270,14 @@ async fn a_lift_restores_play_and_nothing_else() {
     assert_eq!(read["history"].as_array().unwrap().len(), 1);
     assert_eq!(read["history"][0]["liftedAt"], lifted_at);
 
-    let mut conn = p.state.db_pool.get().unwrap();
     assert_eq!(
-        effective_status_sync(&mut conn, "scene", scene).unwrap(),
+        effective_status(&p.state, "scene", scene).await.unwrap(),
         withheld_before,
         "the takedown is not lifted with the pause"
     );
-    drop(conn);
-    assert_eq!(members(&p.state), members_before, "membership untouched");
+    assert_eq!(
+        members(&p.state, p.world).await,
+        members_before,
+        "membership untouched"
+    );
 }

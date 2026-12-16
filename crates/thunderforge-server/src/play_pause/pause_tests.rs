@@ -1,58 +1,76 @@
 //! Spec 051 T016: pausing and lifting, through the module.
 
-use diesel::prelude::*;
+// `test_lock` is held across the awaits on purpose: it serialises these tests
+// against `migration_tests`.
+#![allow(clippy::await_holding_lock)]
+
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::models::{PauseTrigger, PauseTriggerKind, PlayPause};
-use super::{PauseError, TriggerDetail, lift_pause, pause_world};
+use super::{
+    PauseError, TriggerDetail, lift_pause_pg as lift_pause, pause_world_pg as pause_world,
+};
 use crate::graphql::mutations_moderation::{
     SubmitTakedownNoticeInput, submit_takedown_notice_impl,
 };
 use crate::graphql::types::ModerationEntityType;
-use crate::moderation::effective_status_sync;
-use crate::schema::{
-    content_moderation_actions, world_events, world_play_pause_triggers, world_play_pauses,
-};
-use crate::test_support::{insert_test_scene, insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_scene, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 use crate::world_events::EVENT_CODE_WORLD_PLAY_PAUSED;
 
 const GROUNDS: &str = "Abuse reported at this table.";
 
-fn pauses_of(conn: &mut PgConnection, world: Uuid) -> Vec<PlayPause> {
-    world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(world))
-        .select(PlayPause::as_select())
-        .load(conn)
-        .unwrap()
+async fn pauses_of(conn: &mut PgConnection, world: Uuid) -> Vec<PlayPause> {
+    sqlx::query_as!(
+        PlayPause,
+        "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                created_by, updated_by, updated_at
+         FROM world_play_pauses WHERE world_id = $1",
+        world
+    )
+    .fetch_all(conn)
+    .await
+    .unwrap()
 }
 
-fn triggers_of(conn: &mut PgConnection, pause: Uuid) -> Vec<PauseTrigger> {
-    world_play_pause_triggers::table
-        .filter(world_play_pause_triggers::pause_id.eq(pause))
-        .order(world_play_pause_triggers::id)
-        .select(PauseTrigger::as_select())
-        .load(conn)
-        .unwrap()
+async fn triggers_of(conn: &mut PgConnection, pause: Uuid) -> Vec<PauseTrigger> {
+    sqlx::query_as!(
+        PauseTrigger,
+        r#"SELECT id, request_id, pause_id, kind AS "kind: PauseTriggerKind",
+                  moderation_action_id, entity_type, entity_id, note, recorded_at, created_by
+           FROM world_play_pause_triggers WHERE pause_id = $1 ORDER BY id"#,
+        pause
+    )
+    .fetch_all(conn)
+    .await
+    .unwrap()
 }
 
-fn pause_events(conn: &mut PgConnection, world: Uuid) -> Vec<Option<serde_json::Value>> {
-    world_events::table
-        .filter(world_events::world_id.eq(world))
-        .filter(world_events::event_code.eq(EVENT_CODE_WORLD_PLAY_PAUSED))
-        .select(world_events::token_event)
-        .load(conn)
-        .unwrap()
+async fn pause_events(conn: &mut PgConnection, world: Uuid) -> Vec<Option<serde_json::Value>> {
+    sqlx::query_scalar!(
+        "SELECT token_event FROM world_events WHERE world_id = $1 AND event_code = $2",
+        world,
+        EVENT_CODE_WORLD_PLAY_PAUSED,
+    )
+    .fetch_all(conn)
+    .await
+    .unwrap()
 }
 
 /// One pause, its `Operator` trigger, and event 28 carrying `pausedAt` only.
-#[test]
-fn pausing_writes_the_pause_its_trigger_and_the_event() {
+#[tokio::test]
+async fn pausing_writes_the_pause_its_trigger_and_the_event() {
     let _lock = super::test_lock();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let operator = insert_test_user(conn);
-        let world = insert_test_world(conn, operator);
+    let mut db = test_db();
+    // Rolled back on drop, as `test_transaction` was.
+    let mut tx = state.pg.begin().await.unwrap();
+    let conn = &mut *tx;
+    {
+        let operator = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, operator);
 
         let outcome = pause_world(
             conn,
@@ -61,6 +79,7 @@ fn pausing_writes_the_pause_its_trigger_and_the_event() {
             &format!("  {GROUNDS}\n"),
             TriggerDetail::operator(),
         )
+        .await
         .expect("paused");
 
         assert!(!outcome.already_paused);
@@ -75,9 +94,9 @@ fn pausing_writes_the_pause_its_trigger_and_the_event() {
         assert!(pause.paused_by_name.starts_with("test_user_"));
         assert_eq!(pause.grounds, GROUNDS, "stored trimmed");
         assert_eq!((pause.created_by, pause.updated_by), (operator, operator));
-        assert_eq!(pauses_of(conn, world).len(), 1);
+        assert_eq!(pauses_of(conn, world).await.len(), 1);
 
-        let triggers = triggers_of(conn, pause.id);
+        let triggers = triggers_of(conn, pause.id).await;
         let [trigger] = triggers.as_slice() else {
             panic!("one trigger expected: {triggers:?}");
         };
@@ -89,7 +108,7 @@ fn pausing_writes_the_pause_its_trigger_and_the_event() {
         );
         assert_eq!(trigger.created_by, Some(operator));
 
-        let events = pause_events(conn, world);
+        let events = pause_events(conn, world).await;
         let [Some(payload)] = events.as_slice() else {
             panic!("one pause event with a payload expected: {events:?}");
         };
@@ -98,27 +117,32 @@ fn pausing_writes_the_pause_its_trigger_and_the_event() {
             &serde_json::json!({ "pausedAt": pause.paused_at.and_utc().to_rfc3339() }),
             "the event every member receives says when, and nothing else"
         );
-        Ok(())
-    });
+    }
 }
 
-#[test]
-fn blank_grounds_and_missing_worlds_are_refused() {
+#[tokio::test]
+async fn blank_grounds_and_missing_worlds_are_refused() {
     let _lock = super::test_lock();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let operator = insert_test_user(conn);
-        let world = insert_test_world(conn, operator);
+    let mut db = test_db();
+    // Rolled back on drop, as `test_transaction` was.
+    let mut tx = state.pg.begin().await.unwrap();
+    let conn = &mut *tx;
+    {
+        let operator = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, operator);
 
         for blank in ["", "   ", "\n\t"] {
             assert!(matches!(
-                pause_world(conn, operator, world, blank, TriggerDetail::operator()),
+                pause_world(conn, operator, world, blank, TriggerDetail::operator()).await,
                 Err(PauseError::GroundsRequired)
             ));
         }
-        assert!(pauses_of(conn, world).is_empty(), "nothing was written");
-        assert!(pause_events(conn, world).is_empty());
+        assert!(
+            pauses_of(conn, world).await.is_empty(),
+            "nothing was written"
+        );
+        assert!(pause_events(conn, world).await.is_empty());
 
         assert!(matches!(
             pause_world(
@@ -127,33 +151,39 @@ fn blank_grounds_and_missing_worlds_are_refused() {
                 Uuid::now_v7(),
                 GROUNDS,
                 TriggerDetail::operator()
-            ),
+            )
+            .await,
             Err(PauseError::WorldNotFound)
         ));
 
         let error: async_graphql::Error =
             pause_world(conn, operator, world, " ", TriggerDetail::operator())
+                .await
                 .unwrap_err()
                 .into();
         let extensions = serde_json::to_value(error.extensions.unwrap()).unwrap();
         assert_eq!(extensions["code"], "GROUNDS_REQUIRED");
-        Ok(())
-    });
+    }
 }
 
 /// FR-036: a second operator pausing a paused world adds their grounds to the
 /// pause that exists, and makes no second pause and no second event.
-#[test]
-fn pausing_a_paused_world_adds_a_trigger_not_a_pause() {
+#[tokio::test]
+async fn pausing_a_paused_world_adds_a_trigger_not_a_pause() {
     let _lock = super::test_lock();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let first = insert_test_user(conn);
-        let second = insert_test_user(conn);
-        let world = insert_test_world(conn, first);
+    let mut db = test_db();
+    // Rolled back on drop, as `test_transaction` was.
+    let mut tx = state.pg.begin().await.unwrap();
+    let conn = &mut *tx;
+    {
+        let first = insert_test_user(&mut db);
+        let second = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, first);
 
-        let original = pause_world(conn, first, world, GROUNDS, TriggerDetail::operator()).unwrap();
+        let original = pause_world(conn, first, world, GROUNDS, TriggerDetail::operator())
+            .await
+            .unwrap();
         let again = pause_world(
             conn,
             second,
@@ -161,15 +191,16 @@ fn pausing_a_paused_world_adds_a_trigger_not_a_pause() {
             "Also seen from the reports queue.",
             TriggerDetail::operator(),
         )
+        .await
         .unwrap();
 
         assert!(again.already_paused);
         assert_eq!(again.pause.id, original.pause.id);
         assert_eq!(again.pause.grounds, GROUNDS, "the first grounds stand");
-        assert_eq!(pauses_of(conn, world).len(), 1);
-        assert_eq!(pause_events(conn, world).len(), 1, "no second event");
+        assert_eq!(pauses_of(conn, world).await.len(), 1);
+        assert_eq!(pause_events(conn, world).await.len(), 1, "no second event");
 
-        let triggers = triggers_of(conn, original.pause.id);
+        let triggers = triggers_of(conn, original.pause.id).await;
         assert_eq!(triggers.len(), 2);
         let added = &triggers[1];
         assert_eq!(added.kind, PauseTriggerKind::Operator);
@@ -178,32 +209,37 @@ fn pausing_a_paused_world_adds_a_trigger_not_a_pause() {
             Some("Also seen from the reports queue.")
         );
         assert_eq!(added.created_by, Some(second));
-        Ok(())
-    });
+    }
 }
 
 /// A lift sets its four columns once. The second operator to lift is told who
 /// got there first, and when.
-#[test]
-fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
+#[tokio::test]
+async fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
     let _lock = super::test_lock();
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-        let pauser = insert_test_user(conn);
-        let lifter = insert_test_user(conn);
-        let late = insert_test_user(conn);
-        let world = insert_test_world(conn, pauser);
+    let mut db = test_db();
+    // Rolled back on drop, as `test_transaction` was.
+    let mut tx = state.pg.begin().await.unwrap();
+    let conn = &mut *tx;
+    {
+        let pauser = insert_test_user(&mut db);
+        let lifter = insert_test_user(&mut db);
+        let late = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, pauser);
         let pause = pause_world(conn, pauser, world, GROUNDS, TriggerDetail::operator())
+            .await
             .unwrap()
             .pause;
 
         assert!(matches!(
-            lift_pause(conn, lifter, pause.id, "  "),
+            lift_pause(conn, lifter, pause.id, "  ").await,
             Err(PauseError::GroundsRequired)
         ));
 
-        let lifted = lift_pause(conn, lifter, pause.id, "Resolved with the table.").unwrap();
+        let lifted = lift_pause(conn, lifter, pause.id, "Resolved with the table.")
+            .await
+            .unwrap();
         assert!(!lifted.is_active());
         assert_eq!(lifted.lifted_by, Some(lifter));
         assert!(
@@ -224,7 +260,7 @@ fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
             "the pause itself is unchanged"
         );
 
-        match lift_pause(conn, late, pause.id, "Me too.") {
+        match lift_pause(conn, late, pause.id, "Me too.").await {
             Err(PauseError::AlreadyLifted {
                 lifted_by,
                 lifted_by_name,
@@ -236,7 +272,7 @@ fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
             }
             other => panic!("a second lift must report the first: {other:?}"),
         }
-        let reread = pauses_of(conn, world);
+        let reread = pauses_of(conn, world).await;
         assert_eq!(
             reread[0].lifted_by,
             Some(lifter),
@@ -244,6 +280,7 @@ fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
         );
 
         let error: async_graphql::Error = lift_pause(conn, late, pause.id, "Again.")
+            .await
             .unwrap_err()
             .into();
         let extensions = serde_json::to_value(error.extensions.unwrap()).unwrap();
@@ -251,11 +288,10 @@ fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
         assert_eq!(extensions["liftedBy"]["id"], lifter.to_string());
 
         assert!(matches!(
-            lift_pause(conn, lifter, Uuid::now_v7(), "Nothing to lift."),
+            lift_pause(conn, lifter, Uuid::now_v7(), "Nothing to lift.").await,
             Err(PauseError::PauseNotFound)
         ));
-        Ok(())
-    });
+    }
 }
 
 /// FR-041, FR-042: lifting restores play, not content. A scene taken down
@@ -267,17 +303,14 @@ fn a_lift_happens_once_and_a_second_lift_says_who_lifted() {
 #[tokio::test]
 async fn lifting_leaves_a_taken_down_scene_taken_down() {
     let state = test_app_state();
-    let (operator, world, scene) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, operator);
-        let scene = insert_test_scene(&mut conn, world, operator);
-        (operator, world, scene)
-    };
+    let mut db = test_db();
+    let operator = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, operator);
+    let scene = insert_test_scene(&mut db, world, operator);
 
     let pause = {
         let _lock = super::test_lock();
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         pause_world(
             &mut conn,
             operator,
@@ -285,6 +318,7 @@ async fn lifting_leaves_a_taken_down_scene_taken_down() {
             GROUNDS,
             TriggerDetail::operator(),
         )
+        .await
         .unwrap()
         .pause
     };
@@ -307,26 +341,34 @@ async fn lifting_leaves_a_taken_down_scene_taken_down() {
     .expect("a notice can be filed against a scene in a paused world");
 
     let _lock = super::test_lock();
-    let mut conn = state.db_pool.get().unwrap();
-    let actions_for = |conn: &mut PgConnection| -> i64 {
-        content_moderation_actions::table
-            .filter(content_moderation_actions::entity_id.eq(scene))
-            .count()
-            .get_result(conn)
-            .unwrap()
-    };
-    let status_before = effective_status_sync(&mut conn, "scene", scene).unwrap();
-    let actions_before = actions_for(&mut conn);
+    let mut conn = state.pg.acquire().await.unwrap();
+    async fn actions_for(conn: &mut PgConnection, scene: Uuid) -> i64 {
+        sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM content_moderation_actions WHERE entity_id = $1"#,
+            scene
+        )
+        .fetch_one(conn)
+        .await
+        .unwrap()
+    }
+    let status_before = crate::moderation::effective_status(&state, "scene", scene)
+        .await
+        .unwrap();
+    let actions_before = actions_for(&mut conn, scene).await;
     assert!(status_before.is_some(), "the scene is taken down");
 
-    lift_pause(&mut conn, operator, pause.id, "Unrelated to the takedown.").unwrap();
+    lift_pause(&mut conn, operator, pause.id, "Unrelated to the takedown.")
+        .await
+        .unwrap();
 
     assert_eq!(
-        effective_status_sync(&mut conn, "scene", scene).unwrap(),
+        crate::moderation::effective_status(&state, "scene", scene)
+            .await
+            .unwrap(),
         status_before
     );
     assert_eq!(
-        actions_for(&mut conn),
+        actions_for(&mut conn, scene).await,
         actions_before,
         "no moderation row was written"
     );

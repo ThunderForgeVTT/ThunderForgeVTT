@@ -1,13 +1,12 @@
 //! Spec 051 T019: `pauseWorldPlay`, through the schema.
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
-use crate::schema::world_play_pauses;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_scene, insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 fn schema(state: crate::state::AppState) -> crate::graphql::AppSchema {
     async_graphql::Schema::build(
@@ -43,13 +42,14 @@ fn code(response: &async_graphql::Response) -> Value {
     serde_json::to_value(response).unwrap()["errors"][0]["extensions"]["code"].clone()
 }
 
-fn pauses_of(state: &crate::state::AppState, world: Uuid) -> i64 {
-    let mut conn = state.db_pool.get().unwrap();
-    world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(world))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+async fn pauses_of(state: &crate::state::AppState, world: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_play_pauses WHERE world_id = $1"#,
+        world
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap()
 }
 
 /// FR-001, FR-036: an operator pauses; a second operator's pause of the same
@@ -58,7 +58,7 @@ fn pauses_of(state: &crate::state::AppState, world: Uuid) -> i64 {
 async fn an_operator_pauses_a_world_and_a_second_pause_adds_to_it() {
     let state = test_app_state();
     let (first, second, world) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let first = insert_test_user(&mut conn);
         let second = insert_test_user(&mut conn);
         let owner = insert_test_user(&mut conn);
@@ -86,7 +86,7 @@ async fn an_operator_pauses_a_world_and_a_second_pause_adds_to_it() {
     assert_eq!(again["alreadyPaused"], true);
     assert_eq!(again["pause"]["id"], made["pause"]["id"], "the same pause");
     assert_eq!(again["pause"]["triggers"][1]["note"], "Also reported.");
-    assert_eq!(pauses_of(&state, world), 1);
+    assert_eq!(pauses_of(&state, world).await, 1);
 }
 
 /// FR-004 and the contract's refusal table.
@@ -94,7 +94,7 @@ async fn an_operator_pauses_a_world_and_a_second_pause_adds_to_it() {
 async fn blank_grounds_and_a_missing_world_are_refused_with_their_codes() {
     let state = test_app_state();
     let (operator, world) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let operator = insert_test_user(&mut conn);
         (operator, insert_test_world(&mut conn, operator))
     };
@@ -104,7 +104,7 @@ async fn blank_grounds_and_a_missing_world_are_refused_with_their_codes() {
         .execute(Request::new(pause(world, "   ")).data(caller(operator, true)))
         .await;
     assert_eq!(code(&blank), "GROUNDS_REQUIRED");
-    assert_eq!(pauses_of(&state, world), 0);
+    assert_eq!(pauses_of(&state, world).await, 0);
 
     let missing = schema
         .execute(Request::new(pause(Uuid::now_v7(), "Grounds.")).data(caller(operator, true)))
@@ -117,7 +117,7 @@ async fn blank_grounds_and_a_missing_world_are_refused_with_their_codes() {
 async fn a_worlds_owner_cannot_pause_it() {
     let state = test_app_state();
     let (owner, world) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let owner = insert_test_user(&mut conn);
         (owner, insert_test_world(&mut conn, owner))
     };
@@ -126,7 +126,7 @@ async fn a_worlds_owner_cannot_pause_it() {
         .execute(Request::new(pause(world, "Mine to stop.")).data(caller(owner, false)))
         .await;
     assert!(!refused.errors.is_empty());
-    assert_eq!(pauses_of(&state, world), 0, "and nothing was written");
+    assert_eq!(pauses_of(&state, world).await, 0, "and nothing was written");
 }
 
 /// T047, FR-031, FR-035: an operator lists a pending request, played now and
@@ -136,15 +136,18 @@ async fn a_worlds_owner_cannot_pause_it() {
 async fn an_operator_decides_a_request_and_a_second_is_told_who_did() {
     let state = test_app_state();
     let (first, second, world, action) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let first = insert_test_user(&mut conn);
         let second = insert_test_user(&mut conn);
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
         let action = Uuid::now_v7();
-        crate::play_pause::live_play::mark_live(&mut conn, world).unwrap();
+        let mut pg = state.pg.acquire().await.unwrap();
+        crate::play_pause::live_play::mark_live_pg(&mut pg, world)
+            .await
+            .unwrap();
         crate::play_pause::requests::raise_for_takedown(
-            &mut conn,
+            &mut pg,
             &crate::play_pause::requests::TakedownReach {
                 world_id: world,
                 moderation_action_id: action,
@@ -152,6 +155,7 @@ async fn an_operator_decides_a_request_and_a_second_is_told_who_did() {
                 entity_id: Uuid::now_v7(),
             },
         )
+        .await
         .unwrap();
         (first, second, world, action)
     };
@@ -208,7 +212,7 @@ async fn an_operator_decides_a_request_and_a_second_is_told_who_did() {
     assert_eq!(approved["request"]["state"], "APPROVED");
     assert_eq!(approved["pause"]["requestId"], request_id);
     assert_eq!(approved["pause"]["grounds"], "Live table.");
-    assert_eq!(pauses_of(&state, world), 1);
+    assert_eq!(pauses_of(&state, world).await, 1);
 
     let late = schema
         .execute(Request::new(decide("DECLINE", "Not needed.")).data(caller(second, true)))
@@ -230,7 +234,7 @@ async fn an_operator_decides_a_request_and_a_second_is_told_who_did() {
     );
     assert_eq!(late["request"]["decidedBy"]["id"], first.to_string());
     assert_eq!(late["pause"]["id"], approved["pause"]["id"]);
-    assert_eq!(pauses_of(&state, world), 1);
+    assert_eq!(pauses_of(&state, world).await, 1);
 
     let missing = schema
         .execute(
@@ -257,12 +261,15 @@ async fn a_takedown_trigger_names_the_case_an_operator_can_open() {
     let _lock = crate::play_pause::test_lock();
     let state = test_app_state();
     let (operator, world, scene) = {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = test_db();
         let operator = insert_test_user(&mut conn);
         let owner = insert_test_user(&mut conn);
         let world = insert_test_world(&mut conn, owner);
-        let scene = crate::test_support::insert_test_scene(&mut conn, world, owner);
-        crate::play_pause::live_play::mark_live(&mut conn, world).unwrap();
+        let scene = insert_test_scene(&mut conn, world, owner);
+        let mut pg = state.pg.acquire().await.unwrap();
+        crate::play_pause::live_play::mark_live_pg(&mut pg, world)
+            .await
+            .unwrap();
         (operator, world, scene)
     };
     let case = submit_takedown_notice_impl(

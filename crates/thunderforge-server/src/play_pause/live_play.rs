@@ -90,13 +90,11 @@ pub fn mark_live(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<bool> {
     Ok(true)
 }
 
-/// Whether `world_id` had a beat within [`LIVE_WITHIN_SECONDS`].
-pub fn in_live_play(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<bool> {
-    Ok(live_among(conn, &[world_id])?.contains(&world_id))
-}
-
 /// Which of `world_ids` are in live play, in one query — for a page of
 /// requests or pauses, each of which says whether it is played now (FR-031).
+///
+/// Kept for `graphql::mutations_play_pause`, outside this area, until it
+/// converts; [`live_among_pg`] is the sqlx version (spec 109).
 pub fn live_among(conn: &mut PgConnection, world_ids: &[Uuid]) -> QueryResult<HashSet<Uuid>> {
     if world_ids.is_empty() {
         return Ok(HashSet::new());
@@ -110,79 +108,154 @@ pub fn live_among(conn: &mut PgConnection, world_ids: &[Uuid]) -> QueryResult<Ha
         .collect())
 }
 
+/// [`mark_live`] through sqlx (spec 109): the same throttle, the same
+/// conditional upsert.
+pub async fn mark_live_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let at = Instant::now();
+    if recently_marked(world_id, at) {
+        return Ok(false);
+    }
+
+    // The condition is the other processes' throttle — a mark written by
+    // anyone under 30 seconds ago serves.
+    sqlx::query!(
+        "INSERT INTO world_live_play (world_id, last_beat_at) VALUES ($1, now())
+         ON CONFLICT (world_id) DO UPDATE SET last_beat_at = excluded.last_beat_at
+         WHERE world_live_play.last_beat_at < excluded.last_beat_at - make_interval(secs => $2)",
+        world_id,
+        f64::from(MARK_EVERY_SECONDS),
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    remember_mark(world_id, at);
+    Ok(true)
+}
+
+/// Whether `world_id` had a beat within [`LIVE_WITHIN_SECONDS`].
+pub async fn in_live_play(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    Ok(live_among_pg(conn, &[world_id]).await?.contains(&world_id))
+}
+
+/// [`live_among`] through sqlx.
+pub async fn live_among_pg(
+    conn: &mut sqlx::PgConnection,
+    world_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    if world_ids.is_empty() {
+        return Ok(HashSet::new());
+    }
+    Ok(sqlx::query_scalar!(
+        "SELECT world_id FROM world_live_play
+         WHERE world_id = ANY($1) AND last_beat_at > now() - make_interval(secs => $2)",
+        world_ids,
+        f64::from(LIVE_WITHIN_SECONDS),
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 #[cfg(test)]
+// `test_lock` is held across the awaits on purpose: it serialises these tests
+// against `migration_tests`.
+#[allow(clippy::await_holding_lock)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+    use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+    use crate::test_support::test_app_state;
 
-    fn last_beat(conn: &mut PgConnection, world: Uuid) -> Option<chrono::NaiveDateTime> {
-        world_live_play::table
-            .filter(world_live_play::world_id.eq(world))
-            .select(world_live_play::last_beat_at)
-            .first(conn)
-            .optional()
-            .unwrap()
+    async fn last_beat(
+        conn: &mut sqlx::PgConnection,
+        world: Uuid,
+    ) -> Option<chrono::NaiveDateTime> {
+        sqlx::query_scalar!(
+            "SELECT last_beat_at FROM world_live_play WHERE world_id = $1",
+            world
+        )
+        .fetch_optional(conn)
+        .await
+        .unwrap()
     }
 
     /// A beat marks the world live; a second beat from this process inside
     /// 30 seconds writes nothing.
-    #[test]
-    fn a_beat_marks_the_world_and_the_next_is_throttled() {
+    #[tokio::test]
+    async fn a_beat_marks_the_world_and_the_next_is_throttled() {
         let _lock = super::super::test_lock();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-            let owner = insert_test_user(conn);
-            let world = insert_test_world(conn, owner);
-            assert!(!in_live_play(conn, world)?, "never played");
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
+        // Rolled back on drop, as `test_transaction` was.
+        let mut tx = state.pg.begin().await.unwrap();
+        let conn = &mut *tx;
+        assert!(!in_live_play(conn, world).await.unwrap(), "never played");
 
-            assert!(mark_live(conn, world)?, "the first beat writes");
-            assert!(in_live_play(conn, world)?);
-            let first = last_beat(conn, world);
+        assert!(
+            mark_live_pg(conn, world).await.unwrap(),
+            "the first beat writes"
+        );
+        assert!(in_live_play(conn, world).await.unwrap());
+        let first = last_beat(conn, world).await;
 
-            assert!(!mark_live(conn, world)?, "the second is skipped in-process");
-            assert_eq!(last_beat(conn, world), first);
-            Ok(())
-        });
+        assert!(
+            !mark_live_pg(conn, world).await.unwrap(),
+            "the second is skipped in-process"
+        );
+        assert_eq!(last_beat(conn, world).await, first);
     }
 
     /// Another process's recent mark stands: the conditional upsert does not
     /// move it. A stale one is moved.
-    #[test]
-    fn the_upsert_moves_only_a_mark_older_than_thirty_seconds() {
+    #[tokio::test]
+    async fn the_upsert_moves_only_a_mark_older_than_thirty_seconds() {
         let _lock = super::super::test_lock();
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-            let owner = insert_test_user(conn);
-            let recent = insert_test_world(conn, owner);
-            let stale = insert_test_world(conn, owner);
-            let at = |seconds_ago: i64| {
-                chrono::Utc::now().naive_utc() - chrono::Duration::seconds(seconds_ago)
-            };
-            diesel::insert_into(world_live_play::table)
-                .values(&vec![
-                    (
-                        world_live_play::world_id.eq(recent),
-                        world_live_play::last_beat_at.eq(at(10)),
-                    ),
-                    (
-                        world_live_play::world_id.eq(stale),
-                        world_live_play::last_beat_at.eq(at(120)),
-                    ),
-                ])
-                .execute(conn)?;
-            assert!(in_live_play(conn, recent)?);
-            assert!(!in_live_play(conn, stale)?, "two minutes is not live");
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let recent = insert_test_world(&mut db, owner);
+        let stale = insert_test_world(&mut db, owner);
+        let mut tx = state.pg.begin().await.unwrap();
+        let conn = &mut *tx;
+        let at = |seconds_ago: i64| {
+            chrono::Utc::now().naive_utc() - chrono::Duration::seconds(seconds_ago)
+        };
+        sqlx::query!(
+            "INSERT INTO world_live_play (world_id, last_beat_at) VALUES ($1, $2), ($3, $4)",
+            recent,
+            at(10),
+            stale,
+            at(120),
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert!(in_live_play(conn, recent).await.unwrap());
+        assert!(
+            !in_live_play(conn, stale).await.unwrap(),
+            "two minutes is not live"
+        );
 
-            let before = last_beat(conn, recent);
-            mark_live(conn, recent)?;
-            assert_eq!(last_beat(conn, recent), before, "a fresh mark stands");
+        let before = last_beat(conn, recent).await;
+        mark_live_pg(conn, recent).await.unwrap();
+        assert_eq!(last_beat(conn, recent).await, before, "a fresh mark stands");
 
-            mark_live(conn, stale)?;
-            assert!(in_live_play(conn, stale)?, "a stale mark is moved");
-            assert_eq!(live_among(conn, &[recent, stale])?.len(), 2);
-            Ok(())
-        });
+        mark_live_pg(conn, stale).await.unwrap();
+        assert!(
+            in_live_play(conn, stale).await.unwrap(),
+            "a stale mark is moved"
+        );
+        assert_eq!(
+            live_among_pg(conn, &[recent, stale]).await.unwrap().len(),
+            2
+        );
     }
 }

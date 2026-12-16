@@ -50,7 +50,7 @@ pub enum PauseTriggerKind {
 
 /// A world's live play stopped by an operator. Active while `lifted_at` is
 /// `None`.
-#[derive(Debug, Clone, Queryable, Selectable)]
+#[derive(Debug, Clone, Queryable, Selectable, sqlx::FromRow)]
 #[diesel(table_name = world_play_pauses)]
 pub struct PlayPause {
     pub id: Uuid,
@@ -93,7 +93,7 @@ pub struct NewPlayPause<'a> {
 }
 
 /// A proposal to pause a world, waiting for an operator.
-#[derive(Debug, Clone, Queryable, Selectable)]
+#[derive(Debug, Clone, Queryable, Selectable, sqlx::FromRow)]
 #[diesel(table_name = world_play_pause_requests)]
 pub struct PauseRequest {
     pub id: Uuid,

@@ -88,6 +88,12 @@ impl From<diesel::result::Error> for PauseError {
     }
 }
 
+impl From<sqlx::Error> for PauseError {
+    fn from(e: sqlx::Error) -> Self {
+        PauseError::Database(e.to_string())
+    }
+}
+
 impl From<Error> for PauseError {
     fn from(e: Error) -> Self {
         PauseError::Database(e.message)
@@ -445,6 +451,266 @@ pub fn lift_pause(
         }),
         // Lifted columns are all-or-nothing by CHECK, so a row here is lifted;
         // an unlifted one would have been updated above.
+        Some(_) => Err(PauseError::Database(format!(
+            "pause {pause_id} is neither active nor fully lifted"
+        ))),
+        None => Err(PauseError::PauseNotFound),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the record through sqlx. `pause_world` and `lift_pause` above
+// keep their Diesel bodies for the callers outside this area (the operator
+// mutations, `session_lifetime`, other areas' tests) until Phase 5.
+// ---------------------------------------------------------------------------
+
+/// [`operator_name`] through sqlx.
+pub(crate) async fn operator_name_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+) -> Result<String, PauseError> {
+    sqlx::query_scalar!("SELECT username FROM users WHERE id = $1 LIMIT 1", operator)
+        .fetch_optional(&mut *conn)
+        .await?
+        .ok_or_else(|| PauseError::Database(format!("operator {operator} has no account")))
+}
+
+async fn attach_trigger_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+    pause_id: Uuid,
+    trigger: &TriggerDetail,
+    note: Option<&str>,
+) -> Result<(), PauseError> {
+    // `world_play_pause_triggers_once_per_pause`: the same takedown reaching
+    // this pause twice records once.
+    sqlx::query!(
+        "INSERT INTO world_play_pause_triggers
+             (id, request_id, pause_id, kind, moderation_action_id, entity_type,
+              entity_id, note, created_by)
+         VALUES ($1, NULL, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT DO NOTHING",
+        Uuid::now_v7(),
+        pause_id,
+        trigger.kind as PauseTriggerKind,
+        trigger.moderation_action_id,
+        trigger.entity_type.as_deref(),
+        trigger.entity_id,
+        note,
+        Some(operator),
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// [`pause_world`] through sqlx: one transaction, as there.
+pub async fn pause_world_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+    world_id: Uuid,
+    grounds: &str,
+    trigger: TriggerDetail,
+) -> Result<PauseOutcome, PauseError> {
+    use sqlx::Connection as _;
+
+    let grounds = grounds_of(grounds)?;
+    let mut tx = conn.begin().await?;
+    let outcome = pause_in_pg(
+        &mut tx,
+        operator,
+        world_id,
+        grounds,
+        PauseOrigin::Direct(&trigger),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(outcome)
+}
+
+/// The active pause of `world_id`, if any.
+async fn active_pause_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+) -> Result<Option<PlayPause>, sqlx::Error> {
+    sqlx::query_as!(
+        PlayPause,
+        "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                created_by, updated_by, updated_at
+         FROM world_play_pauses WHERE world_id = $1 AND lifted_at IS NULL LIMIT 1",
+        world_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+}
+
+/// [`pause_in`] through sqlx, for a caller already inside a transaction.
+pub(crate) async fn pause_in_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+    world_id: Uuid,
+    grounds: &str,
+    origin: PauseOrigin<'_>,
+) -> Result<PauseOutcome, PauseError> {
+    let world_name: String =
+        sqlx::query_scalar!("SELECT name FROM worlds WHERE id = $1 LIMIT 1", world_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(PauseError::WorldNotFound)?;
+    let operator_name = operator_name_pg(conn, operator).await?;
+    let request_id = match &origin {
+        PauseOrigin::Direct(_) => None,
+        PauseOrigin::Request { id, .. } => Some(*id),
+    };
+
+    // Twice at most, as in `pause_in`.
+    for _ in 0..2 {
+        // The only unique constraint a fresh v7 id can meet is
+        // `world_play_pauses_one_active`.
+        let inserted: Option<PlayPause> = sqlx::query_as!(
+            PlayPause,
+            "INSERT INTO world_play_pauses
+                 (id, world_id, world_name, paused_by, paused_by_name, grounds, request_id,
+                  created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $4, $4)
+             ON CONFLICT DO NOTHING
+             RETURNING id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                       request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                       created_by, updated_by, updated_at",
+            Uuid::now_v7(),
+            world_id,
+            world_name,
+            operator,
+            operator_name,
+            grounds,
+            request_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
+
+        if let Some(pause) = inserted {
+            if let PauseOrigin::Direct(trigger) = &origin {
+                attach_trigger_pg(conn, operator, pause.id, trigger, trigger.note.as_deref())
+                    .await?;
+            }
+            crate::world_events::record_world_event_pg(
+                conn,
+                world_id,
+                EVENT_CODE_WORLD_PLAY_PAUSED,
+                Some(serde_json::json!({
+                    "pausedAt": pause.paused_at.and_utc().to_rfc3339(),
+                })),
+                operator,
+            )
+            .await?;
+            return Ok(PauseOutcome {
+                pause,
+                already_paused: false,
+            });
+        }
+
+        if let Some(pause) = active_pause_pg(conn, world_id).await? {
+            match &origin {
+                PauseOrigin::Direct(trigger) => {
+                    let note = trigger.note.as_deref().unwrap_or(grounds);
+                    attach_trigger_pg(conn, operator, pause.id, trigger, Some(note)).await?;
+                }
+                PauseOrigin::Request { triggers, .. } => {
+                    attach_trigger_pg(
+                        conn,
+                        operator,
+                        pause.id,
+                        &TriggerDetail::operator(),
+                        Some(grounds),
+                    )
+                    .await?;
+                    for trigger in triggers.iter() {
+                        let detail = TriggerDetail {
+                            kind: trigger.kind,
+                            moderation_action_id: trigger.moderation_action_id,
+                            entity_type: trigger.entity_type.clone(),
+                            entity_id: trigger.entity_id,
+                            note: trigger.note.clone(),
+                        };
+                        attach_trigger_pg(
+                            conn,
+                            operator,
+                            pause.id,
+                            &detail,
+                            detail.note.as_deref(),
+                        )
+                        .await?;
+                    }
+                }
+            }
+            return Ok(PauseOutcome {
+                pause,
+                already_paused: true,
+            });
+        }
+    }
+
+    Err(PauseError::Database(format!(
+        "world {world_id} was neither paused nor pausable; another operator is pausing and lifting it at once"
+    )))
+}
+
+/// [`lift_pause`] through sqlx: the same single conditional update.
+pub async fn lift_pause_pg(
+    conn: &mut sqlx::PgConnection,
+    operator: Uuid,
+    pause_id: Uuid,
+    grounds: &str,
+) -> Result<PlayPause, PauseError> {
+    let grounds = grounds_of(grounds)?;
+    let operator_name = operator_name_pg(conn, operator).await?;
+    let now = chrono::Utc::now().naive_utc();
+
+    let lifted: Option<PlayPause> = sqlx::query_as!(
+        PlayPause,
+        "UPDATE world_play_pauses
+         SET lifted_by = $2, lifted_by_name = $3, lifted_at = $4, lift_grounds = $5,
+             updated_by = $2, updated_at = $4
+         WHERE id = $1 AND lifted_at IS NULL
+         RETURNING id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                   request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                   created_by, updated_by, updated_at",
+        pause_id,
+        operator,
+        operator_name,
+        now,
+        grounds,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    if let Some(pause) = lifted {
+        return Ok(pause);
+    }
+
+    let existing: Option<PlayPause> = sqlx::query_as!(
+        PlayPause,
+        "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds,
+                request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds,
+                created_by, updated_by, updated_at
+         FROM world_play_pauses WHERE id = $1 LIMIT 1",
+        pause_id
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    match existing {
+        Some(PlayPause {
+            lifted_by: Some(lifted_by),
+            lifted_by_name: Some(lifted_by_name),
+            lifted_at: Some(lifted_at),
+            ..
+        }) => Err(PauseError::AlreadyLifted {
+            lifted_by,
+            lifted_by_name,
+            lifted_at,
+        }),
         Some(_) => Err(PauseError::Database(format!(
             "pause {pause_id} is neither active nor fully lifted"
         ))),

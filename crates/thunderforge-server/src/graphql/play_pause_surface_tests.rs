@@ -39,16 +39,18 @@ use std::collections::{BTreeMap, HashSet};
 use std::time::Duration;
 
 use async_graphql::Request;
-use diesel::prelude::*;
 use futures_util::StreamExt as _;
 use serde_json::Value;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
+use crate::compendium::origin::ContentOrigin;
 use crate::play_pause::gate::WORLD_PLAY_PAUSED;
-use crate::play_pause::{TriggerDetail, pause_world};
+use crate::play_pause::{TriggerDetail, pause_world_pg};
 use crate::state::AppState;
-use crate::test_support::{insert_test_user, insert_test_world, insert_test_world_member};
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
+};
 
 use crate::graphql::play_pause_surface_tables::*;
 
@@ -318,26 +320,16 @@ async fn seed(
     // A system, for the resolvers that read one before anything else, and a
     // book on the owner's shelf running it, switched on below.
     {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(crate::schema::worlds::table.filter(crate::schema::worlds::id.eq(world)))
-            .set(crate::schema::worlds::game_system_id.eq(Some("test-system".to_string())))
-            .execute(&mut conn)
-            .unwrap();
-        let book = crate::compendium::store::import_book(
-            &mut conn,
-            owner,
-            crate::compendium::store::NewBook {
-                book_title: "Paused Manual".to_string(),
-                source_hash: format!("{:0>64}", Uuid::now_v7().simple()),
-                system_id: "test-system".to_string(),
-                parser_version: "surface-test".to_string(),
-                page_count: 1,
-                silent_page_count: 0,
-            },
-            &[],
+        sqlx::query!(
+            "UPDATE worlds SET game_system_id = $2 WHERE id = $1",
+            world,
+            "test-system",
         )
-        .expect("a book on the shelf");
-        ids.insert("compendium", book.id.to_string());
+        .execute(&state.pg)
+        .await
+        .unwrap();
+        let book = import_empty_book(state, owner).await;
+        ids.insert("compendium", book.to_string());
     }
 
     macro_rules! make {
@@ -561,27 +553,26 @@ async fn seed(
     // Rows no resolver makes without more than a test can supply: a pending
     // request (a player asks), share links (an agreement to terms), the
     // player's membership row.
-    let mut conn = state.db_pool.get().unwrap();
+    let pg = &state.pg;
     let scene: Uuid = ids["scene"].parse().unwrap();
     let interactive: Uuid = ids["interactive"].parse().unwrap();
     let request = Uuid::now_v7();
     {
-        use crate::schema::interaction_requests as r;
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(r::table)
-            .values((
-                r::request_id.eq(request),
-                r::interactive_id.eq(interactive),
-                r::scene_id.eq(scene),
-                r::requested_by.eq(player),
-                r::state.eq("pending"),
-                r::created_by.eq(player),
-                r::updated_by.eq(player),
-                r::created_at.eq(now),
-                r::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("a pending request");
+        sqlx::query!(
+            "INSERT INTO interaction_requests
+               (request_id, interactive_id, scene_id, requested_by, state,
+                created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, 'pending', $4, $4, $5, $5)",
+            request,
+            interactive,
+            scene,
+            player,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("a pending request");
     }
     ids.insert("request", request.to_string());
 
@@ -589,102 +580,107 @@ async fn seed(
     // in play; a test world has no system that declares a defence to hit.
     let offer = Uuid::now_v7();
     {
-        use crate::schema::world_offers as o;
         let now = chrono::Utc::now().naive_utc();
         let token: Uuid = ids["token"].parse().unwrap();
-        diesel::insert_into(o::table)
-            .values((
-                o::id.eq(offer),
-                o::world_id.eq(world),
-                o::scene_id.eq(scene),
-                o::target_token_id.eq(token),
-                o::target_linked.eq(true),
-                o::kind.eq("damage"),
-                o::amount.eq(1),
-                o::created_by.eq(owner),
-                o::updated_by.eq(owner),
-                o::created_at.eq(now),
-                o::updated_at.eq(now),
-            ))
-            .execute(&mut conn)
-            .expect("a pending offer");
+        sqlx::query!(
+            "INSERT INTO world_offers
+               (id, world_id, scene_id, target_token_id, target_linked, kind, amount,
+                created_by, updated_by, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, true, 'damage', 1, $5, $5, $6, $6)",
+            offer,
+            world,
+            scene,
+            token,
+            owner,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("a pending offer");
     }
     ids.insert("offer", offer.to_string());
 
+    // A checked query needs its SQL as literals, so the table and column
+    // arrive as tokens (`tt`, which reach `query!` unwrapped) and are joined
+    // with `+`, the concatenation `query!` accepts.
     macro_rules! share {
-        ($key:literal, $table:ident, $column:ident, $of:literal) => {{
-            use crate::schema::$table as t;
+        ($key:literal, $table:tt, $column:tt, $of:literal) => {{
             let id = Uuid::now_v7();
-            diesel::insert_into(t::table)
-                .values((
-                    t::id.eq(id),
-                    t::$column.eq(ids[$of].parse::<Uuid>().unwrap()),
-                    t::share_code.eq(format!("pause{}", &id.simple().to_string()[..20])),
-                    t::created_by.eq(owner),
-                ))
-                .execute(&mut conn)
-                .expect("a share link");
+            sqlx::query!(
+                "INSERT INTO "
+                    + $table
+                    + " (id, "
+                    + $column
+                    + ", share_code, created_by) VALUES ($1, $2, $3, $4)",
+                id,
+                ids[$of].parse::<Uuid>().unwrap(),
+                format!("pause{}", &id.simple().to_string()[..20]),
+                owner,
+            )
+            .execute(pg)
+            .await
+            .expect("a share link");
             ids.insert($key, id.to_string());
         }};
     }
     // Spec 048: a piece a player's sheet brought in, waiting on the GM, and
     // sheet import switched on so the apply reaches the pause at all.
     {
-        use crate::schema::world_staged_content as staged;
         let fields = serde_json::json!({});
-        let piece: Uuid = diesel::insert_into(staged::table)
-            .values(&crate::staged_content::NewStagedContent {
-                world_id: world,
-                player_user_id: player,
-                kind: "spell",
-                name: "Paused Bolt",
-                normalized_name: "paused bolt",
-                content_hash: &"c".repeat(64),
-                field_values: &fields,
-                origin: crate::compendium::origin::ContentOrigin::Uploaded,
-                differs_from: None,
-                first_actor_id: None,
-                created_by: player,
-                updated_by: player,
-            })
-            .returning(staged::id)
-            .get_result(&mut conn)
-            .expect("a staged piece");
+        let piece: Uuid = sqlx::query_scalar!(
+            r#"INSERT INTO world_staged_content
+                 (world_id, player_user_id, kind, name, normalized_name, content_hash,
+                  field_values, origin, differs_from, first_actor_id, created_by, updated_by)
+               VALUES ($1, $2, 'spell', 'Paused Bolt', 'paused bolt', $3, $4, $5,
+                       NULL, NULL, $2, $2)
+               RETURNING id"#,
+            world,
+            player,
+            "c".repeat(64),
+            fields,
+            ContentOrigin::Uploaded as ContentOrigin,
+        )
+        .fetch_one(pg)
+        .await
+        .expect("a staged piece");
         ids.insert("staged", piece.to_string());
-        use crate::schema::instance_settings as settings;
         let now = chrono::Utc::now().naive_utc();
-        diesel::insert_into(settings::table)
-            .values((
-                settings::key.eq(crate::settings::features::SHEET_IMPORT),
-                settings::value.eq("true"),
-                settings::updated_at.eq(now),
-                settings::created_at.eq(now),
-            ))
-            .on_conflict(settings::key)
-            .do_update()
-            .set(settings::value.eq("true"))
-            .execute(&mut conn)
-            .expect("sheet import on");
+        sqlx::query!(
+            "INSERT INTO instance_settings (key, value, updated_at, created_at)
+             VALUES ($1, 'true', $2, $2)
+             ON CONFLICT (key) DO UPDATE SET value = 'true'",
+            crate::settings::features::SHEET_IMPORT,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("sheet import on");
     }
 
-    share!("actorShare", world_actor_shares, actor_id, "actor");
-    share!("itemShare", world_item_shares, item_id, "item");
-    share!("abilityShare", world_ability_shares, ability_id, "ability");
+    share!("actorShare", "world_actor_shares", "actor_id", "actor");
+    share!("itemShare", "world_item_shares", "item_id", "item");
+    share!(
+        "abilityShare",
+        "world_ability_shares",
+        "ability_id",
+        "ability"
+    );
     share!(
         "collectionShare",
-        world_collection_shares,
-        collection_id,
+        "world_collection_shares",
+        "collection_id",
         "collection"
     );
 
     {
-        use crate::schema::world_members as m;
-        let member: Uuid = m::table
-            .filter(m::world_id.eq(world))
-            .filter(m::user_id.eq(player))
-            .select(m::id)
-            .first(&mut conn)
-            .expect("the player is a member");
+        let member: Uuid = sqlx::query_scalar!(
+            "SELECT id FROM world_members WHERE world_id = $1 AND user_id = $2 LIMIT 1",
+            world,
+            player,
+        )
+        .fetch_one(pg)
+        .await
+        .expect("the player is a member");
         ids.insert("playerMember", member.to_string());
     }
 
@@ -758,16 +754,16 @@ async fn every_gated_field_refuses_a_paused_world() {
     let state = crate::test_support::test_app_state();
     let schema = schema(state.clone());
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let operator = insert_test_user(&mut conn);
     let player = insert_test_user(&mut conn);
     let newcomer = insert_test_user(&mut conn);
     let newcomer_operator = insert_test_user(&mut conn);
     for admin in [operator, newcomer_operator] {
-        diesel::update(crate::schema::users::table.filter(crate::schema::users::id.eq(admin)))
-            .set(crate::schema::users::is_admin.eq(true))
-            .execute(&mut conn)
+        sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", admin)
+            .execute(&state.pg)
+            .await
             .unwrap();
     }
     let world = insert_test_world(&mut conn, owner);
@@ -777,16 +773,17 @@ async fn every_gated_field_refuses_a_paused_world() {
 
     let ids = seed(&state, &schema, owner, world, player).await;
 
-    let mut conn = state.db_pool.get().unwrap();
-    pause_world(
+    let mut conn = state.pg.acquire().await.unwrap();
+    pause_world_pg(
         &mut conn,
         operator,
         world,
         "Stopping play.",
         TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
-    let events_before = world_event_count(&mut conn, world);
+    let events_before = world_event_count(&mut conn, world).await;
     drop(conn);
 
     let mut failures = Vec::new();
@@ -824,9 +821,9 @@ async fn every_gated_field_refuses_a_paused_world() {
         }
     }
 
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = state.pg.acquire().await.unwrap();
     assert_eq!(
-        world_event_count(&mut conn, world),
+        world_event_count(&mut conn, world).await,
         events_before,
         "a refused call recorded a world event, so it wrote before it was refused"
     );
@@ -839,11 +836,34 @@ async fn every_gated_field_refuses_a_paused_world() {
     );
 }
 
-fn world_event_count(conn: &mut PgConnection, world: Uuid) -> i64 {
-    use crate::schema::world_events;
-    world_events::table
-        .filter(world_events::world_id.eq(world))
-        .count()
-        .get_result(conn)
-        .unwrap()
+async fn world_event_count(conn: &mut sqlx::PgConnection, world: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM world_events WHERE world_id = $1"#,
+        world
+    )
+    .fetch_one(conn)
+    .await
+    .unwrap()
+}
+
+/// A book on `owner`'s shelf with nothing in it, as
+/// `compendium::store::import_book` writes one with no entries: the shelf row
+/// alone, uploaded, its counts empty. A local twin until the compendium area
+/// converts (spec 109 T022, cluster P).
+async fn import_empty_book(state: &AppState, owner: Uuid) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO compendiums
+           (id, owner_user_id, book_title, source_hash, system_id, origin, parser_version,
+            page_count, silent_page_count, entry_counts, created_by, updated_by)
+         VALUES ($1, $2, 'Paused Manual', $3, 'test-system', $4, 'surface-test', 1, 0, $5, $2, $2)
+         RETURNING id",
+        Uuid::now_v7(),
+        owner,
+        format!("{:0>64}", Uuid::now_v7().simple()),
+        ContentOrigin::Uploaded as ContentOrigin,
+        serde_json::json!({}),
+    )
+    .fetch_one(&state.pg)
+    .await
+    .expect("a book on the shelf")
 }

@@ -20,16 +20,12 @@ use chrono::{DateTime, NaiveDateTime, Utc};
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
 use crate::graphql::{Error, GraphQLResult, admin_user, app_state, authenticated_user};
-use crate::play_pause::live_play::live_among;
+use crate::play_pause::live_play::{live_among, live_among_pg};
 use crate::play_pause::models::{
     PauseRequest, PauseRequestState, PauseTrigger, PauseTriggerKind, PlayPause,
 };
-use crate::schema::{
-    content_moderation_actions, users, world_play_pause_requests, world_play_pause_triggers,
-    world_play_pauses, worlds,
-};
+use crate::schema::{content_moderation_actions, world_play_pause_triggers, worlds};
 
 /// A page of `playPauses` when the caller names none.
 const PAUSES_PER_PAGE: i32 = 50;
@@ -383,12 +379,11 @@ fn like_pattern(search: &str) -> String {
     )
 }
 
-fn connection(
+async fn connection(
     ctx: &Context<'_>,
-) -> GraphQLResult<diesel::r2d2::PooledConnection<diesel::r2d2::ConnectionManager<PgConnection>>> {
-    app_state(ctx)?
-        .db_pool
-        .get()
+) -> GraphQLResult<sqlx::pool::PoolConnection<sqlx::Postgres>> {
+    crate::db::acquire(&app_state(ctx)?.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))
 }
 
@@ -418,18 +413,20 @@ pub struct GraphQLWorldPlayState {
 /// Selects `paused_at` and `lifted_at` and nothing more. Grounds, names,
 /// triggers and requests are not withheld from the answer; they are never
 /// read (research R8).
-pub fn world_play_state_sync(
-    conn: &mut PgConnection,
+pub async fn world_play_state_of(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
-) -> QueryResult<GraphQLWorldPlayState> {
-    let spans: Vec<(NaiveDateTime, Option<NaiveDateTime>)> = world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(world_id))
-        .order((
-            world_play_pauses::paused_at.desc(),
-            world_play_pauses::id.desc(),
-        ))
-        .select((world_play_pauses::paused_at, world_play_pauses::lifted_at))
-        .load(conn)?;
+) -> Result<GraphQLWorldPlayState, sqlx::Error> {
+    let spans: Vec<(NaiveDateTime, Option<NaiveDateTime>)> = sqlx::query!(
+        "SELECT paused_at, lifted_at FROM world_play_pauses
+         WHERE world_id = $1 ORDER BY paused_at DESC, id DESC",
+        world_id
+    )
+    .fetch_all(&mut *conn)
+    .await?
+    .into_iter()
+    .map(|row| (row.paused_at, row.lifted_at))
+    .collect();
 
     let paused_at = spans
         .iter()
@@ -449,6 +446,13 @@ pub fn world_play_state_sync(
     })
 }
 
+/// A world an operator might pause, as the search reads it.
+struct CandidateRow {
+    id: Uuid,
+    name: String,
+    owner_name: String,
+}
+
 #[derive(Default)]
 pub struct PlayPauseQuery;
 
@@ -463,49 +467,65 @@ impl PlayPauseQuery {
         #[graphql(default = 20)] first: Option<i32>,
     ) -> GraphQLResult<Vec<GraphQLPauseCandidateWorld>> {
         admin_user(ctx)?;
-        let mut conn = connection(ctx)?;
+        let mut conn = connection(ctx).await?;
         let limit = i64::from(first.unwrap_or(20).clamp(1, MAX_CANDIDATES));
         let search = search.trim().to_string();
 
-        let rows = tokio::task::spawn_blocking(move || {
-            let mut query = worlds::table
-                .inner_join(users::table.on(users::id.eq(worlds::created_by)))
-                .select((worlds::id, worlds::name, users::username))
-                .order((worlds::name.asc(), worlds::id.asc()))
-                .limit(limit)
-                .into_boxed();
+        let rows = async {
             // An operator handed a world's id by a report pastes the id.
-            query = match Uuid::parse_str(&search) {
-                Ok(id) => query.filter(worlds::id.eq(id)),
-                Err(_) => query.filter(worlds::name.ilike(like_pattern(&search))),
+            let found: Vec<CandidateRow> = match Uuid::parse_str(&search) {
+                Ok(id) => {
+                    sqlx::query_as!(
+                        CandidateRow,
+                        r#"SELECT w.id, w.name, u.username AS owner_name
+                           FROM worlds w JOIN users u ON u.id = w.created_by
+                           WHERE w.id = $1 ORDER BY w.name ASC, w.id ASC LIMIT $2"#,
+                        id,
+                        limit,
+                    )
+                    .fetch_all(&mut *conn)
+                    .await?
+                }
+                Err(_) => {
+                    sqlx::query_as!(
+                        CandidateRow,
+                        r#"SELECT w.id, w.name, u.username AS owner_name
+                           FROM worlds w JOIN users u ON u.id = w.created_by
+                           WHERE w.name ILIKE $1 ORDER BY w.name ASC, w.id ASC LIMIT $2"#,
+                        like_pattern(&search),
+                        limit,
+                    )
+                    .fetch_all(&mut *conn)
+                    .await?
+                }
             };
-            let found: Vec<(Uuid, String, String)> = query.load(&mut conn)?;
 
-            let ids: Vec<Uuid> = found.iter().map(|(id, _, _)| *id).collect();
-            let paused: HashSet<Uuid> = world_play_pauses::table
-                .filter(world_play_pauses::world_id.eq_any(&ids))
-                .filter(world_play_pauses::lifted_at.is_null())
-                .select(world_play_pauses::world_id)
-                .load::<Uuid>(&mut conn)?
-                .into_iter()
-                .collect();
-            let live = live_among(&mut conn, &ids)?;
+            let ids: Vec<Uuid> = found.iter().map(|row| row.id).collect();
+            let paused: HashSet<Uuid> = sqlx::query_scalar!(
+                "SELECT world_id FROM world_play_pauses
+                 WHERE world_id = ANY($1) AND lifted_at IS NULL",
+                &ids
+            )
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect();
+            let live = live_among_pg(&mut conn, &ids).await?;
 
-            QueryResult::Ok(
+            Ok::<_, sqlx::Error>(
                 found
                     .into_iter()
-                    .map(|(id, name, owner_name)| GraphQLPauseCandidateWorld {
-                        paused: paused.contains(&id),
-                        id,
-                        name,
-                        played_now: live.contains(&id),
-                        owner_name,
+                    .map(|row| GraphQLPauseCandidateWorld {
+                        paused: paused.contains(&row.id),
+                        id: row.id,
+                        name: row.name,
+                        played_now: live.contains(&row.id),
+                        owner_name: row.owner_name,
                     })
                     .collect(),
             )
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to search worlds"))?;
 
         Ok(rows)
@@ -526,31 +546,38 @@ impl PlayPauseQuery {
         let limit = first
             .unwrap_or(PAUSES_PER_PAGE)
             .clamp(1, MAX_PAUSES_PER_PAGE) as usize;
-        let mut conn = connection(ctx)?;
+        let mut conn = connection(ctx).await?;
 
-        tokio::task::spawn_blocking(move || {
-            let mut query = world_play_pauses::table
-                .select(PlayPause::as_select())
-                // Ids are v7, minted as the pause is written, so id order is
-                // time order and a total one: the cursor is the last id.
-                .order(world_play_pauses::id.desc())
-                .limit(limit as i64 + 1)
-                .into_boxed();
+        async {
+            let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+                "SELECT id, world_id, world_name, paused_by, paused_by_name, paused_at, grounds, \
+                 request_id, lifted_by, lifted_by_name, lifted_at, lift_grounds, \
+                 created_by, updated_by, updated_at FROM world_play_pauses WHERE true",
+            );
             if let Some(active) = active {
-                query = if active {
-                    query.filter(world_play_pauses::lifted_at.is_null())
+                query.push(if active {
+                    " AND lifted_at IS NULL"
                 } else {
-                    query.filter(world_play_pauses::lifted_at.is_not_null())
-                };
+                    " AND lifted_at IS NOT NULL"
+                });
             }
             if let Some(world_id) = world_id {
-                query = query.filter(world_play_pauses::world_id.eq(world_id));
+                query.push(" AND world_id = ");
+                query.push_bind(world_id);
             }
             if let Some(after) = after {
-                query = query.filter(world_play_pauses::id.lt(after));
+                query.push(" AND id < ");
+                query.push_bind(after);
             }
+            // Ids are v7, minted as the pause is written, so id order is
+            // time order and a total one: the cursor is the last id.
+            query.push(" ORDER BY id DESC LIMIT ");
+            query.push_bind(limit as i64 + 1);
 
-            let mut rows: Vec<PlayPause> = query.load(&mut conn)?;
+            let mut rows: Vec<PlayPause> = query
+                .build_query_as::<PlayPause>()
+                .fetch_all(&mut *conn)
+                .await?;
             let next_cursor = if rows.len() > limit {
                 rows.truncate(limit);
                 rows.last().map(|row| encode_cursor(row.id))
@@ -558,14 +585,13 @@ impl PlayPauseQuery {
                 None
             };
 
-            Ok(GraphQLPlayPauseConnection {
-                nodes: play_pauses_for_graphql(&mut conn, rows)?,
+            Ok::<_, sqlx::Error>(GraphQLPlayPauseConnection {
+                nodes: play_pauses_for_graphql_pg(&mut conn, rows).await?,
                 next_cursor,
             })
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_: diesel::result::Error| Error::new("Failed to read the pause record"))
+        .map_err(|_| Error::new("Failed to read the pause record"))
     }
 
     /// Requests to pause a world, newest first: the pending ones an operator
@@ -584,25 +610,31 @@ impl PlayPauseQuery {
         let limit = first
             .unwrap_or(PAUSES_PER_PAGE)
             .clamp(1, MAX_PAUSES_PER_PAGE) as usize;
-        let mut conn = connection(ctx)?;
+        let mut conn = connection(ctx).await?;
 
-        tokio::task::spawn_blocking(move || {
-            let mut query = world_play_pause_requests::table
-                .select(PauseRequest::as_select())
-                // v7 ids, minted as the request is raised: id order is time
-                // order, and the cursor is the last id.
-                .order(world_play_pause_requests::id.desc())
-                .limit(limit as i64 + 1)
-                .into_boxed();
+        async {
+            let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+                "SELECT id, world_id, world_name, raised_at, state, decided_by, \
+                 decided_by_name, decided_at, decision_note, created_by, updated_by, \
+                 updated_at FROM world_play_pause_requests WHERE true",
+            );
             if let Some(state) = state {
-                query = query
-                    .filter(world_play_pause_requests::state.eq(PauseRequestState::from(state)));
+                query.push(" AND state = ");
+                query.push_bind(PauseRequestState::from(state));
             }
             if let Some(after) = after {
-                query = query.filter(world_play_pause_requests::id.lt(after));
+                query.push(" AND id < ");
+                query.push_bind(after);
             }
+            // v7 ids, minted as the request is raised: id order is time
+            // order, and the cursor is the last id.
+            query.push(" ORDER BY id DESC LIMIT ");
+            query.push_bind(limit as i64 + 1);
 
-            let mut rows: Vec<PauseRequest> = query.load(&mut conn)?;
+            let mut rows: Vec<PauseRequest> = query
+                .build_query_as::<PauseRequest>()
+                .fetch_all(&mut *conn)
+                .await?;
             let next_cursor = if rows.len() > limit {
                 rows.truncate(limit);
                 rows.last().map(|row| encode_cursor(row.id))
@@ -610,14 +642,13 @@ impl PlayPauseQuery {
                 None
             };
 
-            Ok(GraphQLPauseRequestConnection {
-                nodes: pause_requests_for_graphql(&mut conn, rows)?,
+            Ok::<_, sqlx::Error>(GraphQLPauseRequestConnection {
+                nodes: pause_requests_for_graphql_pg(&mut conn, rows).await?,
                 next_cursor,
             })
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(|_: diesel::result::Error| Error::new("Failed to read the pause requests"))
+        .map_err(|_| Error::new("Failed to read the pause requests"))
     }
 
     /// Whether this world's play is paused, since when, and when it was
@@ -632,17 +663,178 @@ impl PlayPauseQuery {
         world_id: Uuid,
     ) -> GraphQLResult<GraphQLWorldPlayState> {
         let caller = authenticated_user(ctx)?.user_id;
-        let mut conn = connection(ctx)?;
+        let mut conn = connection(ctx).await?;
 
-        tokio::task::spawn_blocking(move || {
-            require_world_member(&mut conn, caller, world_id)
-                .map_err(|_| Error::new("You must be a member of this world"))?;
-            world_play_state_sync(&mut conn, world_id)
-                .map_err(|_| Error::new("Failed to read whether this world is paused"))
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
+        crate::world::twins::require_world_member(&mut conn, caller, world_id)
+            .await
+            .map_err(|_| Error::new("You must be a member of this world"))?;
+        world_play_state_of(&mut conn, world_id)
+            .await
+            .map_err(|_| Error::new("Failed to read whether this world is paused"))
     }
+}
+
+// ---------------------------------------------------------------------------
+// Spec 109: the operator record's assembly through sqlx. The Diesel versions
+// above stay for `graphql::mutations_play_pause`, outside this area, until
+// Phase 5.
+// ---------------------------------------------------------------------------
+
+async fn triggers_where_pg(
+    conn: &mut sqlx::PgConnection,
+    pause_ids: &[Uuid],
+    request_ids: &[Uuid],
+) -> Result<Vec<PauseTrigger>, sqlx::Error> {
+    sqlx::query_as!(
+        PauseTrigger,
+        r#"SELECT id, request_id, pause_id, kind AS "kind: PauseTriggerKind",
+                  moderation_action_id, entity_type, entity_id, note, recorded_at, created_by
+           FROM world_play_pause_triggers
+           WHERE pause_id = ANY($1) OR request_id = ANY($2)
+           ORDER BY recorded_at ASC, id ASC"#,
+        pause_ids,
+        request_ids,
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// [`play_pauses_for_graphql`] through sqlx: four queries however many rows.
+pub(crate) async fn play_pauses_for_graphql_pg(
+    conn: &mut sqlx::PgConnection,
+    rows: Vec<PlayPause>,
+) -> Result<Vec<GraphQLPlayPause>, sqlx::Error> {
+    let pause_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let world_ids: Vec<Uuid> = rows.iter().map(|row| row.world_id).collect();
+    // An approved pause reaches its request's triggers through `request_id`.
+    let pause_of_request: HashMap<Uuid, Uuid> = rows
+        .iter()
+        .filter_map(|row| row.request_id.map(|request| (request, row.id)))
+        .collect();
+    let request_ids: Vec<Uuid> = pause_of_request.keys().copied().collect();
+
+    let mut triggers: HashMap<Uuid, Vec<GraphQLPauseTrigger>> = HashMap::new();
+    let rows_of_triggers = triggers_where_pg(conn, &pause_ids, &request_ids).await?;
+    let owner = |t: &PauseTrigger| {
+        t.pause_id
+            .or_else(|| t.request_id.and_then(|r| pause_of_request.get(&r).copied()))
+    };
+    for (owner, trigger) in with_case_ids_pg(conn, rows_of_triggers, owner).await? {
+        triggers.entry(owner).or_default().push(trigger);
+    }
+
+    let existing = existing_worlds_pg(conn, &world_ids).await?;
+    let live = live_among_pg(conn, &world_ids).await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| GraphQLPlayPause {
+            id: row.id,
+            world_id: row.world_id,
+            world_name: row.world_name,
+            world_exists: existing.contains(&row.world_id),
+            paused_by: GraphQLOperatorName {
+                id: row.paused_by,
+                name: row.paused_by_name,
+            },
+            paused_at: utc(row.paused_at),
+            grounds: row.grounds,
+            request_id: row.request_id,
+            triggers: triggers.remove(&row.id).unwrap_or_default(),
+            lifted_by: row
+                .lifted_by
+                .zip(row.lifted_by_name)
+                .map(|(id, name)| GraphQLOperatorName { id, name }),
+            lifted_at: row.lifted_at.map(utc),
+            lift_grounds: row.lift_grounds,
+            played_now: live.contains(&row.world_id),
+        })
+        .collect())
+}
+
+/// [`with_case_ids`] through sqlx.
+async fn with_case_ids_pg(
+    conn: &mut sqlx::PgConnection,
+    rows: Vec<PauseTrigger>,
+    owner: impl Fn(&PauseTrigger) -> Option<Uuid>,
+) -> Result<Vec<(Uuid, GraphQLPauseTrigger)>, sqlx::Error> {
+    let action_ids: Vec<Uuid> = rows.iter().filter_map(|t| t.moderation_action_id).collect();
+    let cases: HashMap<Uuid, Uuid> = if action_ids.is_empty() {
+        HashMap::new()
+    } else {
+        sqlx::query!(
+            "SELECT id, case_id FROM content_moderation_actions WHERE id = ANY($1)",
+            &action_ids
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, row.case_id))
+        .collect()
+    };
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let owner = owner(&row)?;
+            let case_id = row
+                .moderation_action_id
+                .and_then(|action| cases.get(&action).copied());
+            let mut trigger = GraphQLPauseTrigger::from(row);
+            trigger.case_id = case_id;
+            Some((owner, trigger))
+        })
+        .collect())
+}
+
+async fn existing_worlds_pg(
+    conn: &mut sqlx::PgConnection,
+    world_ids: &[Uuid],
+) -> Result<HashSet<Uuid>, sqlx::Error> {
+    Ok(
+        sqlx::query_scalar!("SELECT id FROM worlds WHERE id = ANY($1)", world_ids)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .collect(),
+    )
+}
+
+/// [`pause_requests_for_graphql`] through sqlx.
+pub(crate) async fn pause_requests_for_graphql_pg(
+    conn: &mut sqlx::PgConnection,
+    rows: Vec<PauseRequest>,
+) -> Result<Vec<GraphQLPauseRequest>, sqlx::Error> {
+    let request_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+    let world_ids: Vec<Uuid> = rows.iter().map(|row| row.world_id).collect();
+
+    let mut triggers: HashMap<Uuid, Vec<GraphQLPauseTrigger>> = HashMap::new();
+    let rows_of_triggers = triggers_where_pg(conn, &[], &request_ids).await?;
+    for (owner, trigger) in with_case_ids_pg(conn, rows_of_triggers, |t| t.request_id).await? {
+        triggers.entry(owner).or_default().push(trigger);
+    }
+
+    let existing = existing_worlds_pg(conn, &world_ids).await?;
+    let live = live_among_pg(conn, &world_ids).await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| GraphQLPauseRequest {
+            id: row.id,
+            world_id: row.world_id,
+            world_name: row.world_name,
+            world_exists: existing.contains(&row.world_id),
+            raised_at: utc(row.raised_at),
+            state: row.state.into(),
+            played_now: live.contains(&row.world_id),
+            triggers: triggers.remove(&row.id).unwrap_or_default(),
+            decided_by: row
+                .decided_by
+                .zip(row.decided_by_name)
+                .map(|(id, name)| GraphQLOperatorName { id, name }),
+            decided_at: row.decided_at.map(utc),
+            decision_note: row.decision_note,
+        })
+        .collect())
 }
 
 #[cfg(test)]
