@@ -119,8 +119,8 @@ Rust suite green; T003–T004 green unchanged.
 
 - [ ] T035 [US3] Delete `S/schema.rs`, the Diesel derives on every model in `S/models.rs` and elsewhere, `DbEnum` derives, the r2d2 pool in `AppState`, the `blocking` helpers (9) — then `diesel`, `diesel_migrations`, `diesel-derive-enum`, `r2d2` from every `Cargo.toml`
 - [ ] T036 [P] [US3] `scripts/check-file-length.sh`: drop the `schema.rs` exemption; `scripts/sdk-bindings.mjs`: reword its `schema.rs` comparison
-- [ ] T037 [P] [US2] `Dockerfile`: no `diesel_cli`/`DIESEL_CLI_VERSION`, `.sqlx/` copied into the cargo-chef stages, `SQLX_OFFLINE=true`, no `migrate/` directory in the runtime stage; `scripts/container-entrypoint.sh`: no `diesel migration run` (contracts §4)
-- [ ] T038 [P] Docs: ADR `docs/adrs/20261215-122-sqlx_cutover.md` (decision, why one cutover, the baseline, T002 and T041 numbers); constitution 1.5.1 → 1.6.0 in `.specify/memory/constitution.md` with its Sync Impact Report (plan.md, Technology constraints); `AGENTS.md` examples and checklist from Diesel to sqlx; `CONTRIBUTING.md` schema-change steps (migration, `make sqlx-prepare`); `docs/adrs/README.md` index
+- [x] T037 [P] [US2] `Dockerfile`: no `diesel_cli`/`DIESEL_CLI_VERSION`, `.sqlx/` copied into the cargo-chef stages, `SQLX_OFFLINE=true`, no `migrate/` directory in the runtime stage; `scripts/container-entrypoint.sh`: no `diesel migration run` (contracts §4)
+- [x] T038 [P] Docs: ADR `docs/adrs/20261215-122-sqlx_cutover.md` (decision, why one cutover, the baseline, T002 and T041 numbers); constitution 1.5.1 → 1.6.0 in `.specify/memory/constitution.md` with its Sync Impact Report (plan.md, Technology constraints); `AGENTS.md` examples and checklist from Diesel to sqlx; `CONTRIBUTING.md` schema-change steps (migration, `make sqlx-prepare`); `docs/adrs/README.md` index
 - [ ] T039 [US3] SC-005: `git grep -il diesel` outside ADRs, specs and `M/` returns nothing
 - [ ] T040 [P] [US3] Contributor proof (US3 scenarios 1–5): on a scratch branch, a misspelt column fails the build naming it; a nullable column read as non-null fails; `make check-sqlx` passes with no database; an edited query with stale metadata fails `make check-sqlx`; an e2e run leaves `git status` clean
 
@@ -128,7 +128,7 @@ Rust suite green; T003–T004 green unchanged.
 
 ## Phase 6: Land (US1, US2, US4)
 
-- [ ] T041 [US4] Re-measure T002 on the branch; record in `measurements.md` and the ADR; a higher peak RSS blocks landing (SC-006), a build-time regression over 10% is explained or fixed
+- [x] T041 [US4] Re-measure T002 on the branch; record in `measurements.md` and the ADR; a higher peak RSS blocks landing (SC-006), a build-time regression over 10% is explained or fixed
 - [ ] T042 [US1] Final merge of main (FR-016) via T034's steps
 - [ ] T043 [US1] Full gate on the merged branch: GraphQL contract byte-identical (SC-002); full Rust suite; full e2e suite with skips no more than main's last full run (SC-001); `make lint`; `make ci`
 - [ ] T044 [US2] Rehearse on a restored copy of vtt-dev's database (quickstart §2, FR-018): `thunderforge migrate` logs `baselined <n> from Diesel` then `up to date`, the dumps differ only by `_sqlx_migrations`; a second run writes nothing; record the log lines in the ADR

@@ -16,7 +16,17 @@ Lowest free memory on the box during both: 13.1 GB.
 
 ## After: sqlx
 
-Measured the same way at T046, from the branch head before landing.
+Branch `540a2f1a` plus the scene-links fix, 2026-12-16 (T041). Clean target
+directory, the build first, then clippy in the same target, as before.
+
+| Step | Wall time | Peak memory (max RSS) | Change |
+|---|---|---|---|
+| `cargo build -p thunderforge` | 4m 32s | 5.19 GB | −17% time, −1.66 GB |
+| `cargo clippy -p thunderforge-server -p thunderforge --all-targets -- -D warnings` | 2m 45s | 5.90 GB | −48% time, −0.61 GB |
+
+Lowest free memory on the box during both: 13.3 GB. SC-006 holds: peak
+memory is lower in both steps, and neither is slower. Re-measure before
+landing only if main brings in new server code.
 
 ## Schema parity (SC-004), 2026-12-15
 
