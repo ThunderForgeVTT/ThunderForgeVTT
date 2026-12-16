@@ -437,3 +437,57 @@ async fn a_copy_made_through_an_item_link_is_reached() {
         "a copy made through an item link must be reachable by its source's takedown",
     );
 }
+
+/// Spec 109 T019: the sqlx twin writes the row `record_adoption_sync` writes.
+#[tokio::test]
+async fn the_sqlx_adoption_writes_what_the_diesel_one_writes() {
+    let state = test_app_state();
+    let (adopter, world, source, diesel_copy, sqlx_copy) = {
+        let mut conn = state.db_pool.get().expect("connection");
+        let adopter = insert_test_user(&mut conn);
+        let world = insert_test_world(&mut conn, adopter);
+        (
+            adopter,
+            world,
+            insert_test_item(&mut conn, world, adopter),
+            insert_test_item(&mut conn, world, adopter),
+            insert_test_item(&mut conn, world, adopter),
+        )
+    };
+    {
+        let mut conn = state.db_pool.get().expect("connection");
+        record_adoption_sync(&mut conn, "world_item", source, diesel_copy, world, adopter)
+            .expect("diesel");
+    }
+    let mut pg = crate::db::acquire(&state.pg).await.expect("pg");
+    record_adoption(&mut pg, "world_item", source, sqlx_copy, world, adopter)
+        .await
+        .expect("sqlx");
+    drop(pg);
+
+    let mut conn = state.db_pool.get().expect("connection");
+    let rows: Vec<(String, Uuid, String, Uuid, Uuid, Uuid)> = content_adoptions::table
+        .filter(content_adoptions::source_entity_id.eq(source))
+        .order(content_adoptions::adopted_at.asc())
+        .select((
+            content_adoptions::source_entity_type,
+            content_adoptions::source_entity_id,
+            content_adoptions::copy_entity_type,
+            content_adoptions::copy_entity_id,
+            content_adoptions::destination_world_id,
+            content_adoptions::adopted_by,
+        ))
+        .load(&mut conn)
+        .expect("rows");
+    let expected = |copy| {
+        (
+            "world_item".to_string(),
+            source,
+            "world_item".to_string(),
+            copy,
+            world,
+            adopter,
+        )
+    };
+    assert_eq!(rows, vec![expected(diesel_copy), expected(sqlx_copy)]);
+}

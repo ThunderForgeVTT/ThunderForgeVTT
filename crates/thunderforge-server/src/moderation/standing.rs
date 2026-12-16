@@ -236,6 +236,22 @@ pub fn is_disabled_sync(conn: &mut PgConnection, account_id: Uuid) -> QueryResul
     .get_result(conn)
 }
 
+/// [`is_disabled_sync`] through sqlx (spec 109): the same `EXISTS`.
+pub async fn is_disabled(
+    conn: &mut sqlx::PgConnection,
+    account_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM account_terminations
+               WHERE account_id = $1 AND closed_at IS NULL AND disables_account = true
+           ) AS "disabled!""#,
+        account_id,
+    )
+    .fetch_one(conn)
+    .await
+}
+
 /// The terms a window opens on: whether it disables the account, and whether a
 /// person must decide its end.
 ///

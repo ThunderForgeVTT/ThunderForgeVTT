@@ -173,6 +173,33 @@ pub fn record_sync(
     Ok(id)
 }
 
+/// [`record_sync`] through sqlx (spec 109): the same row, on the caller's
+/// connection and so inside its transaction.
+pub async fn record(
+    conn: &mut sqlx::PgConnection,
+    pending: &PendingAttestation,
+    share_id: uuid::Uuid,
+) -> Result<uuid::Uuid, sqlx::Error> {
+    let id = uuid::Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
+             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        id,
+        purpose::SHARE,
+        pending.subject_user_id,
+        pending.subject_username.as_deref(),
+        pending.terms_version_id,
+        pending.kind.as_str(),
+        pending.publishable_id,
+        share_id,
+        pending.world_id,
+    )
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
 /// The operator acknowledgement (US8, FR-043).
 ///
 /// The same table and the same rules, which is the only way FR-043's "on the

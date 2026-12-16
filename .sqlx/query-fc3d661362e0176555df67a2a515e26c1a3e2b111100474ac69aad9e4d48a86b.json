@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT ability_id AS \"ability_id!\" FROM world_actor_abilities\n           WHERE actor_id = ANY($1) AND ability_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ability_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "ability_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fc3d661362e0176555df67a2a515e26c1a3e2b111100474ac69aad9e4d48a86b"
+}

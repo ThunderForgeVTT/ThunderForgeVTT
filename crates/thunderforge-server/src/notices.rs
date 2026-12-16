@@ -74,6 +74,30 @@ pub fn record_sync(
     Ok(id)
 }
 
+/// [`record_sync`] through sqlx (spec 109): the same row, on the caller's
+/// connection.
+pub async fn record(
+    conn: &mut sqlx::PgConnection,
+    account_id: uuid::Uuid,
+    kind: &str,
+    subject_ref: Option<serde_json::Value>,
+    payload: Option<serde_json::Value>,
+) -> Result<uuid::Uuid, sqlx::Error> {
+    let id = uuid::Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO account_notices (id, account_id, kind, subject_ref, payload)
+         VALUES ($1, $2, $3, $4, $5)",
+        id,
+        account_id,
+        kind,
+        subject_ref,
+        payload,
+    )
+    .execute(conn)
+    .await?;
+    Ok(id)
+}
+
 /// One account's notices, newest first.
 pub async fn for_account(
     state: &AppState,

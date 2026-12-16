@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_access_settings (id, access_policy) VALUES (1, $1)\n                 ON CONFLICT (id) DO UPDATE SET access_policy = EXCLUDED.access_policy",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8f19d5ca5c734ff568537c41cb36fdbb83e3aeaeaf90582bee8db5396c33bd8e"
+}

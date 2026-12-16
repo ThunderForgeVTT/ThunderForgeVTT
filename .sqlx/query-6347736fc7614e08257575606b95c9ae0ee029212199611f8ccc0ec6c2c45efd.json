@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT item_id AS \"item_id!\" FROM world_actor_inventory\n           WHERE actor_id = ANY($1) AND item_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "item_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "6347736fc7614e08257575606b95c9ae0ee029212199611f8ccc0ec6c2c45efd"
+}

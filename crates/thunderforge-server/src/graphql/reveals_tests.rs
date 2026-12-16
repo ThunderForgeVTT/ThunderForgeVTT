@@ -162,3 +162,88 @@ fn a_reveal_is_refused_for_what_is_not_in_the_world_or_not_an_npc() {
         RevealRefusal::NoSuchCharacter
     );
 }
+
+/// What one run of reveals left behind, in terms both versions share.
+#[derive(Debug, PartialEq)]
+struct RevealRun {
+    /// Each call's outcome: the reveals' recipients by name, or the refusal.
+    outcomes: Vec<Result<Vec<Option<&'static str>>, RevealRefusal>>,
+    /// The objective's log, by action.
+    log: Vec<String>,
+}
+
+/// The same reveals, against one table, through `reveal_sync` or the sqlx
+/// twin.
+async fn reveal_run(state: &AppState, by_sqlx: bool) -> RevealRun {
+    use crate::objectives::store::{self, ObjectiveDraft};
+    use crate::schema::world_objective_log;
+
+    let (t, elsewhere, pact, objective) = {
+        let mut conn = state.db_pool.get().expect("connection");
+        let t = table(&mut conn);
+        let elsewhere = table(&mut conn);
+        let pact = insert_test_lore_entry(&mut conn, t.world_id, t.gm);
+        let objective = store::create(
+            &mut conn,
+            t.world_id,
+            t.gm,
+            ObjectiveDraft {
+                title: "Clear the chapel".into(),
+                ..Default::default()
+            },
+        )
+        .expect("objective")
+        .id;
+        (t, elsewhere, pact, objective)
+    };
+    let name = |actor: Option<Uuid>| match actor {
+        None => None,
+        Some(a) if a == t.aria_actor => Some("aria"),
+        Some(_) => Some("someone else"),
+    };
+    let calls: Vec<(RevealTarget, Uuid, Vec<Uuid>)> = vec![
+        (RevealTarget::Actor, t.ogre_actor, vec![]),
+        (RevealTarget::LoreEntry, pact, vec![t.aria_actor]),
+        // Twice: the second changes nothing.
+        (RevealTarget::LoreEntry, pact, vec![t.aria_actor]),
+        (RevealTarget::Objective, objective, vec![]),
+        (RevealTarget::Objective, objective, vec![]),
+        (RevealTarget::Actor, t.aria_actor, vec![]),
+        (RevealTarget::Actor, elsewhere.ogre_actor, vec![]),
+        (RevealTarget::LoreEntry, pact, vec![elsewhere.aria_actor]),
+        (RevealTarget::Objective, Uuid::now_v7(), vec![]),
+    ];
+    let mut outcomes = Vec::new();
+    for (target, id, to) in calls {
+        let result = if by_sqlx {
+            let mut pg = crate::db::acquire(&state.pg).await.expect("pg");
+            reveal(&mut pg, t.world_id, t.gm, target, id, &to)
+                .await
+                .expect("sqlx")
+        } else {
+            let mut conn = state.db_pool.get().expect("connection");
+            reveal_sync(&mut conn, t.world_id, t.gm, target, id, &to).expect("diesel")
+        };
+        outcomes.push(result.map(|reveals| reveals.iter().map(|r| name(r.to_actor_id)).collect()));
+    }
+    let mut conn = state.db_pool.get().expect("connection");
+    let log = world_objective_log::table
+        .filter(world_objective_log::objective_id.eq(objective))
+        .order(world_objective_log::created_at)
+        .select(world_objective_log::action)
+        .load(&mut conn)
+        .expect("log");
+    RevealRun { outcomes, log }
+}
+
+/// Spec 109 T019: the sqlx twin shows, refuses and logs as `reveal_sync` does.
+#[tokio::test]
+async fn the_sqlx_reveal_does_what_the_diesel_one_does() {
+    let state = crate::test_support::test_app_state();
+    let by_diesel = reveal_run(&state, false).await;
+    let by_sqlx = reveal_run(&state, true).await;
+    assert_eq!(by_diesel.log, vec!["written", "shown"]);
+    assert_eq!(by_diesel.outcomes[1], Ok(vec![Some("aria")]));
+    assert_eq!(by_diesel.outcomes[5], Err(RevealRefusal::NotAnNpc));
+    assert_eq!(by_sqlx, by_diesel);
+}

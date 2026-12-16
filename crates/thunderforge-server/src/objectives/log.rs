@@ -135,6 +135,115 @@ pub fn record(conn: &mut PgConnection, step: Step) -> QueryResult<Uuid> {
     Ok(id)
 }
 
+/// [`nudge`] through sqlx (spec 109).
+pub async fn nudge_pg(conn: &mut sqlx::PgConnection, world_id: Uuid, by: Uuid) -> Option<i64> {
+    crate::world_events::record_world_event_pg(
+        conn,
+        world_id,
+        EVENT_CODE_OBJECTIVES_CHANGED,
+        Some(serde_json::json!({ "action": "changed" })),
+        by,
+    )
+    .await
+    .ok()
+}
+
+/// [`record`] through sqlx (spec 109): the step and its world event.
+pub async fn record_pg(conn: &mut sqlx::PgConnection, step: Step) -> Result<Uuid, sqlx::Error> {
+    let event_id = nudge_pg(&mut *conn, step.world_id, step.by).await;
+    let id = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO world_objective_log (id, world_id, world_event_id, action, objective_id,
+             task_id, objective_title, task_title, detail, actor_ids, to_party, grant_id,
+             created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        id,
+        step.world_id,
+        event_id,
+        step.action.as_db_str(),
+        step.objective_id,
+        step.task_id,
+        step.objective_title,
+        step.task_title,
+        step.detail,
+        &step.actor_ids[..],
+        step.to_party,
+        step.grant_id,
+        step.by,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(id)
+}
+
+/// [`titles`] through sqlx (spec 109).
+pub async fn titles_pg(
+    conn: &mut sqlx::PgConnection,
+    objective_id: Uuid,
+    task_id: Option<Uuid>,
+) -> Result<(String, Option<String>), sqlx::Error> {
+    let objective = sqlx::query_scalar!(
+        "SELECT title FROM world_objectives WHERE id = $1",
+        objective_id
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    let task = match task_id {
+        Some(id) => Some(
+            sqlx::query_scalar!("SELECT title FROM world_objective_tasks WHERE id = $1", id)
+                .fetch_one(&mut *conn)
+                .await?,
+        ),
+        None => None,
+    };
+    Ok((objective, task))
+}
+
+/// [`record_reveal`] through sqlx (spec 109).
+pub async fn record_reveal_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    by: Uuid,
+    target: RevealTarget,
+    target_id: Uuid,
+    to: &[Option<Uuid>],
+    action: Action,
+) -> Result<(), sqlx::Error> {
+    let (objective_id, task_id) = match target {
+        RevealTarget::Objective => (target_id, None),
+        RevealTarget::ObjectiveTask => (
+            sqlx::query_scalar!(
+                "SELECT objective_id FROM world_objective_tasks WHERE id = $1",
+                target_id
+            )
+            .fetch_one(&mut *conn)
+            .await?,
+            Some(target_id),
+        ),
+        _ => return Ok(()),
+    };
+    let (objective_title, task_title) = titles_pg(&mut *conn, objective_id, task_id).await?;
+    let to_party = to.iter().any(Option::is_none);
+    record_pg(
+        conn,
+        Step {
+            world_id,
+            by,
+            action,
+            objective_id: Some(objective_id),
+            task_id,
+            objective_title,
+            task_title,
+            detail: None,
+            actor_ids: to.iter().flatten().copied().collect(),
+            to_party,
+            grant_id: None,
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 /// The titles a step about `objective_id` (and `task_id`) snapshots.
 pub fn titles(
     conn: &mut PgConnection,

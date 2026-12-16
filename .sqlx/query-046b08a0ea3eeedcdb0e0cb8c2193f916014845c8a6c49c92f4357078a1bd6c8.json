@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT is_npc FROM world_actors WHERE id = $1 AND world_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "is_npc",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "is_npc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "046b08a0ea3eeedcdb0e0cb8c2193f916014845c8a6c49c92f4357078a1bd6c8"
+}

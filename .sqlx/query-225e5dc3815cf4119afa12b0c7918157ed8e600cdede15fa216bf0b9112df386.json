@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_inventory (id, actor_id, item_id, item_name_snapshot,\n                 quantity, created_at, updated_at, created_by, updated_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Int4",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "225e5dc3815cf4119afa12b0c7918157ed8e600cdede15fa216bf0b9112df386"
+}

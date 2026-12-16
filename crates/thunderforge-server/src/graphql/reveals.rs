@@ -286,6 +286,163 @@ pub fn reveal_sync(
     Ok(Ok(reveals_of_sync(conn, target, target_id)?))
 }
 
+/// [`reveals_of_sync`] through sqlx (spec 109): the same rows, the party's
+/// first. The target's column is chosen by the target kind, so the query is
+/// built rather than written out four times.
+pub async fn reveals_of(
+    conn: &mut sqlx::PgConnection,
+    target: RevealTarget,
+    target_id: Uuid,
+) -> Result<Vec<GraphQLReveal>, sqlx::Error> {
+    let column = match target {
+        RevealTarget::Actor => "target_actor_id",
+        RevealTarget::LoreEntry => "target_lore_entry_id",
+        RevealTarget::Objective => "target_objective_id",
+        RevealTarget::ObjectiveTask => "target_objective_task_id",
+    };
+    let mut query = sqlx::QueryBuilder::<sqlx::Postgres>::new(
+        "SELECT id, target_kind, target_actor_id, target_lore_entry_id, target_objective_id, \
+         target_objective_task_id, to_actor_id, created_at FROM world_reveals \
+         WHERE target_kind <> ",
+    );
+    // Spec 108: secrets' reveals are listed by their own tools.
+    query.push_bind(crate::auth::reveals::LORE_SECRET);
+    query.push(" AND ");
+    query.push(column);
+    query.push(" = ");
+    query.push_bind(target_id);
+    query.push(" ORDER BY to_actor_id IS NOT NULL, created_at");
+    Ok(query
+        .build_query_as::<RevealRow>()
+        .fetch_all(conn)
+        .await?
+        .into_iter()
+        .filter_map(reveal_from_row)
+        .collect())
+}
+
+/// [`reveal_sync`] through sqlx (spec 109): the same checks, the same rows
+/// and the same refusals, on the caller's connection.
+///
+/// The Diesel version writes every recipient's row in one multi-row insert;
+/// this writes them one statement each, every one `ON CONFLICT DO NOTHING`,
+/// and adds up what was written.
+pub async fn reveal(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    created_by: Uuid,
+    target: RevealTarget,
+    target_id: Uuid,
+    to_actor_ids: &[Uuid],
+) -> Result<Result<Vec<GraphQLReveal>, RevealRefusal>, sqlx::Error> {
+    match target {
+        RevealTarget::Actor => {
+            let found = sqlx::query_scalar!(
+                "SELECT is_npc FROM world_actors WHERE id = $1 AND world_id = $2",
+                target_id,
+                world_id,
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
+            match found {
+                None => return Ok(Err(RevealRefusal::NoSuchTarget)),
+                Some(false) => return Ok(Err(RevealRefusal::NotAnNpc)),
+                Some(true) => {}
+            }
+        }
+        RevealTarget::LoreEntry => {
+            let found = sqlx::query_scalar!(
+                r#"SELECT EXISTS (
+                       SELECT 1 FROM world_lore_entries WHERE id = $1 AND world_id = $2
+                   ) AS "found!""#,
+                target_id,
+                world_id,
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            if !found {
+                return Ok(Err(RevealRefusal::NoSuchTarget));
+            }
+        }
+        RevealTarget::Objective | RevealTarget::ObjectiveTask => {
+            if crate::objectives::store::target_in_world_pg(&mut *conn, target, target_id, world_id)
+                .await?
+                .is_none()
+            {
+                return Ok(Err(RevealRefusal::NoSuchTarget));
+            }
+        }
+    }
+
+    let recipients: HashSet<Uuid> = to_actor_ids.iter().copied().collect();
+    if !recipients.is_empty() {
+        let ids: Vec<Uuid> = recipients.iter().copied().collect();
+        let characters = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "count!" FROM world_actors
+               WHERE id = ANY($1) AND world_id = $2 AND is_npc = false"#,
+            &ids[..],
+            world_id,
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if characters != recipients.len() as i64 {
+            return Ok(Err(RevealRefusal::NoSuchCharacter));
+        }
+    }
+
+    let (actor, lore, objective, task) = match target {
+        RevealTarget::Actor => (Some(target_id), None, None, None),
+        RevealTarget::LoreEntry => (None, Some(target_id), None, None),
+        RevealTarget::Objective => (None, None, Some(target_id), None),
+        RevealTarget::ObjectiveTask => (None, None, None, Some(target_id)),
+    };
+    let to: Vec<Option<Uuid>> = if recipients.is_empty() {
+        vec![None]
+    } else {
+        recipients.into_iter().map(Some).collect()
+    };
+    let mut added = 0;
+    for to_actor in &to {
+        added += sqlx::query!(
+            "INSERT INTO world_reveals (id, world_id, target_kind, target_actor_id,
+                 target_lore_entry_id, target_objective_id, target_objective_task_id,
+                 to_actor_id, created_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT DO NOTHING",
+            Uuid::now_v7(),
+            world_id,
+            target.as_db_str(),
+            actor,
+            lore,
+            objective,
+            task,
+            *to_actor,
+            created_by,
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+    }
+    if added > 0
+        && matches!(
+            target,
+            RevealTarget::Objective | RevealTarget::ObjectiveTask
+        )
+    {
+        crate::objectives::log::record_reveal_pg(
+            &mut *conn,
+            world_id,
+            created_by,
+            target,
+            target_id,
+            &to,
+            crate::objectives::log::Action::Shown,
+        )
+        .await?;
+    }
+    Ok(Ok(reveals_of(conn, target, target_id).await?))
+}
+
 /// What one character has been shown: by the party's reveals and its own.
 pub struct Knowledge {
     pub met: Vec<WorldActor>,

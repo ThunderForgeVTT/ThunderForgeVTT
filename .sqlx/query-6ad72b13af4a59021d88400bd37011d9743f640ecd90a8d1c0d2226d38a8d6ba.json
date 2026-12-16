@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.id FROM worlds AS w\n         WHERE w.created_by = $1\n           AND w.game_system_id IS NOT DISTINCT FROM $2\n           AND EXISTS (SELECT 1 FROM scenes AS s WHERE s.world_id = w.id)\n         ORDER BY w.created_at ASC\n         LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6ad72b13af4a59021d88400bd37011d9743f640ecd90a8d1c0d2226d38a8d6ba"
+}

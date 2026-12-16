@@ -39,6 +39,28 @@ pub fn file_keys_of_sync(
         .load(conn)
 }
 
+/// [`file_keys_of_sync`] through sqlx (spec 109): the same rows, in the
+/// same order.
+pub async fn file_keys_of(
+    conn: &mut sqlx::PgConnection,
+    owner: Uuid,
+) -> Result<Vec<(Uuid, i32, String)>, sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT v.character_id, v.version_no, v.file_key
+         FROM sheet_import_versions AS v
+         INNER JOIN brought_characters AS c ON c.id = v.character_id
+         WHERE c.owner_user_id = $1
+         ORDER BY c.created_at ASC, v.version_no ASC",
+        owner,
+    )
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.character_id, r.version_no, r.file_key))
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

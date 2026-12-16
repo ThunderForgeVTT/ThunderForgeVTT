@@ -68,6 +68,32 @@ pub fn record_adoption_sync(
         .map(|_| ())
 }
 
+/// [`record_adoption_sync`] through sqlx (spec 109): the same row, inside
+/// the caller's transaction.
+pub async fn record_adoption(
+    conn: &mut sqlx::PgConnection,
+    entity_type: &str,
+    source_id: Uuid,
+    copy_id: Uuid,
+    destination_world_id: Uuid,
+    adopted_by: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO content_adoptions (id, source_entity_type, source_entity_id,
+             copy_entity_type, copy_entity_id, destination_world_id, adopted_by)
+         VALUES ($1, $2, $3, $2, $4, $5, $6)",
+        Uuid::now_v7(),
+        entity_type,
+        source_id,
+        copy_id,
+        destination_world_id,
+        adopted_by,
+    )
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 /// One copy the walk reached.
 struct Reached {
     entity_type: String,

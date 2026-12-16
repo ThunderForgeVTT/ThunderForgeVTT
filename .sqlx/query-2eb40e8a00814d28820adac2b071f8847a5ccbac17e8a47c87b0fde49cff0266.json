@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_staged_content AS t SET decided_by = w.created_by\n         FROM worlds AS w WHERE t.world_id = w.id AND t.decided_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2eb40e8a00814d28820adac2b071f8847a5ccbac17e8a47c87b0fde49cff0266"
+}

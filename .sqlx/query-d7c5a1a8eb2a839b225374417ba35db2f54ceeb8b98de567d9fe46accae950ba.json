@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n               SELECT 1 FROM account_terminations\n               WHERE account_id = $1 AND closed_at IS NULL AND disables_account = true\n           ) AS \"disabled!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "disabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d7c5a1a8eb2a839b225374417ba35db2f54ceeb8b98de567d9fe46accae950ba"
+}

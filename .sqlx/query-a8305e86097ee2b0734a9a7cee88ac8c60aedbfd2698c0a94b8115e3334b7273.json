@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_invitations (id, invite_code, max_uses, expires_at, revoked, created_by)\n                 VALUES ($1, $2, $3, $4, $5, $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Int4",
+        "Timestamp",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a8305e86097ee2b0734a9a7cee88ac8c60aedbfd2698c0a94b8115e3334b7273"
+}

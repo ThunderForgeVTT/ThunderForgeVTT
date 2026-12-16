@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE actor_imports AS t SET updated_by = w.created_by\n         FROM worlds AS w WHERE t.world_id = w.id AND t.updated_by = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65b686c5596d890a2a4d73b42dc89b3ed283949782a44f2275743286555928c0"
+}

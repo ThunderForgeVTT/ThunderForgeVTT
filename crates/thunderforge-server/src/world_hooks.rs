@@ -93,6 +93,67 @@ pub fn run_world_created(
     Ok(())
 }
 
+/// Spec 109: a hook through sqlx, for the world-creation paths that have
+/// moved to it. Same contract as [`OnWorldCreatedFn`]: inside the creating
+/// transaction, and an error rolls it back.
+pub type OnWorldCreatedPgFn = for<'c> fn(
+    &'c mut sqlx::PgConnection,
+    WorldCreated,
+) -> std::pin::Pin<
+    Box<dyn std::future::Future<Output = Result<(), sqlx::Error>> + Send + 'c>,
+>;
+
+/// One pack's world-creation hook, through sqlx (spec 109). A pack submits
+/// this beside its [`WorldCreatedHook`] until the Diesel one goes.
+pub struct WorldCreatedHookPg {
+    /// Matches the pack's manifest `id`, as [`WorldCreatedHook::system_id`].
+    pub system_id: &'static str,
+    /// Runs only for worlds bound to `system_id`.
+    pub run: OnWorldCreatedPgFn,
+}
+
+inventory::collect!(WorldCreatedHookPg);
+
+/// The sqlx hooks a given system's pack contributed.
+pub fn hooks_pg_for(system_id: &str) -> impl Iterator<Item = &'static WorldCreatedHookPg> {
+    let owned = system_id.to_owned();
+    inventory::iter::<WorldCreatedHookPg>
+        .into_iter()
+        .filter(move |hook| hook.system_id == owned)
+}
+
+/// [`run_world_created`] through sqlx (spec 109).
+///
+/// While packs move over, a system whose pack linked a Diesel hook and no
+/// sqlx one is refused rather than skipped: a world created without its
+/// system's setup is the half-made world this module exists to prevent, so
+/// the creating transaction rolls back instead.
+pub async fn run_world_created_pg(
+    conn: &mut sqlx::PgConnection,
+    game_system_id: Option<&str>,
+    world: WorldCreated,
+) -> Result<(), sqlx::Error> {
+    let Some(system_id) = game_system_id else {
+        return Ok(());
+    };
+    let mut ran = false;
+    for hook in hooks_pg_for(system_id) {
+        (hook.run)(&mut *conn, world).await?;
+        ran = true;
+    }
+    if !ran && hooks_for(system_id).next().is_some() {
+        return Err(sqlx::Error::Configuration(
+            format!(
+                "the `{system_id}` pack has a world-creation hook only through Diesel; \
+                 it must submit a `WorldCreatedHookPg` before worlds of that system \
+                 are created through sqlx"
+            )
+            .into(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

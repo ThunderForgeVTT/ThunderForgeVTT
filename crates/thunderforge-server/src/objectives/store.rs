@@ -130,6 +130,53 @@ pub fn target_in_world(
     })
 }
 
+/// [`world_of_objective`] through sqlx (spec 109).
+pub async fn world_of_objective_pg(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT world_id FROM world_objectives WHERE id = $1", id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// [`world_of_task`] through sqlx (spec 109).
+pub async fn world_of_task_pg(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+) -> Result<Option<(Uuid, Uuid)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT o.world_id, t.objective_id
+         FROM world_objective_tasks AS t
+         INNER JOIN world_objectives AS o ON o.id = t.objective_id
+         WHERE t.id = $1",
+        id
+    )
+    .fetch_optional(conn)
+    .await?
+    .map(|r| (r.world_id, r.objective_id)))
+}
+
+/// [`target_in_world`] through sqlx (spec 109).
+pub async fn target_in_world_pg(
+    conn: &mut sqlx::PgConnection,
+    target: RevealTarget,
+    target_id: Uuid,
+    world_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    Ok(match target {
+        RevealTarget::Objective => world_of_objective_pg(conn, target_id)
+            .await?
+            .filter(|w| *w == world_id)
+            .map(|_| target_id),
+        RevealTarget::ObjectiveTask => world_of_task_pg(conn, target_id)
+            .await?
+            .filter(|(w, _)| *w == world_id)
+            .map(|(_, objective)| objective),
+        _ => None,
+    })
+}
+
 /// Objectives revealed to the party or to `actor_id`, for its log.
 pub fn objectives_shown_to_actor(
     conn: &mut PgConnection,

@@ -577,3 +577,52 @@ async fn downloading_and_appealing_leave_each_other_alone_in_either_order() {
         assert_eq!(before_download, after_download);
     }
 }
+
+/// Spec 109 T019: the sqlx twin answers what `is_disabled_sync` answers, for
+/// an account with no window, a disabling one, a non-disabling one and a
+/// closed one.
+#[tokio::test]
+async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
+    let state = test_app_state();
+    let accounts: Vec<(Uuid, bool)> = {
+        let mut conn = state.db_pool.get().expect("connection");
+        let mut accounts = Vec::new();
+        for (window, disables, closed) in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, false),
+            (true, true, true),
+        ] {
+            let account = insert_test_user(&mut conn);
+            if window {
+                diesel::insert_into(account_terminations::table)
+                    .values((
+                        account_terminations::id.eq(Uuid::now_v7()),
+                        account_terminations::account_id.eq(account),
+                        account_terminations::deletion_due_at
+                            .eq(Utc::now() + chrono::Duration::days(30)),
+                        account_terminations::strike_count_at_open.eq(3),
+                        account_terminations::requires_human.eq(true),
+                        account_terminations::disables_account.eq(disables),
+                        account_terminations::closed_at.eq(closed.then(Utc::now)),
+                        account_terminations::closed_reason.eq(closed.then_some("admin_reversed")),
+                    ))
+                    .execute(&mut conn)
+                    .expect("window");
+            }
+            accounts.push((account, disables && !closed));
+        }
+        accounts
+    };
+
+    let mut pg = crate::db::acquire(&state.pg).await.expect("pg");
+    for (account, expected) in accounts {
+        let by_diesel = {
+            let mut conn = state.db_pool.get().expect("connection");
+            is_disabled_sync(&mut conn, account).expect("diesel")
+        };
+        let by_sqlx = is_disabled(&mut pg, account).await.expect("sqlx");
+        assert_eq!(by_diesel, expected);
+        assert_eq!(by_sqlx, by_diesel);
+    }
+}

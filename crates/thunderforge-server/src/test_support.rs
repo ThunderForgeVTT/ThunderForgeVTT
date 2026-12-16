@@ -365,6 +365,10 @@ pub fn test_app_state() -> AppState {
     }
 }
 
+/// Spec 109: the same fixtures through sqlx (`test_support::pg`).
+#[path = "test_support_pg.rs"]
+pub mod pg;
+
 /// Inserts a throwaway user with a random username/email, returns its id.
 pub fn insert_test_user(conn: &mut PgConnection) -> Uuid {
     use crate::schema::users;

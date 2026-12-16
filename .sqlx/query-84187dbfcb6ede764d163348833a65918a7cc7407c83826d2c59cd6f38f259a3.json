@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_members (id, world_id, user_id, role, joined_at, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, $5, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "84187dbfcb6ede764d163348833a65918a7cc7407c83826d2c59cd6f38f259a3"
+}

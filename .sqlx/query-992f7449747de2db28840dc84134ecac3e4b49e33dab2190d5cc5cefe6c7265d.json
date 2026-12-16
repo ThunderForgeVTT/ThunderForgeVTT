@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO worlds (id, name, description, game_system_id, interface_pack_id,\n             created_by, updated_by, created_at, updated_at, session_notes,\n             allow_player_created_actors, genie_resource_carryover_enabled,\n             default_scene_grid_type, active_scene_id, auto_apply_npc_damage,\n             allow_player_actor_art, rolls_cleared_at, players_recap,\n             players_recap_updated_at, link_previews)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,\n                 $17, $18, $19, $20)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar",
+        "Text",
+        "Varchar",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Timestamp",
+        "Timestamp",
+        "Text",
+        "Bool",
+        "Bool",
+        "Text",
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Timestamptz",
+        "Text",
+        "Timestamptz",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "992f7449747de2db28840dc84134ecac3e4b49e33dab2190d5cc5cefe6c7265d"
+}

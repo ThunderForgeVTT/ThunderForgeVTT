@@ -1,0 +1,34 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO actor_imports (id, world_id, actor_id, version_id, kind, restored_from,\n                 before_snapshot, written, plan_hash, applied_at, created_by, updated_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        {
+          "Custom": {
+            "name": "\"ActorImportKind\"",
+            "kind": {
+              "Enum": [
+                "import",
+                "rollback"
+              ]
+            }
+          }
+        },
+        "Uuid",
+        "Jsonb",
+        "Jsonb",
+        "Bpchar",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fcbcbdcd92ef0070a1c1cf59e5967dabdc7867014f2073dde4b62a022f7b71bb"
+}

@@ -49,6 +49,12 @@ impl From<diesel::result::Error> for CopyError {
     }
 }
 
+impl From<sqlx::Error> for CopyError {
+    fn from(e: sqlx::Error) -> Self {
+        CopyError(e.to_string())
+    }
+}
+
 impl From<String> for CopyError {
     fn from(s: String) -> Self {
         CopyError(s)
@@ -323,6 +329,10 @@ pub(crate) fn rescue_actors_sync(
     )?;
     Ok(ctx)
 }
+
+#[path = "copy_pg.rs"]
+mod pg;
+pub(crate) use pg::rescue_actors;
 
 /// Carried through the copy so each step can re-point references at the copies
 /// made by the steps before it.

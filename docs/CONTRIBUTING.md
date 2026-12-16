@@ -498,7 +498,11 @@ request. Builds never touch a database: `.cargo/config.toml` sets
 `SQLX_OFFLINE`, and the macros read `.sqlx/`. After adding or changing a
 query, run `make sqlx-prepare` (it needs the checkout's stack, `make
 e2e-stacks`) and commit `.sqlx/` with the change. `make check-sqlx`, part of
-`make ci`, fails when `.sqlx/` is missing a query or holds a stale one.
+`make ci`, fails when `.sqlx/` is missing a query or holds a stale one. While writing
+queries, let the macros check against a live schema instead:
+`eval "$(node scripts/sqlx-dev-db.mjs)"` builds a migrated database for the
+checkout and exports `SQLX_OFFLINE=false` and its `DATABASE_URL` (never the
+test database's: the tests refuse that).
 
 The shapes, all in `settings/` for a worked example:
 

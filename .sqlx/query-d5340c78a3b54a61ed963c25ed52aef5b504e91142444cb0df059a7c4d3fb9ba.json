@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_permissions (id, lore_entry_id, world_member_user_id, level, created_at, updated_at)\n                 VALUES ($1, $2, $3, $4, $5, $5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d5340c78a3b54a61ed963c25ed52aef5b504e91142444cb0df059a7c4d3fb9ba"
+}

@@ -119,6 +119,57 @@ impl AttackFields {
             .execute(conn)
             .map(|_| ())
     }
+
+    /// [`Self::write_to_ability`] through sqlx (spec 109).
+    pub async fn write_to_ability_pg(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        ability_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE world_abilities SET reach = $2, range_normal = $3, range_long = $4,
+                 needs_line_of_sight = $5, action_cost = $6, legendary_cost = $7,
+                 multiattack = $8
+             WHERE id = $1",
+            ability_id,
+            self.reach,
+            self.range_normal,
+            self.range_long,
+            self.needs_line_of_sight,
+            self.action_cost,
+            self.legendary_cost,
+            &self.multiattack[..],
+        )
+        .execute(conn)
+        .await
+        .map(|_| ())
+    }
+
+    /// [`Self::write_to_item`] through sqlx (spec 109).
+    pub async fn write_to_item_pg(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        item_id: Uuid,
+    ) -> Result<(), sqlx::Error> {
+        sqlx::query!(
+            "UPDATE world_items SET reach = $2, range_normal = $3, range_long = $4,
+                 needs_line_of_sight = $5, action_cost = $6, legendary_cost = $7,
+                 multiattack = $8, properties = $9
+             WHERE id = $1",
+            item_id,
+            self.reach,
+            self.range_normal,
+            self.range_long,
+            self.needs_line_of_sight,
+            self.action_cost,
+            self.legendary_cost,
+            &self.multiattack[..],
+            &self.properties[..],
+        )
+        .execute(conn)
+        .await
+        .map(|_| ())
+    }
 }
 
 /// After a copy: give every copied ability and item its source's attack
@@ -150,6 +201,69 @@ pub fn carry_copied_attack_fields(
             AttackFields::from(source)
                 .in_destination(abilities)
                 .write_to_item(conn, items[&source.id])?;
+        }
+    }
+    Ok(())
+}
+
+/// [`carry_copied_attack_fields`] through sqlx (spec 109): the same updates,
+/// on the copy's connection.
+pub async fn carry_copied_attack_fields_pg(
+    conn: &mut sqlx::PgConnection,
+    abilities: &HashMap<Uuid, Uuid>,
+    items: &HashMap<Uuid, Uuid>,
+) -> Result<(), sqlx::Error> {
+    if !abilities.is_empty() {
+        let sources: Vec<Uuid> = abilities.keys().copied().collect();
+        let rows = sqlx::query!(
+            r#"SELECT id, reach, range_normal, range_long, needs_line_of_sight, action_cost,
+                      legendary_cost, multiattack AS "multiattack: Vec<Option<Uuid>>"
+               FROM world_abilities WHERE id = ANY($1)"#,
+            &sources[..],
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        for source in rows {
+            AttackFields {
+                reach: source.reach,
+                range_normal: source.range_normal,
+                range_long: source.range_long,
+                needs_line_of_sight: source.needs_line_of_sight,
+                action_cost: source.action_cost,
+                legendary_cost: source.legendary_cost,
+                multiattack: source.multiattack.into_iter().flatten().collect(),
+                properties: Vec::new(),
+            }
+            .in_destination(abilities)
+            .write_to_ability_pg(&mut *conn, abilities[&source.id])
+            .await?;
+        }
+    }
+    if !items.is_empty() {
+        let sources: Vec<Uuid> = items.keys().copied().collect();
+        let rows = sqlx::query!(
+            r#"SELECT id, reach, range_normal, range_long, needs_line_of_sight, action_cost,
+                      legendary_cost, multiattack AS "multiattack: Vec<Option<Uuid>>",
+                      properties AS "properties: Vec<Option<String>>"
+               FROM world_items WHERE id = ANY($1)"#,
+            &sources[..],
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        for source in rows {
+            AttackFields {
+                reach: source.reach,
+                range_normal: source.range_normal,
+                range_long: source.range_long,
+                needs_line_of_sight: source.needs_line_of_sight,
+                action_cost: source.action_cost,
+                legendary_cost: source.legendary_cost,
+                multiattack: source.multiattack.into_iter().flatten().collect(),
+                properties: source.properties.into_iter().flatten().collect(),
+            }
+            .in_destination(abilities)
+            .write_to_item_pg(&mut *conn, items[&source.id])
+            .await?;
         }
     }
     Ok(())

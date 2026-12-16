@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT effect_type, formula, target, trigger_kind, sort_order\n         FROM world_ability_effects WHERE ability_id = $1 ORDER BY sort_order ASC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "effect_type",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "effect_type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "formula"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "target",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "target"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "trigger_kind",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "trigger_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "sort_order",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_ability_effects",
+            "name": "sort_order"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "0cddd4f1f4086306438292f80ce327a9a606ccbc1702fbb8efa1610db4750359"
+}

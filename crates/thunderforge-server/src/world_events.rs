@@ -474,6 +474,84 @@ fn record_world_event_inner(
     Ok(event_id)
 }
 
+/// [`record_world_event`] through sqlx (spec 109): the same row, the same
+/// notification, the same telemetry and the same loud failure.
+pub async fn record_world_event_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    event_code: i32,
+    event_payload: Option<serde_json::Value>,
+    user_id: Uuid,
+) -> GraphQLResult<i64> {
+    use tracing::Instrument as _;
+
+    let recorders = crate::telemetry::instruments::recorders();
+    let roll = crate::telemetry::instruments::is_roll(event_code);
+    let span = record_span(world_id, event_code);
+    let roll_payload = (roll && recorders.is_some())
+        .then(|| event_payload.clone())
+        .flatten();
+    let result = record_world_event_inner_pg(conn, world_id, event_code, event_payload, user_id)
+        .instrument(span.clone())
+        .await;
+    let _entered = span.enter();
+    if let Some(r) = recorders {
+        let visibility = crate::telemetry::instruments::count_world_event(
+            r,
+            event_code,
+            roll_payload.as_ref(),
+            result.is_ok(),
+        );
+        if let Some(v) = visibility {
+            span.record("visibility", v);
+        }
+    }
+    if let Err(err) = &result {
+        eprintln!(
+            "[world_events] ⚠️  FAILED to record event code={} world={} user={}: {} \
+             — subscribers will not be told about this change",
+            event_code, world_id, user_id, err.message
+        );
+    }
+    result
+}
+
+async fn record_world_event_inner_pg(
+    conn: &mut sqlx::PgConnection,
+    world_id: Uuid,
+    event_code: i32,
+    event_payload: Option<serde_json::Value>,
+    user_id: Uuid,
+) -> GraphQLResult<i64> {
+    let now = Utc::now().naive_utc();
+
+    let event_id = sqlx::query_scalar!(
+        "INSERT INTO world_events (world_id, event_code, token_event, schema_version,
+             created_at, updated_at, created_by, updated_by)
+         VALUES ($1, $2, $3, 1, $4, $4, $5, $5)
+         RETURNING id",
+        world_id,
+        event_code,
+        event_payload,
+        now,
+        user_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
+
+    // Vestigial, as in `record_world_event_inner`: the trigger notifies too.
+    sqlx::query!(
+        "SELECT pg_notify('world_events_channel', $1)",
+        event_id.to_string()
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| Error::new(format!("Failed to notify: {}", e)))?;
+
+    Ok(event_id)
+}
+
 /// Look up the `world_id` that owns a scene, for callers (walls/lights/
 /// shapes/import) that only carry `scene_id`.
 pub fn world_id_for_scene(conn: &mut PgConnection, scene_id: Uuid) -> GraphQLResult<Uuid> {

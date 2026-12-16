@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_reveals (id, world_id, target_kind, target_actor_id,\n                 target_lore_entry_id, target_objective_id, target_objective_task_id,\n                 to_actor_id, created_by)\n             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d7be3a11208f3ce319d8164cf24f467f5ae2152f5706dd3cb7d10afe7e2b3b0"
+}

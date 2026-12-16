@@ -1,0 +1,45 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n                     (SELECT count(*) FROM world_actor_permissions p JOIN world_actors a ON a.id = p.actor_id\n                        WHERE p.user_id = $2 AND a.world_id = $1) AS \"actors!\",\n                     (SELECT count(*) FROM world_item_permissions p JOIN world_items i ON i.id = p.item_id\n                        WHERE p.user_id = $2 AND i.world_id = $1) AS \"items!\",\n                     (SELECT count(*) FROM world_lore_permissions p JOIN world_lore_entries l ON l.id = p.lore_entry_id\n                        WHERE p.world_member_user_id = $2 AND l.world_id = $1) AS \"lore!\",\n                     (SELECT count(*) FROM world_ability_permissions p JOIN world_abilities b ON b.id = p.ability_id\n                        WHERE p.user_id = $2 AND b.world_id = $1) AS \"abilities!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "actors!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "items!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "lore!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "abilities!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "0b25579ee3a45e73f315e6d702139d12363f1142cd27fbb87dc9bab68ad28e57"
+}

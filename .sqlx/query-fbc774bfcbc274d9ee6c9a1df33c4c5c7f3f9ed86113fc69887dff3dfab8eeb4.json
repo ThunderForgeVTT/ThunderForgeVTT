@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, reach, range_normal, range_long, needs_line_of_sight, action_cost,\n                      legendary_cost, multiattack AS \"multiattack: Vec<Option<Uuid>>\",\n                      properties AS \"properties: Vec<Option<String>>\"\n               FROM world_items WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reach",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "reach"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "range_normal",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "range_normal"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "range_long",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "range_long"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "needs_line_of_sight",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "needs_line_of_sight"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "action_cost",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "action_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "legendary_cost",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "legendary_cost"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "multiattack: Vec<Option<Uuid>>",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "multiattack"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "properties: Vec<Option<String>>",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "world_items",
+            "name": "properties"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fbc774bfcbc274d9ee6c9a1df33c4c5c7f3f9ed86113fc69887dff3dfab8eeb4"
+}
