@@ -1466,6 +1466,16 @@ diesel::table! {
 }
 
 diesel::table! {
+    world_calendars (world_id) {
+        world_id -> Uuid,
+        months -> Jsonb,
+        eras -> Jsonb,
+        updated_by -> Nullable<Uuid>,
+        updated_at -> Timestamp,
+    }
+}
+
+diesel::table! {
     world_chat_messages (id) {
         id -> Uuid,
         world_id -> Uuid,
@@ -1790,6 +1800,12 @@ diesel::table! {
         drop_cap -> Bool,
         kind -> Nullable<Text>,
         field_values -> Jsonb,
+        date_start_year -> Nullable<Int4>,
+        date_start_month -> Nullable<Int4>,
+        date_start_day -> Nullable<Int4>,
+        date_end_year -> Nullable<Int4>,
+        date_end_month -> Nullable<Int4>,
+        date_end_day -> Nullable<Int4>,
     }
 }
 
@@ -1837,6 +1853,17 @@ diesel::table! {
         source_objective_task_id -> Nullable<Uuid>,
         target_objective_id -> Nullable<Uuid>,
         secret_key -> Nullable<Text>,
+    }
+}
+
+diesel::table! {
+    world_lore_map_pins (lore_entry_id) {
+        lore_entry_id -> Uuid,
+        world_id -> Uuid,
+        x -> Float4,
+        y -> Float4,
+        updated_by -> Nullable<Uuid>,
+        updated_at -> Timestamp,
     }
 }
 
@@ -2385,6 +2412,8 @@ diesel::joinable!(world_authoring_tool_revocations -> world_members (world_membe
 diesel::joinable!(world_books -> compendiums (compendium_id));
 diesel::joinable!(world_books -> users (switched_on_by));
 diesel::joinable!(world_books -> worlds (world_id));
+diesel::joinable!(world_calendars -> users (updated_by));
+diesel::joinable!(world_calendars -> worlds (world_id));
 diesel::joinable!(world_chat_messages -> scenes (scene_id));
 diesel::joinable!(world_chat_messages -> tokens (speaker_token_id));
 diesel::joinable!(world_chat_messages -> users (author_user_id));
@@ -2433,6 +2462,9 @@ diesel::joinable!(world_lore_kinds -> users (created_by));
 diesel::joinable!(world_lore_kinds -> worlds (world_id));
 diesel::joinable!(world_lore_links -> world_abilities (target_ability_id));
 diesel::joinable!(world_lore_links -> world_objective_tasks (source_objective_task_id));
+diesel::joinable!(world_lore_map_pins -> users (updated_by));
+diesel::joinable!(world_lore_map_pins -> world_lore_entries (lore_entry_id));
+diesel::joinable!(world_lore_map_pins -> worlds (world_id));
 diesel::joinable!(world_lore_permissions -> users (world_member_user_id));
 diesel::joinable!(world_lore_permissions -> world_lore_entries (lore_entry_id));
 diesel::joinable!(world_lore_player_notes -> users (user_id));
@@ -2589,6 +2621,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_authoring_tool_grants,
     world_authoring_tool_revocations,
     world_books,
+    world_calendars,
     world_chat_messages,
     world_collection_members,
     world_collection_shares,
@@ -2613,6 +2646,7 @@ diesel::allow_tables_to_appear_in_same_query!(
     world_lore_image_assets,
     world_lore_kinds,
     world_lore_links,
+    world_lore_map_pins,
     world_lore_permissions,
     world_lore_player_notes,
     world_lore_revisions,

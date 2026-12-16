@@ -51,6 +51,10 @@ pub struct GraphQLLoreEntry {
     /// reader may not see.
     #[graphql(skip)]
     pub field_values: serde_json::Value,
+    /// Spec 108 (US5): when it happened on the world's calendar.
+    pub date_start: Option<crate::graphql::lore_time_place::LoreDate>,
+    /// Spec 108 (US5): the end of a range; null for a single date.
+    pub date_end: Option<crate::graphql::lore_time_place::LoreDate>,
 }
 
 #[async_graphql::ComplexObject]
@@ -190,6 +194,17 @@ impl GraphQLLoreEntry {
         crate::graphql::lore_kinds::infobox_for_caller(ctx, self).await
     }
 
+    /// Spec 108 (US5): where the entry sits on the world's map.
+    async fn map_pin(
+        &self,
+        ctx: &async_graphql::Context<'_>,
+    ) -> async_graphql::Result<Option<crate::graphql::lore_time_place::LoreMapPin>> {
+        if self.moderated {
+            return Ok(None);
+        }
+        crate::graphql::lore_time_place::pin_of(ctx, self.id).await
+    }
+
     /// Spec 108 (FR-015): the other names links may use for this entry.
     async fn aliases(
         &self,
@@ -283,6 +298,16 @@ impl From<LoreEntry> for GraphQLLoreEntry {
             },
             kind: row.kind,
             field_values: row.field_values,
+            date_start: crate::graphql::lore_time_place::LoreDate::from_parts(
+                row.date_start_year,
+                row.date_start_month,
+                row.date_start_day,
+            ),
+            date_end: crate::graphql::lore_time_place::LoreDate::from_parts(
+                row.date_end_year,
+                row.date_end_month,
+                row.date_end_day,
+            ),
         }
     }
 }

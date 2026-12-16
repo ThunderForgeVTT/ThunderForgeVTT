@@ -68,6 +68,7 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     // Spec 108: what a player is shown is the Game Master's call at the table.
     ("revealLoreSecret", R0),
     ("deleteLoreKind", R2),
+    ("removeLoreMapPin", R2),
     ("revealRoll", R0),
     ("revokeRewardGrant", R0),
     ("rollCheck", R0),

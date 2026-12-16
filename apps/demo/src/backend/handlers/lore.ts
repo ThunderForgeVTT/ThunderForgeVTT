@@ -101,6 +101,10 @@ export function loreView(state: DemoState, entry: Row): Row {
     // Spec 108 (US3): the demo's entries have no kind.
     kind: entry.kind ?? null,
     infobox: null,
+    // Spec 108 (US5): undated and off the map.
+    dateStart: null,
+    dateEnd: null,
+    mapPin: null,
     moderated: false,
     moderationCaseId: null,
     tags: [...((entry.tags as string[] | undefined) ?? [])].sort(),
@@ -314,6 +318,17 @@ export const loreQueries: Record<string, Handler> = {
   worldLoreKinds: () => DEMO_LORE_KINDS,
   loreSecrets: () => ({ secrets: [], log: [] }),
   myLoreNote: () => null,
+  // Spec 108 (US5): the plain calendar, nothing pinned.
+  worldCalendar: (variables) => ({
+    id: (variables as { worldId?: string }).worldId ?? "demo",
+    isDefault: true,
+    months: Array.from({ length: 12 }, (_, i) => ({
+      name: `Month ${i + 1}`,
+      days: 30,
+    })),
+    eras: [],
+  }),
+  worldLorePins: () => [],
   worldLoreEntries: () => {
     const state = demoState();
     return [...visibleLore(state)]

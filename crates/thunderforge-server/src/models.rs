@@ -1457,6 +1457,13 @@ pub struct LoreEntry {
     pub kind: Option<String>,
     /// Spec 108 (US3): `{field key: text}`; kept when a field goes.
     pub field_values: serde_json::Value,
+    /// Spec 108 (US5): a date or range on the world's calendar.
+    pub date_start_year: Option<i32>,
+    pub date_start_month: Option<i32>,
+    pub date_start_day: Option<i32>,
+    pub date_end_year: Option<i32>,
+    pub date_end_month: Option<i32>,
+    pub date_end_day: Option<i32>,
 }
 
 /// New lore entry for insertion.

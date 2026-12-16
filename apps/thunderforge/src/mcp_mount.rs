@@ -108,6 +108,7 @@ mod tests {
         // Spec 108: 3 reads (previews, upkeep, mentions) and 3 writes
         // (imagery, aliases, mentions made links).
         // Spec 108 US3/US4: the infobox and kinds, secrets revealed, notes.
-        assert_eq!(tools.len(), 93, "{tools:?}");
+        // Spec 108 US5: the calendar, dates, pins and the world's places.
+        assert_eq!(tools.len(), 98, "{tools:?}");
     }
 }

@@ -120,16 +120,16 @@
 
 ### Tests
 
-- [ ] T047 [P] [US5] Server tests `S/graphql/lore_time_place_tests.rs`: calendar validation and default; dates (end ≥ start, month needs year); pins only for visible entries; recaps' links set "last came up" and respect visibility.
-- [ ] T048 [P] [US5] e2e `apps/web/e2e/lore-time-place.spec.ts`.
+- [ ] T047 [P] [US5] Server tests `S/graphql/lore_time_place_tests.rs`: calendar validation and default; dates (end ≥ start, month needs year); pins only for visible entries; recaps' links set "last came up" and respect visibility. (Calendar, dates and pins done; recaps open.)
+- [ ] T048 [P] [US5] e2e `apps/web/e2e/lore-time-place.spec.ts`. (Calendar, timeline and pins done; recaps open.)
 
 ### Implementation
 
-- [ ] T049 [US5] Migration `2026-12-15-100005-0000_lore_time_and_place`; schema; `world_lore_links.source_session_recap_id`.
-- [ ] T050 [US5] `S/graphql/lore_time_place.rs`: calendar, dates, pins, recaps, `lastCameUpIn`; MCP tags and reach (recap bare `id`).
-- [ ] T051 [P] [US5] `W/pages/world/lore/CalendarEditor.tsx` and the date fields on the edit page.
-- [ ] T052 [P] [US5] `W/pages/world/lore/LoreTimelinePage.tsx` at `/world/:id/lore/timeline`.
-- [ ] T053 [P] [US5] Pins on `WorldMapViewer.tsx` (markers, open the entry; place a pin from an entry's edit page).
+- [ ] T049 [US5] Migration `2026-12-15-100005-0000_lore_time_and_place`; schema; `world_lore_links.source_session_recap_id`. (Calendar, dates and pins in this migration; recaps get their own.)
+- [ ] T050 [US5] `S/graphql/lore_time_place.rs`: calendar, dates, pins, recaps, `lastCameUpIn`; MCP tags and reach (recap bare `id`). (Calendar, dates, pins and `worldLorePins` done; `removeLoreMapPin` not a tool until `content:delete`; recaps open.)
+- [x] T051 [P] [US5] Calendar editor (on the timeline page, `LoreTimelinePage.tsx`) and the date fields on the edit page (`LoreTimeAndPlace.tsx`).
+- [x] T052 [P] [US5] `W/pages/world/lore/LoreTimelinePage.tsx` at `/world/:id/lore/timeline`.
+- [x] T053 [P] [US5] Pins on `WorldMapViewer.tsx` (markers in the full-size map, a list of places under the preview, open the entry; place a pin from an entry's edit page).
 - [ ] T054 [P] [US5] `W/pages/world/lore/LoreRecapsPage.tsx` at `/world/:id/lore/recaps`, and "Last came up" on the entry.
 - [ ] T055 [US5] Demo and layout.
 

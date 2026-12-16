@@ -9,6 +9,9 @@ import type {
   LoreKindFieldRecord,
   LoreKindRecord,
   LoreSecretsRecord,
+  LoreCalendarRecord,
+  LoreDateRecord,
+  LorePinRecord,
   LoreSearchHitRecord,
   LoreImageAssetRecord,
   LoreLinkTargetRecord,
@@ -41,6 +44,8 @@ const LORE_ENTRY_FIELDS = `
   tags
   dropCap
   kind
+  dateStart { year month day }
+  dateEnd { year month day }
   aliases { id alias }
   cover { ${COVER_FIELDS} }
   lead { assetId url thumbnailUrl caption }
@@ -85,6 +90,7 @@ export function getLoreEntry(
           ${LORE_ENTRY_FIELDS}
           ${AI_ASSISTED_FIELDS}
           infobox { ${INFOBOX_FIELDS} }
+          mapPin { x y }
         }
       }
     `,
@@ -719,4 +725,76 @@ export function setMyLoreNote(
     `,
     { loreEntryId, body },
   ).then((data) => data.setMyLoreNote);
+}
+
+const CALENDAR_FIELDS =
+  "id isDefault months { name days } eras { name startYear }";
+
+/** Spec 108 (US5): the world's calendar, or the plain one. */
+export function getWorldCalendar(worldId: string): Promise<LoreCalendarRecord> {
+  return postGraphQL<{ worldCalendar: LoreCalendarRecord }>(
+    `query WorldCalendar($worldId: UUID!) { worldCalendar(worldId: $worldId) { ${CALENDAR_FIELDS} } }`,
+    { worldId },
+  ).then((data) => data.worldCalendar);
+}
+
+export function setWorldCalendar(
+  worldId: string,
+  input: Pick<LoreCalendarRecord, "months" | "eras">,
+): Promise<LoreCalendarRecord> {
+  return postGraphQL<{ setWorldCalendar: LoreCalendarRecord }>(
+    `
+      mutation SetWorldCalendar($worldId: UUID!, $input: CalendarInput!) {
+        setWorldCalendar(worldId: $worldId, input: $input) { ${CALENDAR_FIELDS} }
+      }
+    `,
+    { worldId, input },
+  ).then((data) => data.setWorldCalendar);
+}
+
+export function setLoreEntryDate(
+  loreEntryId: string,
+  start: LoreDateRecord | null,
+  end: LoreDateRecord | null,
+): Promise<LoreEntryRecord> {
+  return postGraphQL<{ setLoreEntryDate: LoreEntryRecord }>(
+    `
+      mutation SetLoreEntryDate($loreEntryId: UUID!, $start: LoreDateInput, $end: LoreDateInput) {
+        setLoreEntryDate(loreEntryId: $loreEntryId, start: $start, end: $end) {
+          id dateStart { year month day } dateEnd { year month day }
+        }
+      }
+    `,
+    { loreEntryId, start, end },
+  ).then((data) => data.setLoreEntryDate);
+}
+
+/** Spec 108 (US5): entries pinned to the world's map, as the reader sees them. */
+export function getWorldLorePins(worldId: string): Promise<LorePinRecord[]> {
+  return postGraphQL<{ worldLorePins: LorePinRecord[] }>(
+    `query WorldLorePins($worldId: UUID!) { worldLorePins(worldId: $worldId) { loreEntryId title x y } }`,
+    { worldId },
+  ).then((data) => data.worldLorePins);
+}
+
+export function setLoreMapPin(
+  loreEntryId: string,
+  x: number,
+  y: number,
+): Promise<{ x: number; y: number }> {
+  return postGraphQL<{ setLoreMapPin: { mapPin: { x: number; y: number } } }>(
+    `
+      mutation SetLoreMapPin($loreEntryId: UUID!, $x: Float!, $y: Float!) {
+        setLoreMapPin(loreEntryId: $loreEntryId, x: $x, y: $y) { id mapPin { x y } }
+      }
+    `,
+    { loreEntryId, x, y },
+  ).then((data) => data.setLoreMapPin.mapPin);
+}
+
+export function removeLoreMapPin(loreEntryId: string): Promise<boolean> {
+  return postGraphQL<{ removeLoreMapPin: boolean }>(
+    `mutation RemoveLoreMapPin($loreEntryId: UUID!) { removeLoreMapPin(loreEntryId: $loreEntryId) }`,
+    { loreEntryId },
+  ).then((data) => data.removeLoreMapPin);
 }

@@ -63,6 +63,31 @@ export type LoreEntryRecord = {
   kind?: string | null;
   /** Spec 108 (US3): only on the entry's own page and the kind index. */
   infobox?: LoreInfoboxRecord | null;
+  /** Spec 108 (US5): when it happened on the world's calendar. */
+  dateStart?: LoreDateRecord | null;
+  dateEnd?: LoreDateRecord | null;
+  /** Spec 108 (US5): only on the entry's own page. */
+  mapPin?: { x: number; y: number } | null;
+};
+
+export type LoreDateRecord = {
+  year: number;
+  month: number | null;
+  day: number | null;
+};
+
+export type LoreCalendarRecord = {
+  id: string;
+  isDefault: boolean;
+  months: { name: string; days: number }[];
+  eras: { name: string; startYear: number }[];
+};
+
+export type LorePinRecord = {
+  loreEntryId: string;
+  title: string;
+  x: number;
+  y: number;
 };
 
 export type LoreKindFieldRecord = {

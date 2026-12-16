@@ -390,6 +390,12 @@ pub async fn lore_entry_for(
                 drop_cap: false,
                 kind: None,
                 field_values: serde_json::json!({}),
+                date_start_year: None,
+                date_start_month: None,
+                date_start_day: None,
+                date_end_year: None,
+                date_end_month: None,
+                date_end_day: None,
             },
             case_id,
         )));

@@ -28,6 +28,11 @@ import { LoreOrganisationPanel } from "@/pages/world/lore/LoreOrganisationPanel"
 import { LoreOwnershipBlock } from "@/pages/world/lore/LoreOwnershipBlock";
 import { LoreInfobox, LoreInfoboxEditor } from "@/pages/world/lore/LoreInfobox";
 import {
+  LoreDateEditor,
+  LorePinPlacer,
+  LoreWhen,
+} from "@/pages/world/lore/LoreTimeAndPlace";
+import {
   LoreNote,
   LoreSecretsPanel,
 } from "@/pages/world/lore/LoreSecretsPanel";
@@ -269,6 +274,7 @@ export default function LoreEntryDetailPage({
                 <h1 className="text-2xl font-semibold">{entry.title}</h1>
               </>
             )}
+            <LoreWhen worldId={worldId} entry={entry} />
             {entry.aiAssisted ? (
               <AiAssistedTag tag={entry.aiAssisted} className="mt-1" />
             ) : null}
@@ -389,6 +395,21 @@ export default function LoreEntryDetailPage({
             entry={entry}
             onEntryChanged={(updated) => setEntry({ ...entry, ...updated })}
           />
+        ) : null}
+
+        {canEdit && mode === "edit" ? (
+          <>
+            <LoreDateEditor
+              worldId={worldId}
+              entry={entry}
+              onEntryChanged={(change) => setEntry({ ...entry, ...change })}
+            />
+            <LorePinPlacer
+              map={world?.images?.map}
+              entry={entry}
+              onEntryChanged={(change) => setEntry({ ...entry, ...change })}
+            />
+          </>
         ) : null}
 
         {isDm && mode !== "edit" ? (

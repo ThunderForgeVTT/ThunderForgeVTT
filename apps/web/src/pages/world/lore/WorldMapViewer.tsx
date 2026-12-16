@@ -7,7 +7,10 @@ import {
   DialogDescription,
   DialogTitle,
 } from "@thunderforge/ui/dialog.tsx";
+import { Link } from "react-router-dom";
+import type { LorePinRecord } from "@/types/lore";
 import type { WorldImage } from "@/types/world";
+import { MapMarker } from "./LoreTimeAndPlace";
 
 /**
  * Spec 105 (FR-032): the world map leads the lore page, and opens full size
@@ -56,9 +59,14 @@ export function zoomAbout(
 export function WorldMapViewer({
   map,
   worldName,
+  worldId,
+  pins = [],
 }: {
   map: WorldImage;
   worldName: string;
+  /** Spec 108 (FR-032): entries pinned to the map lead to their pages. */
+  worldId?: string;
+  pins?: LorePinRecord[];
 }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<View>(WHOLE);
@@ -180,6 +188,24 @@ export function WorldMapViewer({
           Open to zoom
         </span>
       </button>
+      {worldId && pins.length > 0 ? (
+        <nav
+          aria-label="Places on the map"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+          data-testid="world-map-places"
+        >
+          <span className="text-muted-foreground">On the map:</span>
+          {pins.map((pin) => (
+            <Link
+              key={pin.loreEntryId}
+              to={`/world/${worldId}/lore/${pin.loreEntryId}/view`}
+              className="text-primary hover:underline"
+            >
+              {pin.title}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
@@ -237,7 +263,7 @@ export function WorldMapViewer({
             tabIndex={0}
             role="img"
             aria-label={`Map of ${worldName}, ${Math.round(view.scale * 100)} percent`}
-            className={`relative grid touch-none place-items-center overflow-hidden rounded-lg bg-black/90 select-none focus-visible:outline-2 focus-visible:outline-ring ${view.scale > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
+            className={`relative grid touch-none place-items-center overflow-hidden rounded-lg bg-black/90 select-none [container-type:size] focus-visible:outline-2 focus-visible:outline-ring ${view.scale > 1 ? "cursor-grab active:cursor-grabbing" : ""}`}
             onWheel={onWheel}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -246,16 +272,45 @@ export function WorldMapViewer({
             onKeyDown={onKeyDown}
             data-testid="world-map-viewport"
           >
-            <img
-              src={map.url}
-              alt=""
-              draggable={false}
-              className="max-h-full max-w-full object-contain will-change-transform"
+            {/* Sized to fit the viewport at the map's own shape, so a pin's
+                place on the picture is a place on this box. */}
+            <div
+              className="relative will-change-transform"
               style={{
+                aspectRatio: `${map.width} / ${map.height}`,
+                width: `min(100cqw, 100cqh * ${map.width / map.height})`,
                 transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
               }}
-              data-testid="world-map-image"
-            />
+            >
+              <img
+                src={map.url}
+                alt=""
+                draggable={false}
+                className="absolute inset-0 size-full object-fill"
+                data-testid="world-map-image"
+              />
+              {worldId
+                ? pins.map((pin) => (
+                    <Link
+                      key={pin.loreEntryId}
+                      to={`/world/${worldId}/lore/${pin.loreEntryId}/view`}
+                      aria-label={pin.title}
+                      title={pin.title}
+                      className="absolute origin-bottom rounded-full focus-visible:outline-2 focus-visible:outline-ring"
+                      style={{
+                        left: `${pin.x * 100}%`,
+                        top: `${pin.y * 100}%`,
+                        // The marker keeps its size while the map zooms.
+                        transform: `translate(-50%, -100%) scale(${1 / view.scale})`,
+                      }}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      data-testid="world-map-pin"
+                    >
+                      <MapMarker title={pin.title} />
+                    </Link>
+                  ))
+                : null}
+            </div>
           </div>
         </DialogContent>
       </Dialog>

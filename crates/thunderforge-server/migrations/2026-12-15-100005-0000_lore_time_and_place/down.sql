@@ -1,0 +1,11 @@
+DROP TABLE world_lore_map_pins;
+DROP INDEX world_lore_entries_dated;
+ALTER TABLE world_lore_entries
+    DROP CONSTRAINT world_lore_entries_date_shape,
+    DROP COLUMN date_start_year,
+    DROP COLUMN date_start_month,
+    DROP COLUMN date_start_day,
+    DROP COLUMN date_end_year,
+    DROP COLUMN date_end_month,
+    DROP COLUMN date_end_day;
+DROP TABLE world_calendars;

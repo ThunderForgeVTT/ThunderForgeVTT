@@ -24,6 +24,7 @@ const loaders = {
   createWorld: () => import("@/pages/world/CreateWorldPage"),
   worldFrame: () => import("@/layouts/world-frame/WorldFrame"),
   loreDestination: () => import("@/pages/world/lore/LoreDestinationPage"),
+  loreTimeline: () => import("@/pages/world/lore/LoreTimelinePage"),
   npcsDestination: () => import("@/pages/world/destinations/NpcsPage"),
   itemsDestination: () => import("@/pages/world/destinations/ItemsPage"),
   abilitiesDestination: () =>

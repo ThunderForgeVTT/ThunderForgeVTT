@@ -905,6 +905,25 @@ type AppMutationRoot {
 	"""
 	setLoreEntryKind(input: SetLoreEntryKindInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
+	Set the world's calendar: month names and lengths, and named eras.
+	Dates already given keep their numbers.
+	"""
+	setWorldCalendar(worldId: UUID!, input: CalendarInput!): WorldCalendar! @mcp(scope: "lore:write")
+	"""
+	Date an entry on the world's calendar: a year, a month or a day,
+	and optionally an end. No start clears the date.
+	"""
+	setLoreEntryDate(loreEntryId: UUID!, start: LoreDateInput, end: LoreDateInput): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Pin an entry to a spot on the world's map, x and y from 0 to 1
+	across and down. An entry has one pin; pinning again moves it.
+	"""
+	setLoreMapPin(loreEntryId: UUID!, x: Float!, y: Float!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Take an entry's pin off the map.
+	"""
+	removeLoreMapPin(loreEntryId: UUID!): Boolean!
+	"""
 	Show one secret of an entry to the party, or with `toActorIds` to
 	those characters only. Taken back with `withdrawReveal`. The Game
 	Master's alone; never an assistant's.
@@ -1952,6 +1971,15 @@ type AppQueryRoot {
 	"""
 	worldLoreKinds(worldId: UUID!): [LoreKind!]! @mcp(scope: "world:read")
 	"""
+	The world's calendar: its months, their lengths and its eras; a
+	plain twelve-month year while the Game Master has set none.
+	"""
+	worldCalendar(worldId: UUID!): WorldCalendar! @mcp(scope: "world:read")
+	"""
+	Entries pinned to the world's map, as the reader may see them.
+	"""
+	worldLorePins(worldId: UUID!): [WorldLorePin!]! @mcp(scope: "world:read")
+	"""
 	An entry's secrets, who each has been shown to, and the record of
 	showing and taking back. For whoever runs the world.
 	"""
@@ -2774,6 +2802,43 @@ type BudgetLine {
 	allowed: Float!
 	spent: Float!
 	remaining: Float!
+}
+
+"""
+A named age, from its first year on.
+"""
+type CalendarEra {
+	name: String!
+	startYear: Int!
+}
+
+"""
+A named age, from its first year on.
+"""
+input CalendarEraInput {
+	name: String!
+	startYear: Int!
+}
+
+input CalendarInput {
+	months: [CalendarMonthInput!]!
+	eras: [CalendarEraInput!]! = []
+}
+
+"""
+One month of a world's year.
+"""
+type CalendarMonth {
+	name: String!
+	days: Int!
+}
+
+"""
+One month of a world's year.
+"""
+input CalendarMonthInput {
+	name: String!
+	days: Int!
 }
 
 """
@@ -4857,6 +4922,14 @@ type GraphQLLoreEntry {
 	"""
 	kind: String
 	"""
+	Spec 108 (US5): when it happened on the world's calendar.
+	"""
+	dateStart: LoreDate
+	"""
+	Spec 108 (US5): the end of a range; null for a single date.
+	"""
+	dateEnd: LoreDate
+	"""
 	Written through an AI assistant connection, if it was (spec 107).
 	"""
 	aiAssisted: AiAssistedTag
@@ -4908,6 +4981,10 @@ type GraphQLLoreEntry {
 	see them. Null without a kind or values.
 	"""
 	infobox: LoreInfobox
+	"""
+	Spec 108 (US5): where the entry sits on the world's map.
+	"""
+	mapPin: LoreMapPin
 	"""
 	Spec 108 (FR-015): the other names links may use for this entry.
 	"""
@@ -6664,6 +6741,24 @@ type LoreAlias {
 }
 
 """
+A day, a month or a year on the world's calendar.
+"""
+type LoreDate {
+	year: Int!
+	month: Int
+	day: Int
+}
+
+"""
+A day, a month or a year on the world's calendar.
+"""
+input LoreDateInput {
+	year: Int!
+	month: Int
+	day: Int
+}
+
+"""
 Entries sharing one title.
 """
 type LoreDuplicateTitle {
@@ -6832,6 +6927,14 @@ type LoreLinkPreview {
 	title: String!
 	excerpt: String!
 	cover: LoreImage
+}
+
+"""
+Where an entry sits on the world's map, from its top left corner.
+"""
+type LoreMapPin {
+	x: Float!
+	y: Float!
 }
 
 """
@@ -9221,6 +9324,19 @@ type WorldBook {
 }
 
 """
+The world's calendar, or the plain one while it has none.
+"""
+type WorldCalendar {
+	"""
+	The world's id: a world has one calendar.
+	"""
+	id: UUID!
+	months: [CalendarMonth!]!
+	eras: [CalendarEra!]!
+	isDefault: Boolean!
+}
+
+"""
 One entry as this world reads it: the book with this world's delta applied
 (FR-022).
 
@@ -9398,6 +9514,16 @@ type WorldInvitePayload {
 	identically to a working one. Prefer `state` and `remainingUses`.
 	"""
 	status: String! @deprecated(reason: "Use `state` and `remainingUses`; this cannot express revocation.")
+}
+
+"""
+One pinned entry the reader may see.
+"""
+type WorldLorePin {
+	loreEntryId: UUID!
+	title: String!
+	x: Float!
+	y: Float!
 }
 
 type WorldMembershipPayload {

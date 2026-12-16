@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { createLoreEntry, getWorldLoreEntries } from "@/api/lore";
 import { COMPENDIUM_OVERVIEW_SLUG } from "@/api/compendiumOverview";
 import { SEO } from "@/components/seo/SEO";
@@ -9,6 +9,8 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useResetOnChange } from "@/hooks/useResetOnChange";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
+import { getWorldLorePins } from "@/api/lore";
+import type { LorePinRecord } from "@/types/lore";
 import { WorldMapViewer } from "@/pages/world/lore/WorldMapViewer";
 import type { LoreEntryRecord } from "@/types/lore";
 import { LoreBrowser } from "./LoreBrowser";
@@ -41,6 +43,19 @@ export default function LoreDestinationPage() {
     setEntries(null);
     setError(null);
   });
+
+  // Spec 108 (FR-032): entries pinned to the world's map.
+  const [pins, setPins] = useState<LorePinRecord[]>([]);
+  useEffect(() => {
+    let live = true;
+    if (!world.images?.map) return;
+    getWorldLorePins(worldId)
+      .then((found) => live && setPins(found))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [worldId, world.images?.map]);
 
   // Spec 107: an assistant's new lore arrives without a reload.
   const written = useAssistantWrites(worldId, LORE_KINDS);
@@ -119,7 +134,12 @@ export default function LoreDestinationPage() {
 
       {/* Spec 105 (FR-032): the world's map leads the page, when it has one. */}
       {world.images?.map ? (
-        <WorldMapViewer map={world.images.map} worldName={world.name} />
+        <WorldMapViewer
+          map={world.images.map}
+          worldName={world.name}
+          worldId={worldId}
+          pins={pins}
+        />
       ) : null}
 
       <LoreSearch worldId={worldId} query={query} onQueryChange={setQuery} />
@@ -135,6 +155,13 @@ export default function LoreDestinationPage() {
           <LoreBrowser worldId={worldId} entries={lore} />
           <LoreAtoZ worldId={worldId} entries={lore} />
           <LoreKindIndex worldId={worldId} />
+          <Link
+            to={`/world/${worldId}/lore/timeline`}
+            className="justify-self-start text-sm font-medium text-primary hover:underline"
+            data-testid="lore-timeline-link"
+          >
+            Timeline →
+          </Link>
         </>
       )}
 
