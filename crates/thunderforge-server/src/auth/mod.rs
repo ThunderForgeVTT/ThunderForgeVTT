@@ -1,14 +1,10 @@
 use crate::auth_middleware::resolve_authenticated_user;
 use crate::models::{
     AdminBootstrapOAuthSession, AdminBootstrapSetup, AuthSecuritySetting, LoginTwoFactorChallenge,
-    NewAdminBootstrapOAuthSession, NewAdminBootstrapSetup, NewLoginTwoFactorChallenge,
-    NewOAuthAuthorizationSession, NewUserOAuthAccount, OAuthAuthorizationSession,
-    OAuthLinkChallenge, OAuthProvider, UserOAuthAccount,
+    NewLoginTwoFactorChallenge, NewOAuthAuthorizationSession, NewUserOAuthAccount,
+    OAuthAuthorizationSession, OAuthLinkChallenge, OAuthProvider,
 };
-use crate::schema::{
-    admin_bootstrap_oauth_sessions, admin_bootstrap_setup, auth_security_settings,
-    login_two_factor_challenges, oauth_providers, user_oauth_accounts, user_sessions, users,
-};
+use crate::schema::{auth_security_settings, login_two_factor_challenges, users};
 use crate::state::AppState;
 use crate::users::{PublicUser, load_public_user, record_auth_audit_event};
 // Moved to `crate::crypto` so spec 034's repository credentials can use the

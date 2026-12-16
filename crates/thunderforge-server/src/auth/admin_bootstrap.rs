@@ -111,96 +111,64 @@ pub async fn ensure_admin_bootstrap_code(state: &AppState) -> Result<(), String>
     let bootstrap_code_hash = hash_password(&bootstrap_code)?;
     let regeneration_requested = crate::settings::registry::read_env(REGENERATE_VAR)
         .is_some_and(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"));
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    let outcome = tokio::task::spawn_blocking(move || -> Result<BootstrapAction, String> {
-        let admin_exists = users::table
-            .filter(users::is_admin.eq(true))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to query admin users".to_string())?
-            .is_some();
+    let admin_exists = first_admin_id(&mut conn)
+        .await
+        .map_err(|_| "Failed to query admin users".to_string())?
+        .is_some();
 
-        let existing = admin_bootstrap_setup::table
-            .filter(admin_bootstrap_setup::id.eq(1))
-            .select(AdminBootstrapSetup::as_select())
-            .first::<AdminBootstrapSetup>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to load bootstrap setup state".to_string())?;
+    let existing = load_setup_row(&mut conn)
+        .await
+        .map_err(|_| "Failed to load bootstrap setup state".to_string())?;
 
-        let setup_completed = existing
-            .as_ref()
-            .is_some_and(|row| row.setup_completed_at.is_some());
-        let has_unconsumed_code = existing
-            .as_ref()
-            .is_some_and(|row| row.admin_code_hash.is_some());
+    let setup_completed = existing
+        .as_ref()
+        .is_some_and(|row| row.setup_completed_at.is_some());
+    let has_unconsumed_code = existing
+        .as_ref()
+        .is_some_and(|row| row.admin_code_hash.is_some());
 
-        let action = bootstrap_action(
-            admin_exists,
-            setup_completed,
-            has_unconsumed_code,
-            regeneration_requested,
-        );
+    let outcome = bootstrap_action(
+        admin_exists,
+        setup_completed,
+        has_unconsumed_code,
+        regeneration_requested,
+    );
 
-        match action {
-            BootstrapAction::Keep => {}
-            BootstrapAction::MarkComplete => {
-                if existing.is_some() {
-                    mark_admin_setup_complete_sync(&mut conn, now)?;
-                } else {
-                    let new_row = NewAdminBootstrapSetup {
-                        id: 1,
-                        setup_completed_at: Some(now),
-                        admin_code_hash: None,
-                        admin_code_generated_at: None,
-                        created_at: now,
-                        updated_at: now,
-                    };
-                    diesel::insert_into(admin_bootstrap_setup::table)
-                        .values(&new_row)
-                        .execute(&mut conn)
-                        .map_err(|_| "Failed to persist bootstrap setup state".to_string())?;
-                }
-            }
-            BootstrapAction::Mint => {
-                if existing.is_some() {
-                    diesel::update(
-                        admin_bootstrap_setup::table.filter(admin_bootstrap_setup::id.eq(1)),
-                    )
-                    .set((
-                        admin_bootstrap_setup::setup_completed_at
-                            .eq::<Option<chrono::NaiveDateTime>>(None),
-                        admin_bootstrap_setup::admin_code_hash.eq(Some(bootstrap_code_hash)),
-                        admin_bootstrap_setup::admin_code_generated_at.eq(Some(now)),
-                        admin_bootstrap_setup::updated_at.eq(now),
-                    ))
-                    .execute(&mut conn)
-                    .map_err(|_| "Failed to update bootstrap setup state".to_string())?;
-                } else {
-                    let new_row = NewAdminBootstrapSetup {
-                        id: 1,
-                        setup_completed_at: None,
-                        admin_code_hash: Some(bootstrap_code_hash),
-                        admin_code_generated_at: Some(now),
-                        created_at: now,
-                        updated_at: now,
-                    };
-                    diesel::insert_into(admin_bootstrap_setup::table)
-                        .values(&new_row)
-                        .execute(&mut conn)
-                        .map_err(|_| "Failed to persist bootstrap setup state".to_string())?;
-                }
+    match outcome {
+        BootstrapAction::Keep => {}
+        BootstrapAction::MarkComplete => {
+            if existing.is_some() {
+                mark_admin_setup_complete(&mut conn, now).await?;
+            } else {
+                insert_setup_row(&mut conn, Some(now), None, None, now)
+                    .await
+                    .map_err(|_| "Failed to persist bootstrap setup state".to_string())?;
             }
         }
-
-        Ok(action)
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())??;
+        BootstrapAction::Mint => {
+            if existing.is_some() {
+                sqlx::query!(
+                    "UPDATE admin_bootstrap_setup
+                     SET setup_completed_at = NULL, admin_code_hash = $1,
+                         admin_code_generated_at = $2, updated_at = $2
+                     WHERE id = 1",
+                    bootstrap_code_hash,
+                    now,
+                )
+                .execute(&mut *conn)
+                .await
+                .map_err(|_| "Failed to update bootstrap setup state".to_string())?;
+            } else {
+                insert_setup_row(&mut conn, None, Some(bootstrap_code_hash), Some(now), now)
+                    .await
+                    .map_err(|_| "Failed to persist bootstrap setup state".to_string())?;
+            }
+        }
+    }
 
     match outcome {
         BootstrapAction::Mint => tracing::warn!(
@@ -216,6 +184,52 @@ pub async fn ensure_admin_bootstrap_code(state: &AppState) -> Result<(), String>
         BootstrapAction::MarkComplete => {}
     }
 
+    Ok(())
+}
+
+/// Any administrator's id: whether one exists.
+pub(crate) async fn first_admin_id(
+    conn: &mut sqlx::PgConnection,
+) -> Result<Option<uuid::Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM users WHERE is_admin = true LIMIT 1")
+        .fetch_optional(conn)
+        .await
+}
+
+/// The singleton setup row, if it exists.
+pub(crate) async fn load_setup_row(
+    conn: &mut sqlx::PgConnection,
+) -> Result<Option<AdminBootstrapSetup>, sqlx::Error> {
+    sqlx::query_as!(
+        AdminBootstrapSetup,
+        "SELECT id, setup_completed_at, admin_code_hash, admin_code_generated_at, created_at,
+                updated_at
+         FROM admin_bootstrap_setup WHERE id = 1 LIMIT 1"
+    )
+    .fetch_optional(conn)
+    .await
+}
+
+/// Inserts the singleton setup row (`id = 1`).
+async fn insert_setup_row(
+    conn: &mut sqlx::PgConnection,
+    setup_completed_at: Option<chrono::NaiveDateTime>,
+    admin_code_hash: Option<String>,
+    admin_code_generated_at: Option<chrono::NaiveDateTime>,
+    now: chrono::NaiveDateTime,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "INSERT INTO admin_bootstrap_setup
+             (id, setup_completed_at, admin_code_hash, admin_code_generated_at, created_at,
+              updated_at)
+         VALUES (1, $1, $2, $3, $4, $4)",
+        setup_completed_at,
+        admin_code_hash,
+        admin_code_generated_at,
+        now,
+    )
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -249,7 +263,7 @@ pub(crate) async fn ensure_admin_setup_code_valid(
         ));
     }
 
-    let mut conn = state.db_pool.get().map_err(|_| {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
         error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "setup_error",
@@ -257,66 +271,15 @@ pub(crate) async fn ensure_admin_setup_code_valid(
         )
     })?;
 
-    let result = tokio::task::spawn_blocking(move || -> Result<Result<(), String>, String> {
-        let admin_exists = users::table
-            .filter(users::is_admin.eq(true))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to query admin users".to_string())?
-            .is_some();
-
-        let setup = admin_bootstrap_setup::table
-            .filter(admin_bootstrap_setup::id.eq(1))
-            .select(AdminBootstrapSetup::as_select())
-            .first::<AdminBootstrapSetup>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to load bootstrap setup state".to_string())?;
-
-        // ADR-093: an existing administrator is no longer the end of setup.
-        // The account step creates them and the second factor and the required
-        // settings come after, so this used to refuse the code for the whole
-        // second half of the wizard it is the gate for.
-        if setup_is_completed(admin_exists, setup.as_ref()) {
-            return Ok(Err("Setup has already been completed".to_string()));
-        }
-
-        let Some(setup) = setup else {
-            return Ok(Err("Setup state is not initialized yet".to_string()));
-        };
-
-        let Some(admin_code_hash) = setup.admin_code_hash else {
-            return Ok(Err("Bootstrap admin code is not active".to_string()));
-        };
-
-        let parsed_hash = PasswordHash::new(&admin_code_hash)
-            .map_err(|_| "Stored bootstrap admin code hash is invalid".to_string())?;
-        if Argon2::default()
-            .verify_password(code.as_bytes(), &parsed_hash)
-            .is_err()
-        {
-            return Ok(Err("Invalid bootstrap admin code".to_string()));
-        }
-
-        Ok(Ok(()))
-    })
-    .await
-    .map_err(|_| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "setup_error",
-            "Failed to spawn blocking task",
-        )
-    })
-    .and_then(|r| {
-        r.map_err(|msg| {
+    let result = check_admin_setup_code(&mut conn, &code)
+        .await
+        .map_err(|msg| {
             error_response(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "setup_error",
                 msg.as_str(),
             )
-        })
-    })?;
+        })?;
 
     match result {
         Ok(()) => Ok(()),
@@ -338,58 +301,62 @@ pub(crate) async fn ensure_admin_setup_code_valid(
     }
 }
 
+/// The code check itself: the outer `Err` is a failure to check, the inner
+/// one a refusal.
+async fn check_admin_setup_code(
+    conn: &mut sqlx::PgConnection,
+    code: &str,
+) -> Result<Result<(), String>, String> {
+    let admin_exists = first_admin_id(conn)
+        .await
+        .map_err(|_| "Failed to query admin users".to_string())?
+        .is_some();
+
+    let setup = load_setup_row(conn)
+        .await
+        .map_err(|_| "Failed to load bootstrap setup state".to_string())?;
+
+    // ADR-093: an existing administrator is no longer the end of setup.
+    // The account step creates them and the second factor and the required
+    // settings come after, so this used to refuse the code for the whole
+    // second half of the wizard it is the gate for.
+    if setup_is_completed(admin_exists, setup.as_ref()) {
+        return Ok(Err("Setup has already been completed".to_string()));
+    }
+
+    let Some(setup) = setup else {
+        return Ok(Err("Setup state is not initialized yet".to_string()));
+    };
+
+    let Some(admin_code_hash) = setup.admin_code_hash else {
+        return Ok(Err("Bootstrap admin code is not active".to_string()));
+    };
+
+    let parsed_hash = PasswordHash::new(&admin_code_hash)
+        .map_err(|_| "Stored bootstrap admin code hash is invalid".to_string())?;
+    if Argon2::default()
+        .verify_password(code.as_bytes(), &parsed_hash)
+        .is_err()
+    {
+        return Ok(Err("Invalid bootstrap admin code".to_string()));
+    }
+
+    Ok(Ok(()))
+}
+
 pub(crate) async fn load_and_consume_admin_bootstrap_oauth_session(
     state: &AppState,
     provider_key: &str,
     state_token: &str,
 ) -> Result<AdminBootstrapOAuthContext, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = state.db_pool.get().expect("Failed to get DB connection");
-    let provider_key = provider_key.to_string();
-    let state_token = state_token.to_string();
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .expect("Failed to get DB connection");
     let now = Utc::now().naive_utc();
 
-    let result = tokio::task::spawn_blocking(
-        move || -> Result<Option<AdminBootstrapOAuthContext>, diesel::result::Error> {
-            let session = admin_bootstrap_oauth_sessions::table
-                .filter(admin_bootstrap_oauth_sessions::oauth_provider_key.eq(&provider_key))
-                .filter(admin_bootstrap_oauth_sessions::state.eq(&state_token))
-                .select(AdminBootstrapOAuthSession::as_select())
-                .first::<AdminBootstrapOAuthSession>(&mut conn)
-                .optional()?;
-
-            let Some(session) = session else {
-                return Ok(None);
-            };
-
-            if session.consumed_at.is_some() || session.expires_at <= now {
-                return Ok(None);
-            }
-
-            let provider = oauth_providers::table
-                .filter(oauth_providers::id.eq(session.provider_id))
-                .filter(oauth_providers::enabled.eq(true))
-                .filter(oauth_providers::configured.eq(true))
-                .select(OAuthProvider::as_select())
-                .first::<OAuthProvider>(&mut conn)
-                .optional()?;
-
-            let Some(provider) = provider else {
-                return Ok(None);
-            };
-
-            diesel::update(
-                admin_bootstrap_oauth_sessions::table
-                    .filter(admin_bootstrap_oauth_sessions::id.eq(session.id)),
-            )
-            .set(admin_bootstrap_oauth_sessions::consumed_at.eq(Some(now)))
-            .execute(&mut conn)?;
-
-            Ok(Some(AdminBootstrapOAuthContext { provider, session }))
-        },
-    )
-    .await
-    .expect("Failed to spawn blocking task")
-    .expect("Failed to query bootstrap oauth authorization session");
+    let result = consume_bootstrap_oauth_session(&mut conn, provider_key, state_token, now)
+        .await
+        .expect("Failed to query bootstrap oauth authorization session");
 
     result.ok_or_else(|| {
         error_response(
@@ -398,6 +365,63 @@ pub(crate) async fn load_and_consume_admin_bootstrap_oauth_session(
             "Bootstrap OAuth state is invalid, expired, or already consumed",
         )
     })
+}
+
+/// The unconsumed, unexpired bootstrap session for this state, with its
+/// enabled and configured provider, marked consumed.
+async fn consume_bootstrap_oauth_session(
+    conn: &mut sqlx::PgConnection,
+    provider_key: &str,
+    state_token: &str,
+    now: chrono::NaiveDateTime,
+) -> Result<Option<AdminBootstrapOAuthContext>, sqlx::Error> {
+    let session = sqlx::query_as!(
+        AdminBootstrapOAuthSession,
+        "SELECT id, provider_id, oauth_provider_key, oauth_client_id, state, code_verifier,
+                redirect_uri, desired_username, return_to, expires_at, consumed_at, created_at,
+                operator_terms_version_id
+         FROM admin_bootstrap_oauth_sessions
+         WHERE oauth_provider_key = $1 AND state = $2 LIMIT 1",
+        provider_key,
+        state_token,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let Some(session) = session else {
+        return Ok(None);
+    };
+
+    if session.consumed_at.is_some() || session.expires_at <= now {
+        return Ok(None);
+    }
+
+    let provider = sqlx::query_as!(
+        OAuthProvider,
+        r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                  oauth_client_secret, configured, enabled, created_at, updated_at,
+                  config_source, issuer_url, admits_new_users
+           FROM oauth_providers
+           WHERE id = $1 AND enabled = true AND configured = true LIMIT 1"#,
+        session.provider_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    let Some(provider) = provider else {
+        return Ok(None);
+    };
+
+    sqlx::query!(
+        "UPDATE admin_bootstrap_oauth_sessions SET consumed_at = $2 WHERE id = $1",
+        session.id,
+        now,
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    Ok(Some(AdminBootstrapOAuthContext { provider, session }))
 }
 
 pub(crate) async fn create_admin_user_from_oauth(
@@ -410,7 +434,7 @@ pub(crate) async fn create_admin_user_from_oauth(
     operator_version: Option<String>,
 ) -> Result<uuid::Uuid, (StatusCode, Json<OAuthResponse>)> {
     use crate::auth::operator_acknowledgement::{
-        ACKNOWLEDGEMENT_REFUSED, is_operator_version_sync, record_sync,
+        ACKNOWLEDGEMENT_REFUSED, is_operator_version, record_pg,
     };
     let Some(provider_email) = provider_email.map(|v| v.trim().to_lowercase()) else {
         return Err(error_response(
@@ -471,52 +495,52 @@ pub(crate) async fn create_admin_user_from_oauth(
     })?;
 
     let now = Utc::now().naive_utc();
-    let mut conn = state.db_pool.get().map_err(|_| {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
         error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "setup_error",
             "Failed to get DB connection",
         )
     })?;
+    let conn = &mut *conn;
 
-    tokio::task::spawn_blocking(move || -> Result<uuid::Uuid, String> {
-        let admin_exists = users::table
-            .filter(users::is_admin.eq(true))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
+    let created: Result<uuid::Uuid, String> = async {
+        let admin_exists = first_admin_id(conn)
+            .await
             .map_err(|_| "Failed to query existing admins".to_string())?;
         if admin_exists.is_some() {
             return Err("Setup has already been completed".to_string());
         }
 
-        let existing_user_by_email = users::table
-            .filter(users::email.eq(&provider_email))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to validate provider email".to_string())?;
+        let existing_user_by_email = sqlx::query_scalar!(
+            "SELECT id FROM users WHERE email = $1 LIMIT 1",
+            provider_email
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| "Failed to validate provider email".to_string())?;
         if existing_user_by_email.is_some() {
             return Err("Email is already in use".to_string());
         }
 
-        let existing_user_by_username = users::table
-            .filter(users::username.eq(&username))
-            .select(users::id)
-            .first::<uuid::Uuid>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to validate username".to_string())?;
+        let existing_user_by_username =
+            sqlx::query_scalar!("SELECT id FROM users WHERE username = $1 LIMIT 1", username)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(|_| "Failed to validate username".to_string())?;
         if existing_user_by_username.is_some() {
             return Err("Username is already in use".to_string());
         }
 
-        let existing_link = user_oauth_accounts::table
-            .filter(user_oauth_accounts::provider_id.eq(provider_id))
-            .filter(user_oauth_accounts::provider_user_id.eq(&provider_user_id))
-            .select(UserOAuthAccount::as_select())
-            .first::<UserOAuthAccount>(&mut conn)
-            .optional()
-            .map_err(|_| "Failed to validate OAuth link".to_string())?;
+        let existing_link = sqlx::query_scalar!(
+            "SELECT id FROM user_oauth_accounts
+             WHERE provider_id = $1 AND provider_user_id = $2 LIMIT 1",
+            provider_id,
+            provider_user_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(|_| "Failed to validate OAuth link".to_string())?;
         if existing_link.is_some() {
             return Err("OAuth account is already linked".to_string());
         }
@@ -526,54 +550,57 @@ pub(crate) async fn create_admin_user_from_oauth(
         let Some(operator_version) = operator_version else {
             return Err(ACKNOWLEDGEMENT_REFUSED.to_string());
         };
-        if !is_operator_version_sync(&mut conn, &operator_version)
+        if !is_operator_version(conn, &operator_version)
+            .await
             .map_err(|_| "Failed to read the terms archive".to_string())?
         {
             return Err(ACKNOWLEDGEMENT_REFUSED.to_string());
         }
 
         let user_id = uuid::Uuid::now_v7();
-        let oauth_account = NewUserOAuthAccount {
-            id: uuid::Uuid::now_v7(),
-            user_id,
-            provider_id,
-            provider_user_id,
-            provider_email: Some(provider_email.clone()),
-            access_token_encrypted: Some(access_token_encrypted),
-            refresh_token_encrypted,
-            token_expires_at,
-            linked_at: now,
-            created_at: now,
-            updated_at: now,
-        };
 
         // One transaction: the administrator, their provider link, and the
         // record of what they took on commit together or not at all.
-        conn.transaction::<_, diesel::result::Error, _>(|conn| {
-            diesel::insert_into(users::table)
-                .values((
-                    users::id.eq(user_id),
-                    users::username.eq(username),
-                    users::email.eq(provider_email),
-                    users::is_admin.eq(true),
-                    users::password_hash.eq(random_password_hash),
-                    users::created_at.eq(now),
-                    users::updated_at.eq(now),
-                    users::two_factor_enabled.eq(false),
-                    users::two_factor_secret_encrypted.eq::<Option<String>>(None),
-                    users::two_factor_confirmed_at.eq::<Option<chrono::NaiveDateTime>>(None),
-                    users::two_factor_admin_required.eq(false),
-                ))
-                .execute(conn)?;
-            diesel::insert_into(user_oauth_accounts::table)
-                .values(&oauth_account)
-                .execute(conn)?;
-            record_sync(conn, user_id, &operator_version)?;
-            Ok(())
-        })
-        .map_err(|_| "Failed to create admin user".to_string())?;
+        let written: Result<(), sqlx::Error> = async {
+            use sqlx::Connection as _;
+            let mut tx = conn.begin().await?;
+            sqlx::query!(
+                "INSERT INTO users (id, username, email, is_admin, password_hash, created_at,
+                     updated_at, two_factor_enabled, two_factor_secret_encrypted,
+                     two_factor_confirmed_at, two_factor_admin_required)
+                 VALUES ($1, $2, $3, true, $4, $5, $5, false, NULL, NULL, false)",
+                user_id,
+                username,
+                provider_email,
+                random_password_hash,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!(
+                "INSERT INTO user_oauth_accounts (id, user_id, provider_id, provider_user_id,
+                     provider_email, access_token_encrypted, refresh_token_encrypted,
+                     token_expires_at, linked_at, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $9)",
+                uuid::Uuid::now_v7(),
+                user_id,
+                provider_id,
+                provider_user_id,
+                Some(provider_email.clone()),
+                Some(access_token_encrypted),
+                refresh_token_encrypted,
+                token_expires_at,
+                now,
+            )
+            .execute(&mut *tx)
+            .await?;
+            record_pg(&mut tx, user_id, &operator_version).await?;
+            tx.commit().await
+        }
+        .await;
+        written.map_err(|_| "Failed to create admin user".to_string())?;
 
-        // ADR-093: deliberately NOT `mark_admin_setup_complete_sync`. Setup
+        // ADR-093: deliberately NOT `mark_admin_setup_complete`. Setup
         // finishes at `/authentication/setup/complete`, once the required
         // settings resolve and the second factor is confirmed (FR-002a).
         // Completing here would consume the bootstrap code the remaining steps
@@ -581,16 +608,10 @@ pub(crate) async fn create_admin_user_from_oauth(
         // administrator holds only a password.
 
         Ok(user_id)
-    })
-    .await
-    .map_err(|_| {
-        error_response(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "setup_error",
-            "Failed to spawn blocking task",
-        )
-    })
-    .and_then(|r| match r {
+    }
+    .await;
+
+    match created {
         Ok(user_id) => Ok(user_id),
         Err(msg) if msg == "Setup has already been completed" => Err(error_response(
             StatusCode::CONFLICT,
@@ -618,23 +639,23 @@ pub(crate) async fn create_admin_user_from_oauth(
             "setup_error",
             msg.as_str(),
         )),
-    })
+    }
 }
 
-pub(crate) fn mark_admin_setup_complete_sync(
-    conn: &mut diesel::PgConnection,
+pub(crate) async fn mark_admin_setup_complete(
+    conn: &mut sqlx::PgConnection,
     now: chrono::NaiveDateTime,
 ) -> Result<(), String> {
-    diesel::update(admin_bootstrap_setup::table.filter(admin_bootstrap_setup::id.eq(1)))
-        .set((
-            admin_bootstrap_setup::setup_completed_at.eq(Some(now)),
-            admin_bootstrap_setup::admin_code_hash.eq::<Option<String>>(None),
-            admin_bootstrap_setup::admin_code_generated_at
-                .eq::<Option<chrono::NaiveDateTime>>(None),
-            admin_bootstrap_setup::updated_at.eq(now),
-        ))
-        .execute(conn)
-        .map_err(|_| "Failed to update bootstrap setup state".to_string())?;
+    sqlx::query!(
+        "UPDATE admin_bootstrap_setup
+         SET setup_completed_at = $1, admin_code_hash = NULL, admin_code_generated_at = NULL,
+             updated_at = $1
+         WHERE id = 1",
+        now,
+    )
+    .execute(conn)
+    .await
+    .map_err(|_| "Failed to update bootstrap setup state".to_string())?;
 
     Ok(())
 }

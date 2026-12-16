@@ -30,7 +30,7 @@ use diesel::prelude::*;
 use serde::Deserialize;
 
 use crate::models::Attestation;
-use crate::schema::{attestations, terms_versions, users};
+use crate::schema::{attestations, users};
 
 /// The version of the operator statement the person was shown, echoed back.
 /// The whole of what setup accepts about it; everything else is the server's
@@ -49,16 +49,19 @@ pub(crate) const ACKNOWLEDGEMENT_REFUSED: &str = "Setup needs your acknowledgeme
 ///
 /// Equality against the archive, scoped to the operator document: a sharing
 /// terms version is a real version and still the wrong words.
-pub(crate) fn is_operator_version_sync(
-    conn: &mut PgConnection,
+pub(crate) async fn is_operator_version(
+    conn: &mut sqlx::PgConnection,
     version_id: &str,
-) -> QueryResult<bool> {
-    diesel::select(diesel::dsl::exists(
-        terms_versions::table
-            .filter(terms_versions::version_id.eq(version_id))
-            .filter(terms_versions::document_slug.eq(crate::legal::OPERATOR_RESPONSIBILITIES_SLUG)),
-    ))
-    .get_result(conn)
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT EXISTS (
+               SELECT 1 FROM terms_versions WHERE version_id = $1 AND document_slug = $2
+           ) AS "exists!""#,
+        version_id,
+        crate::legal::OPERATOR_RESPONSIBILITIES_SLUG,
+    )
+    .fetch_one(conn)
+    .await
 }
 
 /// Record the acknowledgement, on the caller's connection — so the
@@ -74,6 +77,42 @@ pub(crate) fn record_sync(
         .first::<String>(conn)
         .optional()?;
     crate::attestation::record_operator_sync(conn, administrator, username, version_id)
+}
+
+/// [`record_sync`] through sqlx (spec 109).
+pub(crate) async fn record_pg(
+    conn: &mut sqlx::PgConnection,
+    administrator: uuid::Uuid,
+    version_id: &str,
+) -> Result<uuid::Uuid, sqlx::Error> {
+    let username = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", administrator)
+        .fetch_optional(&mut *conn)
+        .await?;
+    record_operator_attestation(conn, administrator, username, version_id).await
+}
+
+/// `crate::attestation::record_operator_sync` through sqlx, local until that
+/// area has a twin (spec 109): the same row, on the caller's connection.
+async fn record_operator_attestation(
+    conn: &mut sqlx::PgConnection,
+    subject_user_id: uuid::Uuid,
+    subject_username: Option<String>,
+    terms_version_id: &str,
+) -> Result<uuid::Uuid, sqlx::Error> {
+    let id = uuid::Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
+             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
+         VALUES ($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL)",
+        id,
+        crate::attestation::purpose::OPERATOR,
+        subject_user_id,
+        subject_username,
+        terms_version_id,
+    )
+    .execute(conn)
+    .await?;
+    Ok(id)
 }
 
 /// The most recent acknowledgement this instance holds, of any version.

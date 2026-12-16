@@ -2,10 +2,10 @@
 //!
 //! Split out of `admin_setup.rs` to keep it under the 1000-line gate
 //! `scripts/check-file-length.sh` enforces. `use super::*` reaches the
-//! handlers, the schema imports and `setup_state_lock`.
+//! handlers and `setup_state_lock`.
 
 use super::*;
-use crate::test_support::test_app_state;
+use crate::test_support::db_sync;
 
 /// Puts the singleton setup row into "not finished" for the length of a
 /// test and puts it back afterwards — **including when the test panics**,
@@ -17,58 +17,62 @@ use crate::test_support::test_app_state;
 /// anybody who loaded it. A test that can leave an instance unconfigured
 /// when it fails is worse than the race it is checking for.
 struct ReopenedSetup {
-    state: AppState,
     restore: Option<AdminBootstrapSetup>,
 }
 
 impl ReopenedSetup {
     fn new() -> Self {
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
-        let restore = admin_bootstrap_setup::table
-            .filter(admin_bootstrap_setup::id.eq(1))
-            .select(AdminBootstrapSetup::as_select())
-            .first::<AdminBootstrapSetup>(&mut conn)
-            .optional()
-            .expect("the setup row reads");
+        let restore = db_sync(|c| {
+            Box::pin(async move {
+                let restore = crate::auth::admin_bootstrap::load_setup_row(c)
+                    .await
+                    .expect("the setup row reads");
 
-        diesel::update(admin_bootstrap_setup::table.filter(admin_bootstrap_setup::id.eq(1)))
-            .set((
-                admin_bootstrap_setup::setup_completed_at.eq::<Option<chrono::NaiveDateTime>>(None),
-                admin_bootstrap_setup::admin_code_hash.eq(Some("not-a-real-hash".to_string())),
-            ))
-            .execute(&mut conn)
-            .expect("the setup row reopens");
+                sqlx::query!(
+                    "UPDATE admin_bootstrap_setup
+                     SET setup_completed_at = NULL, admin_code_hash = $1
+                     WHERE id = 1",
+                    "not-a-real-hash",
+                )
+                .execute(c)
+                .await
+                .expect("the setup row reopens");
+                restore
+            })
+        });
 
-        ReopenedSetup { state, restore }
+        ReopenedSetup { restore }
     }
 }
 
 impl Drop for ReopenedSetup {
     fn drop(&mut self) {
-        let Ok(mut conn) = self.state.db_pool.get() else {
-            return;
-        };
-        match &self.restore {
-            Some(row) => {
-                let _ = diesel::update(
-                    admin_bootstrap_setup::table.filter(admin_bootstrap_setup::id.eq(1)),
-                )
-                .set((
-                    admin_bootstrap_setup::setup_completed_at.eq(row.setup_completed_at),
-                    admin_bootstrap_setup::admin_code_hash.eq(row.admin_code_hash.clone()),
-                    admin_bootstrap_setup::admin_code_generated_at.eq(row.admin_code_generated_at),
-                    admin_bootstrap_setup::updated_at.eq(row.updated_at),
-                ))
-                .execute(&mut conn);
-            }
-            None => {
-                let _ = diesel::delete(
-                    admin_bootstrap_setup::table.filter(admin_bootstrap_setup::id.eq(1)),
-                )
-                .execute(&mut conn);
-            }
-        }
+        let restore = self.restore.clone();
+        db_sync(move |c| {
+            Box::pin(async move {
+                match restore {
+                    Some(row) => {
+                        let _ = sqlx::query!(
+                            "UPDATE admin_bootstrap_setup
+                             SET setup_completed_at = $1, admin_code_hash = $2,
+                                 admin_code_generated_at = $3, updated_at = $4
+                             WHERE id = 1",
+                            row.setup_completed_at,
+                            row.admin_code_hash,
+                            row.admin_code_generated_at,
+                            row.updated_at,
+                        )
+                        .execute(c)
+                        .await;
+                    }
+                    None => {
+                        let _ = sqlx::query!("DELETE FROM admin_bootstrap_setup WHERE id = 1")
+                            .execute(c)
+                            .await;
+                    }
+                }
+            })
+        });
     }
 }
 
@@ -88,7 +92,7 @@ impl Drop for ReopenedSetup {
 fn two_concurrent_completions_produce_one_success_and_one_conflict() {
     let _env = crate::settings::test_env::lock();
     let _rows = setup_state_lock();
-    let reopened = ReopenedSetup::new();
+    let _reopened = ReopenedSetup::new();
 
     let now = Utc::now().naive_utc();
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(2));
@@ -96,14 +100,16 @@ fn two_concurrent_completions_produce_one_success_and_one_conflict() {
     let outcomes: Vec<Result<bool, String>> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..2)
             .map(|_| {
-                let pool = reopened.state.db_pool.clone();
                 let barrier = barrier.clone();
                 scope.spawn(move || {
-                    let mut conn = pool.get().expect("a connection");
-                    // Both threads hold a connection before either starts,
-                    // so the race is over the row and not over the pool.
-                    barrier.wait();
-                    complete_setup_exclusively(&mut conn, now)
+                    // Each thread opens its own connection first, so the race
+                    // is over the row and not over the pool.
+                    db_sync(move |c| {
+                        Box::pin(async move {
+                            barrier.wait();
+                            complete_setup_exclusively(c, now).await
+                        })
+                    })
                 })
             })
             .collect();
@@ -133,15 +139,18 @@ fn two_concurrent_completions_produce_one_success_and_one_conflict() {
 fn setup_completes_exactly_once() {
     let _env = crate::settings::test_env::lock();
     let _rows = setup_state_lock();
-    let reopened = ReopenedSetup::new();
+    let _reopened = ReopenedSetup::new();
 
-    let mut conn = reopened.state.db_pool.get().expect("a connection");
     let now = Utc::now().naive_utc();
 
-    assert_eq!(complete_setup_exclusively(&mut conn, now), Ok(true));
-    assert_eq!(
-        complete_setup_exclusively(&mut conn, now),
-        Ok(false),
-        "setup completed a second time"
-    );
+    let (first, second) = db_sync(move |c| {
+        Box::pin(async move {
+            let first = complete_setup_exclusively(c, now).await;
+            let second = complete_setup_exclusively(c, now).await;
+            (first, second)
+        })
+    });
+
+    assert_eq!(first, Ok(true));
+    assert_eq!(second, Ok(false), "setup completed a second time");
 }

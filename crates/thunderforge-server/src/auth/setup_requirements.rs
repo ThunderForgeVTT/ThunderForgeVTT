@@ -26,10 +26,8 @@
 //! and the login-challenge entrance). research.md § D1 is the reasoning for
 //! landing the gate before the pleasant way to satisfy it.
 
-use diesel::prelude::*;
 use serde::Serialize;
 
-use crate::schema::users;
 use crate::settings::declarations;
 use crate::settings::registry::{Kind, Requirement, SettingDeclaration, SetupVisibility};
 use crate::settings::resolver::{Settings, Source, resolve_all};
@@ -296,17 +294,17 @@ impl SetupCompletion {
 /// later satisfy a gate the first one never passed.
 ///
 /// Takes a connection rather than an `AppState` so it can be tested inside a
-/// `test_transaction` — see this module's tests for why that matters on a
-/// shared development database.
-pub(crate) fn first_administrator_second_factor_confirmed(
-    conn: &mut PgConnection,
-) -> Result<bool, diesel::result::Error> {
-    let confirmed = users::table
-        .filter(users::is_admin.eq(true))
-        .order((users::created_at.asc(), users::id.asc()))
-        .select(users::two_factor_confirmed_at)
-        .first::<Option<chrono::NaiveDateTime>>(conn)
-        .optional()?;
+/// transaction that is rolled back — see this module's tests for why that
+/// matters on a shared development database.
+pub(crate) async fn first_administrator_second_factor_confirmed(
+    conn: &mut sqlx::PgConnection,
+) -> Result<bool, sqlx::Error> {
+    let confirmed = sqlx::query_scalar!(
+        "SELECT two_factor_confirmed_at FROM users WHERE is_admin = true
+         ORDER BY created_at ASC, id ASC LIMIT 1"
+    )
+    .fetch_optional(conn)
+    .await?;
 
     // `None` is "there is no administrator"; `Some(None)` is "there is one and
     // they have not confirmed". Both are false, and they are different facts,
@@ -319,15 +317,12 @@ pub(crate) async fn evaluate(state: &AppState) -> Result<SetupCompletion, String
     let settings = resolve_all(state).await?;
     let missing = missing_required_settings(&settings);
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
-    let second_factor_confirmed =
-        tokio::task::spawn_blocking(move || first_administrator_second_factor_confirmed(&mut conn))
-            .await
-            .map_err(|_| "Failed to spawn blocking task".to_string())?
-            .map_err(|_| "Failed to read the first administrator's second factor".to_string())?;
+    let second_factor_confirmed = first_administrator_second_factor_confirmed(&mut conn)
+        .await
+        .map_err(|_| "Failed to read the first administrator's second factor".to_string())?;
 
     Ok(SetupCompletion {
         missing,
@@ -453,7 +448,7 @@ mod tests {
     /// administrator: a later administrator who happens to be enrolled must
     /// not satisfy a gate the first one never passed.
     ///
-    /// Runs inside `test_transaction`, which always rolls back. The
+    /// Runs inside a transaction that is always rolled back. The
     /// development database this suite runs against has three hundred
     /// administrators in it, so "there is no administrator yet" cannot be
     /// arranged by inserting — only by clearing the flag, which is exactly
@@ -464,64 +459,82 @@ mod tests {
     fn only_the_first_administrator_satisfies_the_second_factor_gate() {
         let _env = crate::settings::test_env::lock();
         let _rows = super::super::admin_setup::setup_state_lock();
-        let state = test_app_state();
-        let mut conn = state.db_pool.get().expect("a connection");
 
-        conn.test_transaction::<_, diesel::result::Error, _>(|conn| {
-            diesel::update(users::table.filter(users::is_admin.eq(true)))
-                .set(users::is_admin.eq(false))
-                .execute(conn)?;
+        crate::test_support::db_sync(|c| {
+            Box::pin(async move {
+                use sqlx::Connection as _;
+                // Never committed: dropped at the end, or by a failed
+                // assertion, and rolled back either way.
+                let mut tx = c.begin().await.expect("a transaction");
 
-            assert!(
-                !first_administrator_second_factor_confirmed(conn)?,
-                "an instance with no administrator reported an enrolled one"
-            );
+                sqlx::query!("UPDATE users SET is_admin = false WHERE is_admin = true")
+                    .execute(&mut *tx)
+                    .await
+                    .expect("administrators cleared");
 
-            let earlier = insert_admin(conn, 1, None);
-            let later = insert_admin(conn, 2, Some(chrono::Utc::now().naive_utc()));
+                assert!(
+                    !first_administrator_second_factor_confirmed(&mut tx)
+                        .await
+                        .expect("read"),
+                    "an instance with no administrator reported an enrolled one"
+                );
 
-            assert!(
-                !first_administrator_second_factor_confirmed(conn)?,
-                "a later administrator's second factor satisfied the gate for the first"
-            );
+                let earlier = insert_admin(&mut tx, 1, None).await;
+                let later = insert_admin(&mut tx, 2, Some(chrono::Utc::now().naive_utc())).await;
 
-            diesel::update(users::table.filter(users::id.eq(earlier)))
-                .set(users::two_factor_confirmed_at.eq(Some(chrono::Utc::now().naive_utc())))
-                .execute(conn)?;
+                assert!(
+                    !first_administrator_second_factor_confirmed(&mut tx)
+                        .await
+                        .expect("read"),
+                    "a later administrator's second factor satisfied the gate for the first"
+                );
 
-            assert!(
-                first_administrator_second_factor_confirmed(conn)?,
-                "the first administrator's confirmed second factor did not satisfy the gate"
-            );
+                sqlx::query!(
+                    "UPDATE users SET two_factor_confirmed_at = $2 WHERE id = $1",
+                    earlier,
+                    chrono::Utc::now().naive_utc(),
+                )
+                .execute(&mut *tx)
+                .await
+                .expect("the first administrator confirms");
 
-            let _ = later;
-            Ok(())
+                assert!(
+                    first_administrator_second_factor_confirmed(&mut tx)
+                        .await
+                        .expect("read"),
+                    "the first administrator's confirmed second factor did not satisfy the gate"
+                );
+
+                let _ = later;
+                tx.rollback().await.expect("rolled back");
+            })
         });
     }
 
     /// An administrator with a deterministic creation order, so "first" is a
     /// fact and not a race between two `now_v7`s in the same millisecond.
-    fn insert_admin(
-        conn: &mut PgConnection,
+    async fn insert_admin(
+        conn: &mut sqlx::PgConnection,
         minutes: i64,
         confirmed_at: Option<chrono::NaiveDateTime>,
     ) -> uuid::Uuid {
         let id = uuid::Uuid::now_v7();
         let created_at =
             chrono::DateTime::UNIX_EPOCH.naive_utc() + chrono::Duration::minutes(minutes);
-        diesel::insert_into(users::table)
-            .values((
-                users::id.eq(id),
-                users::username.eq(format!("setup_admin_{}", id.simple())),
-                users::email.eq(format!("setup_admin_{}@example.invalid", id.simple())),
-                users::password_hash.eq("not-a-real-hash"),
-                users::is_admin.eq(true),
-                users::created_at.eq(created_at),
-                users::updated_at.eq(created_at),
-                users::two_factor_confirmed_at.eq(confirmed_at),
-            ))
-            .execute(conn)
-            .expect("failed to insert a test administrator");
+        sqlx::query!(
+            "INSERT INTO users (id, username, email, password_hash, is_admin, created_at,
+                 updated_at, two_factor_confirmed_at)
+             VALUES ($1, $2, $3, $4, true, $5, $5, $6)",
+            id,
+            format!("setup_admin_{}", id.simple()),
+            format!("setup_admin_{}@example.invalid", id.simple()),
+            "not-a-real-hash",
+            created_at,
+            confirmed_at,
+        )
+        .execute(conn)
+        .await
+        .expect("failed to insert a test administrator");
         id
     }
 

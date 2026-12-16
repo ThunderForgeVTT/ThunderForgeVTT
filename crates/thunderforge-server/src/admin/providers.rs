@@ -9,31 +9,28 @@
 //! the same outbound-URL guard as any other operator-supplied URL.
 
 use crate::config::oauth_env::{parse_oauth_env_vars, resolve};
-use crate::models::{NewOAuthProvider, OAuthProvider};
-use crate::schema::oauth_providers;
-use crate::state::{AppState, DbPool};
+use crate::models::OAuthProvider;
+use crate::state::AppState;
 use chrono::Utc;
-use diesel::prelude::*;
 use std::collections::HashSet;
 use thunderforge_axum_oauth::provider_kind::ProviderKind;
 
 pub async fn load_oauth_providers(state: &AppState) -> Result<Vec<OAuthProvider>, String> {
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
-        oauth_providers::table
-            .order((
-                oauth_providers::display_name.asc(),
-                oauth_providers::provider_key.asc(),
-            ))
-            .select(OAuthProvider::as_select())
-            .load::<OAuthProvider>(&mut conn)
-    })
+    sqlx::query_as!(
+        OAuthProvider,
+        r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                  oauth_client_secret, configured, enabled, created_at, updated_at,
+                  config_source, issuer_url, admits_new_users
+           FROM oauth_providers
+           ORDER BY display_name ASC, provider_key ASC"#
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
     .map_err(|_| "Failed to query OAuth providers".to_string())
 }
 
@@ -93,21 +90,27 @@ pub async fn update_oauth_provider(
             .map_err(|refusal| refusal.message().to_string())?;
     }
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
     let now = Utc::now().naive_utc();
 
-    tokio::task::spawn_blocking(move || {
-        let existing = oauth_providers::table
-            .filter(oauth_providers::id.eq(provider_id))
-            .select(OAuthProvider::as_select())
-            .first::<OAuthProvider>(&mut conn)
-            .optional()?;
+    let updated: Result<Result<Option<OAuthProvider>, String>, sqlx::Error> = async {
+        let existing = sqlx::query_as!(
+            OAuthProvider,
+            r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                  oauth_client_secret, configured, enabled, created_at, updated_at,
+                  config_source, issuer_url, admits_new_users
+           FROM oauth_providers
+           WHERE id = $1 LIMIT 1"#,
+            provider_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await?;
 
         let Some(existing) = existing else {
-            return Ok::<Result<Option<OAuthProvider>, String>, diesel::result::Error>(Ok(None));
+            return Ok(Ok(None));
         };
 
         // ADR-041 write guard: env-sourced rows are re-asserted by the
@@ -206,33 +209,47 @@ pub async fn update_oauth_provider(
             && !authorization_url.trim().is_empty()
             && !token_url.trim().is_empty();
 
-        diesel::update(oauth_providers::table.filter(oauth_providers::id.eq(provider_id)))
-            .set((
-                oauth_providers::display_name.eq(display_name),
-                oauth_providers::authorization_url.eq(authorization_url),
-                oauth_providers::token_url.eq(token_url),
-                oauth_providers::issuer_url.eq(issuer_url),
-                oauth_providers::oauth_client_id.eq(oauth_client_id),
-                oauth_providers::oauth_client_secret.eq(oauth_client_secret),
-                oauth_providers::enabled.eq(enabled),
-                oauth_providers::userinfo_url.eq(userinfo_url),
-                oauth_providers::scopes.eq(scopes),
-                oauth_providers::configured.eq(configured),
-                oauth_providers::updated_at.eq(now),
-            ))
-            .execute(&mut conn)?;
+        sqlx::query!(
+            "UPDATE oauth_providers
+             SET display_name = $2, authorization_url = $3, token_url = $4, issuer_url = $5,
+                 oauth_client_id = $6, oauth_client_secret = $7, enabled = $8,
+                 userinfo_url = $9, scopes = $10, configured = $11, updated_at = $12
+             WHERE id = $1",
+            provider_id,
+            display_name,
+            authorization_url,
+            token_url,
+            issuer_url,
+            oauth_client_id,
+            oauth_client_secret,
+            enabled,
+            userinfo_url,
+            &scopes as &[Option<String>],
+            configured,
+            now,
+        )
+        .execute(&mut *conn)
+        .await?;
 
-        oauth_providers::table
-            .filter(oauth_providers::id.eq(provider_id))
-            .select(OAuthProvider::as_select())
-            .first::<OAuthProvider>(&mut conn)
-            .optional()
-            .map(Ok)
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|_| "Failed to update OAuth provider".to_string())?
-    .and_then(|row| row.ok_or_else(|| "OAuth provider not found".to_string()))
+        sqlx::query_as!(
+            OAuthProvider,
+            r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                  oauth_client_secret, configured, enabled, created_at, updated_at,
+                  config_source, issuer_url, admits_new_users
+           FROM oauth_providers
+           WHERE id = $1 LIMIT 1"#,
+            provider_id,
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map(Ok)
+    }
+    .await;
+
+    updated
+        .map_err(|_| "Failed to update OAuth provider".to_string())?
+        .and_then(|row| row.ok_or_else(|| "OAuth provider not found".to_string()))
 }
 
 /// Startup-time materialization of `OAUTH_*` env-var-configured provider
@@ -248,7 +265,7 @@ pub async fn update_oauth_provider(
 ///   deleting would cascade-orphan linked `user_oauth_accounts`).
 /// - Incomplete env-var groups are logged (FR-010) and skipped, never
 ///   panicking startup.
-pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), String> {
+pub async fn materialize_env_oauth_providers(pg: &sqlx::PgPool) -> Result<(), String> {
     let parsed = parse_oauth_env_vars(std::env::vars());
     let mut resolved = Vec::with_capacity(parsed.len());
     for instance in &parsed {
@@ -265,11 +282,11 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
         }
     }
 
-    let mut conn = db_pool
-        .get()
+    let mut conn = crate::db::acquire(pg)
+        .await
         .map_err(|_| "Failed to get DB connection".to_string())?;
 
-    tokio::task::spawn_blocking(move || {
+    let materialized: Result<(), sqlx::Error> = async {
         let now = Utc::now().naive_utc();
         let mut seen_keys: HashSet<String> = HashSet::new();
 
@@ -277,11 +294,18 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
             seen_keys.insert(r.provider_key.clone());
             let scopes: Vec<Option<String>> = r.scopes.iter().cloned().map(Some).collect();
 
-            let existing = oauth_providers::table
-                .filter(oauth_providers::provider_key.eq(&r.provider_key))
-                .select(OAuthProvider::as_select())
-                .first::<OAuthProvider>(&mut conn)
-                .optional()?;
+            let existing = sqlx::query_as!(
+                OAuthProvider,
+                r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                      scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                      oauth_client_secret, configured, enabled, created_at, updated_at,
+                      config_source, issuer_url, admits_new_users
+               FROM oauth_providers
+               WHERE provider_key = $1 LIMIT 1"#,
+                r.provider_key,
+            )
+            .fetch_optional(&mut *conn)
+            .await?;
 
             match existing {
                 Some(row) => {
@@ -293,73 +317,89 @@ pub async fn materialize_env_oauth_providers(db_pool: &DbPool) -> Result<(), Str
                     } else {
                         true
                     };
-                    diesel::update(oauth_providers::table.filter(oauth_providers::id.eq(row.id)))
-                        .set((
-                            oauth_providers::display_name.eq(&r.display_name),
-                            oauth_providers::authorization_url.eq(&r.authorization_url),
-                            oauth_providers::token_url.eq(&r.token_url),
-                            oauth_providers::userinfo_url.eq(&r.userinfo_url),
-                            oauth_providers::issuer_url.eq(&r.issuer_url),
-                            oauth_providers::scopes.eq(&scopes),
-                            oauth_providers::oauth_client_id.eq(Some(&r.client_id)),
-                            oauth_providers::oauth_client_secret.eq(Some(&r.client_secret)),
-                            oauth_providers::configured.eq(true),
-                            oauth_providers::config_source.eq("env"),
-                            oauth_providers::enabled.eq(enabled),
-                            oauth_providers::admits_new_users.eq(r.admits_new_users),
-                            oauth_providers::updated_at.eq(now),
-                        ))
-                        .execute(&mut conn)?;
+                    sqlx::query!(
+                        "UPDATE oauth_providers
+                         SET display_name = $2, authorization_url = $3, token_url = $4,
+                             userinfo_url = $5, issuer_url = $6, scopes = $7,
+                             oauth_client_id = $8, oauth_client_secret = $9, configured = true,
+                             config_source = 'env', enabled = $10, admits_new_users = $11,
+                             updated_at = $12
+                         WHERE id = $1",
+                        row.id,
+                        r.display_name,
+                        r.authorization_url,
+                        r.token_url,
+                        r.userinfo_url,
+                        r.issuer_url,
+                        &scopes as &[Option<String>],
+                        r.client_id,
+                        r.client_secret,
+                        enabled,
+                        r.admits_new_users,
+                        now,
+                    )
+                    .execute(&mut *conn)
+                    .await?;
                 }
                 None => {
-                    let new_row = NewOAuthProvider {
-                        id: uuid::Uuid::now_v7(),
-                        provider_key: r.provider_key.clone(),
-                        display_name: r.display_name.clone(),
-                        authorization_url: r.authorization_url.clone(),
-                        token_url: r.token_url.clone(),
-                        userinfo_url: r.userinfo_url.clone(),
-                        scopes,
-                        oauth_client_id: Some(r.client_id.clone()),
-                        oauth_client_secret: Some(r.client_secret.clone()),
-                        configured: true,
-                        enabled: true,
-                        created_at: now,
-                        updated_at: now,
-                        config_source: "env".to_string(),
-                        issuer_url: r.issuer_url.clone(),
-                        admits_new_users: r.admits_new_users,
-                    };
-                    diesel::insert_into(oauth_providers::table)
-                        .values(&new_row)
-                        .execute(&mut conn)?;
+                    sqlx::query!(
+                        "INSERT INTO oauth_providers (id, provider_key, display_name,
+                             authorization_url, token_url, userinfo_url, scopes, oauth_client_id,
+                             oauth_client_secret, configured, enabled, created_at, updated_at,
+                             config_source, issuer_url, admits_new_users)
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, true, $10, $10, 'env',
+                                 $11, $12)",
+                        uuid::Uuid::now_v7(),
+                        r.provider_key,
+                        r.display_name,
+                        r.authorization_url,
+                        r.token_url,
+                        r.userinfo_url,
+                        &scopes as &[Option<String>],
+                        r.client_id,
+                        r.client_secret,
+                        now,
+                        r.issuer_url,
+                        r.admits_new_users,
+                    )
+                    .execute(&mut *conn)
+                    .await?;
                 }
             }
         }
 
         // Anything still config_source="env" but not seen in this scan had
         // its env vars removed — revert to admin-editable, values retained.
-        let stale_env_rows = oauth_providers::table
-            .filter(oauth_providers::config_source.eq("env"))
-            .select(OAuthProvider::as_select())
-            .load::<OAuthProvider>(&mut conn)?;
+        let stale_env_rows = sqlx::query_as!(
+            OAuthProvider,
+            r#"SELECT id, provider_key, display_name, authorization_url, token_url, userinfo_url,
+                  scopes AS "scopes: Vec<Option<String>>", oauth_client_id,
+                  oauth_client_secret, configured, enabled, created_at, updated_at,
+                  config_source, issuer_url, admits_new_users
+           FROM oauth_providers
+           WHERE config_source = 'env'"#
+        )
+        .fetch_all(&mut *conn)
+        .await?;
         for row in stale_env_rows {
             if !seen_keys.contains(&row.provider_key) {
-                diesel::update(oauth_providers::table.filter(oauth_providers::id.eq(row.id)))
-                    .set((
-                        oauth_providers::config_source.eq("admin"),
-                        // The trust came from the env var that is now gone,
-                        // and nothing on the admin side can grant it back.
-                        oauth_providers::admits_new_users.eq(false),
-                        oauth_providers::updated_at.eq(now),
-                    ))
-                    .execute(&mut conn)?;
+                // The trust came from the env var that is now gone, and
+                // nothing on the admin side can grant it back.
+                sqlx::query!(
+                    "UPDATE oauth_providers
+                     SET config_source = 'admin', admits_new_users = false, updated_at = $2
+                     WHERE id = $1",
+                    row.id,
+                    now,
+                )
+                .execute(&mut *conn)
+                .await?;
             }
         }
 
-        Ok::<_, diesel::result::Error>(())
-    })
-    .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())?
-    .map_err(|_| "Failed to materialize env-configured OAuth providers".to_string())
+        Ok(())
+    }
+    .await;
+
+    materialized.map_err(|_| "Failed to materialize env-configured OAuth providers".to_string())
 }

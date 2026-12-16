@@ -85,7 +85,7 @@ pub(crate) async fn mint_setup_enrolment_ticket(
     state: &AppState,
     user_id: uuid::Uuid,
 ) -> Result<uuid::Uuid, (StatusCode, Json<OAuthResponse>)> {
-    let mut conn = state.db_pool.get().map_err(|_| {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(|_| {
         error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "setup_error",
@@ -93,23 +93,21 @@ pub(crate) async fn mint_setup_enrolment_ticket(
         )
     })?;
 
-    let row = tokio::task::spawn_blocking(move || {
-        users::table
-            .filter(users::id.eq(user_id))
-            .select((users::is_admin, users::two_factor_enabled))
-            .first::<(bool, bool)>(&mut conn)
-            .optional()
-    })
+    let row = sqlx::query!(
+        "SELECT is_admin, two_factor_enabled FROM users WHERE id = $1",
+        user_id
+    )
+    .fetch_optional(&mut *conn)
     .await
-    .map_err(|_| "Failed to spawn blocking task".to_string())
-    .and_then(|r| r.map_err(|_| "Failed to read the account".to_string()))
-    .map_err(|msg| {
+    .map_err(|_| {
         error_response(
             StatusCode::INTERNAL_SERVER_ERROR,
             "setup_error",
-            msg.as_str(),
+            "Failed to read the account",
         )
-    })?;
+    })?
+    .map(|row| (row.is_admin, row.two_factor_enabled));
+    drop(conn);
 
     // A session for an account that has since gone is not an administrator.
     let (is_admin, two_factor_enabled) = row.unwrap_or((false, false));
@@ -191,7 +189,8 @@ pub(crate) async fn setup_enrolment_ticket(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
 
     #[test]
     fn only_an_unenrolled_administrator_is_handed_a_ticket() {
@@ -208,15 +207,16 @@ mod tests {
         );
     }
 
-    fn set_flags(state: &AppState, user_id: uuid::Uuid, is_admin: bool, enrolled: bool) {
-        let mut conn = state.db_pool.get().unwrap();
-        diesel::update(users::table.filter(users::id.eq(user_id)))
-            .set((
-                users::is_admin.eq(is_admin),
-                users::two_factor_enabled.eq(enrolled),
-            ))
-            .execute(&mut conn)
-            .expect("failed to prepare the test account");
+    async fn set_flags(state: &AppState, user_id: uuid::Uuid, is_admin: bool, enrolled: bool) {
+        sqlx::query!(
+            "UPDATE users SET is_admin = $2, two_factor_enabled = $3 WHERE id = $1",
+            user_id,
+            is_admin,
+            enrolled,
+        )
+        .execute(&state.pg)
+        .await
+        .expect("failed to prepare the test account");
     }
 
     /// The case this module exists for: an administrator with no usable
@@ -225,10 +225,9 @@ mod tests {
     #[tokio::test]
     async fn the_ticket_authorises_the_administrator_it_was_minted_for() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let user_id = insert_test_user(&mut conn);
-        drop(conn);
-        set_flags(&state, user_id, true, false);
+        let mut db = test_db();
+        let user_id = insert_test_user(&mut db);
+        set_flags(&state, user_id, true, false).await;
 
         let ticket = mint_setup_enrolment_ticket(&state, user_id)
             .await
@@ -244,12 +243,11 @@ mod tests {
     #[tokio::test]
     async fn no_ticket_for_an_ordinary_account_or_an_enrolled_one() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let ordinary = insert_test_user(&mut conn);
-        let enrolled = insert_test_user(&mut conn);
-        drop(conn);
-        set_flags(&state, ordinary, false, false);
-        set_flags(&state, enrolled, true, true);
+        let mut db = test_db();
+        let ordinary = insert_test_user(&mut db);
+        let enrolled = insert_test_user(&mut db);
+        set_flags(&state, ordinary, false, false).await;
+        set_flags(&state, enrolled, true, true).await;
 
         let (code, body) = mint_setup_enrolment_ticket(&state, ordinary)
             .await

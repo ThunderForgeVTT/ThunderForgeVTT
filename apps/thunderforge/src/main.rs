@@ -493,7 +493,7 @@ async fn run() {
     // before the app starts accepting connections, so the sign-in screen's
     // first load already reflects them.
     eprintln!("[Server] 🚀 Materializing environment-configured OAuth providers");
-    if let Err(err) = thunderforge_server::admin::materialize_env_oauth_providers(&db_pool).await {
+    if let Err(err) = thunderforge_server::admin::materialize_env_oauth_providers(&pg).await {
         eprintln!("[Server] ⚠️  Failed to materialize env-configured OAuth providers: {err}");
     }
 

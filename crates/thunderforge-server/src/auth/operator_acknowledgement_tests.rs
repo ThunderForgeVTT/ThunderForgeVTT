@@ -13,19 +13,22 @@ async fn only_an_archived_operator_version_is_an_acknowledgement() {
     crate::legal::ensure_terms_versions_recorded(&state)
         .await
         .expect("archive");
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut conn = crate::db::acquire(&state.pg).await.expect("conn");
 
     assert!(
-        is_operator_version_sync(&mut conn, &crate::legal::operator_statement().version_id)
+        is_operator_version(&mut conn, &crate::legal::operator_statement().version_id)
+            .await
             .expect("read"),
     );
     assert!(
-        !is_operator_version_sync(&mut conn, &crate::legal::sharing_terms().version_id)
+        !is_operator_version(&mut conn, &crate::legal::sharing_terms().version_id)
+            .await
             .expect("read"),
         "a real version of a different document is not an acknowledgement of this one",
     );
     assert!(
-        !is_operator_version_sync(&mut conn, "operator-responsibilities@0000000000000000")
+        !is_operator_version(&mut conn, "operator-responsibilities@0000000000000000")
+            .await
             .expect("read"),
     );
 }
