@@ -316,7 +316,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         set_authoring_tool_grant_impl(
             &state,
@@ -337,7 +336,6 @@ mod tests {
         // handed it out is on the row, not the player it was handed to.
         let (created_by, updated_by) = provenance(&mut conn, member_id);
         assert_eq!((created_by, updated_by), (owner_id, owner_id));
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, player_id, false, world_id)
             .await
@@ -357,7 +355,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         for tool in ["walls", "lights"] {
             set_authoring_tool_grant_impl(
@@ -391,7 +388,6 @@ mod tests {
             vec!["lights".to_string()],
             "revoking one tool must leave the others alone"
         );
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, player_id, false, world_id)
             .await
@@ -413,7 +409,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         let refused = set_authoring_tool_grant_impl(
             &state,
@@ -436,7 +431,6 @@ mod tests {
         let other_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, other_id, "Player");
         let other_member_id = member_id_of(&mut conn, world_id, other_id);
-        drop(conn);
 
         assert!(
             set_authoring_tool_grant_impl(
@@ -468,7 +462,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         assert!(
             set_authoring_tool_grant_impl(
@@ -506,7 +499,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         for tool in ["walls", "lights"] {
             set_authoring_tool_grant_impl(
@@ -536,7 +528,6 @@ mod tests {
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let new_member_id = member_id_of(&mut conn, world_id, player_id);
         assert!(rows_for(&mut conn, new_member_id).is_empty());
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, player_id, false, world_id)
             .await
@@ -561,7 +552,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, other_world_id, player_id, "Player");
         let foreign_member_id = member_id_of(&mut conn, other_world_id, player_id);
-        drop(conn);
 
         assert!(
             set_authoring_tool_grant_impl(
@@ -593,7 +583,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         let after_off = set_authoring_tool_grant_impl(
             &state,
@@ -622,7 +611,6 @@ mod tests {
         .collect();
         assert_eq!(revoked, vec![("shapes".to_string(), Some(owner_id))]);
         assert!(rows_for(&mut conn, member_id).is_empty());
-        drop(conn);
 
         let tools = effective_authoring_tools(&state, player_id, false, world_id)
             .await
@@ -668,7 +656,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         for granted in [false, true] {
             set_authoring_tool_grant_impl(
@@ -709,7 +696,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let member_id = member_id_of(&mut conn, world_id, player_id);
-        drop(conn);
 
         for caller in [owner_id, gm_id] {
             set_authoring_tool_grant_impl(

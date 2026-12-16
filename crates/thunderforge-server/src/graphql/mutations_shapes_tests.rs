@@ -260,7 +260,6 @@ pub(crate) mod players_draw {
         insert_test_world_member(&mut conn, world, a, "Player");
         let b = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world, b, "Player");
-        drop(conn);
         Table {
             state,
             owner,

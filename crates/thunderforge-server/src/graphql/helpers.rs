@@ -463,7 +463,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = load_visible_world_by_id(&state, outsider_id, false, world_id)
             .await
@@ -481,7 +480,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = load_visible_world_by_id(&state, owner_id, false, world_id)
             .await
@@ -498,7 +496,6 @@ mod tests {
         let member_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_world_member(&mut conn, world_id, member_id, "Player");
-        drop(conn);
 
         let result = load_visible_world_by_id(&state, member_id, false, world_id)
             .await
@@ -517,7 +514,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let err = require_visible_world(&state, outsider_id, false, world_id)
             .await

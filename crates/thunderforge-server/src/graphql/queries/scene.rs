@@ -595,7 +595,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let result = scenes_impl(&state, outsider_id, false, world_id).await;
 
@@ -612,7 +611,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let scenes = scenes_impl(&state, owner_id, false, world_id)
             .await
@@ -629,7 +627,6 @@ mod tests {
         let outsider_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let result = scene_impl(&state, outsider_id, false, scene_id)
             .await
@@ -657,7 +654,6 @@ mod tests {
         // names the scene "Test Scene" (unique per world), so the second
         // scene is inserted directly with a distinct name.
         let hidden_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
         hide_scene(&state.pg, hidden_scene_id).await;
         let visible_scene_id =
             insert_named_scene(&state.pg, world_id, owner_id, "Second Test Scene", false).await;
@@ -691,7 +687,6 @@ mod tests {
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
         let hidden_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
         hide_scene(&state.pg, hidden_scene_id).await;
 
         let owner_result = scene_impl(&state, owner_id, false, hidden_scene_id)
@@ -731,7 +726,6 @@ mod tests {
         // Hidden is the default for a newly created scene (FR-003), which is
         // why this is the ordinary case rather than an exotic one.
         let played_scene_id = insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
         let prep_scene_id =
             insert_named_scene(&state.pg, world_id, owner_id, "Unfinished Prep", true).await;
         hide_scene(&state.pg, played_scene_id).await;
@@ -773,7 +767,6 @@ mod tests {
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         insert_test_shape(&state.pg, scene_id, owner_id, true).await;
         insert_test_shape(&state.pg, scene_id, owner_id, false).await;
-        drop(conn);
 
         let shapes = shapes_impl(&state, owner_id, false, scene_id, None)
             .await
@@ -802,7 +795,6 @@ mod tests {
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         insert_test_shape(&state.pg, scene_id, owner_id, true).await;
         insert_test_shape(&state.pg, scene_id, owner_id, false).await;
-        drop(conn);
 
         let shapes = shapes_impl(&state, gm_id, false, scene_id, None)
             .await
@@ -829,7 +821,6 @@ mod tests {
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         insert_test_shape(&state.pg, scene_id, owner_id, true).await;
         insert_test_shape(&state.pg, scene_id, owner_id, false).await;
-        drop(conn);
 
         let shapes = shapes_impl(&state, player_id, false, scene_id, None)
             .await

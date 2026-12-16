@@ -41,7 +41,6 @@ async fn non_member_is_rejected_before_any_roll_happens() {
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
     let outsider_id = insert_test_user(&mut conn);
-    drop(conn);
 
     let mut rng = StepRng::new(0, 1);
     let result = roll_dice_impl(
@@ -74,7 +73,6 @@ async fn member_can_roll_and_a_record_is_persisted() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let mut rng = StepRng::new(0, 1);
     let resolution = roll_dice_impl(
@@ -120,7 +118,6 @@ async fn a_settled_roll_stores_its_outcome_with_the_record() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let (resolution, seen) = roll_and_settle_pg(
         &state,
@@ -177,7 +174,6 @@ async fn a_plain_roll_stores_no_outcome() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let resolution = roll_dice_impl(&state, owner_id, one_d20(world_id), &mut StepRng::new(0, 1))
         .await
@@ -206,7 +202,6 @@ async fn a_refused_settle_leaves_no_record_and_undoes_its_own_writes() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let refused = roll_and_settle_pg(
         &state,
@@ -250,7 +245,6 @@ async fn malformed_formula_produces_zero_rows() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let mut rng = StepRng::new(0, 1);
     let result = roll_dice_impl(
@@ -281,7 +275,6 @@ async fn two_rolls_from_different_users_are_independent_records() {
     let world_id = insert_test_world(&mut conn, owner_id);
     let other_id = insert_test_user(&mut conn);
     crate::test_support::pg::insert_test_world_member(&mut conn, world_id, other_id, "Player");
-    drop(conn);
 
     let mut rng_a = StepRng::new(0, 1);
     roll_dice_impl(
@@ -332,7 +325,6 @@ async fn placeholder_bindings_flow_through_and_missing_ones_are_specific_errors(
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     let mut rng = StepRng::new(0, 1);
     let low = roll_dice_impl(
@@ -408,7 +400,6 @@ async fn spec_013_item_effect_formula_resolves_unchanged() {
     let mut conn = test_db();
     let owner_id = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner_id);
-    drop(conn);
 
     // A "Longsword" damage effect's stored formula (spec 013).
     let mut rng = StepRng::new(0, 1);
@@ -930,7 +921,7 @@ async fn a_paused_world_is_not_cleared() {
     let (world, gm, _player) = gm_and_player(&state);
     let operator = insert_test_user(&mut test_db());
     crate::play_pause::pause_world_pg(
-        &mut *crate::db::acquire(&state.pg).await.unwrap(),
+        &mut crate::db::acquire(&state.pg).await.unwrap(),
         operator,
         world,
         "Stopping play.",

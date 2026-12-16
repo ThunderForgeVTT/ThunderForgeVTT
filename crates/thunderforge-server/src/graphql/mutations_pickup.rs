@@ -510,7 +510,6 @@ mod tests {
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let item_id = insert_test_item(&mut conn, world_id, owner_id);
         let token_id = place_item(&mut conn, scene_id, item_id, 2);
-        drop(conn);
 
         let entry = pick_up_placed_item_impl(
             &state,
@@ -550,7 +549,6 @@ mod tests {
         // and this makes the more likely one impossible to miss.
         let first_actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let second_actor = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
-        drop(conn);
 
         let attempts = [first_actor, second_actor].map(|actor_id| {
             let state = state.clone();
@@ -638,7 +636,6 @@ mod tests {
         // which is below the Editor this mutation requires.
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let refusal = pick_up_placed_item_impl(
             &state,
@@ -677,7 +674,6 @@ mod tests {
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let item_id = insert_test_item(&mut conn, world_id, owner_id);
         let token_id = place_item(&mut conn, scene_id, item_id, 1);
-        drop(conn);
 
         pick_up_placed_item_impl(
             &state,

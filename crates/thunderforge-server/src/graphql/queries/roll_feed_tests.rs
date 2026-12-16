@@ -33,7 +33,6 @@ fn a_table() -> Table {
     let world = insert_test_world(&mut conn, gm);
     insert_test_world_member(&mut conn, world, roller, "Player");
     insert_test_world_member(&mut conn, world, other, "Player");
-    drop(conn);
     Table {
         state,
         world,

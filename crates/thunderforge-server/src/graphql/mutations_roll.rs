@@ -336,7 +336,7 @@ where
     let settled: Result<_, Unsettled> = async {
         use sqlx::Connection as _;
         let mut tx = conn.begin().await?;
-        let (outcome, settled) = settle(&mut *tx, &resolution)
+        let (outcome, settled) = settle(&mut tx, &resolution)
             .await
             .map_err(Unsettled::Refused)?;
         new_record.outcome = outcome

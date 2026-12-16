@@ -75,7 +75,7 @@ async fn a_paused_world() -> Paused {
     insert_test_world_member(&mut conn, world, gm, "GM");
     insert_test_world_member(&mut conn, world, player, "Player");
     let pause = pause_world_pg(
-        &mut *state.pg.acquire().await.unwrap(),
+        &mut state.pg.acquire().await.unwrap(),
         operator,
         world,
         "Abuse at this table.",

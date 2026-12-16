@@ -600,18 +600,14 @@ async fn seed(
     }
     ids.insert("offer", offer.to_string());
 
-    // A checked query needs its SQL as literals, so the table and column
-    // arrive as tokens (`tt`, which reach `query!` unwrapped) and are joined
-    // with `+`, the concatenation `query!` accepts.
+    // A checked query needs its SQL as a literal, so each call spells out
+    // its whole statement (a `tt`, which reaches `query!` unwrapped), and
+    // check-sqlx finds the text in the source.
     macro_rules! share {
-        ($key:literal, $table:tt, $column:tt, $of:literal) => {{
+        ($key:literal, $sql:tt, $of:literal) => {{
             let id = Uuid::now_v7();
             sqlx::query!(
-                "INSERT INTO "
-                    + $table
-                    + " (id, "
-                    + $column
-                    + ", share_code, created_by) VALUES ($1, $2, $3, $4)",
+                $sql,
                 id,
                 ids[$of].parse::<Uuid>().unwrap(),
                 format!("pause{}", &id.simple().to_string()[..20]),
@@ -657,18 +653,24 @@ async fn seed(
         .expect("sheet import on");
     }
 
-    share!("actorShare", "world_actor_shares", "actor_id", "actor");
-    share!("itemShare", "world_item_shares", "item_id", "item");
+    share!(
+        "actorShare",
+        "INSERT INTO world_actor_shares (id, actor_id, share_code, created_by) VALUES ($1, $2, $3, $4)",
+        "actor"
+    );
+    share!(
+        "itemShare",
+        "INSERT INTO world_item_shares (id, item_id, share_code, created_by) VALUES ($1, $2, $3, $4)",
+        "item"
+    );
     share!(
         "abilityShare",
-        "world_ability_shares",
-        "ability_id",
+        "INSERT INTO world_ability_shares (id, ability_id, share_code, created_by) VALUES ($1, $2, $3, $4)",
         "ability"
     );
     share!(
         "collectionShare",
-        "world_collection_shares",
-        "collection_id",
+        "INSERT INTO world_collection_shares (id, collection_id, share_code, created_by) VALUES ($1, $2, $3, $4)",
         "collection"
     );
 
@@ -769,7 +771,6 @@ async fn every_gated_field_refuses_a_paused_world() {
     let world = insert_test_world(&mut conn, owner);
     insert_test_world_member(&mut conn, world, operator, "Player");
     insert_test_world_member(&mut conn, world, player, "Player");
-    drop(conn);
 
     let ids = seed(&state, &schema, owner, world, player).await;
 

@@ -472,7 +472,6 @@ async fn a_member_without_permission_on_the_actor_is_refused() {
     let mut conn = test_db();
     let bystander = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, bystander, "Player");
-    drop(conn);
 
     let mut rng = StepRng(5);
     let result = roll_check_impl(

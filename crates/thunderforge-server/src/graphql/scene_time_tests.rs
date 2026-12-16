@@ -13,7 +13,6 @@ async fn only_the_dm_sets_the_time_and_every_client_is_told() {
     let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
     let player_id = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player_id, "Player");
-    drop(conn);
 
     let set =
         |user, hour, over| set_scene_time_of_day_impl(&state, user, false, scene_id, hour, over);

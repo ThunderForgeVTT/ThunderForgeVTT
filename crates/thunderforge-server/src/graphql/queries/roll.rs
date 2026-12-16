@@ -628,7 +628,6 @@ mod tests {
         let world_id = insert_test_world(&mut conn, owner_id);
         let player_id = insert_test_user(&mut conn);
         insert_test_world_member(&mut conn, world_id, player_id, "Player");
-        drop(conn);
 
         let result = world_roll_records_impl(&state, player_id, false, world_id, None).await;
         assert!(result.is_err());
@@ -640,7 +639,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let mut rng = StepRng(0);
         roll_dice_impl(

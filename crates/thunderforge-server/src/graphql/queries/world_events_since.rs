@@ -295,7 +295,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let ids = record_events(&state, world_id, owner_id, 5).await;
 
@@ -317,7 +316,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let ids = record_events(&state, world_id, owner_id, 3).await;
 
@@ -339,7 +337,6 @@ mod tests {
         let owner_id = insert_test_user(&mut conn);
         let world_a = insert_test_world(&mut conn, owner_id);
         let world_b = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let before = {
             let mut conn = crate::db::acquire(&state.pg).await.unwrap();
@@ -365,7 +362,6 @@ mod tests {
         let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
-        drop(conn);
 
         let before = {
             let mut conn = crate::db::acquire(&state.pg).await.unwrap();

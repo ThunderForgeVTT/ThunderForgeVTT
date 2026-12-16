@@ -174,7 +174,6 @@ async fn the_route_serves_the_card_only_when_on_and_noindex_always() {
     let on = insert_test_world(&mut conn, gm);
     set(&mut conn, on, "Ravenhold", "A cold keep", true);
     let header = add_image(&mut conn, on, gm, "header");
-    drop(conn);
 
     let dir = tempfile::tempdir().expect("tempdir");
     let index = dir.path().join("index.html");

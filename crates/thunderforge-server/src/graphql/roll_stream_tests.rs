@@ -81,7 +81,6 @@ async fn received_by(as_gm: bool) -> Vec<(i64, Option<String>)> {
     let player = insert_test_user(&mut conn);
     let world = insert_test_world(&mut conn, owner);
     insert_test_world_member(&mut conn, world, player, "Player");
-    drop(conn);
 
     let watcher = signed_in(&state, if as_gm { owner } else { player }).await;
     let schema = schema(state.clone());
@@ -203,7 +202,6 @@ async fn received_after_a_clear(as_gm: bool) -> Vec<(i64, Option<String>)> {
     .execute(&state.pg)
     .await
     .unwrap();
-    drop(conn);
 
     let watcher = signed_in(&state, if as_gm { owner } else { player }).await;
     let schema = schema(state.clone());
