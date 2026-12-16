@@ -173,9 +173,10 @@ pub async fn shapes_impl(
 
     async {
         // One level at a time, and only one this viewer may read.
-        let Some(level_id) =
-            crate::world::twins::level_for_read(&mut conn, user_id, is_dm, scene_id, level_id)
-                .await?
+        let Some(level_id) = crate::auth::level_visibility::level_for_read_pg(
+            &mut conn, user_id, is_dm, scene_id, level_id,
+        )
+        .await?
         else {
             return Ok(Vec::new());
         };
@@ -258,11 +259,13 @@ impl SceneQuery {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
         let read = async {
-            let runs_the_world =
-                crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await?;
+            let runs_the_world = crate::auth::world_membership::is_dm_of_scene_pg(
+                &mut conn, user_id, is_admin, scene_id,
+            )
+            .await?;
             // One level at a time, and for a player only a level their own
             // token stands on: who is upstairs is not downstairs' business.
-            let Some(level_id) = crate::world::twins::level_for_read(
+            let Some(level_id) = crate::auth::level_visibility::level_for_read_pg(
                 &mut conn,
                 user_id,
                 runs_the_world,
@@ -289,7 +292,6 @@ impl SceneQuery {
         }
         .await
         .map_err(|_| Error::new("Failed to load tokens"))?;
-        drop(conn);
         let Some((rows, runs_the_world)) = read else {
             return Ok(Vec::new());
         };
@@ -300,25 +302,13 @@ impl SceneQuery {
         //
         // P7: and the read a player's canvas draws names from, so it is
         // the one that must not carry a name hidden from them.
-        //
-        // Spec 109: `token_art::tokens_with_art` is area E's and still
-        // Diesel (it reads conditions and NPC visibility too), so it keeps a
-        // Diesel connection of its own. TODO(109): its sqlx twin (T031).
-        let mut art_conn = state
-            .db_pool
-            .get()
-            .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let systems_dir = state.directories.systems_dir.clone();
-        let tokens = tokio::task::spawn_blocking(move || {
-            crate::graphql::token_art::tokens_with_art(
-                &mut art_conn,
-                rows,
-                runs_the_world,
-                &systems_dir,
-            )
-        })
+        let tokens = crate::graphql::token_art::tokens_with_art_pg(
+            &mut conn,
+            rows,
+            runs_the_world,
+            &state.directories.systems_dir,
+        )
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|_| Error::new("Failed to load tokens"))?;
 
         Ok(tokens)
@@ -357,7 +347,7 @@ impl SceneQuery {
         let fog_mask = async {
             // Fog is kept per level: what was explored upstairs says nothing
             // about the cellar.
-            let Some(level_id) = crate::world::twins::level_for_viewer(
+            let Some(level_id) = crate::auth::level_visibility::level_for_viewer_pg(
                 &mut conn, user_id, is_admin, scene_id, level_id,
             )
             .await?
@@ -409,7 +399,7 @@ impl SceneQuery {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
         let walls = async {
-            let Some(level_id) = crate::world::twins::level_for_viewer(
+            let Some(level_id) = crate::auth::level_visibility::level_for_viewer_pg(
                 &mut conn, user_id, is_admin, scene_id, level_id,
             )
             .await?
@@ -464,7 +454,7 @@ impl SceneQuery {
         let user_id = auth_user.user_id;
         let is_admin = auth_user.is_admin;
         let lights = async {
-            let Some(level_id) = crate::world::twins::level_for_viewer(
+            let Some(level_id) = crate::auth::level_visibility::level_for_viewer_pg(
                 &mut conn, user_id, is_admin, scene_id, level_id,
             )
             .await?

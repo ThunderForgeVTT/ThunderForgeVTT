@@ -33,13 +33,11 @@
 
 #![allow(clippy::print_stdout)] // a command-line tool: its output is the point
 
-use diesel::prelude::*;
-use diesel::sql_types::BigInt;
+use sqlx::{Connection as _, PgConnection};
 use thunderforge_server::compendium::store::{self, NewBook};
 use thunderforge_server::content::{Entry, NameState, ReadValue};
 use thunderforge_server::library::book_list;
-use thunderforge_server::schema::worlds;
-use thunderforge_server::test_support::{insert_test_user, insert_test_world, test_app_state};
+use thunderforge_server::test_support::test_app_state;
 use uuid::Uuid;
 
 /// How many worlds the scenario runs. Eight, because eight is the number in
@@ -54,28 +52,19 @@ const WORLDS: usize = 8;
 /// needs to hold at.
 const ENTRIES: usize = 1_500;
 
-#[derive(QueryableByName)]
-struct Bytes {
-    #[diesel(sql_type = BigInt)]
-    bytes: i64,
-}
-
-fn main() {
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("a database connection");
+    let mut conn = state.pg.acquire().await.expect("a database connection");
 
-    let mut measured = None;
-    let outcome = conn.transaction::<(), diesel::result::Error, _>(|conn| {
-        measured = Some(measure(conn));
-        // Deliberate: the numbers are taken, and the rows are not kept.
-        Err(diesel::result::Error::RollbackTransaction)
-    });
-    assert!(
-        matches!(outcome, Err(diesel::result::Error::RollbackTransaction)),
-        "the measurement transaction must roll back and nothing else"
-    );
+    // Deliberate: the numbers are taken, and the rows are not kept.
+    let mut tx = conn.begin().await.expect("the measurement transaction");
+    let measured = measure(&mut tx).await;
+    tx.rollback()
+        .await
+        .expect("the measurement transaction must roll back and nothing else");
 
-    print!("{}", measured.expect("the measurement ran"));
+    print!("{measured}");
 }
 
 struct Measurement {
@@ -87,30 +76,33 @@ struct Measurement {
     second_book_bytes: i64,
 }
 
-fn measure(conn: &mut PgConnection) -> String {
-    let owner = insert_test_user(conn);
+async fn measure(conn: &mut PgConnection) -> String {
+    let owner = a_user(conn).await;
 
-    let manual = store::import_book(
+    let manual = store::import_book_pg(
         conn,
         owner,
         a_book("Monster Manual"),
         &entries("Creature", ENTRIES),
     )
+    .await
     .expect("the book to import");
 
-    let book_bytes = bytes_of_book(conn, manual.id);
-    let entry_count = entry_count_of(conn, manual.id);
+    let book_bytes = bytes_of_book(conn, manual.id).await;
+    let entry_count = entry_count_of(conn, manual.id).await;
 
     // One world at a time, so the growth per world is measured rather than
     // divided out of a total.
     let mut link_bytes = Vec::new();
     for _ in 0..WORLDS {
-        let world = a_world(conn, owner, &manual.system_id);
-        book_list::switch_on(conn, owner, world, manual.id).expect("the book to switch on");
-        link_bytes.push(bytes_of_links(conn, manual.id));
+        let world = a_world(conn, owner, &manual.system_id).await;
+        book_list::switch_on_pg(conn, owner, world, manual.id)
+            .await
+            .expect("the book to switch on");
+        link_bytes.push(bytes_of_links(conn, manual.id).await);
     }
 
-    let after_all_worlds = bytes_of_book(conn, manual.id);
+    let after_all_worlds = bytes_of_book(conn, manual.id).await;
     assert_eq!(
         after_all_worlds, book_bytes,
         "SC-002: stored content must not grow when a world switches a book on"
@@ -122,14 +114,15 @@ fn measure(conn: &mut PgConnection) -> String {
     // The other half of FR-070: stored size *does* grow with distinct books.
     // Without this the first number could be explained by nothing being
     // stored at all.
-    let second = store::import_book(
+    let second = store::import_book_pg(
         conn,
         owner,
         a_book("Player's Handbook"),
         &entries("Spell", ENTRIES),
     )
+    .await
     .expect("the second book to import");
-    let second_book_bytes = bytes_of_book(conn, second.id);
+    let second_book_bytes = bytes_of_book(conn, second.id).await;
 
     Measurement {
         book_bytes,
@@ -245,13 +238,40 @@ fn a_book(title: &str) -> NewBook {
     }
 }
 
-fn a_world(conn: &mut PgConnection, owner: Uuid, system: &str) -> Uuid {
-    let world = insert_test_world(conn, owner);
-    diesel::update(worlds::table.filter(worlds::id.eq(world)))
-        .set(worlds::game_system_id.eq(Some(system.to_string())))
-        .execute(conn)
-        .expect("the world to declare a system");
-    world
+/// A throwaway account, inside the measurement's transaction.
+async fn a_user(conn: &mut PgConnection) -> Uuid {
+    let id = Uuid::now_v7();
+    let suffix = id.simple().to_string();
+    sqlx::query!(
+        "INSERT INTO users (id, username, password_hash, email) VALUES ($1, $2, $3, $4)",
+        id,
+        format!("storage_measure_{suffix}"),
+        "not-a-real-hash",
+        format!("storage_{suffix}@example.invalid"),
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("the user");
+    id
+}
+
+async fn a_world(conn: &mut PgConnection, owner: Uuid, system: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let now = chrono::Utc::now().naive_utc();
+    sqlx::query!(
+        "INSERT INTO worlds (id, name, game_system_id, created_at, updated_at, created_by,
+             updated_by)
+         VALUES ($1, $2, $3, $4, $4, $5, $5)",
+        id,
+        format!("Storage World {}", id.simple()),
+        system,
+        now,
+        owner,
+    )
+    .execute(&mut *conn)
+    .await
+    .expect("the world to declare a system");
+    id
 }
 
 /// Entries of a plausible size: a name, a page, and six declared fields in the
@@ -290,42 +310,46 @@ fn entries(kind: &str, how_many: usize) -> Vec<Entry> {
 }
 
 /// What one book costs: its shelf row plus every entry it produced.
-fn bytes_of_book(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
-    let shelf: i64 = diesel::sql_query(format!(
-        "SELECT COALESCE(SUM(pg_column_size(c.*)), 0)::bigint AS bytes \
-         FROM compendiums c WHERE c.id = '{compendium_id}'"
-    ))
-    .get_result::<Bytes>(conn)
-    .expect("the compendium's size")
-    .bytes;
+async fn bytes_of_book(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
+    let shelf = sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(pg_column_size(c.*)), 0)::bigint AS "bytes!"
+           FROM compendiums c WHERE c.id = $1"#,
+        compendium_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the compendium's size");
 
-    let entries: i64 = diesel::sql_query(format!(
-        "SELECT COALESCE(SUM(pg_column_size(e.*)), 0)::bigint AS bytes \
-         FROM compendium_entries e WHERE e.compendium_id = '{compendium_id}'"
-    ))
-    .get_result::<Bytes>(conn)
-    .expect("the entries' size")
-    .bytes;
+    let entries = sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(pg_column_size(e.*)), 0)::bigint AS "bytes!"
+           FROM compendium_entries e WHERE e.compendium_id = $1"#,
+        compendium_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the entries' size");
 
     shelf + entries
 }
 
 /// What every world's link to one book costs, together.
-fn bytes_of_links(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
-    diesel::sql_query(format!(
-        "SELECT COALESCE(SUM(pg_column_size(b.*)), 0)::bigint AS bytes \
-         FROM world_books b WHERE b.compendium_id = '{compendium_id}'"
-    ))
-    .get_result::<Bytes>(conn)
+async fn bytes_of_links(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COALESCE(SUM(pg_column_size(b.*)), 0)::bigint AS "bytes!"
+           FROM world_books b WHERE b.compendium_id = $1"#,
+        compendium_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
     .expect("the links' size")
-    .bytes
 }
 
-fn entry_count_of(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
-    use thunderforge_server::schema::compendium_entries;
-    compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .count()
-        .get_result(conn)
-        .expect("the entry count")
+async fn entry_count_of(conn: &mut PgConnection, compendium_id: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "count!" FROM compendium_entries WHERE compendium_id = $1"#,
+        compendium_id,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the entry count")
 }

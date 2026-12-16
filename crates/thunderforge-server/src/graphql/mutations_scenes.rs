@@ -375,7 +375,11 @@ impl SceneMutation {
             // `updateSceneHidden` and `launchScene` next door already gate
             // this way — a GM who could hide and launch a scene but not
             // rename it was the inconsistency, not the fix.
-            if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
+            if !crate::auth::world_membership::is_dm_of_scene_pg(
+                &mut conn, user_id, is_admin, scene_id,
+            )
+            .await?
+            {
                 return Err(sqlx::Error::RowNotFound);
             }
             refuse_scene_if_paused_pg(&mut conn, scene_id).await?;
@@ -511,7 +515,11 @@ impl SceneMutation {
             // right — stays Owner-only and is gated elsewhere; a GM gains
             // nothing here beyond authority over the content of the world
             // they are running.
-            if !crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id).await? {
+            if !crate::auth::world_membership::is_dm_of_scene_pg(
+                &mut conn, user_id, is_admin, scene_id,
+            )
+            .await?
+            {
                 // Same answer an unauthorized caller got before: nothing
                 // was deleted.
                 return Ok(0);
@@ -554,9 +562,11 @@ impl SceneMutation {
         let mut conn = crate::db::acquire(&state.pg)
             .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let permitted = crate::world::twins::is_dm_of_scene(&mut conn, user_id, is_admin, scene_id)
-            .await
-            .unwrap_or(false);
+        let permitted = crate::auth::world_membership::is_dm_of_scene_pg(
+            &mut conn, user_id, is_admin, scene_id,
+        )
+        .await
+        .unwrap_or(false);
         if !permitted {
             return Err(Error::new("Forbidden"));
         }
@@ -589,7 +599,7 @@ impl SceneMutation {
                     .fetch_one(&mut *conn)
                     .await?
                 }
-                None => crate::world::twins::entry_level(&mut conn, scene_id).await?,
+                None => crate::auth::level_visibility::entry_level_pg(&mut conn, scene_id).await?,
             };
 
             sqlx::query_as!(
@@ -627,12 +637,10 @@ impl SceneMutation {
 
 /// Stores a scene summary's `[[links]]` as its writer sees them.
 ///
-/// Through `markdown::links::save_links`, which is area C's and has no sqlx
-/// twin yet: it resolves titles against the writer's whole view of the world
-/// (reveals, secrets, held characters), and a copy of that here would be a
-/// second implementation of who sees what. So it keeps a Diesel connection
-/// of its own. It was never inside a transaction with the scene's update
-/// (TODO(109): switch to area C's twin when it lands, T031).
+/// Through `markdown::links::save_links_pg`, which resolves titles against
+/// the writer's whole view of the world (reveals, secrets, held characters).
+/// On a connection of its own, as it always was: it was never inside a
+/// transaction with the scene's update.
 async fn save_scene_links(
     state: &AppState,
     world_id: uuid::Uuid,
@@ -641,22 +649,15 @@ async fn save_scene_links(
     user_id: uuid::Uuid,
     is_admin: bool,
 ) -> Result<(), sqlx::Error> {
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
-    tokio::task::spawn_blocking(move || {
-        crate::markdown::links::save_links(
-            &mut conn,
-            world_id,
-            crate::markdown::links::LinkSource::Scene(scene_id),
-            &text,
-            crate::auth::viewer::Viewer::caller(user_id, is_admin),
-        )
-    })
+    let mut conn = crate::db::acquire(&state.pg).await?;
+    crate::markdown::links::save_links_pg(
+        &mut conn,
+        world_id,
+        crate::markdown::links::LinkSource::Scene(scene_id),
+        &text,
+        crate::auth::viewer::Viewer::caller(user_id, is_admin),
+    )
     .await
-    .map_err(|e| sqlx::Error::Protocol(e.to_string()))?
-    .map_err(|e| sqlx::Error::Protocol(e.to_string()))
 }
 
 // Query structs moved to queries modules (Phase 4.9.Z Step 5)

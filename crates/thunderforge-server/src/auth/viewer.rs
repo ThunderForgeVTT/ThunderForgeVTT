@@ -42,9 +42,7 @@ use async_graphql::{Context, Error, Result as GraphQLResult, ServerError, Variab
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{
-    actor_in_world, actor_in_world_pg, require_world_member, require_world_member_pg,
-};
+use crate::auth::world_membership::{actor_in_world, actor_in_world_pg, require_world_member_pg};
 use crate::graphql::helpers::{app_state, authenticated_user};
 
 /// The request header naming the member a Game Master wants to see the world as.
@@ -120,13 +118,14 @@ impl Viewer {
         }
     }
 
-    /// Whether this viewer runs `world_id`.
+    /// Whether this viewer runs `world_id`. The Diesel form stays for
+    /// `objective_visibility::for_viewer` and `markdown::link_reader`.
     pub fn runs_world(&self, conn: &mut PgConnection, world_id: Uuid) -> bool {
         self.as_character.is_none()
             && actor_in_world(conn, self.user_id, self.is_admin, world_id).runs_the_world()
     }
 
-    /// [`Viewer::runs_world`] through sqlx (spec 109).
+    /// Whether this viewer runs `world_id`.
     pub async fn runs_world_pg(&self, conn: &mut sqlx::PgConnection, world_id: Uuid) -> bool {
         self.as_character.is_none()
             && actor_in_world_pg(conn, self.user_id, self.is_admin, world_id)
@@ -136,32 +135,6 @@ impl Viewer {
 }
 
 /// Decides the [`Viewer`] for one read in one world. See the module docs.
-pub fn viewer_for_sync(
-    conn: &mut PgConnection,
-    caller_id: Uuid,
-    caller_is_admin: bool,
-    requested: ViewAsRequest,
-    world_id: Uuid,
-) -> Viewer {
-    let caller = Viewer::caller(caller_id, caller_is_admin);
-    let Some(target) = requested.0 else {
-        return caller;
-    };
-    if target == caller_id || !caller.runs_world(conn, world_id) {
-        return caller;
-    }
-    if require_world_member(conn, target, world_id).is_err() {
-        return caller;
-    }
-    Viewer {
-        user_id: target,
-        is_admin: false,
-        viewing_as: true,
-        as_character: None,
-    }
-}
-
-/// [`viewer_for_sync`] through sqlx (spec 109).
 pub async fn viewer_for_sync_pg(
     conn: &mut sqlx::PgConnection,
     caller_id: Uuid,

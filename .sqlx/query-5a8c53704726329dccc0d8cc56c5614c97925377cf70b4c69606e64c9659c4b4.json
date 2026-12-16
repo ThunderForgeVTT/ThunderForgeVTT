@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_assistant_capabilities\n         (world_id, players_connect, players_write, game_masters_connect, gm_character_write, updated_by)\n         VALUES ($1, true, true, true, false, $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5a8c53704726329dccc0d8cc56c5614c97925377cf70b4c69606e64c9659c4b4"
+}

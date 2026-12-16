@@ -363,7 +363,8 @@ mod tests {
     use crate::settings::registry::declarations;
     use crate::settings::resolver::Source;
     use crate::settings::test_env::lock;
-    use crate::test_support::{insert_test_user, test_app_state};
+    use crate::test_support::pg::{insert_test_user, test_db};
+    use crate::test_support::test_app_state;
 
     /// Every test here writes real rows, so each one clears the keys it
     /// touches first. There is no per-test database.
@@ -387,8 +388,7 @@ mod tests {
         let _guard = lock();
         let state = test_app_state();
         clear(&state, &["notice.contact_email"]).await;
-        let mut conn = state.db_pool.get().expect("conn");
-        let actor = insert_test_user(&mut conn);
+        let actor = insert_test_user(&mut test_db());
 
         write_setting(
             &state,

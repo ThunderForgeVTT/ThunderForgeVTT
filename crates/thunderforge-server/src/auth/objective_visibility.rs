@@ -20,7 +20,7 @@ use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
-use crate::schema::{world_objective_tasks, world_objectives, world_reveals};
+use crate::schema::world_reveals;
 
 #[derive(Debug, Clone, Default)]
 pub struct ObjectiveSight {
@@ -43,7 +43,8 @@ impl ObjectiveSight {
         }
     }
 
-    /// `viewer`'s sight of `world_id`'s objectives.
+    /// `viewer`'s sight of `world_id`'s objectives. The Diesel form stays for
+    /// `graphql::objectives_types`, which still holds a Diesel connection.
     pub fn for_viewer(
         conn: &mut PgConnection,
         viewer: Viewer,
@@ -175,22 +176,6 @@ impl ObjectiveSight {
     }
 
     /// The ids of the objectives this reader may see in `world_id`.
-    pub fn visible_objective_ids(
-        &self,
-        conn: &mut PgConnection,
-        world_id: Uuid,
-    ) -> QueryResult<Vec<Uuid>> {
-        let all: Vec<Uuid> = world_objectives::table
-            .filter(world_objectives::world_id.eq(world_id))
-            .select(world_objectives::id)
-            .load(conn)?;
-        Ok(all
-            .into_iter()
-            .filter(|id| self.sees_objective(*id))
-            .collect())
-    }
-
-    /// [`ObjectiveSight::visible_objective_ids`] through sqlx (spec 109).
     pub async fn visible_objective_ids_pg(
         &self,
         conn: &mut sqlx::PgConnection,
@@ -209,19 +194,6 @@ impl ObjectiveSight {
     }
 
     /// Whether this reader may see the sub-task `task_id`, looked up.
-    pub fn sees_task_by_id(&self, conn: &mut PgConnection, task_id: Uuid) -> QueryResult<bool> {
-        let row = world_objective_tasks::table
-            .find(task_id)
-            .select((
-                world_objective_tasks::objective_id,
-                world_objective_tasks::hidden,
-            ))
-            .first::<(Uuid, bool)>(conn)
-            .optional()?;
-        Ok(row.is_some_and(|(objective, hidden)| self.sees_task(objective, task_id, hidden)))
-    }
-
-    /// [`ObjectiveSight::sees_task_by_id`] through sqlx (spec 109).
     pub async fn sees_task_by_id_pg(
         &self,
         conn: &mut sqlx::PgConnection,

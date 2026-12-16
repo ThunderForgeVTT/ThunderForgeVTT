@@ -125,7 +125,8 @@ pub async fn end_all_sessions(state: &AppState, user_id: uuid::Uuid) -> Result<i
         .await?
         .rows_affected();
         // Spec 107: signing out everywhere signs assistants out too.
-        revoke_assistant_connections(&mut tx, user_id, "signed_out_everywhere", Utc::now()).await?;
+        crate::mcp::ending::revoke_all(&mut tx, user_id, "signed_out_everywhere", Utc::now())
+            .await?;
         tx.commit().await?;
         Ok::<_, sqlx::Error>(ended)
     }
@@ -135,26 +136,8 @@ pub async fn end_all_sessions(state: &AppState, user_id: uuid::Uuid) -> Result<i
     Ok(i32::try_from(ended).unwrap_or(i32::MAX))
 }
 
-/// `crate::mcp::ending::revoke_all` through sqlx, for the transactions here
-/// and in `password_change` (spec 109). A local copy because `mcp::ending`
-/// belongs to another area and has no sqlx twin yet.
-pub(crate) async fn revoke_assistant_connections(
-    conn: &mut sqlx::PgConnection,
-    user_id: uuid::Uuid,
-    reason: &str,
-    now: chrono::DateTime<Utc>,
-) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query!(
-        "UPDATE assistant_connections SET revoked_at = $2, revoked_reason = $3
-         WHERE user_id = $1 AND revoked_at IS NULL",
-        user_id,
-        now,
-        reason,
-    )
-    .execute(&mut *conn)
-    .await?
-    .rows_affected())
-}
+/// The name `moderation::standing` still calls [`crate::mcp::ending::revoke_all`] by.
+pub(crate) use crate::mcp::ending::revoke_all as revoke_assistant_connections;
 
 #[cfg(test)]
 mod tests {

@@ -12,13 +12,14 @@
 use async_graphql::{Context, Error, Json, Object, Result as GraphQLResult, SimpleObject};
 use uuid::Uuid;
 
-use crate::auth::world_membership::{actor_in_world, is_dm_of_world};
+use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world};
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::refuse_world_if_paused;
 use crate::state::AppState;
-use crate::world_events::{EVENT_CODE_WORLD_SYSTEM_SETTING_CHANGED, record_world_event};
+use crate::world_events::{EVENT_CODE_WORLD_SYSTEM_SETTING_CHANGED, record_world_event_pg};
 use crate::world_system_settings::{
-    EffectiveSetting, declarations_for_system, read_effective, system_of_world, validate, write,
+    EffectiveSetting, declarations_for_system, read_effective_pg, system_of_world_pg, validate,
+    write_pg,
 };
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -88,28 +89,25 @@ impl WorldSystemSettingsQuery {
         let (user_id, is_admin) = (user.user_id, user.is_admin);
         let state = app_state(ctx)?;
         let systems_dir = state.directories.systems_dir.clone();
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            let actor = actor_in_world(&mut conn, user_id, is_admin, world_id);
-            if actor.role.is_none() && !actor.is_site_admin {
-                return Err(Error::new("Not a member of this world"));
-            }
-            let Some(system_id) =
-                system_of_world(&mut conn, world_id).map_err(|_| Error::new("World not found"))?
-            else {
-                return Ok(Vec::new());
-            };
-            let declarations = declarations_for_system(&systems_dir, &system_id);
-            let settings = read_effective(&mut conn, world_id, &system_id, declarations)
-                .map_err(|e| Error::new(format!("Failed to read settings: {e}")))?;
-            Ok(settings.into_iter().map(present).collect())
-        })
-        .await
-        .map_err(|e| Error::new(format!("Task failed: {e}")))?
+        let actor = actor_in_world_pg(&mut conn, user_id, is_admin, world_id).await;
+        if actor.role.is_none() && !actor.is_site_admin {
+            return Err(Error::new("Not a member of this world"));
+        }
+        let Some(system_id) = system_of_world_pg(&mut conn, world_id)
+            .await
+            .map_err(|_| Error::new("World not found"))?
+        else {
+            return Ok(Vec::new());
+        };
+        let declarations = declarations_for_system(&systems_dir, &system_id);
+        let settings = read_effective_pg(&mut conn, world_id, &system_id, declarations)
+            .await
+            .map_err(|e| Error::new(format!("Failed to read settings: {e}")))?;
+        Ok(settings.into_iter().map(present).collect())
     }
 }
 
@@ -151,42 +149,40 @@ pub async fn set_setting_impl(
     }
 
     let systems_dir = state.directories.systems_dir.clone();
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        let system_id = system_of_world(&mut conn, world_id)
-            .map_err(|_| Error::new("World not found"))?
-            .ok_or_else(|| Error::new("This world has no game system"))?;
-        let declaration = declarations_for_system(&systems_dir, &system_id)
-            .into_iter()
-            .find(|declaration| declaration.id == key)
-            .ok_or_else(|| Error::new(format!("This world's system has no setting \"{key}\"")))?;
+    let system_id = system_of_world_pg(&mut conn, world_id)
+        .await
+        .map_err(|_| Error::new("World not found"))?
+        .ok_or_else(|| Error::new("This world has no game system"))?;
+    let declaration = declarations_for_system(&systems_dir, &system_id)
+        .into_iter()
+        .find(|declaration| declaration.id == key)
+        .ok_or_else(|| Error::new(format!("This world's system has no setting \"{key}\"")))?;
 
-        validate(&system_id, &declaration, &value).map_err(Error::new)?;
-        write(&mut conn, world_id, &system_id, &key, &value, user_id)
-            .map_err(|e| Error::new(format!("Failed to store setting: {e}")))?;
+    validate(&system_id, &declaration, &value).map_err(Error::new)?;
+    write_pg(&mut conn, world_id, &system_id, &key, &value, user_id)
+        .await
+        .map_err(|e| Error::new(format!("Failed to store setting: {e}")))?;
 
-        // After the write, and best-effort: a lost announcement costs a
-        // client that is one read behind until it next mounts.
-        let _ = record_world_event(
-            &mut conn,
-            world_id,
-            EVENT_CODE_WORLD_SYSTEM_SETTING_CHANGED,
-            Some(serde_json::json!({ "key": key })),
-            user_id,
-        );
+    // After the write, and best-effort: a lost announcement costs a
+    // client that is one read behind until it next mounts.
+    let _ = record_world_event_pg(
+        &mut conn,
+        world_id,
+        EVENT_CODE_WORLD_SYSTEM_SETTING_CHANGED,
+        Some(serde_json::json!({ "key": key })),
+        user_id,
+    )
+    .await;
 
-        Ok(present(EffectiveSetting {
-            declaration,
-            value,
-            is_default: false,
-        }))
-    })
-    .await
-    .map_err(|e| Error::new(format!("Task failed: {e}")))?
+    Ok(present(EffectiveSetting {
+        declaration,
+        value,
+        is_default: false,
+    }))
 }
 
 #[cfg(test)]

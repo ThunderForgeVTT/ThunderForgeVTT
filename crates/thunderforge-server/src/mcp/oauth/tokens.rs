@@ -3,14 +3,11 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use rand::RngExt as _;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::mcp::grant::{McpGrant, NotLive, Perspective, WorldGrant, liveness};
-use crate::mcp::models::NewAssistantToken;
-use crate::schema::assistant_tokens;
 
 /// How long an access token lasts; a refresh token renews it.
 pub const ACCESS_LIFETIME: chrono::Duration = chrono::Duration::hours(1);
@@ -27,24 +24,6 @@ pub fn hash_secret(secret: &str) -> Vec<u8> {
 }
 
 /// Issues an access token for a connection, returning the secret.
-pub fn issue_access_token(
-    conn: &mut PgConnection,
-    connection_id: Uuid,
-    now: DateTime<Utc>,
-) -> QueryResult<String> {
-    let secret = new_secret();
-    diesel::insert_into(assistant_tokens::table)
-        .values(NewAssistantToken {
-            token_hash: hash_secret(&secret),
-            connection_id,
-            kind: "access",
-            expires_at: Some(now + ACCESS_LIFETIME),
-        })
-        .execute(conn)?;
-    Ok(secret)
-}
-
-/// [`issue_access_token`] through sqlx (spec 109).
 pub async fn issue_access_token_pg(
     conn: &mut sqlx::PgConnection,
     connection_id: Uuid,

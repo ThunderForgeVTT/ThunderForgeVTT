@@ -1,11 +1,12 @@
 //! Spec 103 T007: a roll made as a token, against a real Postgres.
 
 use super::*;
-use crate::combat::fixtures::*;
+use crate::combat::fixtures::pg::table;
+use crate::combat::fixtures::{FightTable, OGRE_NAME};
 use crate::graphql::queries::roll::world_roll_impl;
 use crate::graphql::speaker::{REFUSED, SOMEONE};
 use crate::graphql::types::WorldRollEntry;
-use crate::schema::world_roll_records;
+use crate::test_support::pg::test_db;
 use crate::test_support::test_app_state;
 
 fn d20(t: &FightTable, speaker: Option<Uuid>) -> RollDiceInput {
@@ -19,14 +20,14 @@ fn d20(t: &FightTable, speaker: Option<Uuid>) -> RollDiceInput {
     }
 }
 
-fn last_roll(state: &AppState, world_id: Uuid) -> Option<Uuid> {
-    world_roll_records::table
-        .filter(world_roll_records::world_id.eq(world_id))
-        .order(world_roll_records::created_at.desc())
-        .select(world_roll_records::id)
-        .first(&mut state.db_pool.get().unwrap())
-        .optional()
-        .unwrap()
+async fn last_roll(state: &AppState, world_id: Uuid) -> Option<Uuid> {
+    sqlx::query_scalar!(
+        "SELECT id FROM world_roll_records WHERE world_id = $1 ORDER BY created_at DESC LIMIT 1",
+        world_id,
+    )
+    .fetch_optional(&state.pg)
+    .await
+    .unwrap()
 }
 
 async fn speaker_seen_by(
@@ -44,12 +45,12 @@ async fn speaker_seen_by(
 #[tokio::test]
 async fn a_roll_made_as_a_token_carries_its_name() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     roll_dice_impl(&state, t.player, d20(&t, Some(t.aria)), &mut rand::rng())
         .await
         .expect("Aria is the player's");
-    let roll = last_roll(&state, t.world_id).unwrap();
+    let roll = last_roll(&state, t.world_id).await.unwrap();
 
     let aria = (Some(t.aria), Some("Aria".to_string()));
     assert_eq!(speaker_seen_by(&state, t.stranger, &t, roll).await, aria);
@@ -59,12 +60,12 @@ async fn a_roll_made_as_a_token_carries_its_name() {
 #[tokio::test]
 async fn a_hidden_speaker_rolls_as_someone_to_players() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     roll_dice_impl(&state, t.gm, d20(&t, Some(t.ogre)), &mut rand::rng())
         .await
         .expect("the GM rolls as any token");
-    let roll = last_roll(&state, t.world_id).unwrap();
+    let roll = last_roll(&state, t.world_id).await.unwrap();
 
     assert_eq!(
         speaker_seen_by(&state, t.gm, &t, roll).await.1.as_deref(),
@@ -79,11 +80,11 @@ async fn a_hidden_speaker_rolls_as_someone_to_players() {
 #[tokio::test]
 async fn a_token_the_roller_may_not_speak_as_is_refused_and_not_rolled() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     let err = roll_dice_impl(&state, t.player, d20(&t, Some(t.goblin)), &mut rand::rng())
         .await
         .expect_err("the goblin is the GM's");
     assert_eq!(err.message, REFUSED);
-    assert_eq!(last_roll(&state, t.world_id), None);
+    assert_eq!(last_roll(&state, t.world_id).await, None);
 }

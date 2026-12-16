@@ -12,9 +12,8 @@ use super::*;
 #[tokio::test]
 async fn a_queued_move_on_somebody_elses_turn_is_refused_and_says_whose() {
     let state = crate::test_support::test_app_state();
-    // Area D's fight fixture and turn setter are still Diesel (spec 109).
-    let mut dconn = state.db_pool.get().unwrap();
-    let fight = crate::combat::turn::tests::fight(&mut dconn);
+    let mut db = crate::test_support::pg::test_db();
+    let fight = crate::combat::turn::tests::pg::fight(&mut db);
     let mut conn = state.pg.acquire().await.unwrap();
 
     let refused = apply_one(
@@ -48,7 +47,7 @@ async fn a_queued_move_on_somebody_elses_turn_is_refused_and_says_whose() {
     .await;
     assert!(exploring.applied, "{:?}", exploring.reason);
 
-    crate::combat::turn::tests::set_turn(&mut dconn, fight.combat_id, fight.hero_combatant);
+    crate::combat::turn::tests::pg::set_turn(&mut db, fight.combat_id, fight.hero_combatant);
     let on_turn = apply_one(
         &mut conn,
         crate::combat::fixtures::SYSTEMS_DIR,
@@ -61,7 +60,7 @@ async fn a_queued_move_on_somebody_elses_turn_is_refused_and_says_whose() {
     .await;
     assert!(on_turn.applied, "{:?}", on_turn.reason);
 
-    crate::combat::turn::tests::set_turn(&mut dconn, fight.combat_id, fight.ogre_combatant);
+    crate::combat::turn::tests::pg::set_turn(&mut db, fight.combat_id, fight.ogre_combatant);
     let gm = apply_one(
         &mut conn,
         crate::combat::fixtures::SYSTEMS_DIR,
@@ -81,9 +80,8 @@ async fn a_queued_move_on_somebody_elses_turn_is_refused_and_says_whose() {
 #[tokio::test]
 async fn a_replayed_move_spends_movement_by_the_drag_rule() {
     let state = crate::test_support::test_app_state();
-    // Area D's fight fixture and turn setter are still Diesel (spec 109).
-    let mut dconn = state.db_pool.get().unwrap();
-    let fight = crate::combat::turn::tests::fight(&mut dconn);
+    let mut db = crate::test_support::pg::test_db();
+    let fight = crate::combat::turn::tests::pg::fight(&mut db);
     let mut conn = state.pg.acquire().await.unwrap();
     sqlx::query!(
         "UPDATE worlds SET game_system_id = 'dnd5e' WHERE id = $1",
@@ -102,7 +100,7 @@ async fn a_replayed_move_spends_movement_by_the_drag_rule() {
         .unwrap_or(0.0)
     }
 
-    crate::combat::turn::tests::set_turn(&mut dconn, fight.combat_id, fight.hero_combatant);
+    crate::combat::turn::tests::pg::set_turn(&mut db, fight.combat_id, fight.hero_combatant);
     let moved = apply_one(
         &mut conn,
         crate::combat::fixtures::SYSTEMS_DIR,
@@ -141,10 +139,9 @@ async fn a_replayed_move_spends_movement_by_the_drag_rule() {
 /// on the attacker's own turn it is made.
 #[tokio::test]
 async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_nothing() {
-    use crate::combat::fixtures::*;
+    use crate::combat::fixtures::pg::*;
     let state = crate::test_support::test_app_state();
-    // Area D's fixtures are still Diesel (spec 109).
-    let mut dconn = state.db_pool.get().unwrap();
+    let mut dconn = crate::test_support::pg::test_db();
     let t = table(&mut dconn);
     // The party has met these two, so sight is the only thing judged here.
     show_npcs(&mut dconn, &t);
@@ -210,7 +207,7 @@ async fn a_queued_attack_is_resolved_at_replay_and_refused_off_turn_spending_not
     .fetch_one(&mut *conn)
     .await
     .unwrap();
-    crate::combat::turn::tests::set_turn(&mut dconn, combat, aria_combatant);
+    crate::combat::turn::tests::pg::set_turn(&mut dconn, combat, aria_combatant);
     let made = apply_attack_intent(
         &state,
         &mut conn,

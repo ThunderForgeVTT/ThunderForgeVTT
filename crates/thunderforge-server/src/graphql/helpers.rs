@@ -336,7 +336,9 @@ pub async fn load_visible_world_by_id(
 
     if !is_admin {
         use crate::auth::world_membership::WorldMembershipError;
-        match crate::world::twins::require_world_member(&mut conn, user_id, world_id).await {
+        match crate::auth::world_membership::require_world_member_pg(&mut conn, user_id, world_id)
+            .await
+        {
             Ok(_role) => {}
             Err(WorldMembershipError::NotAMember) => return Ok(None),
             Err(WorldMembershipError::Database(_)) => {

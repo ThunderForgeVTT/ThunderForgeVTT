@@ -174,7 +174,7 @@ impl TokenMutation {
             // spends the creature's movement — one step, old place to new
             // (a drag has no route). Shown, never refused (C9).
             if moved_to.0.is_some() || moved_to.1.is_some() {
-                combat_pg::spend_for_move_logged(
+                crate::combat::budget::spend_for_move_logged_pg(
                     &mut tx,
                     &systems_dir,
                     token.scene_id,
@@ -367,10 +367,15 @@ impl TokenMutation {
         // somebody else's turn is refused whatever route it took, so there is
         // no point judging the route.
         {
-            let check =
-                combat_pg::turn_check(&mut conn, existing.scene_id, token_id, user_id, is_admin)
-                    .await
-                    .map_err(|_| Error::new("Failed to check whose turn it is"))?;
+            let check = crate::combat::turn::turn_check_pg(
+                &mut conn,
+                existing.scene_id,
+                token_id,
+                user_id,
+                is_admin,
+            )
+            .await
+            .map_err(|_| Error::new("Failed to check whose turn it is"))?;
             if let Some(refusal) = check.refusal() {
                 return Err(Error::new(refusal));
             }
@@ -403,7 +408,7 @@ impl TokenMutation {
 
             // Spec 046 US5: the route the move took spends the creature's
             // movement, shown and never refused (C9).
-            combat_pg::spend_for_move_logged(
+            crate::combat::budget::spend_for_move_logged_pg(
                 &mut conn,
                 &systems_dir,
                 token.scene_id,

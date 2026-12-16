@@ -7,10 +7,11 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::auth_middleware::AuthenticatedUser;
-use crate::play_pause::{TriggerDetail, lift_pause, pause_world};
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::play_pause::{TriggerDetail, lift_pause_pg, pause_world_pg};
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const GROUNDS: &str = "Grounds only an operator may read.";
 
@@ -70,38 +71,42 @@ struct Paused {
     world: Uuid,
 }
 
-fn a_paused_world() -> Paused {
+async fn a_paused_world() -> Paused {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let operator = insert_test_user(&mut conn);
-    let owner = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    insert_test_world_member(&mut conn, world, player, "Player");
+    let mut db = test_db();
+    let operator = insert_test_user(&mut db);
+    let owner = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    insert_test_world_member(&mut db, world, player, "Player");
 
-    let earlier = pause_world(
+    let mut conn = state.pg.acquire().await.unwrap();
+    let earlier = pause_world_pg(
         &mut conn,
         operator,
         world,
         GROUNDS,
         TriggerDetail::operator(),
     )
+    .await
     .unwrap()
     .pause;
-    lift_pause(
+    lift_pause_pg(
         &mut conn,
         operator,
         earlier.id,
         "Lift grounds, also private.",
     )
+    .await
     .unwrap();
-    pause_world(
+    pause_world_pg(
         &mut conn,
         operator,
         world,
         GROUNDS,
         TriggerDetail::operator(),
     )
+    .await
     .unwrap();
     drop(conn);
 
@@ -118,7 +123,7 @@ fn a_paused_world() -> Paused {
 /// it is paused, which is when the notice asks.
 #[tokio::test]
 async fn world_play_state_answers_a_member_while_paused() {
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
 
     for member in [p.owner, p.player] {
@@ -149,12 +154,9 @@ async fn world_play_state_answers_a_member_while_paused() {
 /// one either.
 #[tokio::test]
 async fn world_play_state_refuses_a_non_member_and_an_admin_who_is_not_one() {
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
-    let stranger = {
-        let mut conn = p.state.db_pool.get().unwrap();
-        insert_test_user(&mut conn)
-    };
+    let stranger = insert_test_user(&mut test_db());
 
     for who in [as_user(stranger), as_admin(p.operator)] {
         let response = run(
@@ -179,7 +181,7 @@ async fn world_play_state_refuses_a_non_member_and_an_admin_who_is_not_one() {
 /// query a member can write carries none of the private text.
 #[tokio::test]
 async fn world_play_state_exposes_no_grounds() {
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
 
     let fields_of = |type_name: &str| {
@@ -246,7 +248,7 @@ fn the_play_pause_surface_matches_the_contract() {
 /// `playPauses`: grounds, who, triggers, the lift — and pages that meet.
 #[tokio::test]
 async fn play_pauses_lists_the_record_for_an_operator() {
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
     let query = |extra: &str| {
         format!(
@@ -308,7 +310,7 @@ async fn play_pauses_lists_the_record_for_an_operator() {
 /// paused.
 #[tokio::test]
 async fn play_pause_candidates_finds_a_world_by_name_or_id() {
-    let p = a_paused_world();
+    let p = a_paused_world().await;
     let schema = schema(p.state.clone());
     let name = format!("Test World {}", p.world.simple());
 

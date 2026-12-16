@@ -4,9 +4,9 @@
 use async_graphql::{EmptySubscription, Object, Request, Schema};
 
 use super::*;
-use crate::combat::fixtures::table;
+use crate::combat::fixtures::pg::table;
 use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::test_support::test_app_state;
 
 fn as_header(user: Uuid) -> ViewAsRequest {
     ViewAsRequest(Some(user))
@@ -30,7 +30,7 @@ fn the_header_reads_only_a_user_id() {
 async fn a_game_master_reads_as_the_member_they_name() {
     let state = test_app_state();
     // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
     let viewer = viewer_for_sync_pg(&mut conn, t.gm, false, as_header(t.player), t.world_id).await;
@@ -51,7 +51,7 @@ async fn a_game_master_reads_as_the_member_they_name() {
 async fn a_player_who_sends_the_header_reads_as_themselves() {
     let state = test_app_state();
     // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
 
     let viewer = viewer_for_sync_pg(
@@ -73,7 +73,7 @@ async fn a_player_who_sends_the_header_reads_as_themselves() {
 async fn a_header_naming_someone_outside_the_world_is_ignored() {
     let state = test_app_state();
     // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let outsider = insert_test_user(&mut test_db());
 
@@ -85,7 +85,7 @@ async fn a_header_naming_someone_outside_the_world_is_ignored() {
 async fn running_another_world_does_not_count() {
     let state = test_app_state();
     // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let other_gm = insert_test_user(&mut test_db());
     let _their_world = insert_test_world(&mut test_db(), other_gm);
@@ -149,7 +149,7 @@ async fn reads_go_through_while_viewing_as_and_mutations_without_it() {
 async fn reading_as_a_character_is_a_player_and_only_inside_the_scope() {
     let state = test_app_state();
     // `combat::fixtures::table` is the combat area's, on a Diesel connection.
-    let t = table(&mut try_test_connection().expect("connection"));
+    let t = table(&mut test_db());
     let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
     let character = Uuid::now_v7();
 

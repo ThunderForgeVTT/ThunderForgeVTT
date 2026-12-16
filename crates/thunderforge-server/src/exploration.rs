@@ -21,8 +21,6 @@
 //! resetting one player does not wipe the table's maps, and a later reset for
 //! everyone still reaches a player who was reset individually.
 
-use diesel::prelude::*;
-
 use crate::AppState;
 use crate::play_pause::gate::refuse_world_if_paused;
 use async_graphql::{Error, Result as GraphQLResult};
@@ -43,34 +41,6 @@ pub struct ExplorationState {
 }
 
 /// Read a scene's exploration state for one viewer.
-pub fn state_for(
-    conn: &mut PgConnection,
-    scene_id: Uuid,
-    user_id: Uuid,
-) -> QueryResult<ExplorationState> {
-    use crate::schema::{scene_exploration_resets, scenes};
-
-    let (enabled, epoch): (bool, i32) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select((scenes::exploration_enabled, scenes::exploration_epoch))
-        .first(conn)?;
-
-    let mine: Option<i32> = scene_exploration_resets::table
-        .filter(scene_exploration_resets::scene_id.eq(scene_id))
-        .filter(scene_exploration_resets::user_id.eq(user_id))
-        .select(scene_exploration_resets::epoch)
-        .first(conn)
-        .optional()?;
-
-    Ok(ExplorationState {
-        enabled,
-        epoch,
-        mine: mine.unwrap_or(epoch).max(epoch),
-    })
-}
-
-/// [`state_for`] through sqlx (spec 109). The Diesel version stays for
-/// `graphql::exploration`, which has not converted yet.
 pub async fn state_for_pg(
     conn: &mut sqlx::PgConnection,
     scene_id: Uuid,

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM world_combats\n         WHERE world_id = $1 AND ended_at IS NULL AND (scene_id IS NULL OR scene_id = $2)\n         LIMIT 1",
+  "query": "SELECT id FROM world_roll_records WHERE world_id = $1 ORDER BY created_at DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "world_combats",
+            "table": "world_roll_records",
             "name": "id"
           }
         }
@@ -17,7 +17,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -25,5 +24,5 @@
       false
     ]
   },
-  "hash": "d72311b426a728fe60760f7cbd5c4cd55ee7e5e26efef9d1b5da7921a57b639d"
+  "hash": "f2fccc7e3bae969d16c926191a7d8b43855e75cbbb8691cd99278cbd233abea7"
 }

@@ -20,11 +20,11 @@ use thunderforge_server::mcp::scopes::SCOPES;
 use thunderforge_server::mcp::tools::server::ToolError;
 use thunderforge_server::mcp::tools::surface::SchemaIndex;
 use thunderforge_server::mcp::tools::{McpSurface, ToolDescriptor, build_request};
-use thunderforge_server::test_support::{
-    insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
-    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
-    test_app_state, try_test_connection,
+use thunderforge_server::test_support::pg::{
+    TestDb, insert_test_ability, insert_test_actor, insert_test_item, insert_test_lore_entry,
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use thunderforge_server::test_support::test_app_state;
 use uuid::Uuid;
 
 use crate::schema_roots::{AppMutationRoot, AppQueryRoot, AppSchema};
@@ -40,11 +40,7 @@ fn merged_schema() -> AppSchema {
 }
 
 /// An id of each kind, all in the world the grant leaves out.
-fn ungranted_ids(
-    conn: &mut diesel::PgConnection,
-    user: Uuid,
-    world: Uuid,
-) -> BTreeMap<IdKind, Uuid> {
+fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind, Uuid> {
     let scene = insert_test_scene(conn, world, user);
     BTreeMap::from([
         (IdKind::World, world),
@@ -162,7 +158,7 @@ fn arguments(
 
 #[tokio::test]
 async fn no_tool_reaches_a_world_outside_the_grant() {
-    let mut conn = try_test_connection().expect("the test database");
+    let mut conn = test_db();
     let user = insert_test_user(&mut conn);
     let granted = insert_test_world(&mut conn, user);
     insert_test_world_member(&mut conn, granted, user, "Owner");

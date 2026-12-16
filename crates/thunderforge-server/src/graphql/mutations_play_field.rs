@@ -102,14 +102,13 @@ pub async fn play_field_stream(
     // confirm refuses: a long-lived grant handed out on an unconfirmed check
     // is the wrong direction to be wrong in.
     let user_id = auth_user.user_id;
-    let Ok(mut conn) = state.db_pool.get() else {
+    let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return failure("You must be a member of this world");
     };
-    let membership = tokio::task::spawn_blocking(move || {
-        crate::auth::world_membership::require_world_member(&mut conn, user_id, world_id)
-    })
-    .await;
-    if !matches!(membership, Ok(Ok(_))) {
+    let membership =
+        crate::auth::world_membership::require_world_member_pg(&mut conn, user_id, world_id).await;
+    drop(conn);
+    if membership.is_err() {
         return failure("You must be a member of this world");
     }
     // Spec 051: and not while an operator has paused the world's play. Before

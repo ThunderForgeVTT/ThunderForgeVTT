@@ -404,14 +404,15 @@ mod tests {
             "it delivers while open"
         );
 
-        let mut conn = t.state.db_pool.get().unwrap();
-        crate::play_pause::pause_world(
+        let mut conn = t.state.pg.acquire().await.unwrap();
+        crate::play_pause::pause_world_pg(
             &mut conn,
             t.operator,
             t.world,
             "Stopping play.",
             crate::play_pause::TriggerDetail::operator(),
         )
+        .await
         .expect("paused");
         drop(conn);
 
@@ -432,17 +433,20 @@ mod tests {
     #[tokio::test]
     async fn a_lifted_pause_does_not_end_a_stream() {
         let t = a_table().await;
-        let mut conn = t.state.db_pool.get().unwrap();
-        let pause = crate::play_pause::pause_world(
+        let mut conn = t.state.pg.acquire().await.unwrap();
+        let pause = crate::play_pause::pause_world_pg(
             &mut conn,
             t.operator,
             t.world,
             "Stopping play.",
             crate::play_pause::TriggerDetail::operator(),
         )
+        .await
         .unwrap()
         .pause;
-        crate::play_pause::lift_pause(&mut conn, t.operator, pause.id, "Resolved.").unwrap();
+        crate::play_pause::lift_pause_pg(&mut conn, t.operator, pause.id, "Resolved.")
+            .await
+            .unwrap();
         drop(conn);
 
         let mut stream = Box::pin(until_stream_must_end(

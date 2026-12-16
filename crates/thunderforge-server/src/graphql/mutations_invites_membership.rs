@@ -188,7 +188,7 @@ pub async fn remove_member_impl(
         .await
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
     // Spec 107 FR-018: their assistants no longer reach this world.
-    forget_world_pg(&mut conn, target_member.user_id, target_member.world_id)
+    crate::mcp::ending::forget_world(&mut conn, target_member.user_id, target_member.world_id)
         .await
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
 
@@ -243,26 +243,6 @@ async fn member_row(
     )
     .fetch_optional(&mut *conn)
     .await
-}
-
-/// [`crate::mcp::ending::forget_world`] through sqlx (spec 109), written here
-/// until that module has a twin of its own: `user_id`'s assistant
-/// connections no longer reach `world_id`.
-async fn forget_world_pg(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    world_id: Uuid,
-) -> Result<u64, sqlx::Error> {
-    Ok(sqlx::query!(
-        "DELETE FROM assistant_connection_worlds
-         WHERE world_id = $1
-           AND connection_id IN (SELECT id FROM assistant_connections WHERE user_id = $2)",
-        world_id,
-        user_id,
-    )
-    .execute(&mut *conn)
-    .await?
-    .rows_affected())
 }
 
 #[cfg(test)]

@@ -8,12 +8,13 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::models::PauseTriggerKind;
-use super::requests::raise;
-use super::{TriggerDetail, lift_pause, pause_world};
+use super::requests::raise_pg as raise;
+use super::{TriggerDetail, lift_pause_pg as lift_pause, pause_world_pg as pause_world};
 use crate::auth_middleware::AuthenticatedUser;
-use crate::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use crate::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use crate::test_support::test_app_state;
 
 const GROUNDS: &str = "Record grounds only an operator reads.";
 const DECLINE_NOTE: &str = "Declined: nothing live to protect.";
@@ -95,8 +96,11 @@ async fn declined_request(
     action: Uuid,
 ) -> String {
     let request = {
-        let mut conn = state.db_pool.get().unwrap();
-        match raise(&mut conn, world, &takedown(action, Uuid::now_v7())).unwrap() {
+        let mut conn = state.pg.acquire().await.unwrap();
+        match raise(&mut conn, world, &takedown(action, Uuid::now_v7()))
+            .await
+            .unwrap()
+        {
             super::requests::RaiseOutcome::Requested { request_id } => request_id,
             other => panic!("expected a request, got {other:?}"),
         }
@@ -121,13 +125,14 @@ async fn a_member_reads_that_and_when_and_a_stranger_reads_nothing() {
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, owner, player, stranger, world) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        let player = insert_test_user(&mut conn);
-        let stranger = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
-        insert_test_world_member(&mut conn, world, player, "Player");
+        let mut db = test_db();
+        let mut conn = state.pg.acquire().await.unwrap();
+        let operator = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        let player = insert_test_user(&mut db);
+        let stranger = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
+        insert_test_world_member(&mut db, world, player, "Player");
         pause_world(
             &mut conn,
             operator,
@@ -135,6 +140,7 @@ async fn a_member_reads_that_and_when_and_a_stranger_reads_nothing() {
             GROUNDS,
             TriggerDetail::operator(),
         )
+        .await
         .unwrap();
         (operator, owner, player, stranger, world)
     };
@@ -187,10 +193,10 @@ async fn a_declined_request_never_reaches_world_play_state() {
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, owner, world) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        (operator, owner, insert_test_world(&mut conn, owner))
+        let mut db = test_db();
+        let operator = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        (operator, owner, insert_test_world(&mut db, owner))
     };
     let schema = schema(state.clone());
     let before = ask(&schema, caller(owner, false), world_play_state(world)).await;
@@ -226,11 +232,11 @@ async fn the_operator_record_says_who_when_why_and_the_lift() {
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, lifter, world) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let lifter = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        (operator, lifter, insert_test_world(&mut conn, owner))
+        let mut db = test_db();
+        let operator = insert_test_user(&mut db);
+        let lifter = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        (operator, lifter, insert_test_world(&mut db, owner))
     };
     let schema = schema(state.clone());
     let declined_action = Uuid::now_v7();
@@ -239,8 +245,11 @@ async fn the_operator_record_says_who_when_why_and_the_lift() {
     // Approved from a request: the pause's grounds are the note.
     let (action, entity) = (Uuid::now_v7(), Uuid::now_v7());
     let approved = {
-        let mut conn = state.db_pool.get().unwrap();
-        match raise(&mut conn, world, &takedown(action, entity)).unwrap() {
+        let mut conn = state.pg.acquire().await.unwrap();
+        match raise(&mut conn, world, &takedown(action, entity))
+            .await
+            .unwrap()
+        {
             super::requests::RaiseOutcome::Requested { request_id } => request_id,
             other => panic!("expected a request, got {other:?}"),
         }
@@ -258,13 +267,14 @@ async fn the_operator_record_says_who_when_why_and_the_lift() {
         .unwrap()
         .to_string();
     {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         lift_pause(
             &mut conn,
             lifter,
             pause_id.parse().unwrap(),
             "Lifted, on review.",
         )
+        .await
         .unwrap();
     }
 
@@ -332,15 +342,15 @@ async fn a_world_deleted_while_paused_leaves_its_record() {
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, owner, world) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        (operator, owner, insert_test_world(&mut conn, owner))
+        let mut db = test_db();
+        let operator = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        (operator, owner, insert_test_world(&mut db, owner))
     };
     let schema = schema(state.clone());
     let declined = declined_request(&state, operator, world, Uuid::now_v7()).await;
     {
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         pause_world(
             &mut conn,
             operator,
@@ -348,6 +358,7 @@ async fn a_world_deleted_while_paused_leaves_its_record() {
             GROUNDS,
             TriggerDetail::operator(),
         )
+        .await
         .unwrap();
     }
     let world_name =
@@ -385,11 +396,12 @@ async fn deleting_the_pausing_operators_account_keeps_their_name_on_the_record()
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, reader, world, name) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let reader = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        let world = insert_test_world(&mut conn, owner);
+        let mut db = test_db();
+        let mut conn = state.pg.acquire().await.unwrap();
+        let operator = insert_test_user(&mut db);
+        let reader = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        let world = insert_test_world(&mut db, owner);
         let pause = pause_world(
             &mut conn,
             operator,
@@ -397,10 +409,14 @@ async fn deleting_the_pausing_operators_account_keeps_their_name_on_the_record()
             GROUNDS,
             TriggerDetail::operator(),
         )
+        .await
         .unwrap()
         .pause;
-        lift_pause(&mut conn, operator, pause.id, "Lifted before leaving.").unwrap();
-        crate::users::delete_user_data_on(&mut conn, operator)
+        lift_pause(&mut conn, operator, pause.id, "Lifted before leaving.")
+            .await
+            .unwrap();
+        crate::users::delete_user_data_on_pg(&mut conn, operator)
+            .await
             .expect("an operator's account can be deleted with pauses on record");
         (operator, reader, world, pause.paused_by_name)
     };
@@ -421,10 +437,10 @@ async fn the_record_pages_newest_first() {
     let _lock = super::test_lock();
     let state = test_app_state();
     let (operator, world) = {
-        let mut conn = state.db_pool.get().unwrap();
-        let operator = insert_test_user(&mut conn);
-        let owner = insert_test_user(&mut conn);
-        (operator, insert_test_world(&mut conn, owner))
+        let mut db = test_db();
+        let operator = insert_test_user(&mut db);
+        let owner = insert_test_user(&mut db);
+        (operator, insert_test_world(&mut db, owner))
     };
     let schema = schema(state.clone());
 
@@ -432,7 +448,7 @@ async fn the_record_pages_newest_first() {
     let mut requests = Vec::new();
     for _ in 0..3 {
         requests.push(declined_request(&state, operator, world, Uuid::now_v7()).await);
-        let mut conn = state.db_pool.get().unwrap();
+        let mut conn = state.pg.acquire().await.unwrap();
         let pause = pause_world(
             &mut conn,
             operator,
@@ -440,9 +456,12 @@ async fn the_record_pages_newest_first() {
             GROUNDS,
             TriggerDetail::operator(),
         )
+        .await
         .unwrap()
         .pause;
-        lift_pause(&mut conn, operator, pause.id, "Lifted.").unwrap();
+        lift_pause(&mut conn, operator, pause.id, "Lifted.")
+            .await
+            .unwrap();
         pauses.push(pause.id.to_string());
     }
     pauses.reverse();

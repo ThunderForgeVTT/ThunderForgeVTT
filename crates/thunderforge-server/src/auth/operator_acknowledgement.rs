@@ -9,7 +9,7 @@
 //! same terms as a sharing attestation", and the only way to keep that true as
 //! either side changes is for it to be the same table, the same version
 //! archive and the same code: `attestations` with `purpose = 'operator'`,
-//! through [`crate::attestation::record_operator_sync`].
+//! through [`crate::attestation::record_operator`].
 //!
 //! # Required, not optional
 //!
@@ -72,31 +72,7 @@ pub(crate) async fn record_pg(
     let username = sqlx::query_scalar!("SELECT username FROM users WHERE id = $1", administrator)
         .fetch_optional(&mut *conn)
         .await?;
-    record_operator_attestation(conn, administrator, username, version_id).await
-}
-
-/// `crate::attestation::record_operator_sync` through sqlx, local until that
-/// area has a twin (spec 109): the same row, on the caller's connection.
-async fn record_operator_attestation(
-    conn: &mut sqlx::PgConnection,
-    subject_user_id: uuid::Uuid,
-    subject_username: Option<String>,
-    terms_version_id: &str,
-) -> Result<uuid::Uuid, sqlx::Error> {
-    let id = uuid::Uuid::now_v7();
-    sqlx::query!(
-        "INSERT INTO attestations (id, purpose, subject_user_id, subject_username,
-             terms_version_id, publishable_kind, publishable_id, share_id, world_id)
-         VALUES ($1, $2, $3, $4, $5, NULL, NULL, NULL, NULL)",
-        id,
-        crate::attestation::purpose::OPERATOR,
-        subject_user_id,
-        subject_username,
-        terms_version_id,
-    )
-    .execute(conn)
-    .await?;
-    Ok(id)
+    crate::attestation::record_operator(conn, administrator, username, version_id).await
 }
 
 /// The most recent acknowledgement this instance holds, of any version.

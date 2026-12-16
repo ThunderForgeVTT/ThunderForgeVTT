@@ -17,15 +17,13 @@ use std::collections::{HashMap, HashSet};
 use async_graphql::{Context, Enum, Object, SimpleObject};
 use base64::Engine as _;
 use chrono::{DateTime, NaiveDateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::{Error, GraphQLResult, admin_user, app_state, authenticated_user};
-use crate::play_pause::live_play::{live_among, live_among_pg};
+use crate::play_pause::live_play::live_among_pg;
 use crate::play_pause::models::{
     PauseRequest, PauseRequestState, PauseTrigger, PauseTriggerKind, PlayPause,
 };
-use crate::schema::{content_moderation_actions, world_play_pause_triggers, worlds};
 
 /// A page of `playPauses` when the caller names none.
 const PAUSES_PER_PAGE: i32 = 50;
@@ -194,166 +192,6 @@ pub struct GraphQLPauseCandidateWorld {
     pub owner_name: String,
     pub played_now: bool,
     pub paused: bool,
-}
-
-/// Every stored pause in `rows`, with its triggers — its own and its approved
-/// request's — and whether its world is still there: four queries however
-/// many rows, not four per row.
-pub(crate) fn play_pauses_for_graphql(
-    conn: &mut PgConnection,
-    rows: Vec<PlayPause>,
-) -> QueryResult<Vec<GraphQLPlayPause>> {
-    let pause_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let world_ids: Vec<Uuid> = rows.iter().map(|row| row.world_id).collect();
-    // A pause approved from a request leaves the request's triggers on the
-    // request (data-model.md), and reaches them through `request_id`. The
-    // record reads them as the pause's own, or an approved pause would show
-    // no trigger at all (FR-051).
-    let pause_of_request: HashMap<Uuid, Uuid> = rows
-        .iter()
-        .filter_map(|row| row.request_id.map(|request| (request, row.id)))
-        .collect();
-    let request_ids: Vec<Uuid> = pause_of_request.keys().copied().collect();
-
-    let mut triggers: HashMap<Uuid, Vec<GraphQLPauseTrigger>> = HashMap::new();
-    let rows_of_triggers = world_play_pause_triggers::table
-        .filter(
-            world_play_pause_triggers::pause_id
-                .eq_any(&pause_ids)
-                .or(world_play_pause_triggers::request_id.eq_any(&request_ids)),
-        )
-        .order((
-            world_play_pause_triggers::recorded_at.asc(),
-            world_play_pause_triggers::id.asc(),
-        ))
-        .select(PauseTrigger::as_select())
-        .load(conn)?;
-    let owner = |t: &PauseTrigger| {
-        t.pause_id
-            .or_else(|| t.request_id.and_then(|r| pause_of_request.get(&r).copied()))
-    };
-    for (owner, trigger) in with_case_ids(conn, rows_of_triggers, owner)? {
-        triggers.entry(owner).or_default().push(trigger);
-    }
-
-    let existing = existing_worlds(conn, &world_ids)?;
-    let live = live_among(conn, &world_ids)?;
-
-    Ok(rows
-        .into_iter()
-        .map(|row| GraphQLPlayPause {
-            id: row.id,
-            world_id: row.world_id,
-            world_name: row.world_name,
-            world_exists: existing.contains(&row.world_id),
-            paused_by: GraphQLOperatorName {
-                id: row.paused_by,
-                name: row.paused_by_name,
-            },
-            paused_at: utc(row.paused_at),
-            grounds: row.grounds,
-            request_id: row.request_id,
-            triggers: triggers.remove(&row.id).unwrap_or_default(),
-            lifted_by: row
-                .lifted_by
-                .zip(row.lifted_by_name)
-                .map(|(id, name)| GraphQLOperatorName { id, name }),
-            lifted_at: row.lifted_at.map(utc),
-            lift_grounds: row.lift_grounds,
-            played_now: live.contains(&row.world_id),
-        })
-        .collect())
-}
-
-/// `rows` as an operator reads them, each paired with the pause or request
-/// `owner` says it belongs to, and each takedown's moderation case filled in
-/// from its action — one query however many triggers.
-fn with_case_ids(
-    conn: &mut PgConnection,
-    rows: Vec<PauseTrigger>,
-    owner: impl Fn(&PauseTrigger) -> Option<Uuid>,
-) -> QueryResult<Vec<(Uuid, GraphQLPauseTrigger)>> {
-    let action_ids: Vec<Uuid> = rows.iter().filter_map(|t| t.moderation_action_id).collect();
-    let cases: HashMap<Uuid, Uuid> = if action_ids.is_empty() {
-        HashMap::new()
-    } else {
-        content_moderation_actions::table
-            .filter(content_moderation_actions::id.eq_any(&action_ids))
-            .select((
-                content_moderation_actions::id,
-                content_moderation_actions::case_id,
-            ))
-            .load::<(Uuid, Uuid)>(conn)?
-            .into_iter()
-            .collect()
-    };
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            let owner = owner(&row)?;
-            let case_id = row
-                .moderation_action_id
-                .and_then(|action| cases.get(&action).copied());
-            let mut trigger = GraphQLPauseTrigger::from(row);
-            trigger.case_id = case_id;
-            Some((owner, trigger))
-        })
-        .collect())
-}
-
-fn existing_worlds(conn: &mut PgConnection, world_ids: &[Uuid]) -> QueryResult<HashSet<Uuid>> {
-    Ok(worlds::table
-        .filter(worlds::id.eq_any(world_ids))
-        .select(worlds::id)
-        .load::<Uuid>(conn)?
-        .into_iter()
-        .collect())
-}
-
-/// Every stored request in `rows`, with its triggers, whether its world is
-/// still there and whether it is played now — four queries however many rows.
-pub(crate) fn pause_requests_for_graphql(
-    conn: &mut PgConnection,
-    rows: Vec<PauseRequest>,
-) -> QueryResult<Vec<GraphQLPauseRequest>> {
-    let request_ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
-    let world_ids: Vec<Uuid> = rows.iter().map(|row| row.world_id).collect();
-
-    let mut triggers: HashMap<Uuid, Vec<GraphQLPauseTrigger>> = HashMap::new();
-    let rows_of_triggers = world_play_pause_triggers::table
-        .filter(world_play_pause_triggers::request_id.eq_any(&request_ids))
-        .order((
-            world_play_pause_triggers::recorded_at.asc(),
-            world_play_pause_triggers::id.asc(),
-        ))
-        .select(PauseTrigger::as_select())
-        .load(conn)?;
-    for (owner, trigger) in with_case_ids(conn, rows_of_triggers, |t| t.request_id)? {
-        triggers.entry(owner).or_default().push(trigger);
-    }
-
-    let existing = existing_worlds(conn, &world_ids)?;
-    let live = live_among(conn, &world_ids)?;
-
-    Ok(rows
-        .into_iter()
-        .map(|row| GraphQLPauseRequest {
-            id: row.id,
-            world_id: row.world_id,
-            world_name: row.world_name,
-            world_exists: existing.contains(&row.world_id),
-            raised_at: utc(row.raised_at),
-            state: row.state.into(),
-            played_now: live.contains(&row.world_id),
-            triggers: triggers.remove(&row.id).unwrap_or_default(),
-            decided_by: row
-                .decided_by
-                .zip(row.decided_by_name)
-                .map(|(id, name)| GraphQLOperatorName { id, name }),
-            decided_at: row.decided_at.map(utc),
-            decision_note: row.decision_note,
-        })
-        .collect())
 }
 
 fn encode_cursor(id: Uuid) -> String {
@@ -665,7 +503,7 @@ impl PlayPauseQuery {
         let caller = authenticated_user(ctx)?.user_id;
         let mut conn = connection(ctx).await?;
 
-        crate::world::twins::require_world_member(&mut conn, caller, world_id)
+        crate::auth::world_membership::require_world_member_pg(&mut conn, caller, world_id)
             .await
             .map_err(|_| Error::new("You must be a member of this world"))?;
         world_play_state_of(&mut conn, world_id)
@@ -699,7 +537,9 @@ async fn triggers_where_pg(
     .await
 }
 
-/// [`play_pauses_for_graphql`] through sqlx: four queries however many rows.
+/// Every stored pause in `rows`, with its triggers — its own and its approved
+/// request's — and whether its world is still there: four queries however
+/// many rows, not four per row.
 pub(crate) async fn play_pauses_for_graphql_pg(
     conn: &mut sqlx::PgConnection,
     rows: Vec<PlayPause>,
@@ -752,7 +592,9 @@ pub(crate) async fn play_pauses_for_graphql_pg(
         .collect())
 }
 
-/// [`with_case_ids`] through sqlx.
+/// `rows` as an operator reads them, each paired with the pause or request
+/// `owner` says it belongs to, and each takedown's moderation case filled in
+/// from its action — one query however many triggers.
 async fn with_case_ids_pg(
     conn: &mut sqlx::PgConnection,
     rows: Vec<PauseTrigger>,
@@ -799,7 +641,8 @@ async fn existing_worlds_pg(
     )
 }
 
-/// [`pause_requests_for_graphql`] through sqlx.
+/// Every stored request in `rows`, with its triggers, whether its world is
+/// still there and whether it is played now — four queries however many rows.
 pub(crate) async fn pause_requests_for_graphql_pg(
     conn: &mut sqlx::PgConnection,
     rows: Vec<PauseRequest>,

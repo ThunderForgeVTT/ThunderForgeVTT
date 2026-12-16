@@ -19,7 +19,7 @@
 //! rights.
 //!
 //! Because a single invocation lists every type, it can emit both the
-//! resolvers and an aggregate [`purge_member_grants`] that walks all of them.
+//! resolvers and an aggregate [`purge_member_grants_pg`] that walks all of them.
 //! There is no second list to keep in sync, which is the precise mechanism by
 //! which that omission happened.
 //!
@@ -46,7 +46,6 @@
 //! which is the confusion spec 025 documented at length.
 
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::world_membership::is_dm_of_world;
@@ -55,7 +54,7 @@ use crate::state::AppState;
 
 /// Generates, per declared entity: `effective_*_permission`,
 /// `require_*_permission`, and a per-type member-grant purge. Generates once,
-/// over all of them: [`purge_member_grants`].
+/// over all of them: [`purge_member_grants_pg`].
 ///
 /// Function names are supplied explicitly rather than synthesised from the
 /// entity name. That keeps every generated symbol greppable — searching for
@@ -68,12 +67,8 @@ macro_rules! permissioned_entities {
             $entity:ident {
                 effective: $effective:ident,
                 require: $require:ident,
-                purge: $purge:ident,
                 purge_pg: $purge_pg:ident,
                 grants: $grants:ident,
-                content_fk: $content_fk:ident,
-                user_fk: $user_fk:ident,
-                parent: $parent:ident,
                 noun: $noun:literal,
                 noun_capitalized: $noun_cap:literal,
                 world_sql: $world_sql:literal,
@@ -154,30 +149,8 @@ macro_rules! permissioned_entities {
 
             #[doc = concat!(
                 "Deletes every explicit ", $noun, " grant `user_id` holds \
-                 within `world_id`. Called only via [`purge_member_grants`]."
+                 within `world_id`. Called only via [`purge_member_grants_pg`]."
             )]
-            fn $purge(
-                conn: &mut PgConnection,
-                world_id: Uuid,
-                user_id: Uuid,
-            ) -> QueryResult<usize> {
-                use crate::schema::{$grants, $parent};
-
-                diesel::delete(
-                    $grants::table
-                        .filter($grants::$user_fk.eq(user_id))
-                        .filter(
-                            $grants::$content_fk.eq_any(
-                                $parent::table
-                                    .filter($parent::world_id.eq(world_id))
-                                    .select($parent::id),
-                            ),
-                        ),
-                )
-                .execute(conn)
-            }
-
-            #[doc = concat!("[`", stringify!($purge), "`] through sqlx (spec 109).")]
             async fn $purge_pg(
                 conn: &mut sqlx::PgConnection,
                 world_id: Uuid,
@@ -205,19 +178,6 @@ macro_rules! permissioned_entities {
         /// the user account is already handled by `ON DELETE CASCADE`; there
         /// is no FK from `world_members` to the grant tables, because the
         /// relationship runs through `world_id` on the parent content table.
-        pub fn purge_member_grants(
-            conn: &mut PgConnection,
-            world_id: Uuid,
-            user_id: Uuid,
-        ) -> QueryResult<usize> {
-            let mut removed = 0usize;
-            $(
-                removed += $purge(conn, world_id, user_id)?;
-            )*
-            Ok(removed)
-        }
-
-        /// [`purge_member_grants`] through sqlx (spec 109).
         pub async fn purge_member_grants_pg(
             conn: &mut sqlx::PgConnection,
             world_id: Uuid,
@@ -261,12 +221,8 @@ permissioned_entities! {
     actor {
         effective: effective_actor_permission,
         require: require_actor_permission,
-        purge: purge_actor_grants_for_member,
         purge_pg: purge_actor_grants_for_member_pg,
         grants: world_actor_permissions,
-        content_fk: actor_id,
-        user_fk: user_id,
-        parent: world_actors,
         noun: "actor",
         noun_capitalized: "Actor",
         world_sql: "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
@@ -276,12 +232,8 @@ permissioned_entities! {
     item {
         effective: effective_item_permission,
         require: require_item_permission,
-        purge: purge_item_grants_for_member,
         purge_pg: purge_item_grants_for_member_pg,
         grants: world_item_permissions,
-        content_fk: item_id,
-        user_fk: user_id,
-        parent: world_items,
         noun: "item",
         noun_capitalized: "Item",
         world_sql: "SELECT world_id FROM world_items WHERE id = $1 LIMIT 1",
@@ -291,12 +243,8 @@ permissioned_entities! {
     lore {
         effective: effective_lore_permission,
         require: require_lore_permission,
-        purge: purge_lore_grants_for_member,
         purge_pg: purge_lore_grants_for_member_pg,
         grants: world_lore_permissions,
-        content_fk: lore_entry_id,
-        user_fk: world_member_user_id,
-        parent: world_lore_entries,
         noun: "lore entry",
         noun_capitalized: "Lore entry",
         world_sql: "SELECT world_id FROM world_lore_entries WHERE id = $1 LIMIT 1",
@@ -306,12 +254,8 @@ permissioned_entities! {
     ability {
         effective: effective_ability_permission,
         require: require_ability_permission,
-        purge: purge_ability_grants_for_member,
         purge_pg: purge_ability_grants_for_member_pg,
         grants: world_ability_permissions,
-        content_fk: ability_id,
-        user_fk: user_id,
-        parent: world_abilities,
         noun: "ability",
         noun_capitalized: "Ability",
         world_sql: "SELECT world_id FROM world_abilities WHERE id = $1 LIMIT 1",

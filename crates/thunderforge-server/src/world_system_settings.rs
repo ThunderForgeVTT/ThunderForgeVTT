@@ -6,7 +6,7 @@
 //! read by `thunderforge_pack_system_spec::settings`. The *world* holds what was chosen:
 //! rows in `world_system_settings`, keyed by world, system and key. This
 //! module joins the two, and it is the only code that touches the table —
-//! server code reads a setting through [`effective_value`], and a pack's web
+//! server code reads a setting through [`effective_value_pg`], and a pack's web
 //! code through the `worldSystemSettings` query.
 //!
 //! # The invariant everything here rests on
@@ -29,7 +29,7 @@ use uuid::Uuid;
 use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_pack_system_spec::settings::{SystemSetting, settings_from_manifest};
 
-use crate::schema::{world_system_setting_changes, world_system_settings, worlds};
+use crate::schema::worlds;
 
 /// One declared setting and what this world plays by.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,128 +77,13 @@ pub fn system_of_world(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<O
         .first::<Option<String>>(conn)
 }
 
-/// Every declared setting with this world's effective value.
-pub fn read_effective(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    system_id: &str,
-    declarations: Vec<SystemSetting>,
-) -> QueryResult<Vec<EffectiveSetting>> {
-    let stored: Vec<(String, Value)> = world_system_settings::table
-        .filter(world_system_settings::world_id.eq(world_id))
-        .filter(world_system_settings::system_id.eq(system_id))
-        .select((world_system_settings::key, world_system_settings::value))
-        .load(conn)?;
-
-    Ok(declarations
-        .into_iter()
-        .map(|declaration| {
-            let usable = stored
-                .iter()
-                .find(|(key, _)| *key == declaration.id)
-                .map(|(_, value)| value)
-                .filter(|value| validate(system_id, &declaration, value).is_ok());
-            match usable {
-                Some(value) => EffectiveSetting {
-                    value: value.clone(),
-                    is_default: false,
-                    declaration,
-                },
-                None => EffectiveSetting {
-                    value: declaration.default.clone(),
-                    is_default: true,
-                    declaration,
-                },
-            }
-        })
-        .collect())
-}
-
-/// What this world plays by for one setting of its current system.
-///
-/// `None` when the world has no system or the system declares no such
-/// setting — a caller asking for a key nothing declares has a bug, and a
-/// made-up answer would hide it.
-pub fn effective_value(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    key: &str,
-) -> QueryResult<Option<Value>> {
-    let Some(system_id) = system_of_world(conn, world_id)? else {
-        return Ok(None);
-    };
-    let declarations = declarations_for_system(systems_dir, &system_id)
-        .into_iter()
-        .filter(|declaration| declaration.id == key)
-        .collect();
-    Ok(read_effective(conn, world_id, &system_id, declarations)?
-        .into_iter()
-        .next()
-        .map(|setting| setting.value))
-}
-
-/// Store one already-validated value and record the change.
-///
-/// One transaction, so a stored value always has the change that put it
-/// there. The change's `old_value` is what the row held, or `NULL` when the
-/// setting had never been set.
-pub fn write(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    system_id: &str,
-    key: &str,
-    value: &Value,
-    user_id: Uuid,
-) -> QueryResult<()> {
-    conn.transaction(|conn| {
-        let old: Option<Value> = world_system_settings::table
-            .find((world_id, system_id, key))
-            .select(world_system_settings::value)
-            .first(conn)
-            .optional()?;
-
-        diesel::insert_into(world_system_settings::table)
-            .values((
-                world_system_settings::world_id.eq(world_id),
-                world_system_settings::system_id.eq(system_id),
-                world_system_settings::key.eq(key),
-                world_system_settings::value.eq(value),
-                world_system_settings::updated_by.eq(user_id),
-            ))
-            .on_conflict((
-                world_system_settings::world_id,
-                world_system_settings::system_id,
-                world_system_settings::key,
-            ))
-            .do_update()
-            .set((
-                world_system_settings::value.eq(value),
-                world_system_settings::updated_by.eq(user_id),
-                world_system_settings::updated_at.eq(diesel::dsl::now),
-            ))
-            .execute(conn)?;
-
-        diesel::insert_into(world_system_setting_changes::table)
-            .values((
-                world_system_setting_changes::world_id.eq(world_id),
-                world_system_setting_changes::system_id.eq(system_id),
-                world_system_setting_changes::key.eq(key),
-                world_system_setting_changes::old_value.eq(old),
-                world_system_setting_changes::new_value.eq(value),
-                world_system_setting_changes::changed_by.eq(user_id),
-            ))
-            .execute(conn)?;
-        Ok(())
-    })
-}
-
 // ---------------------------------------------------------------------------
-// Spec 109: the same reads and the write through sqlx. The Diesel versions
-// above stay for callers in areas not yet converted (Phase 5 removes them).
+// Spec 109: the reads and the write through sqlx. The Diesel
+// `system_of_world` above stays for `objectives::grant` and
+// `graphql::objectives_types`, which still hold a Diesel connection.
 // ---------------------------------------------------------------------------
 
-/// [`system_of_world`] through sqlx.
+/// The game system a world plays, if it has chosen one.
 pub async fn system_of_world_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -211,7 +96,7 @@ pub async fn system_of_world_pg(
     .await
 }
 
-/// [`read_effective`] through sqlx.
+/// Every declared setting with this world's effective value.
 pub async fn read_effective_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -253,7 +138,11 @@ pub async fn read_effective_pg(
         .collect())
 }
 
-/// [`effective_value`] through sqlx.
+/// What this world plays by for one setting of its current system.
+///
+/// `None` when the world has no system or the system declares no such
+/// setting — a caller asking for a key nothing declares has a bug, and a
+/// made-up answer would hide it.
 pub async fn effective_value_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -274,7 +163,11 @@ pub async fn effective_value_pg(
         .map(|setting| setting.value))
 }
 
-/// [`write`] through sqlx: one transaction, the row and its change.
+/// Store one already-validated value and record the change.
+///
+/// One transaction, so a stored value always has the change that put it
+/// there. The change's `old_value` is what the row held, or `NULL` when the
+/// setting had never been set.
 pub async fn write_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

@@ -191,22 +191,6 @@ pub enum ManagesContentError {
 /// Spec 048 FR-033b: adopting or declining staged content is for the GM and
 /// a Trusted Player, as browsing the world's books is. A Player is refused,
 /// and so is a role this build cannot read.
-pub fn require_manages_content(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    user_id: Uuid,
-) -> Result<Role, ManagesContentError> {
-    let stored = require_world_member(conn, user_id, world_id).map_err(|e| match e {
-        WorldMembershipError::NotAMember => ManagesContentError::NotAMember,
-        WorldMembershipError::Database(msg) => ManagesContentError::Database(msg),
-    })?;
-    match Role::from_stored(&stored) {
-        Some(role) if role.manages_content() => Ok(role),
-        _ => Err(ManagesContentError::NotPermitted),
-    }
-}
-
-/// [`require_manages_content`] through sqlx (spec 109).
 pub async fn require_manages_content_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

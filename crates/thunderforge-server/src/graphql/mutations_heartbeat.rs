@@ -31,9 +31,9 @@
 use async_graphql::{Context, Object, SimpleObject};
 use uuid::Uuid;
 
-use crate::auth::world_membership::require_world_member;
+use crate::auth::world_membership::require_world_member_pg;
 use crate::graphql::{GraphQLResult, app_state, authenticated_user};
-use crate::play_pause::gate::refuse_if_paused;
+use crate::play_pause::gate::refuse_if_paused_pg;
 
 /// One participant's presence, as everyone else sees it.
 #[derive(SimpleObject, Clone, Debug, PartialEq, Eq)]
@@ -77,17 +77,17 @@ impl HeartbeatMutation {
         let auth_user = authenticated_user(ctx)?;
         let user_id = auth_user.user_id;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
-        require_world_member(&mut conn, user_id, world_id)
+        require_world_member_pg(&mut conn, user_id, world_id)
+            .await
             .map_err(|_| async_graphql::Error::new("Not a member of this world"))?;
         // Spec 051 R5: refused with WORLD_PLAY_PAUSED, which the client reads
         // as *paused* and never as a failed beat that would start offline
         // queueing.
-        refuse_if_paused(&mut conn, world_id)?;
+        refuse_if_paused_pg(&mut conn, world_id).await?;
 
         // Who is here lives in memory, not in a row. A beat is a statement
         // about *now*, and its answer is worthless one beat later — writing
@@ -105,7 +105,7 @@ impl HeartbeatMutation {
         // A failed mark does not fail the beat: refusing a beat reads to the
         // client as a connection that is down, and a table would start
         // queueing edits over a bookkeeping write. It is logged instead.
-        if let Err(error) = crate::play_pause::live_play::mark_live(&mut conn, world_id) {
+        if let Err(error) = crate::play_pause::live_play::mark_live_pg(&mut conn, world_id).await {
             tracing::error!(%world_id, "could not mark the world as in live play: {error}");
         }
         //
@@ -140,15 +140,15 @@ impl PresenceQuery {
     ) -> GraphQLResult<Vec<GraphQLPresence>> {
         let state = app_state(ctx)?;
         let auth_user = authenticated_user(ctx)?;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;
 
         // Presence is world-scoped information about other people. Only
         // members may see it — the same rule `may_watch_world` applies to the
         // event stream, asked again here rather than assumed.
-        require_world_member(&mut conn, auth_user.user_id, world_id)
+        require_world_member_pg(&mut conn, auth_user.user_id, world_id)
+            .await
             .map_err(|_| async_graphql::Error::new("Not a member of this world"))?;
 
         Ok(state

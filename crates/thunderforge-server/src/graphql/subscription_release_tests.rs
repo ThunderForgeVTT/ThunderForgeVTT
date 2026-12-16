@@ -29,7 +29,8 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::subscription_metrics::open_on_this_thread;
 use crate::models::WorldEvent;
 use crate::state::AppState;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 fn schema(state: AppState) -> crate::graphql::AppSchema {
     async_graphql::Schema::build(
@@ -63,10 +64,9 @@ async fn signed_in(state: &AppState, user_id: Uuid) -> AuthenticatedUser {
 /// A world with its owner signed in.
 async fn world_with_owner() -> (AppState, Uuid, AuthenticatedUser) {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    drop(conn);
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
     let caller = signed_in(&state, owner).await;
     (state, world, caller)
 }

@@ -308,10 +308,11 @@ mod tests {
     use crate::graphql::mutations_item_shares::{create_item_share_link_impl, shared_item_impl};
     use crate::publishing::an_agreement;
     use crate::state::AppState;
-    use crate::test_support::{
+    use crate::test_support::pg::{
         insert_test_ability, insert_test_actor, insert_test_item, insert_test_scene,
-        insert_test_user, insert_test_world, test_app_state,
+        insert_test_user, insert_test_world, test_db,
     };
+    use crate::test_support::test_app_state;
 
     fn a_caller() -> String {
         format!("test-{}", Uuid::new_v4())
@@ -524,14 +525,13 @@ mod tests {
     async fn share_one_of_everything(state: &AppState) -> BTreeMap<&'static str, String> {
         let _publishing = publishable_instance();
 
-        let mut conn = state.db_pool.get().expect("connection");
+        let mut conn = test_db();
         let owner_id = insert_test_user(&mut conn);
         let world_id = insert_test_world(&mut conn, owner_id);
         let scene_id = insert_test_scene(&mut conn, world_id, owner_id);
         let actor_id = insert_test_actor(&mut conn, world_id, scene_id, owner_id);
         let item_id = insert_test_item(&mut conn, world_id, owner_id);
         let ability_id = insert_test_ability(&mut conn, world_id, owner_id);
-        drop(conn);
 
         let collection = create_collection_impl(
             state,
@@ -621,7 +621,7 @@ mod tests {
     async fn an_instance_with_no_notice_contact_refuses_to_mint_a_link() {
         let state = test_app_state();
         let (owner_id, item_id) = {
-            let mut conn = state.db_pool.get().expect("connection");
+            let mut conn = test_db();
             let owner_id = insert_test_user(&mut conn);
             let world_id = insert_test_world(&mut conn, owner_id);
             (owner_id, insert_test_item(&mut conn, world_id, owner_id))

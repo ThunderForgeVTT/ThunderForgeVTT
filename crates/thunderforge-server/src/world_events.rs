@@ -554,17 +554,6 @@ async fn record_world_event_inner_pg(
 
 /// Look up the `world_id` that owns a scene, for callers (walls/lights/
 /// shapes/import) that only carry `scene_id`.
-pub fn world_id_for_scene(conn: &mut PgConnection, scene_id: Uuid) -> GraphQLResult<Uuid> {
-    use crate::schema::scenes;
-
-    scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .map_err(|e| Error::new(format!("Failed to resolve scene's world: {}", e)))
-}
-
-/// [`world_id_for_scene`] through sqlx (spec 109).
 pub async fn world_id_for_scene_pg(
     conn: &mut sqlx::PgConnection,
     scene_id: Uuid,

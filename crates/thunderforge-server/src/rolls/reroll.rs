@@ -8,20 +8,14 @@
 //! disagree.
 
 use chrono::{DateTime, Duration, Utc};
-use diesel::prelude::*;
 use serde_json::{Map, Value};
 use thunderforge_canvas_core::roll_facets::{RerollInput, RollFacets, RollKind};
 use uuid::Uuid;
 
-use crate::auth::world_membership::actor_in_world;
 use crate::graphql::types::ActorPermissionLevel;
 use crate::models::RollRecord;
 use crate::rolls::facets::{facet_labels, kind_of};
 use crate::rolls::visibility::Viewer;
-use crate::schema::{
-    world_actor_permissions, world_actor_system_data, world_actors, world_attacks,
-    world_roll_records,
-};
 use crate::world_system_settings;
 
 /// How long after a roll its maker may still reroll it.
@@ -166,27 +160,6 @@ pub fn spend_label(system_id: &str, spend: &str) -> String {
 // What the rules need from the database
 // ---------------------------------------------------------------------------
 
-/// `row`, then each roll it replaced, back to the first. A chain is at most
-/// three rolls long; the bound only guards against a corrupt loop.
-pub fn chain_of(conn: &mut PgConnection, row: &RollRecord) -> QueryResult<Vec<RollRecord>> {
-    let mut chain = vec![row.clone()];
-    while let Some(parent) = chain.last().and_then(|roll| roll.reroll_of) {
-        if chain.len() >= 16 || chain.iter().any(|roll| roll.id == parent) {
-            break;
-        }
-        let Some(older) = world_roll_records::table
-            .find(parent)
-            .select(RollRecord::as_select())
-            .first::<RollRecord>(conn)
-            .optional()?
-        else {
-            break;
-        };
-        chain.push(older);
-    }
-    Ok(chain)
-}
-
 /// Every roll in `row`'s chain, older and newer, oldest first: a roll and
 /// what replaced it are one roll to the table.
 pub async fn whole_chain(
@@ -215,149 +188,6 @@ pub fn spent_in(chain: &[RollRecord]) -> Vec<String> {
         .collect()
 }
 
-/// The roll that replaced `roll_id`, if one has.
-pub fn rerolled_by(conn: &mut PgConnection, roll_id: Uuid) -> QueryResult<Option<Uuid>> {
-    world_roll_records::table
-        .filter(world_roll_records::reroll_of.eq(roll_id))
-        .select(world_roll_records::id)
-        .first::<Uuid>(conn)
-        .optional()
-}
-
-/// Whether the attack a to-hit was rolled for hit.
-pub fn attack_hit(conn: &mut PgConnection, roll_id: Uuid) -> QueryResult<bool> {
-    Ok(world_attacks::table
-        .filter(world_attacks::to_hit_roll_id.eq(roll_id))
-        .select(world_attacks::outcome)
-        .first::<String>(conn)
-        .optional()?
-        .is_some_and(|outcome| outcome == "hit"))
-}
-
-/// Whether `user_id` has Editor on `actor_id`, as
-/// `require_actor_permission` decides it: the world's GM always, anyone
-/// else by their grant.
-pub fn may_act(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    world_id: Uuid,
-    actor_id: Uuid,
-) -> QueryResult<bool> {
-    if actor_in_world(conn, user_id, is_admin, world_id).runs_the_world() {
-        return Ok(true);
-    }
-    let level = world_actor_permissions::table
-        .filter(world_actor_permissions::actor_id.eq(actor_id))
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .select(world_actor_permissions::level)
-        .first::<String>(conn)
-        .optional()?;
-    Ok(level
-        .and_then(|level| ActorPermissionLevel::from_db_str(&level))
-        .is_some_and(|level| level.rank() >= ActorPermissionLevel::Editor.rank()))
-}
-
-/// The actor's name, slots and the world's settings, for the pack.
-pub fn load_sheet(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    system_id: &str,
-    actor_id: Uuid,
-) -> QueryResult<Sheet> {
-    let actor_name = world_actors::table
-        .find(actor_id)
-        .select(world_actors::label)
-        .first::<String>(conn)
-        .optional()?
-        .unwrap_or_default();
-    type Slots = (
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-        Option<Value>,
-    );
-    let slots = world_actor_system_data::table
-        .filter(world_actor_system_data::actor_id.eq(actor_id))
-        .select((
-            world_actor_system_data::ability_data,
-            world_actor_system_data::resource_data,
-            world_actor_system_data::proficiency_data,
-            world_actor_system_data::trait_data,
-            world_actor_system_data::spell_data,
-        ))
-        .first::<Slots>(conn)
-        .optional()?
-        .unwrap_or_default();
-    let (ability, resource, proficiency, traits, spell) = slots;
-    let mut by_name = Map::new();
-    for (name, value) in [
-        ("ability_data", ability),
-        ("resource_data", resource),
-        ("proficiency_data", proficiency),
-        ("trait_data", traits),
-        ("spell_data", spell),
-    ] {
-        by_name.insert(name.to_string(), value.unwrap_or(Value::Null));
-    }
-    let declarations = world_system_settings::declarations_for_system(systems_dir, system_id);
-    let settings = world_system_settings::read_effective(conn, world_id, system_id, declarations)?
-        .into_iter()
-        .map(|setting| (setting.declaration.id, setting.value))
-        .collect::<Map<_, _>>();
-    Ok(Sheet {
-        actor_name,
-        slots: Value::Object(by_name),
-        settings: Value::Object(settings),
-    })
-}
-
-/// `offers_for` one row as `viewer` sees it, read from the database. Only
-/// the viewer's own rolls still inside their window cost a query.
-pub fn offers_from_db(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    system_id: &str,
-    viewer: Viewer,
-    row: &RollRecord,
-    rerolled_by: Option<Uuid>,
-    now: DateTime<Utc>,
-) -> QueryResult<Vec<(String, String)>> {
-    let system = crate::rolls::facets::facets_for(system_id);
-    let open = reroll_until(row, rerolled_by).is_some_and(|until| now <= until);
-    let (Some(actor_id), true, Some(_)) = (row.actor_id, open, system) else {
-        return Ok(Vec::new());
-    };
-    if row.triggered_by != viewer.user_id {
-        return Ok(Vec::new());
-    }
-    let chain = chain_of(conn, row)?;
-    let spent = spent_in(&chain);
-    let hit = row.roll_kind.as_deref() == Some("to_hit") && attack_hit(conn, row.id)?;
-    let standing = Standing {
-        row,
-        rerolled_by,
-        may_act: may_act(
-            conn,
-            viewer.user_id,
-            viewer.is_admin,
-            row.world_id,
-            actor_id,
-        )?,
-        spent: &spent,
-        hit,
-    };
-    let sheet = load_sheet(conn, systems_dir, row.world_id, system_id, actor_id)?;
-    Ok(offers_for(viewer.user_id, &standing, system, &sheet, now))
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the database half through sqlx. The Diesel versions above stay
-// for `graphql::mutations_reroll` and its tests (Area D), not yet converted.
-// ---------------------------------------------------------------------------
-
 /// One roll record by id.
 pub async fn roll_record_pg(
     conn: &mut sqlx::PgConnection,
@@ -377,7 +207,8 @@ pub async fn roll_record_pg(
     .await
 }
 
-/// [`chain_of`] through sqlx.
+/// `row`, then each roll it replaced, back to the first. A chain is at most
+/// three rolls long; the bound only guards against a corrupt loop.
 pub async fn chain_of_pg(
     conn: &mut sqlx::PgConnection,
     row: &RollRecord,
@@ -395,7 +226,7 @@ pub async fn chain_of_pg(
     Ok(chain)
 }
 
-/// [`rerolled_by`] through sqlx.
+/// The roll that replaced `roll_id`, if one has.
 pub async fn rerolled_by_pg(
     conn: &mut sqlx::PgConnection,
     roll_id: Uuid,
@@ -408,7 +239,7 @@ pub async fn rerolled_by_pg(
     .await
 }
 
-/// [`attack_hit`] through sqlx.
+/// Whether the attack a to-hit was rolled for hit.
 pub async fn attack_hit_pg(
     conn: &mut sqlx::PgConnection,
     roll_id: Uuid,
@@ -422,7 +253,9 @@ pub async fn attack_hit_pg(
     .is_some_and(|outcome| outcome == "hit"))
 }
 
-/// [`may_act`] through sqlx.
+/// Whether `user_id` has Editor on `actor_id`, as
+/// `require_actor_permission` decides it: the world's GM always, anyone
+/// else by their grant.
 pub async fn may_act_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -430,7 +263,7 @@ pub async fn may_act_pg(
     world_id: Uuid,
     actor_id: Uuid,
 ) -> Result<bool, sqlx::Error> {
-    if crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
+    if crate::auth::world_membership::actor_in_world_pg(conn, user_id, is_admin, world_id)
         .await
         .runs_the_world()
     {
@@ -449,7 +282,7 @@ pub async fn may_act_pg(
         .is_some_and(|level| level.rank() >= ActorPermissionLevel::Editor.rank()))
 }
 
-/// [`load_sheet`] through sqlx.
+/// The actor's name, slots and the world's settings, for the pack.
 pub async fn load_sheet_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,
@@ -506,7 +339,8 @@ pub async fn load_sheet_pg(
     })
 }
 
-/// [`offers_from_db`] through sqlx.
+/// `offers_for` one row as `viewer` sees it, read from the database. Only
+/// the viewer's own rolls still inside their window cost a query.
 pub async fn offers_from_db_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

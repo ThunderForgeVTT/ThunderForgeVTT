@@ -35,7 +35,6 @@
 
 use crate::mcp::directive::mcp;
 use async_graphql::{Context, Error, Result as GraphQLResult, SimpleObject};
-use diesel::prelude::*;
 use rand::SeedableRng;
 use uuid::Uuid;
 
@@ -198,34 +197,6 @@ async fn world_system(conn: &mut sqlx::PgConnection, world_id: Uuid) -> Result<S
 /// settings, keyed by setting id. That is all the host knows to hand over. A
 /// roll that is judged against more — a target, a modifier off the sheet —
 /// is a pack's own mutation, which gathers it and calls the same function.
-pub fn judge_check(
-    conn: &mut PgConnection,
-    adjudicate: AdjudicatorFn,
-    world_id: Uuid,
-    system_id: &str,
-    declarations: Vec<SystemSetting>,
-    check_id: &str,
-    resolution: &RollResolution,
-) -> Result<Option<RollOutcome>, String> {
-    let settings = world_system_settings::read_effective(conn, world_id, system_id, declarations)
-        .map_err(|_| "Failed to read this world's system settings".to_string())?;
-    let context = serde_json::Value::Object(
-        settings
-            .into_iter()
-            .map(|setting| (setting.declaration.id, setting.value))
-            .collect(),
-    );
-    let dice = kept_dice(resolution);
-    let facts = RollFacts {
-        check: check_id,
-        dice: &dice,
-        total: roll_value(resolution),
-    };
-    Ok(adjudicate(&facts, &context))
-}
-
-/// [`judge_check`] through sqlx (spec 109). The Diesel version stays for
-/// `graphql::mutations_reroll` (Area D), not yet converted.
 pub async fn judge_check_pg(
     conn: &mut sqlx::PgConnection,
     adjudicate: AdjudicatorFn,
@@ -465,7 +436,7 @@ async fn member_world_system(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult
         .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     let user_id = auth_user.user_id;
-    crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+    crate::auth::world_membership::require_world_member_pg(&mut conn, user_id, world_id)
         .await
         .map_err(|_| Error::new("You must be a member of this world"))?;
     sqlx::query_scalar!(

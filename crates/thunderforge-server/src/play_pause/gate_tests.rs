@@ -16,12 +16,14 @@ use super::gate::{
     refuse_scene_if_paused_pg as refuse_scene_if_paused,
 };
 use super::{TriggerDetail, lift_pause_pg as lift_pause, pause_world_pg as pause_world};
+use crate::auth::world_membership::{
+    actor_in_world_pg as actor_in_world, is_dm_of_scene_pg as is_dm_of_scene,
+};
 use crate::test_support::pg::{
     TestDb, insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
     test_db,
 };
 use crate::test_support::test_app_state;
-use crate::world::twins::{actor_in_world, is_dm_of_scene};
 
 const GROUNDS: &str = "Harassment reported at this table; stopping play while it is looked at.";
 
@@ -207,29 +209,6 @@ fn a_refusal_carried_through_sqlx_keeps_its_code() {
     assert_eq!(extensions["code"], WORLD_PLAY_PAUSED);
 
     let plain = super::gate::refusal_or_pg(sqlx::Error::RowNotFound, "Failed to delete wall");
-    assert_eq!(plain.message, "Failed to delete wall");
-    assert!(plain.extensions.is_none());
-}
-
-/// The Diesel original, kept until Phase 5 for the areas not yet converted.
-#[test]
-fn a_refusal_carried_through_diesel_keeps_its_code() {
-    let paused = PlayPaused {
-        world_id: Uuid::now_v7(),
-        paused_at: chrono::Utc::now().naive_utc(),
-    };
-    let through: diesel::result::Error = GateError::Paused(paused).into();
-    assert_eq!(
-        super::gate::carried(&through),
-        Some(GateError::Paused(paused))
-    );
-
-    let error = super::gate::refusal_or(through, "Failed to delete wall");
-    let extensions = serde_json::to_value(error.extensions.as_ref().expect("extensions"))
-        .expect("extensions serialise");
-    assert_eq!(extensions["code"], WORLD_PLAY_PAUSED);
-
-    let plain = super::gate::refusal_or(diesel::result::Error::NotFound, "Failed to delete wall");
     assert_eq!(plain.message, "Failed to delete wall");
     assert!(plain.extensions.is_none());
 }

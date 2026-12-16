@@ -6,24 +6,23 @@
 //! declare: a cascade that was never there is invisible until something
 //! looks.
 
-use diesel::PgConnection;
 use uuid::Uuid;
 
 use crate::compendium::collections;
 use crate::compendium::store::{self, NewBook};
 use crate::content::{Entry, NameState, ReadValue};
-use crate::library::book_list::switch_on;
+use crate::library::book_list::switch_on_pg;
 use crate::library::deltas::{self, Content};
 use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
     insert_test_world_member, test_db,
 };
-use crate::test_support::{test_app_state, try_test_connection};
+use crate::test_support::test_app_state;
 
 const SYSTEM: &str = "test-system";
 
-fn a_book(conn: &mut PgConnection, owner: Uuid, title: &str) -> store::Compendium {
-    store::import_book(
+async fn a_book(conn: &mut sqlx::PgConnection, owner: Uuid, title: &str) -> store::Compendium {
+    store::import_book_pg(
         conn,
         owner,
         NewBook {
@@ -47,6 +46,7 @@ fn a_book(conn: &mut PgConnection, owner: Uuid, title: &str) -> store::Compendiu
             extras: None,
         }],
     )
+    .await
     .unwrap()
 }
 
@@ -119,9 +119,7 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
     let mut db = test_db();
     let owner = insert_test_user(&mut db);
     let bystander = insert_test_user(&mut db);
-    // The library's own writers are the content area's, on a Diesel
-    // connection; the deletion and every read below are sqlx.
-    let mut conn = try_test_connection().expect("the test database");
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
 
     // Titles unique to this run: the test database is shared, and another
     // test's kept addition beside its own "Monster Manual" is not this one's.
@@ -132,10 +130,12 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
         format!("Fen Folk {run}"),
     ];
     let titles: Vec<&str> = titles.iter().map(String::as_str).collect();
-    let unused = a_book(&mut conn, owner, titles[0]);
-    let used = a_book(&mut conn, owner, titles[1]);
-    let collection = collections::create_collection(&mut conn, owner, titles[2], SYSTEM).unwrap();
-    collections::write_entry(
+    let unused = a_book(&mut conn, owner, titles[0]).await;
+    let used = a_book(&mut conn, owner, titles[1]).await;
+    let collection = collections::create_collection_pg(&mut conn, owner, titles[2], SYSTEM)
+        .await
+        .unwrap();
+    collections::write_entry_pg(
         &mut conn,
         owner,
         collection.id,
@@ -143,13 +143,18 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
         "Mire Hag",
         Content::Prose("Lives in the fen.".to_string()),
     )
+    .await
     .unwrap();
-    let theirs = a_book(&mut conn, bystander, "Their Own Book");
+    let theirs = a_book(&mut conn, bystander, "Their Own Book").await;
 
     let world = a_world_on_the_system(&state.pg, owner).await;
-    switch_on(&mut conn, owner, world, used.id).unwrap();
-    switch_on(&mut conn, owner, world, collection.id).unwrap();
-    deltas::change_entry(
+    switch_on_pg(&mut conn, owner, world, used.id)
+        .await
+        .unwrap();
+    switch_on_pg(&mut conn, owner, world, collection.id)
+        .await
+        .unwrap();
+    deltas::change_entry_pg(
         &mut conn,
         owner,
         world,
@@ -162,8 +167,9 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
                 .collect(),
         ),
     )
+    .await
     .unwrap();
-    deltas::add_entry(
+    deltas::add_entry_pg(
         &mut conn,
         owner,
         world,
@@ -172,6 +178,7 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
         "Bog Wight",
         Content::Prose("It was a traveller once.".to_string()),
     )
+    .await
     .unwrap();
 
     let books = [unused.id, used.id, collection.id];
@@ -191,7 +198,8 @@ async fn deleting_an_account_leaves_nothing_of_its_library() {
         "bases, entries, book-list links, deltas and earlier versions: nothing names the deleted library"
     );
     assert_eq!(
-        store::entries_for(&mut conn, bystander, theirs.id, None)
+        store::entries_for_pg(&mut conn, bystander, theirs.id, None)
+            .await
             .unwrap()
             .len(),
         1,
@@ -209,16 +217,16 @@ async fn a_rescued_character_brings_no_book_with_it() {
     let mut db = test_db();
     let owner = insert_test_user(&mut db);
     let player = insert_test_user(&mut db);
-    // The library's own writers and readers are the content area's, on a
-    // Diesel connection; the deletion and the other reads are sqlx.
-    let mut conn = try_test_connection().expect("the test database");
+    let mut conn = crate::db::acquire(&state.pg).await.unwrap();
 
     let title = format!("Monster Manual {}", Uuid::now_v7().simple());
-    let book = a_book(&mut conn, owner, &title);
+    let book = a_book(&mut conn, owner, &title).await;
     let campaign = a_world_on_the_system(&state.pg, owner).await;
     let scene = insert_test_scene(&mut db, campaign, owner);
     insert_test_world_member(&mut db, campaign, player, "Player");
-    switch_on(&mut conn, owner, campaign, book.id).unwrap();
+    switch_on_pg(&mut conn, owner, campaign, book.id)
+        .await
+        .unwrap();
     insert_test_actor(&mut db, campaign, scene, player);
 
     let mut pg = crate::db::acquire(&state.pg).await.unwrap();
@@ -236,7 +244,10 @@ async fn a_rescued_character_brings_no_book_with_it() {
         "the character was rescued into a world of the player's"
     );
     assert!(
-        store::library_for(&mut conn, player).unwrap().is_empty(),
+        store::library_for_pg(&mut conn, player)
+            .await
+            .unwrap()
+            .is_empty(),
         "no book moved to the player's shelf"
     );
     let linked = sqlx::query_scalar!(

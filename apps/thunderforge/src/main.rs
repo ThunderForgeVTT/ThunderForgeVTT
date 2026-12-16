@@ -43,8 +43,8 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose};
 use clap::Parser;
+use diesel::pg::PgConnection;
 use diesel::r2d2::{ConnectionManager, Pool};
-use diesel::{RunQueryDsl, pg::PgConnection};
 use std::net::SocketAddr;
 use thunderforge_server::config::{Config, Directories};
 use thunderforge_server::graphql::SubscriptionRoot;
@@ -152,11 +152,8 @@ async fn liveness_handler() -> impl IntoResponse {
 /// Readiness probe endpoint.
 async fn readiness_handler(State(state): State<AppState>) -> impl IntoResponse {
     // Check database connection
-    match state.db_pool.get() {
-        Ok(mut conn) => match diesel::sql_query("SELECT 1").execute(&mut conn) {
-            Ok(_) => StatusCode::OK,
-            Err(_) => StatusCode::SERVICE_UNAVAILABLE,
-        },
+    match sqlx::query("SELECT 1").execute(&state.pg).await {
+        Ok(_) => StatusCode::OK,
         Err(_) => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
@@ -180,12 +177,7 @@ struct StatusPageResponse {
 /// deployment's real infrastructure.
 async fn status_handler(State(state): State<AppState>) -> impl IntoResponse {
     let db_start = std::time::Instant::now();
-    let db_up = tokio::task::spawn_blocking(move || match state.db_pool.get() {
-        Ok(mut conn) => diesel::sql_query("SELECT 1").execute(&mut conn).is_ok(),
-        Err(_) => false,
-    })
-    .await
-    .unwrap_or(false);
+    let db_up = sqlx::query("SELECT 1").execute(&state.pg).await.is_ok();
     let db_latency_ms = db_start.elapsed().as_millis();
 
     let storage_start = std::time::Instant::now();
@@ -413,22 +405,17 @@ async fn run() {
     // Spec 086: the instance id is minted whatever `TELEMETRY` says (FR-007),
     // and the tier is decided once, by `tier_for`, in the settings.
     let telemetry_settings = telemetry::TelemetrySettings::from_env();
-    let instance_id = {
-        let pool = db_pool.clone();
-        tokio::task::spawn_blocking(move || {
-            pool.get().map_err(|e| e.to_string()).and_then(|mut c| {
-                thunderforge_server::telemetry::ensure_instance_id(&mut c)
-                    .map_err(|e| e.to_string())
-            })
-        })
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r)
-        .unwrap_or_else(|err| {
-            eprintln!("[Server] ⚠️  Could not read the telemetry instance id: {err}");
-            String::new()
-        })
-    };
+    let instance_id = async {
+        let mut conn = pg.acquire().await.map_err(|e| e.to_string())?;
+        thunderforge_server::telemetry::instance_id::ensure_instance_id_pg(&mut conn)
+            .await
+            .map_err(|e| e.to_string())
+    }
+    .await
+    .unwrap_or_else(|err| {
+        eprintln!("[Server] ⚠️  Could not read the telemetry instance id: {err}");
+        String::new()
+    });
     let telemetry_status = std::sync::Arc::new(telemetry_settings.status(&instance_id));
 
     // The registry waits for the instance id, because the providers' resource
@@ -547,11 +534,12 @@ async fn run() {
     // launch. Read at startup rather than lazily so that a fresh instance has
     // one before anything can want it, and so a database that cannot produce
     // one is a loud startup problem rather than a confusing failure later.
-    match db_pool
-        .get()
-        .map_err(|e| e.to_string())
-        .and_then(|mut conn| thunderforge_server::instance_identity::instance_id(&mut conn))
-    {
+    let identity = async {
+        let mut conn = app_state.pg.acquire().await.map_err(|e| e.to_string())?;
+        thunderforge_server::instance_identity::instance_id_pg(&mut conn).await
+    }
+    .await;
+    match identity {
         Ok(id) => eprintln!("[Server] 🪪 Instance identity {id}"),
         Err(e) => eprintln!("[Server] ⚠️  Could not establish an instance identity: {e}"),
     }

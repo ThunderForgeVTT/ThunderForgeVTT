@@ -7,7 +7,6 @@
 
 use async_graphql::{Request, Schema, Variables};
 use chrono::Utc;
-use diesel::prelude::*;
 use serde_json::{Map, Value, json};
 use thunderforge_server::auth_middleware::AuthenticatedUser;
 use thunderforge_server::graphql::SubscriptionRoot;
@@ -16,14 +15,12 @@ use thunderforge_server::mcp::grant::{McpGrant, Perspective, WorldGrant};
 use thunderforge_server::mcp::scopes::SCOPES;
 use thunderforge_server::mcp::tools::server::ToolError;
 use thunderforge_server::mcp::tools::{McpSurface, build_request};
-use thunderforge_server::play_pause::{TriggerDetail, pause_world};
-use thunderforge_server::schema::{
-    content_ai_provenance, content_ai_writes, world_events, world_lore_entries,
-};
-use thunderforge_server::test_support::{
+use thunderforge_server::play_pause::{TriggerDetail, pause_world_pg};
+use thunderforge_server::test_support::pg::{
     insert_test_actor, insert_test_lore_entry, insert_test_scene, insert_test_user,
-    insert_test_world, insert_test_world_member, test_app_state, try_test_connection,
+    insert_test_world, insert_test_world_member, test_db,
 };
+use thunderforge_server::test_support::test_app_state;
 use uuid::Uuid;
 
 use crate::schema_roots::{AppMutationRoot, AppQueryRoot, AppSchema};
@@ -88,40 +85,48 @@ async fn as_person(user: Uuid, query: &str, variables: Value) -> Vec<String> {
     response.errors.into_iter().map(|e| e.message).collect()
 }
 
-fn traces(conn: &mut PgConnection, world: Uuid) -> (i64, i64, i64) {
-    let tags = content_ai_provenance::table
-        .filter(content_ai_provenance::world_id.eq(world))
-        .count()
-        .get_result(conn)
-        .unwrap();
-    let writes = content_ai_writes::table
-        .filter(content_ai_writes::world_id.eq(world))
-        .count()
-        .get_result(conn)
-        .unwrap();
-    let events = world_events::table
-        .filter(world_events::world_id.eq(world))
-        .filter(world_events::event_code.eq(45))
-        .count()
-        .get_result(conn)
-        .unwrap();
+async fn traces(conn: &mut sqlx::PgConnection, world: Uuid) -> (i64, i64, i64) {
+    let tags = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM content_ai_provenance WHERE world_id = $1"#,
+        world,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let writes = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM content_ai_writes WHERE world_id = $1"#,
+        world,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    let events = sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_events WHERE world_id = $1 AND event_code = 45"#,
+        world,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
     (tags, writes, events)
 }
 
 #[tokio::test]
 async fn a_paused_world_refuses_an_assistants_write_with_its_reason_and_records_nothing() {
-    let mut conn = try_test_connection().expect("the test database");
-    let gm = insert_test_user(&mut conn);
-    let operator = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world, gm, "Owner");
-    pause_world(
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("the test database");
+    let gm = insert_test_user(&mut db);
+    let operator = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "Owner");
+    pause_world_pg(
         &mut conn,
         operator,
         world,
         "Abuse at this table.",
         TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
 
     let result = call(
@@ -145,24 +150,29 @@ async fn a_paused_world_refuses_an_assistants_write_with_its_reason_and_records_
         app.iter().any(|m| refusal.contains(m.as_str())),
         "the assistant read {refusal:?}, a person reads {app:?}"
     );
-    assert_eq!(traces(&mut conn, world), (0, 0, 0));
+    assert_eq!(traces(&mut conn, world).await, (0, 0, 0));
 }
 
 #[tokio::test]
 async fn a_players_assistant_is_refused_a_hidden_draft_as_the_player_is() {
-    let mut conn = try_test_connection().expect("the test database");
-    let gm = insert_test_user(&mut conn);
-    let player = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, gm);
-    insert_test_world_member(&mut conn, world, gm, "Owner");
-    insert_test_world_member(&mut conn, world, player, "Player");
-    let scene = insert_test_scene(&mut conn, world, gm);
-    let character = insert_test_actor(&mut conn, world, scene, player);
-    let draft = insert_test_lore_entry(&mut conn, world, gm);
-    diesel::update(world_lore_entries::table.find(draft))
-        .set(world_lore_entries::hidden.eq(true))
-        .execute(&mut conn)
-        .unwrap();
+    let state = test_app_state();
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("the test database");
+    let gm = insert_test_user(&mut db);
+    let player = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_world_member(&mut db, world, gm, "Owner");
+    insert_test_world_member(&mut db, world, player, "Player");
+    let scene = insert_test_scene(&mut db, world, gm);
+    let character = insert_test_actor(&mut db, world, scene, player);
+    let draft = insert_test_lore_entry(&mut db, world, gm);
+    sqlx::query!(
+        "UPDATE world_lore_entries SET hidden = true WHERE id = $1",
+        draft,
+    )
+    .execute(&mut *conn)
+    .await
+    .unwrap();
 
     let args = json!({ "input": { "loreEntryId": draft, "title": "Rewritten" } });
     let player_grant = grant(player, world, Perspective::Character, Some(character));
@@ -179,14 +189,15 @@ async fn a_players_assistant_is_refused_a_hidden_draft_as_the_player_is() {
 
     // Let in, and allowed to write: the draft is still the Game Master's,
     // and the lore resolver says so in the words it says it to the player.
-    diesel::sql_query(
-        "INSERT INTO world_assistant_capabilities \
-         (world_id, players_connect, players_write, game_masters_connect, gm_character_write, updated_by) \
+    sqlx::query!(
+        "INSERT INTO world_assistant_capabilities
+         (world_id, players_connect, players_write, game_masters_connect, gm_character_write, updated_by)
          VALUES ($1, true, true, true, false, $2)",
+        world,
+        gm,
     )
-    .bind::<diesel::sql_types::Uuid, _>(world)
-    .bind::<diesel::sql_types::Uuid, _>(gm)
-    .execute(&mut conn)
+    .execute(&mut *conn)
+    .await
     .unwrap();
     let refusal = match call(&player_grant, "updateLoreEntry", args).await {
         Err(ToolError::GraphQl(messages)) => messages.join("; "),
@@ -204,11 +215,10 @@ async fn a_players_assistant_is_refused_a_hidden_draft_as_the_player_is() {
         app.join("; "),
         "the assistant and the player read different words"
     );
-    let title: String = world_lore_entries::table
-        .find(draft)
-        .select(world_lore_entries::title)
-        .first(&mut conn)
+    let title = sqlx::query_scalar!("SELECT title FROM world_lore_entries WHERE id = $1", draft)
+        .fetch_one(&mut *conn)
+        .await
         .unwrap();
     assert_ne!(title, "Rewritten");
-    assert_eq!(traces(&mut conn, world), (0, 0, 0));
+    assert_eq!(traces(&mut conn, world).await, (0, 0, 0));
 }

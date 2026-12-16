@@ -23,11 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
-use diesel::dsl::{IntervalDsl as _, now};
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::world_live_play;
 
 /// A beat this recent means the world is being played.
 pub const LIVE_WITHIN_SECONDS: i32 = 45;
@@ -68,48 +64,6 @@ fn remember_mark(world_id: Uuid, at: Instant) {
 ///
 /// The in-process note is taken only after the write succeeds, so a failed
 /// write is tried again on the next beat rather than 30 seconds later.
-pub fn mark_live(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<bool> {
-    let at = Instant::now();
-    if recently_marked(world_id, at) {
-        return Ok(false);
-    }
-
-    // Written as SQL: Diesel's upsert has no `WHERE` on `DO UPDATE`. The
-    // condition is the other processes' throttle — a mark written by anyone
-    // under 30 seconds ago serves.
-    diesel::sql_query(
-        "INSERT INTO world_live_play (world_id, last_beat_at) VALUES ($1, now()) \
-         ON CONFLICT (world_id) DO UPDATE SET last_beat_at = excluded.last_beat_at \
-         WHERE world_live_play.last_beat_at < excluded.last_beat_at - make_interval(secs => $2)",
-    )
-    .bind::<diesel::sql_types::Uuid, _>(world_id)
-    .bind::<diesel::sql_types::Integer, _>(MARK_EVERY_SECONDS)
-    .execute(conn)?;
-
-    remember_mark(world_id, at);
-    Ok(true)
-}
-
-/// Which of `world_ids` are in live play, in one query — for a page of
-/// requests or pauses, each of which says whether it is played now (FR-031).
-///
-/// Kept for `graphql::mutations_play_pause`, outside this area, until it
-/// converts; [`live_among_pg`] is the sqlx version (spec 109).
-pub fn live_among(conn: &mut PgConnection, world_ids: &[Uuid]) -> QueryResult<HashSet<Uuid>> {
-    if world_ids.is_empty() {
-        return Ok(HashSet::new());
-    }
-    Ok(world_live_play::table
-        .filter(world_live_play::world_id.eq_any(world_ids))
-        .filter(world_live_play::last_beat_at.gt(now - LIVE_WITHIN_SECONDS.seconds()))
-        .select(world_live_play::world_id)
-        .load::<Uuid>(conn)?
-        .into_iter()
-        .collect())
-}
-
-/// [`mark_live`] through sqlx (spec 109): the same throttle, the same
-/// conditional upsert.
 pub async fn mark_live_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -143,7 +97,8 @@ pub async fn in_live_play(
     Ok(live_among_pg(conn, &[world_id]).await?.contains(&world_id))
 }
 
-/// [`live_among`] through sqlx.
+/// Which of `world_ids` are in live play, in one query — for a page of
+/// requests or pauses, each of which says whether it is played now (FR-031).
 pub async fn live_among_pg(
     conn: &mut sqlx::PgConnection,
     world_ids: &[Uuid],

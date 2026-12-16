@@ -6,12 +6,14 @@
 //! them shown, which is what every NPC is after the migration.
 
 use super::*;
-use crate::combat::fixtures::{FightTable, OGRE_NAME, table};
+use crate::combat::fixtures::pg::table;
+use crate::combat::fixtures::{FightTable, OGRE_NAME};
 use crate::graphql::mutations_actors::set_actor_visible_to_players_impl;
 use crate::graphql::queries::actor::{
     actor_declared_values_impl, actor_sheet_values_impl, actor_system_data_impl,
     search_actors_impl, world_actors_impl,
 };
+use crate::test_support::pg::{TestDb, test_db};
 use crate::test_support::test_app_state;
 
 /// Every by-id read a player's client can make of an actor, answered for one
@@ -106,9 +108,7 @@ async fn searched(state: &AppState, user: Uuid, t: &FightTable, query: &str) -> 
 #[tokio::test]
 async fn a_hidden_npc_reaches_no_player_by_any_query_path_including_its_id() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
 
     for player in [t.player, t.stranger] {
         let list = listed(&state, player, &t).await;
@@ -192,9 +192,7 @@ async fn a_hidden_npc_reaches_no_player_by_any_query_path_including_its_id() {
 #[tokio::test]
 async fn a_shown_npc_reaches_every_player_and_hiding_it_again_withdraws_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
 
     set_actor_visible_to_players_impl(&state, t.gm, false, t.ogre_actor, true)
         .await
@@ -224,9 +222,7 @@ async fn a_shown_npc_reaches_every_player_and_hiding_it_again_withdraws_it() {
 #[tokio::test]
 async fn only_a_game_master_shows_an_npc_and_a_character_has_nothing_to_show() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
 
     let refused = set_actor_visible_to_players_impl(&state, t.player, false, t.ogre_actor, true)
         .await
@@ -243,9 +239,7 @@ async fn only_a_game_master_shows_an_npc_and_a_character_has_nothing_to_show() {
 #[tokio::test]
 async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
 
     // A Viewer row is the default spelled out, and holds nothing.
     let now = chrono::Utc::now().naive_utc();
@@ -280,11 +274,9 @@ async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
     .execute(&state.pg)
     .await
     .expect("owner grant");
-    // `combat::fixtures::place` is the combat area's, on a Diesel connection.
-    let mut conn = state.db_pool.get().expect("conn");
     // A token of the ogre the player owns: the ogre is theirs to move.
-    crate::combat::fixtures::place(
-        &mut conn,
+    crate::combat::fixtures::pg::place(
+        &mut test_db(),
         t.scene_id,
         Some(t.ogre_actor),
         Some(t.player),
@@ -293,7 +285,6 @@ async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
         "Ogre",
         (300.0, 0.0),
     );
-    drop(conn);
 
     let stranger_sees = listed(&state, t.stranger, &t).await;
     assert!(
@@ -328,9 +319,7 @@ async fn a_player_who_holds_a_hidden_npc_still_reaches_it() {
 #[tokio::test]
 async fn a_claim_holds_the_actor_it_names() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
     // Claims are made on characters; a character later marked an NPC keeps
     // its claim, and its player keeps their character.
     let member = sqlx::query_scalar!(
@@ -371,25 +360,27 @@ async fn a_claim_holds_the_actor_it_names() {
 #[tokio::test]
 async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
+    let t = table(&mut test_db());
     let body = format!("Beware [[{OGRE_NAME}]].");
+    let mut conn = state.pg.acquire().await.expect("conn");
 
-    let (_, dm) = crate::markdown::links::extract_and_resolve(
+    let (_, dm) = crate::markdown::links::extract_and_resolve_pg(
         &mut conn,
         t.world_id,
         &body,
         &crate::markdown::links::LinkReader::game_master(),
     )
+    .await
     .expect("resolves");
     assert_eq!(dm[0].target_actor_id, Some(t.ogre_actor));
 
-    let (_, player) = crate::markdown::links::extract_and_resolve(
+    let (_, player) = crate::markdown::links::extract_and_resolve_pg(
         &mut conn,
         t.world_id,
         &body,
         &crate::markdown::links::LinkReader::public(),
     )
+    .await
     .expect("resolves");
     assert_eq!(player[0].target_kind, "unresolved");
     assert_eq!(player[0].target_actor_id, None);
@@ -399,13 +390,14 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
     set_actor_visible_to_players_impl(&state, t.gm, false, t.ogre_actor, true)
         .await
         .expect("shown");
-    let mut conn = state.db_pool.get().expect("conn");
-    let (_, player) = crate::markdown::links::extract_and_resolve(
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let (_, player) = crate::markdown::links::extract_and_resolve_pg(
         &mut conn,
         t.world_id,
         &body,
         &crate::markdown::links::LinkReader::public(),
     )
+    .await
     .expect("resolves");
     assert_eq!(player[0].target_actor_id, Some(t.ogre_actor));
 }
@@ -415,9 +407,7 @@ async fn a_lore_link_to_a_hidden_npc_resolves_for_nobody_but_a_game_master() {
 #[tokio::test]
 async fn an_npc_written_without_a_choice_is_hidden() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
     let visible = sqlx::query_scalar!(
         "SELECT visible_to_players FROM world_actors WHERE id = $1",
         t.ogre_actor,
@@ -436,26 +426,38 @@ async fn an_npc_written_without_a_choice_is_hidden() {
 /// viewer: `Ok` names the paths that said "Grukk the Ogre", so a failure says
 /// which one let the name through.
 ///
-/// Stays on a Diesel connection (spec 109): every path it asks —
-/// `token_art`, `mutations_combat`, `combat::turn`, `combat::redaction` — is
-/// another area's, and takes one.
-fn names_reaching(conn: &mut PgConnection, t: &FightTable, user: Uuid) -> Vec<&'static str> {
-    use crate::combat::fixtures::{OGRE_NAME, SYSTEMS_DIR, fight};
+/// `db` opens the fight; `conn` asks every path.
+async fn names_reaching(
+    conn: &mut sqlx::PgConnection,
+    db: &mut TestDb,
+    t: &FightTable,
+    user: Uuid,
+) -> Vec<&'static str> {
+    use crate::combat::fixtures::{OGRE_NAME, SYSTEMS_DIR};
     use crate::combat::redaction::SceneSight;
-    use crate::graphql::mutations_combat::{combat_world, load_combat};
+    use crate::graphql::mutations_combat::{combat_world_pg, load_combat_pg};
 
     let runs_the_world =
-        crate::auth::world_membership::actor_in_world(conn, user, false, t.world_id)
+        crate::auth::world_membership::actor_in_world_pg(conn, user, false, t.world_id)
+            .await
             .runs_the_world();
     let mut reached = Vec::new();
 
     // The board: the token list the canvas draws names from.
-    let rows = tokens::table
-        .filter(tokens::token_id.eq(t.ogre))
-        .select(crate::models::Token::as_select())
-        .load::<crate::models::Token>(conn)
-        .expect("the ogre's token");
-    let served = crate::graphql::token_art::tokens_with_art(conn, rows, runs_the_world, "")
+    let rows = sqlx::query_as!(
+        crate::models::Token,
+        "SELECT token_id, scene_id, actor_id, x, y, rotation, scale, metadata, created_at,
+                updated_at, owner_user_id, is_primary, photo_url, token_type,
+                name_visible_to_players, linked, system_data, level_id
+         FROM tokens
+         WHERE token_id = $1",
+        t.ogre,
+    )
+    .fetch_all(&mut *conn)
+    .await
+    .expect("the ogre's token");
+    let served = crate::graphql::token_art::tokens_with_art_pg(conn, rows, runs_the_world, "")
+        .await
         .expect("the board's tokens");
     // As text, so the question asked is the one that matters: does the name
     // appear anywhere in what this viewer is sent.
@@ -464,28 +466,33 @@ fn names_reaching(conn: &mut PgConnection, t: &FightTable, user: Uuid) -> Vec<&'
     }
 
     // The combat tracker, and the refusal that names whose turn it is.
-    let combat_id = fight(conn, t, &[(t.aria, "Aria"), (t.ogre, OGRE_NAME)], t.ogre);
-    let row = combat_world(conn, combat_id).expect("combat");
-    let tracker = load_combat(conn, SYSTEMS_DIR, row, user, false).expect("tracker");
+    let combat_id =
+        crate::combat::fixtures::pg::fight(db, t, &[(t.aria, "Aria"), (t.ogre, OGRE_NAME)], t.ogre);
+    let row = combat_world_pg(conn, combat_id).await.expect("combat");
+    let tracker = load_combat_pg(conn, SYSTEMS_DIR, row, user, false)
+        .await
+        .expect("tracker");
     if tracker.combatants.iter().any(|c| c.label == OGRE_NAME) {
         reached.push("combat tracker");
     }
-    let check =
-        crate::combat::turn::turn_check(conn, t.scene_id, t.aria, user, false).expect("turn check");
+    let check = crate::combat::turn::turn_check_pg(conn, t.scene_id, t.aria, user, false)
+        .await
+        .expect("turn check");
     if check
         .refusal()
         .is_some_and(|sentence| sentence.contains(OGRE_NAME))
     {
         reached.push("out-of-turn refusal");
     }
-    diesel::delete(
-        crate::schema::world_combats::table.filter(crate::schema::world_combats::id.eq(combat_id)),
-    )
-    .execute(conn)
-    .expect("end the fight");
+    sqlx::query!("DELETE FROM world_combats WHERE id = $1", combat_id)
+        .execute(&mut *conn)
+        .await
+        .expect("end the fight");
 
     // The attack log's redaction.
-    let sight = SceneSight::for_viewer(conn, SYSTEMS_DIR, user, false, t.scene_id).expect("sight");
+    let sight = SceneSight::for_viewer_pg(conn, SYSTEMS_DIR, user, false, t.scene_id)
+        .await
+        .expect("sight");
     if !sight.party(Some(t.ogre), OGRE_NAME).redacted {
         reached.push("attack log");
     }
@@ -510,40 +517,36 @@ const EVERY_GM_NAME_PATH: [&str; 3] = ["sceneTokens", "combat tracker", "attack 
 /// reads it, because the creature it stands for is hidden. Remove the actor's
 /// half of `player_may_read_token_name` and every path here hands the name
 /// over.
-#[test]
-fn a_hidden_npcs_token_is_nameless_to_players_on_every_path() {
+#[tokio::test]
+async fn a_hidden_npcs_token_is_nameless_to_players_on_every_path() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    let ogre = t.ogre;
-    let own_switch = crate::test_support::db_sync(move |c| {
-        Box::pin(async move {
-            sqlx::query_scalar!(
-                "SELECT name_visible_to_players FROM tokens WHERE token_id = $1",
-                ogre,
-            )
-            .fetch_one(c)
-            .await
-            .expect("the ogre's token")
-        })
-    });
+    let mut db = test_db();
+    let t = table(&mut db);
+    let mut conn = state.pg.acquire().await.expect("conn");
+    let own_switch = sqlx::query_scalar!(
+        "SELECT name_visible_to_players FROM tokens WHERE token_id = $1",
+        t.ogre,
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .expect("the ogre's token");
     assert!(
         own_switch,
         "the token's own switch is on, and still says nothing"
     );
 
     assert_eq!(
-        names_reaching(&mut conn, &t, t.player),
+        names_reaching(&mut conn, &mut db, &t, t.player).await,
         Vec::<&str>::new(),
         "a hidden NPC's name reaches no player by any path"
     );
     assert_eq!(
-        names_reaching(&mut conn, &t, t.stranger),
+        names_reaching(&mut conn, &mut db, &t, t.stranger).await,
         Vec::<&str>::new(),
         "nor a member who controls nothing"
     );
     assert_eq!(
-        names_reaching(&mut conn, &t, t.gm),
+        names_reaching(&mut conn, &mut db, &t, t.gm).await,
         EVERY_GM_NAME_PATH.to_vec(),
         "and the Game Master reads it everywhere they can be told it"
     );
@@ -554,17 +557,16 @@ fn a_hidden_npcs_token_is_nameless_to_players_on_every_path() {
 #[tokio::test]
 async fn showing_the_npc_names_its_token_and_the_tokens_own_switch_still_hides_it() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    drop(conn);
+    let t = table(&mut test_db());
 
     set_actor_visible_to_players_impl(&state, t.gm, false, t.ogre_actor, true)
         .await
         .expect("the Game Master shows the ogre");
 
-    let mut conn = state.db_pool.get().expect("conn");
+    let mut db = test_db();
+    let mut conn = state.pg.acquire().await.expect("conn");
     assert_eq!(
-        names_reaching(&mut conn, &t, t.player),
+        names_reaching(&mut conn, &mut db, &t, t.player).await,
         EVERY_NAME_PATH.to_vec(),
         "a shown NPC is named on every path"
     );
@@ -577,7 +579,7 @@ async fn showing_the_npc_names_its_token_and_the_tokens_own_switch_still_hides_i
     .await
     .expect("hide this one token's name");
     assert_eq!(
-        names_reaching(&mut conn, &t, t.player),
+        names_reaching(&mut conn, &mut db, &t, t.player).await,
         Vec::<&str>::new(),
         "and a Game Master may still hide one token of a creature players know"
     );
@@ -591,10 +593,10 @@ async fn showing_an_npc_tells_every_board_and_tracker_to_re_read() {
     use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, EVENT_CODE_TOKEN_CHANGED};
 
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let t = table(&mut conn);
-    crate::combat::fixtures::fight(
-        &mut conn,
+    let mut db = test_db();
+    let t = table(&mut db);
+    crate::combat::fixtures::pg::fight(
+        &mut db,
         &t,
         &[
             (t.aria, "Aria"),
@@ -602,7 +604,6 @@ async fn showing_an_npc_tells_every_board_and_tracker_to_re_read() {
         ],
         t.ogre,
     );
-    drop(conn);
 
     set_actor_visible_to_players_impl(&state, t.gm, false, t.ogre_actor, true)
         .await

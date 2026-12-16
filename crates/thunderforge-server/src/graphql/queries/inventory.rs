@@ -8,7 +8,6 @@ use crate::graphql::types::{ActorPermissionLevel, GraphQLInventoryEntry};
 use crate::graphql::*;
 use crate::mcp::directive::mcp;
 use crate::models::ActorInventoryEntry;
-use crate::schema::world_actor_inventory;
 use crate::state::AppState;
 
 /// Testable core of `InventoryQuery::actor_inventory`. Requires at least
@@ -30,21 +29,21 @@ pub async fn actor_inventory_impl(
     .await?;
     crate::auth::npc_visibility::require_actor_visible(state, viewer, actor_id).await?;
 
-    let mut conn = state
-        .db_pool
-        .get()
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
         .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-    tokio::task::spawn_blocking(move || {
-        world_actor_inventory::table
-            .filter(world_actor_inventory::actor_id.eq(actor_id))
-            // Spec 048 FR-037: a link to staged content is not delivered.
-            .filter(world_actor_inventory::staged_id.is_null())
-            .select(ActorInventoryEntry::as_select())
-            .load::<ActorInventoryEntry>(&mut conn)
-    })
+    // Spec 048 FR-037: a link to staged content is not delivered.
+    sqlx::query_as!(
+        ActorInventoryEntry,
+        "SELECT id, actor_id, item_id, item_name_snapshot, quantity, created_at, updated_at,
+                created_by, updated_by, staged_id, equipped, attuned
+         FROM world_actor_inventory
+         WHERE actor_id = $1 AND staged_id IS NULL",
+        actor_id,
+    )
+    .fetch_all(&mut *conn)
     .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
     .map_err(|_| Error::new("Failed to load actor inventory"))
 }
 
@@ -74,18 +73,18 @@ mod tests {
         AddItemToInventoryInput, add_item_to_inventory_impl,
     };
     use crate::graphql::mutations_items::{CreateItemInput, create_item_impl};
-    use crate::test_support::{
-        insert_test_scene, insert_test_user, insert_test_world, test_app_state,
+    use crate::test_support::pg::{
+        insert_test_scene, insert_test_user, insert_test_world, test_db,
     };
+    use crate::test_support::test_app_state;
 
     #[tokio::test]
     async fn actor_inventory_lists_entries_for_a_viewer() {
         let state = test_app_state();
-        let mut conn = state.db_pool.get().unwrap();
-        let owner_id = insert_test_user(&mut conn);
-        let world_id = insert_test_world(&mut conn, owner_id);
-        insert_test_scene(&mut conn, world_id, owner_id);
-        drop(conn);
+        let mut db = test_db();
+        let owner_id = insert_test_user(&mut db);
+        let world_id = insert_test_world(&mut db, owner_id);
+        insert_test_scene(&mut db, world_id, owner_id);
 
         let item = create_item_impl(
             &state,

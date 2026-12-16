@@ -45,11 +45,9 @@
 //! answer.
 
 use async_graphql::{Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{actor_in_world, actor_in_world_pg};
-use crate::schema::{world_authoring_tool_grants, world_authoring_tool_revocations, world_members};
+use crate::auth::world_membership::actor_in_world_pg;
 use crate::state::AppState;
 
 /// Every authoring tool that can be permissioned, by the identifier the rail
@@ -99,42 +97,7 @@ pub async fn effective_authoring_tools(
 }
 
 /// [`effective_authoring_tools`] on a connection the caller already holds,
-/// for the shape mutations that decide inside their own `spawn_blocking`.
-pub fn effective_tools_on(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    world_id: Uuid,
-) -> QueryResult<Vec<String>> {
-    if actor_in_world(conn, user_id, is_admin, world_id).runs_the_world() {
-        return Ok(AUTHORING_TOOLS.iter().map(|id| (*id).to_string()).collect());
-    }
-
-    // Rows hang off the membership, so a removed member's grants and
-    // revocations went with it, and a stranger has neither nor the defaults.
-    let Some(member_id) = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(world_members::id)
-        .first::<Uuid>(conn)
-        .optional()?
-    else {
-        return Ok(Vec::new());
-    };
-
-    let granted = world_authoring_tool_grants::table
-        .filter(world_authoring_tool_grants::world_member_id.eq(member_id))
-        .select(world_authoring_tool_grants::tool)
-        .load::<String>(conn)?;
-    let revoked = world_authoring_tool_revocations::table
-        .filter(world_authoring_tool_revocations::world_member_id.eq(member_id))
-        .select(world_authoring_tool_revocations::tool)
-        .load::<String>(conn)?;
-
-    Ok(resolve_member_tools(&granted, &revoked))
-}
-
-/// [`effective_tools_on`] through sqlx (spec 109).
+/// for the shape mutations that decide while holding one.
 pub async fn effective_tools_on_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,

@@ -154,90 +154,6 @@ async fn claim_token(conn: &mut PgConnection, token_id: Uuid) -> Result<bool, sq
     Ok(removed > 0)
 }
 
-/// `graphql::mutations_inventory::upsert_inventory_entry` through sqlx (spec
-/// 109): a local twin of another area's helper, run on this transaction.
-/// The row and where it came from, in a transaction of their own (a
-/// savepoint here, as Diesel's nested transaction was).
-async fn upsert_inventory_entry(
-    conn: &mut PgConnection,
-    actor_id: Uuid,
-    item_id: Uuid,
-    quantity: i32,
-    acting_user_id: Uuid,
-    reason: crate::objectives::tracing::Reason,
-    grant_id: Option<Uuid>,
-) -> Result<ActorInventoryEntry, String> {
-    let traced = |e: sqlx::Error| format!("Failed to record where the item came from: {e}");
-    let mut tx = conn.begin().await.map_err(traced)?;
-
-    // `upsert_row`.
-    let item_name = sqlx::query_scalar!(
-        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
-        item_id
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|_| "Item not found".to_string())?;
-    let entry = sqlx::query_as!(
-        ActorInventoryEntry,
-        "INSERT INTO world_actor_inventory
-             (actor_id, item_id, item_name_snapshot, quantity, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $5)
-         ON CONFLICT (actor_id, item_id) DO UPDATE SET
-             quantity = world_actor_inventory.quantity + $4,
-             item_name_snapshot = EXCLUDED.item_name_snapshot,
-             updated_at = $6,
-             updated_by = EXCLUDED.updated_by
-         RETURNING id, actor_id, item_id, item_name_snapshot, quantity, created_at,
-                   updated_at, created_by, updated_by, staged_id, equipped, attuned",
-        actor_id,
-        item_id,
-        item_name,
-        quantity,
-        acting_user_id,
-        chrono::Utc::now().naive_utc(),
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(|e| format!("Failed to add item to inventory: {e}"))?;
-
-    // `objectives::tracing::record`.
-    let world_id = sqlx::query_scalar!(
-        "SELECT world_id FROM world_actors WHERE id = $1 LIMIT 1",
-        actor_id
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(traced)?;
-    let name = sqlx::query_scalar!(
-        "SELECT name FROM world_items WHERE id = $1 LIMIT 1",
-        item_id
-    )
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(traced)?
-    .unwrap_or_default();
-    sqlx::query!(
-        "INSERT INTO world_inventory_movements
-             (world_id, actor_id, item_id, item_name, quantity, reason, grant_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        world_id,
-        actor_id,
-        item_id,
-        name,
-        quantity,
-        reason.as_db_str(),
-        grant_id,
-        acting_user_id,
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(traced)?;
-
-    tx.commit().await.map_err(traced)?;
-    Ok(entry)
-}
-
 /// Errors out of the transaction. It takes `From<sqlx::Error>` because the
 /// transaction itself may fail to BEGIN or COMMIT.
 #[derive(Debug)]
@@ -363,7 +279,7 @@ pub async fn pick_up_placed_item_impl(
             // `user_id` is the player who activated the pickup — the same
             // caller `require_actor_permission` above just authorised, and
             // the right answer to "who put this in the inventory".
-            let entry = upsert_inventory_entry(
+            let entry = crate::graphql::mutations_inventory::upsert_inventory_entry_pg(
                 conn,
                 actor_id,
                 item_id,

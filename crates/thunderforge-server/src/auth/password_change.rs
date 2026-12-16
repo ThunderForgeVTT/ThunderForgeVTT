@@ -30,7 +30,6 @@ use axum::{Json, extract::State, http::StatusCode};
 use sqlx::Connection as _;
 use tower_cookies::Cookies;
 
-use crate::auth::session_registry::revoke_assistant_connections;
 use crate::auth::sessions::{ended_reason, hash_password};
 use crate::auth_middleware::resolve_authenticated_user;
 use crate::state::AppState;
@@ -120,7 +119,8 @@ async fn apply_change(
     .rows_affected();
 
     // Spec 107: a new password ends every assistant's connection.
-    revoke_assistant_connections(&mut tx, user_id, "password_changed", chrono::Utc::now()).await?;
+    crate::mcp::ending::revoke_all(&mut tx, user_id, "password_changed", chrono::Utc::now())
+        .await?;
 
     tx.commit().await?;
     Ok(ended)

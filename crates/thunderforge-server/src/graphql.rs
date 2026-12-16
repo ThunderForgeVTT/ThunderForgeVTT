@@ -8,7 +8,7 @@ use crate::admin::{
     update_manifest_key as persist_manifest_key, update_oauth_provider as persist_oauth_provider,
     update_two_factor_policy as persist_two_factor_policy,
 };
-use crate::auth::world_membership::require_world_member;
+use crate::auth::world_membership::require_world_member_pg;
 use crate::models::{
     World,
     WorldActor,

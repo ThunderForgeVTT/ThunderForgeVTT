@@ -5,15 +5,13 @@
 //! player writes only the shapes they created, and only while they hold the
 //! Shapes tool. Anyone else writes nothing.
 //!
-//! Synchronous, like `is_dm_of_scene` beside it: every shape mutation asks
-//! from inside `spawn_blocking`, holding a connection.
+//! On a connection the caller holds, like `is_dm_of_scene_pg` beside it:
+//! every shape mutation asks while holding one.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::authoring_tools::{effective_tools_on, effective_tools_on_pg};
-use crate::auth::world_membership::{is_dm_of_scene, is_dm_of_scene_pg};
-use crate::schema::scenes;
+use crate::auth::authoring_tools::effective_tools_on_pg;
+use crate::auth::world_membership::is_dm_of_scene_pg;
 
 /// What the caller may do to a shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,36 +26,6 @@ pub enum ShapeAuthority {
 
 /// What `user_id` may do to a shape on `scene_id` whose creator is
 /// `created_by`, or to a new one when `created_by` is `None`.
-pub fn shape_authority(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    scene_id: Uuid,
-    created_by: Option<Uuid>,
-) -> QueryResult<ShapeAuthority> {
-    if is_dm_of_scene(conn, user_id, is_admin, scene_id)? {
-        return Ok(ShapeAuthority::Dm);
-    }
-    let Some(world_id) = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .optional()?
-    else {
-        return Ok(ShapeAuthority::None);
-    };
-    let holds_shapes = effective_tools_on(conn, user_id, is_admin, world_id)?
-        .iter()
-        .any(|tool| tool == "shapes");
-    let theirs = created_by.is_none_or(|creator| creator == user_id);
-    Ok(if holds_shapes && theirs {
-        ShapeAuthority::Creator
-    } else {
-        ShapeAuthority::None
-    })
-}
-
-/// [`shape_authority`] through sqlx (spec 109).
 pub async fn shape_authority_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,

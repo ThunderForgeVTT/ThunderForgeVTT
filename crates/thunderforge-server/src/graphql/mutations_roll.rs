@@ -10,23 +10,21 @@
 use std::collections::HashMap;
 
 use async_graphql::{Context, Error, InputObject, Result as GraphQLResult};
-use diesel::prelude::*;
 use rand::SeedableRng;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{actor_in_world, is_dm_of_world, require_world_member};
+use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world, require_world_member_pg};
 use crate::graphql::queries::roll::{RollContext, usernames_pg, viewer_in_world_pg};
-use crate::graphql::speaker::{resolve_speaker, resolve_speaker_pg};
+use crate::graphql::speaker::resolve_speaker_pg;
 use crate::graphql::types::{GraphQLRollResolution, RollVisibility, WorldRoll};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{NewRollRecord, RollRecord};
-use crate::play_pause::gate::{refuse_if_paused, refuse_if_paused_pg};
+use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::rolls::facets::RollMeta;
 use crate::rolls::visibility::{Visibility, may_roll};
-use crate::schema::world_roll_records;
 use crate::state::AppState;
 use crate::world_events::{
-    EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED, EVENT_CODE_ROLLS_CLEARED, record_world_event,
+    EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED, EVENT_CODE_ROLLS_CLEARED,
     record_world_event_pg, roll_event_payload,
 };
 use thunderforge_canvas_core::system_contribution::RollOutcome;
@@ -99,149 +97,10 @@ enum Unsettled {
     Database,
 }
 
-impl From<diesel::result::Error> for Unsettled {
-    fn from(_: diesel::result::Error) -> Self {
-        Unsettled::Database
-    }
-}
-
 impl From<sqlx::Error> for Unsettled {
     fn from(_: sqlx::Error) -> Self {
         Unsettled::Database
     }
-}
-
-/// `roll_dice_impl`, with what follows from the roll decided in the same
-/// transaction as its record (spec 067 FR-032).
-///
-/// `settle` sees the resolved roll and answers with how it came out — what a
-/// system's adjudicator returned, or `None` — and anything of its own the
-/// caller wants back. It runs on the connection the record is written on, so
-/// a consequence it writes (experience for a failed roll) and the record that
-/// justifies it both land or neither does. If it refuses, no row is written
-/// and the refusal is the caller's error.
-///
-/// The dice are still rolled here and nowhere else: `settle` is handed the
-/// result and has no way to change it.
-pub async fn roll_and_settle<R, T, F>(
-    state: &AppState,
-    user_id: Uuid,
-    input: RollDiceInput,
-    meta: RollMeta,
-    rng: &mut R,
-    settle: F,
-) -> GraphQLResult<(GraphQLRollResolution, T)>
-where
-    R: rand::Rng,
-    T: Send + 'static,
-    F: FnOnce(&mut PgConnection, &RollResolution) -> Result<(Option<RollOutcome>, T), String>
-        + Send
-        + 'static,
-{
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-
-    let world_id = input.world_id;
-    let visibility: Visibility = input.visibility.unwrap_or(RollVisibility::Everyone).into();
-    let label = roll_label(input.label)?;
-    let speaker_token_id = input.speaker_token_id;
-    let speaker = tokio::task::spawn_blocking(move || -> GraphQLResult<_> {
-        require_world_member(&mut conn, user_id, world_id)
-            .map_err(|_| Error::new("You must be a member of this world to roll dice"))?;
-        refuse_if_paused(&mut conn, world_id)?;
-        // FR-007: an admin who does not run the world rolls as a player.
-        let is_gm = actor_in_world(&mut conn, user_id, false, world_id).runs_the_world();
-        may_roll(visibility, is_gm).map_err(Error::new)?;
-        speaker_token_id
-            .map(|token| resolve_speaker(&mut conn, world_id, None, user_id, false, token))
-            .transpose()
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))??;
-
-    let formula =
-        DiceFormula::parse(&input.formula).map_err(|e| Error::new(formula_error_message(&e)))?;
-
-    let mut bindings = HashMap::new();
-    for binding in input.bindings.into_iter().flatten() {
-        bindings.insert(binding.name, binding.value);
-    }
-
-    let resolution = thunderforge_dice::resolve(&formula, &bindings, rng)
-        .map_err(|e| Error::new(formula_error_message(&e)))?;
-
-    let (result_kind, result_value) = match resolution.kind {
-        ResolutionKind::Total(v) => ("total", v),
-        ResolutionKind::SuccessCount(n) => ("success_count", n as f64),
-    };
-
-    let detail = serde_json::to_value(&resolution)
-        .map_err(|_| Error::new("Failed to serialize roll detail"))?;
-    let bindings_json = if bindings.is_empty() {
-        None
-    } else {
-        serde_json::to_value(&bindings).ok()
-    };
-
-    let mut new_record = NewRollRecord {
-        bindings: bindings_json,
-        visibility: visibility.as_str().to_string(),
-        label,
-        ..NewRollRecord::plain(
-            input.world_id,
-            user_id,
-            resolution.formula.clone(),
-            detail,
-            result_kind,
-            result_value,
-        )
-    };
-    meta.write_to(&mut new_record);
-    (new_record.speaker_token_id, new_record.speaker_label) = speaker.unzip();
-
-    let mut conn = state
-        .db_pool
-        .get()
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    let (resolution, outcome, settled) = tokio::task::spawn_blocking(move || {
-        conn.transaction::<_, Unsettled, _>(|conn| {
-            let (outcome, settled) = settle(conn, &resolution).map_err(Unsettled::Refused)?;
-            new_record.outcome = outcome
-                .as_ref()
-                .and_then(|outcome| serde_json::to_value(outcome).ok());
-            let roll_id = diesel::insert_into(world_roll_records::table)
-                .values(&new_record)
-                .returning(world_roll_records::id)
-                .get_result::<Uuid>(conn)?;
-            // Spec 081 FR-001: the table hears of it in the same transaction,
-            // by id and visibility only (FR-002).
-            record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_ROLL_MADE,
-                Some(roll_event_payload(roll_id, visibility)),
-                user_id,
-            )
-            .map_err(|_| Unsettled::Database)?;
-            Ok((resolution, outcome, settled))
-        })
-    })
-    .await
-    .map_err(|_| Error::new("Failed to spawn blocking task"))?
-    .map_err(|unsettled| match unsettled {
-        Unsettled::Refused(why) => Error::new(why),
-        Unsettled::Database => Error::new("Failed to record roll"),
-    })?;
-
-    Ok((
-        GraphQLRollResolution {
-            outcome: outcome.as_ref().map(Into::into),
-            ..GraphQLRollResolution::from(&resolution)
-        },
-        settled,
-    ))
 }
 
 /// What [`roll_and_settle_pg`]'s settle step returns: a future borrowing the
@@ -250,10 +109,18 @@ pub type SettleFuture<'c, T> = std::pin::Pin<
     Box<dyn std::future::Future<Output = Result<(Option<RollOutcome>, T), String>> + Send + 'c>,
 >;
 
-/// [`roll_and_settle`] through sqlx (spec 109): the same checks, the same
-/// roll and the same transaction, with `settle` run on the transaction's
-/// connection. The Diesel version stays for the Roll for Shoes pack, which
-/// settles on a Diesel connection, until it converts.
+/// `roll_dice_impl`, with what follows from the roll decided in the same
+/// transaction as its record (spec 067 FR-032).
+///
+/// `settle` sees the resolved roll and answers with how it came out — what a
+/// system's adjudicator returned, or `None` — and anything of its own the
+/// caller wants back. It runs on the transaction's connection the record is
+/// written on, so a consequence it writes (experience for a failed roll) and
+/// the record that justifies it both land or neither does. If it refuses, no
+/// row is written and the refusal is the caller's error.
+///
+/// The dice are still rolled here and nowhere else: `settle` is handed the
+/// result and has no way to change it.
 pub async fn roll_and_settle_pg<R, T, F>(
     state: &AppState,
     user_id: Uuid,
@@ -277,12 +144,12 @@ where
     let visibility: Visibility = input.visibility.unwrap_or(RollVisibility::Everyone).into();
     let label = roll_label(input.label)?;
     let speaker_token_id = input.speaker_token_id;
-    crate::world::twins::require_world_member(&mut conn, user_id, world_id)
+    require_world_member_pg(&mut conn, user_id, world_id)
         .await
         .map_err(|_| Error::new("You must be a member of this world to roll dice"))?;
     refuse_if_paused_pg(&mut conn, world_id).await?;
     // FR-007: an admin who does not run the world rolls as a player.
-    let is_gm = crate::world::twins::actor_in_world(&mut conn, user_id, false, world_id)
+    let is_gm = actor_in_world_pg(&mut conn, user_id, false, world_id)
         .await
         .runs_the_world();
     may_roll(visibility, is_gm).map_err(Error::new)?;

@@ -53,16 +53,12 @@ impl StandingMutation {
         }
 
         let account_id = user.user_id;
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let filed = tokio::task::spawn_blocking(move || {
-            standing::file_appeal_sync(&mut conn, account_id, &statement, Utc::now())
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        let filed = standing::file_appeal(&mut conn, account_id, &statement, Utc::now())
+            .await
+            .map_err(Error::new)?;
         Ok(GraphQLTermination::from(&filed))
     }
 
@@ -87,22 +83,18 @@ impl StandingMutation {
             overturned_case: overturned_case_id,
         };
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let decided = tokio::task::spawn_blocking(move || {
-            standing::resolve_appeal_sync(
-                &mut conn,
-                account_id,
-                resolved_by,
-                &decision,
-                Ladder::from_env(),
-                Utc::now(),
-            )
-        })
+        let decided = standing::resolve_appeal(
+            &mut conn,
+            account_id,
+            resolved_by,
+            &decision,
+            Ladder::from_env(),
+            Utc::now(),
+        )
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(Error::new)?;
         Ok(GraphQLTermination::from(&decided))
     }
@@ -118,16 +110,13 @@ impl StandingMutation {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
 
-        let mut conn = state
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&state.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
-        let sheet_files = tokio::task::spawn_blocking(move || {
-            standing::execute_by_administrator_sync(&mut conn, account_id, Utc::now())
-        })
-        .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
-        .map_err(Error::new)?;
+        let sheet_files = standing::execute_by_administrator(&mut conn, account_id, Utc::now())
+            .await
+            .map_err(Error::new)?;
+        drop(conn);
         crate::sheet_import::account::delete_sheet_files(state, &sheet_files).await;
         Ok(true)
     }

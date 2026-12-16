@@ -164,49 +164,7 @@ fn holds(conn: &mut PgConnection, user_id: Uuid, actor_id: Uuid) -> QueryResult<
     .get_result::<bool>(conn)
 }
 
-/// The actors of one world a caller may see, from a list already loaded.
-///
-/// Every actor in `rows` must belong to `world_id`: the caller has already
-/// scoped its query to that world, which is what makes one role lookup and
-/// one set of holdings answer for all of them.
-pub fn retain_visible_sync<T>(
-    conn: &mut PgConnection,
-    viewer: Viewer,
-    world_id: Uuid,
-    rows: Vec<T>,
-    visibility: impl Fn(&T) -> Visibility,
-) -> QueryResult<Vec<T>> {
-    if rows.iter().all(|row| visibility(row).seen_by_everyone())
-        || runs_the_world(conn, viewer, world_id)
-    {
-        return Ok(rows);
-    }
-    let user_id = viewer.user_id;
-    let held = match viewer.as_character {
-        Some(character) => HashSet::from([character]),
-        None => held_in_world(conn, user_id, world_id)?,
-    };
-    // Spec 105 (US4): what the Game Master has shown the party, or a
-    // character this caller holds.
-    let shown = crate::auth::reveals::revealed_in_world(
-        conn,
-        world_id,
-        crate::auth::reveals::RevealTarget::Actor,
-        &held,
-    )?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| {
-            let v = visibility(row);
-            v.seen_by_everyone()
-                || (v.owned_by == user_id && viewer.as_character.is_none())
-                || held.contains(&v.id)
-                || shown.contains(&v.id)
-        })
-        .collect())
-}
-
-/// [`retain_visible_sync`] for a list of world actors, off the async runtime.
+/// [`retain_visible_sync_pg`] for a list of world actors.
 pub async fn retain_visible_actors(
     state: &AppState,
     viewer: Viewer,
@@ -528,7 +486,11 @@ async fn actor_revealed_pg(
     .await
 }
 
-/// [`retain_visible_sync`] through sqlx (spec 109).
+/// The actors of one world a caller may see, from a list already loaded.
+///
+/// Every actor in `rows` must belong to `world_id`: the caller has already
+/// scoped its query to that world, which is what makes one role lookup and
+/// one set of holdings answer for all of them.
 pub async fn retain_visible_sync_pg<T>(
     conn: &mut sqlx::PgConnection,
     viewer: Viewer,

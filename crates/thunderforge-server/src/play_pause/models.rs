@@ -1,14 +1,9 @@
 //! The four tables, as they are stored (data-model.md).
 
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
 use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
-
-use crate::schema::{
-    world_live_play, world_play_pause_requests, world_play_pause_triggers, world_play_pauses,
-};
 
 /// Where a request stands (FR-032 to FR-035).
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -16,8 +11,9 @@ use crate::schema::{
 // The migration writes PascalCase, for the reason `ContentOrigin` records:
 // without this every insert fails at the database, invisibly to the compiler.
 #[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+// Spec 109: the same mapping for sqlx. The Diesel derive stays for
+// `db_parity_tests` until T035. The name is quoted: sqlx resolves it with
+// `to_regtype`, which folds case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"PauseRequestState\"", rename_all = "PascalCase")]
 pub enum PauseRequestState {
@@ -33,8 +29,9 @@ pub enum PauseRequestState {
 #[derive(DbEnum, Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[ExistingTypePath = "crate::schema::sql_types::PauseTriggerKind"]
 #[DbValueStyle = "PascalCase"]
-// Spec 109: the same mapping for sqlx (both until T035). The name is
-// quoted: sqlx resolves it with `to_regtype`, which folds case otherwise.
+// Spec 109: the same mapping for sqlx. The Diesel derive stays for
+// `db_parity_tests` until T035. The name is quoted: sqlx resolves it with
+// `to_regtype`, which folds case otherwise.
 #[derive(sqlx::Type)]
 #[sqlx(type_name = "\"PauseTriggerKind\"", rename_all = "PascalCase")]
 pub enum PauseTriggerKind {
@@ -50,8 +47,7 @@ pub enum PauseTriggerKind {
 
 /// A world's live play stopped by an operator. Active while `lifted_at` is
 /// `None`.
-#[derive(Debug, Clone, Queryable, Selectable, sqlx::FromRow)]
-#[diesel(table_name = world_play_pauses)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PlayPause {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -78,23 +74,8 @@ impl PlayPause {
     }
 }
 
-#[derive(Debug, Insertable)]
-#[diesel(table_name = world_play_pauses)]
-pub struct NewPlayPause<'a> {
-    pub id: Uuid,
-    pub world_id: Uuid,
-    pub world_name: &'a str,
-    pub paused_by: Uuid,
-    pub paused_by_name: &'a str,
-    pub grounds: &'a str,
-    pub request_id: Option<Uuid>,
-    pub created_by: Uuid,
-    pub updated_by: Uuid,
-}
-
 /// A proposal to pause a world, waiting for an operator.
-#[derive(Debug, Clone, Queryable, Selectable, sqlx::FromRow)]
-#[diesel(table_name = world_play_pause_requests)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct PauseRequest {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -112,8 +93,7 @@ pub struct PauseRequest {
 }
 
 /// What led to a request or a pause. Belongs to exactly one of them.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = world_play_pause_triggers)]
+#[derive(Debug, Clone)]
 pub struct PauseTrigger {
     pub id: Uuid,
     pub request_id: Option<Uuid>,
@@ -125,26 +105,4 @@ pub struct PauseTrigger {
     pub note: Option<String>,
     pub recorded_at: NaiveDateTime,
     pub created_by: Option<Uuid>,
-}
-
-#[derive(Debug, Insertable)]
-#[diesel(table_name = world_play_pause_triggers)]
-pub struct NewPauseTrigger<'a> {
-    pub id: Uuid,
-    pub request_id: Option<Uuid>,
-    pub pause_id: Option<Uuid>,
-    pub kind: PauseTriggerKind,
-    pub moderation_action_id: Option<Uuid>,
-    pub entity_type: Option<&'a str>,
-    pub entity_id: Option<Uuid>,
-    pub note: Option<&'a str>,
-    pub created_by: Option<Uuid>,
-}
-
-/// Whether a world has been played in the last minute (research R3).
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = world_live_play)]
-pub struct WorldLivePlay {
-    pub world_id: Uuid,
-    pub last_beat_at: NaiveDateTime,
 }

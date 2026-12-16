@@ -44,17 +44,12 @@ async fn may_watch_world(
             Ok(auth_user) => {
                 let user_id = auth_user.user_id;
                 let world_uuid = *uuid;
-                let pool = state.db_pool.clone();
-                tokio::task::spawn_blocking(move || {
-                    pool.get()
-                        .ok()
-                        .and_then(|mut conn| {
-                            require_world_member(&mut conn, user_id, world_uuid).ok()
-                        })
-                        .is_some()
-                })
-                .await
-                .unwrap_or(false)
+                let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
+                    return false;
+                };
+                require_world_member_pg(&mut conn, user_id, world_uuid)
+                    .await
+                    .is_ok()
             }
             Err(_) => false,
         },

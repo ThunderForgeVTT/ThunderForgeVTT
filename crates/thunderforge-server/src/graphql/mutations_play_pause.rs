@@ -12,7 +12,8 @@ use async_graphql::{Context, Enum, Object, SimpleObject};
 use uuid::Uuid;
 
 use crate::graphql::queries::play_pause::{
-    GraphQLPauseRequest, GraphQLPlayPause, pause_requests_for_graphql, play_pauses_for_graphql,
+    GraphQLPauseRequest, GraphQLPlayPause, pause_requests_for_graphql_pg,
+    play_pauses_for_graphql_pg,
 };
 use crate::graphql::{Error, GraphQLResult, admin_user, app_state};
 use crate::play_pause::requests::{self, Decision};
@@ -68,20 +69,21 @@ impl PlayPauseMutation {
         grounds: String,
     ) -> GraphQLResult<GraphQLPauseOutcome> {
         let operator = admin_user(ctx)?.user_id;
-        let mut conn = app_state(ctx)?
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app_state(ctx)?.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            let outcome = play_pause::pause_world(
+        async {
+            let outcome = play_pause::pause_world_pg(
                 &mut conn,
                 operator,
                 world_id,
                 &grounds,
                 TriggerDetail::operator(),
-            )?;
-            let pause = play_pauses_for_graphql(&mut conn, vec![outcome.pause])
+            )
+            .await?;
+            let pause = play_pauses_for_graphql_pg(&mut conn, vec![outcome.pause])
+                .await
                 .map_err(PauseError::from)?
                 .pop()
                 .ok_or_else(|| PauseError::Database("the pause did not read back".into()))?;
@@ -89,9 +91,8 @@ impl PlayPauseMutation {
                 pause,
                 already_paused: outcome.already_paused,
             })
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e: PauseError| e.into())
     }
 
@@ -111,23 +112,25 @@ impl PlayPauseMutation {
         note: String,
     ) -> GraphQLResult<GraphQLPauseDecisionOutcome> {
         let operator = admin_user(ctx)?.user_id;
-        let mut conn = app_state(ctx)?
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app_state(ctx)?.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
         let decision = match decision {
             GraphQLPauseDecision::Approve => Decision::Approve,
             GraphQLPauseDecision::Decline => Decision::Decline,
         };
 
-        tokio::task::spawn_blocking(move || {
-            let outcome = requests::decide(&mut conn, operator, request_id, decision, &note)?;
-            let request = pause_requests_for_graphql(&mut conn, vec![outcome.request])
+        async {
+            let outcome =
+                requests::decide_pg(&mut conn, operator, request_id, decision, &note).await?;
+            let request = pause_requests_for_graphql_pg(&mut conn, vec![outcome.request])
+                .await
                 .map_err(PauseError::from)?
                 .pop()
                 .ok_or_else(|| PauseError::Database("the request did not read back".into()))?;
             let pause = match outcome.pause {
-                Some(pause) => play_pauses_for_graphql(&mut conn, vec![pause])
+                Some(pause) => play_pauses_for_graphql_pg(&mut conn, vec![pause])
+                    .await
                     .map_err(PauseError::from)?
                     .pop(),
                 None => None,
@@ -137,9 +140,8 @@ impl PlayPauseMutation {
                 decided_here: outcome.decided_here,
                 pause,
             })
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e: PauseError| e.into())
     }
 
@@ -158,20 +160,19 @@ impl PlayPauseMutation {
         grounds: String,
     ) -> GraphQLResult<GraphQLPlayPause> {
         let operator = admin_user(ctx)?.user_id;
-        let mut conn = app_state(ctx)?
-            .db_pool
-            .get()
+        let mut conn = crate::db::acquire(&app_state(ctx)?.pg)
+            .await
             .map_err(|_| Error::new("Failed to get DB connection"))?;
 
-        tokio::task::spawn_blocking(move || {
-            let lifted = play_pause::lift_pause(&mut conn, operator, pause_id, &grounds)?;
-            play_pauses_for_graphql(&mut conn, vec![lifted])
+        async {
+            let lifted = play_pause::lift_pause_pg(&mut conn, operator, pause_id, &grounds).await?;
+            play_pauses_for_graphql_pg(&mut conn, vec![lifted])
+                .await
                 .map_err(PauseError::from)?
                 .pop()
                 .ok_or_else(|| PauseError::Database("the pause did not read back".into()))
-        })
+        }
         .await
-        .map_err(|_| Error::new("Failed to spawn blocking task"))?
         .map_err(|e: PauseError| e.into())
     }
 }

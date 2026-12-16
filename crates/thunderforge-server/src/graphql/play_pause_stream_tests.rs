@@ -16,9 +16,10 @@ use uuid::Uuid;
 use crate::auth::ClientDescription;
 use crate::auth::sessions::issue_session_cookie;
 use crate::auth_middleware::AuthenticatedUser;
-use crate::play_pause::{TriggerDetail, pause_world};
+use crate::play_pause::{TriggerDetail, pause_world_pg};
 use crate::state::AppState;
-use crate::test_support::{insert_test_user, insert_test_world, test_app_state};
+use crate::test_support::pg::{insert_test_user, insert_test_world, test_db};
+use crate::test_support::test_app_state;
 
 fn schema(state: AppState) -> crate::graphql::AppSchema {
     async_graphql::Schema::build(
@@ -52,11 +53,10 @@ struct Table {
 
 async fn a_table() -> Table {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().unwrap();
-    let operator = insert_test_user(&mut conn);
-    let owner = insert_test_user(&mut conn);
-    let world = insert_test_world(&mut conn, owner);
-    drop(conn);
+    let mut db = test_db();
+    let operator = insert_test_user(&mut db);
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
     let session = issue_session_cookie(
         &state,
         &Cookies::default(),
@@ -74,15 +74,16 @@ async fn a_table() -> Table {
     }
 }
 
-fn pause(t: &Table) {
-    let mut conn = t.state.db_pool.get().unwrap();
-    pause_world(
+async fn pause(t: &Table) {
+    let mut conn = t.state.pg.acquire().await.unwrap();
+    pause_world_pg(
         &mut conn,
         t.operator,
         t.world,
         "Stopping play.",
         TriggerDetail::operator(),
     )
+    .await
     .expect("paused");
 }
 
@@ -90,7 +91,7 @@ fn pause(t: &Table) {
 /// is the pause, and the stream ends there.
 async fn refused_on_opening(document: impl FnOnce(Uuid) -> String) {
     let t = a_table().await;
-    pause(&t);
+    pause(&t).await;
 
     let schema = schema(t.state.clone());
     let mut stream =
@@ -170,7 +171,7 @@ async fn an_open_play_field_stream_ends_with_the_pause_error() {
     let opened = stream.next().await.expect("the claim as it stands");
     assert!(opened.errors.is_empty(), "{:?}", opened.errors);
 
-    pause(&t);
+    pause(&t).await;
 
     // One liveness tick, plus the moment its query takes.
     let ended = tokio::time::timeout(Duration::from_secs(8), async {

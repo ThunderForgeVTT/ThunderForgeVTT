@@ -692,11 +692,8 @@ async fn copying_a_scene_copies_its_levels_and_keeps_things_on_them() {
         created: Vec::new(),
         notes: Vec::new(),
     };
-    // Spec 109: `copy_scene` belongs to another area and still takes the
-    // old connection, so it gets one of its own.
-    let mut copier =
-        crate::test_support::try_test_connection().expect("a connection for copy_scene");
-    crate::collections::scene_copy::copy_scene(&mut copier, &mut ctx, t.scene_id)
+    crate::collections::scene_copy::copy_scene_pg(&mut conn, &mut ctx, t.scene_id)
+        .await
         .unwrap_or_else(|_| panic!("the scene copies"));
     let copy = ctx.scene_map[&t.scene_id];
 

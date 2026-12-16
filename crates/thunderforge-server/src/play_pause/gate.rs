@@ -26,7 +26,7 @@ use chrono::NaiveDateTime;
 use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::schema::{scenes, world_play_pauses};
+use crate::schema::world_play_pauses;
 use crate::state::AppState;
 
 /// The extension code every refusal because a world is paused carries.
@@ -79,15 +79,14 @@ impl From<GateError> for Error {
     }
 }
 
-/// A refusal carried out of a closure whose error type is diesel's.
+/// A refusal carried out of code whose error type is sqlx's.
 ///
-/// Most resolvers authorise inside a `spawn_blocking` closure that returns
-/// `QueryResult`, and the entity lookup that says which world a wall or a
-/// token is in happens there too. Converting a [`GateError`] into a diesel
-/// error lets the gate be one `?` beside that lookup, and aborts a surrounding
-/// transaction as any other error would. [`refusal_or`] takes it back out on
-/// the far side, where the resolver would otherwise have flattened every
-/// error into one message and lost the code.
+/// The entity lookup that says which world a wall or a token is in happens
+/// inside the resolver's database work. Converting a [`GateError`] into a
+/// sqlx error lets the gate be one `?` beside that lookup, and aborts a
+/// surrounding transaction as any other error would. [`refusal_or_pg`] takes
+/// it back out on the far side, where the resolver would otherwise have
+/// flattened every error into one message and lost the code.
 #[derive(Debug)]
 pub struct CarriedRefusal(pub GateError);
 
@@ -98,31 +97,6 @@ impl std::fmt::Display for CarriedRefusal {
 }
 
 impl std::error::Error for CarriedRefusal {}
-
-impl From<GateError> for diesel::result::Error {
-    fn from(e: GateError) -> Self {
-        diesel::result::Error::QueryBuilderError(Box::new(CarriedRefusal(e)))
-    }
-}
-
-/// The gate's refusal, if `e` carries one.
-pub fn carried(e: &diesel::result::Error) -> Option<GateError> {
-    match e {
-        diesel::result::Error::QueryBuilderError(inner) => inner
-            .downcast_ref::<CarriedRefusal>()
-            .map(|carried| carried.0.clone()),
-        _ => None,
-    }
-}
-
-/// The gate's refusal if `e` carries one, and `message` otherwise: the
-/// `map_err` a resolver that flattens its errors uses instead of `|_|`.
-pub fn refusal_or(e: diesel::result::Error, message: &str) -> Error {
-    match carried(&e) {
-        Some(refusal) => refusal.into(),
-        None => Error::new(message),
-    }
-}
 
 /// Refuse if `world_id`'s play is paused.
 ///
@@ -139,7 +113,7 @@ pub fn refuse_if_paused(conn: &mut PgConnection, world_id: Uuid) -> Result<(), G
     }
 }
 
-/// [`refuse_if_paused`], for async code that holds a world id but no
+/// [`refuse_if_paused_pg`], for async code that holds a world id but no
 /// connection. Takes one from the pool; a pool that gives none refuses, as an
 /// unreadable answer does.
 pub async fn refuse_world_if_paused(state: &AppState, world_id: Uuid) -> Result<(), GateError> {
@@ -147,23 +121,6 @@ pub async fn refuse_world_if_paused(state: &AppState, world_id: Uuid) -> Result<
         return Err(GateError::Unreadable("no database connection".into()));
     };
     refuse_if_paused_pg(&mut conn, world_id).await
-}
-
-/// [`refuse_if_paused`], for calls that carry a scene rather than a world.
-///
-/// A scene that does not exist belongs to no world that could be paused, and
-/// passes: the resolver's own lookup is where "no such scene" is said.
-pub fn refuse_scene_if_paused(conn: &mut PgConnection, scene_id: Uuid) -> Result<(), GateError> {
-    let world_id = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .optional()
-        .map_err(|e| GateError::Unreadable(e.to_string()))?;
-    match world_id {
-        Some(world_id) => refuse_if_paused(conn, world_id),
-        None => Ok(()),
-    }
 }
 
 /// When the world's active pause began, if it has one.
@@ -180,12 +137,12 @@ pub(crate) fn active_pause_at(
 }
 
 // ---------------------------------------------------------------------------
-// Spec 109: the same gate through sqlx. The Diesel versions above stay for
-// the areas that have not converted yet (Phase 5 removes them).
+// Spec 109: the same gate through sqlx. The Diesel `refuse_if_paused` and
+// `active_pause_at` above stay for `combat::{attack, lair, offers}` and
+// `library::deltas::diesel_originals`, which still hold a Diesel connection.
 // ---------------------------------------------------------------------------
 
-/// A refusal carried out of code whose error type is sqlx's, as
-/// [`CarriedRefusal`] carries one through diesel's: `?` beside the lookup,
+/// A [`CarriedRefusal`] rides through sqlx's error: `?` beside the lookup,
 /// and the surrounding transaction rolls back. sqlx has no variant meant for
 /// a caller's own error, so it rides in `AnyDriverError`, which nothing in
 /// this server otherwise produces (the server uses only the Postgres driver).
@@ -195,7 +152,7 @@ impl From<GateError> for sqlx::Error {
     }
 }
 
-/// [`carried`], for a sqlx error.
+/// The gate's refusal, if `e` carries one.
 pub fn carried_pg(e: &sqlx::Error) -> Option<GateError> {
     match e {
         sqlx::Error::AnyDriverError(inner) => inner
@@ -205,7 +162,8 @@ pub fn carried_pg(e: &sqlx::Error) -> Option<GateError> {
     }
 }
 
-/// [`refusal_or`], for a sqlx error.
+/// The gate's refusal if `e` carries one, and `message` otherwise: the
+/// `map_err` a resolver that flattens its errors uses instead of `|_|`.
 pub fn refusal_or_pg(e: sqlx::Error, message: &str) -> Error {
     match carried_pg(&e) {
         Some(refusal) => refusal.into(),
@@ -229,7 +187,10 @@ pub async fn refuse_if_paused_pg(
     }
 }
 
-/// [`refuse_scene_if_paused`] through sqlx.
+/// [`refuse_if_paused_pg`], for calls that carry a scene rather than a world.
+///
+/// A scene that does not exist belongs to no world that could be paused, and
+/// passes: the resolver's own lookup is where "no such scene" is said.
 pub async fn refuse_scene_if_paused_pg(
     conn: &mut sqlx::PgConnection,
     scene_id: Uuid,

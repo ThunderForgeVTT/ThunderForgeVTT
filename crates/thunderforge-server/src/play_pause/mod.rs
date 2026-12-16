@@ -37,12 +37,10 @@ pub mod surface;
 
 use async_graphql::{Error, ErrorExtensions as _};
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::schema::{users, world_play_pause_triggers, world_play_pauses, worlds};
-use crate::world_events::{EVENT_CODE_WORLD_PLAY_PAUSED, record_world_event};
-use models::{NewPauseTrigger, NewPlayPause, PauseTrigger, PauseTriggerKind, PlayPause};
+use crate::world_events::EVENT_CODE_WORLD_PLAY_PAUSED;
+use models::{PauseTrigger, PauseTriggerKind, PlayPause};
 
 /// Why a pause or a lift was refused. Each carries the extension code the
 /// GraphQL contract fixes.
@@ -79,12 +77,6 @@ impl PauseError {
             }
             PauseError::Database(detail) => format!("database error: {detail}"),
         }
-    }
-}
-
-impl From<diesel::result::Error> for PauseError {
-    fn from(e: diesel::result::Error) -> Self {
-        PauseError::Database(e.to_string())
     }
 }
 
@@ -173,7 +165,7 @@ impl Default for TriggerDetail {
     }
 }
 
-/// What [`pause_world`] did.
+/// What [`pause_world_pg`] did.
 #[derive(Debug, Clone)]
 pub struct PauseOutcome {
     /// The world's active pause: the one just made, or the one already there.
@@ -195,45 +187,7 @@ pub(crate) fn grounds_of(grounds: &str) -> Result<&str, PauseError> {
     }
 }
 
-/// The name an operator is recorded under. A snapshot: the record keeps it
-/// when the account is renamed or gone.
-pub(crate) fn operator_name(conn: &mut PgConnection, operator: Uuid) -> Result<String, PauseError> {
-    users::table
-        .filter(users::id.eq(operator))
-        .select(users::username)
-        .first(conn)
-        .optional()?
-        .ok_or_else(|| PauseError::Database(format!("operator {operator} has no account")))
-}
-
-fn attach_trigger(
-    conn: &mut PgConnection,
-    operator: Uuid,
-    pause_id: Uuid,
-    trigger: &TriggerDetail,
-    note: Option<&str>,
-) -> Result<(), PauseError> {
-    diesel::insert_into(world_play_pause_triggers::table)
-        .values(NewPauseTrigger {
-            id: Uuid::now_v7(),
-            request_id: None,
-            pause_id: Some(pause_id),
-            kind: trigger.kind,
-            moderation_action_id: trigger.moderation_action_id,
-            entity_type: trigger.entity_type.as_deref(),
-            entity_id: trigger.entity_id,
-            note,
-            created_by: Some(operator),
-        })
-        // `world_play_pause_triggers_once_per_pause`: the same takedown
-        // reaching this pause twice records once. Operator triggers name no
-        // action, and NULLs never conflict.
-        .on_conflict_do_nothing()
-        .execute(conn)?;
-    Ok(())
-}
-
-/// Where a pause came from, for [`pause_in`].
+/// Where a pause came from, for [`pause_in_pg`].
 pub(crate) enum PauseOrigin<'a> {
     /// An operator acting directly, with what led them to.
     Direct(&'a TriggerDetail),
@@ -247,224 +201,8 @@ pub(crate) enum PauseOrigin<'a> {
     },
 }
 
-/// Pause `world_id`'s play, on `grounds`, as `operator`.
-///
-/// One transaction: the pause, its trigger and world event code 28, or none of
-/// them. The event is the fast path for honest clients (research R1) and
-/// carries `pausedAt` and nothing else. What makes the pause hold is the gate
-/// and the stream poll, which read the row this writes.
-///
-/// A world that is already paused is not an error (FR-036). The call's grounds
-/// are attached to the active pause as a trigger — its `note`, unless the
-/// trigger already has one — and the outcome says `already_paused`.
-///
-/// The caller is responsible for `operator` being an operator. This function
-/// takes an id rather than a context so the approval path and the tests reach
-/// the same code the mutation does.
-pub fn pause_world(
-    conn: &mut PgConnection,
-    operator: Uuid,
-    world_id: Uuid,
-    grounds: &str,
-    trigger: TriggerDetail,
-) -> Result<PauseOutcome, PauseError> {
-    let grounds = grounds_of(grounds)?;
-    conn.transaction(|conn| {
-        pause_in(
-            conn,
-            operator,
-            world_id,
-            grounds,
-            PauseOrigin::Direct(&trigger),
-        )
-    })
-}
-
-/// The body of [`pause_world`], for a caller already inside a transaction —
-/// the approval of a request, which must pause in the same transaction that
-/// decides it. `grounds` has been through [`grounds_of`].
-pub(crate) fn pause_in(
-    conn: &mut PgConnection,
-    operator: Uuid,
-    world_id: Uuid,
-    grounds: &str,
-    origin: PauseOrigin<'_>,
-) -> Result<PauseOutcome, PauseError> {
-    let world_name: String = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::name)
-        .first(conn)
-        .optional()?
-        .ok_or(PauseError::WorldNotFound)?;
-    let operator_name = operator_name(conn, operator)?;
-    let request_id = match &origin {
-        PauseOrigin::Direct(_) => None,
-        PauseOrigin::Request { id, .. } => Some(*id),
-    };
-
-    // Twice at most. An insert that loses to an active pause finds that
-    // pause on the next statement — unless it was lifted in the moment
-    // between, in which case the world is not paused and the second insert
-    // will stand.
-    for _ in 0..2 {
-        let inserted: Option<PlayPause> = diesel::insert_into(world_play_pauses::table)
-            .values(NewPlayPause {
-                id: Uuid::now_v7(),
-                world_id,
-                world_name: &world_name,
-                paused_by: operator,
-                paused_by_name: &operator_name,
-                grounds,
-                request_id,
-                created_by: operator,
-                updated_by: operator,
-            })
-            // The only unique constraint a fresh v7 id can meet is
-            // `world_play_pauses_one_active`.
-            .on_conflict_do_nothing()
-            .returning(PlayPause::as_returning())
-            .get_result(conn)
-            .optional()?;
-
-        if let Some(pause) = inserted {
-            if let PauseOrigin::Direct(trigger) = &origin {
-                attach_trigger(conn, operator, pause.id, trigger, trigger.note.as_deref())?;
-            }
-            record_world_event(
-                conn,
-                world_id,
-                EVENT_CODE_WORLD_PLAY_PAUSED,
-                Some(serde_json::json!({
-                    "pausedAt": pause.paused_at.and_utc().to_rfc3339(),
-                })),
-                operator,
-            )?;
-            return Ok(PauseOutcome {
-                pause,
-                already_paused: false,
-            });
-        }
-
-        let existing: Option<PlayPause> = world_play_pauses::table
-            .filter(world_play_pauses::world_id.eq(world_id))
-            .filter(world_play_pauses::lifted_at.is_null())
-            .select(PlayPause::as_select())
-            .first(conn)
-            .optional()?;
-
-        if let Some(pause) = existing {
-            match &origin {
-                PauseOrigin::Direct(trigger) => {
-                    let note = trigger.note.as_deref().unwrap_or(grounds);
-                    attach_trigger(conn, operator, pause.id, trigger, Some(note))?;
-                }
-                PauseOrigin::Request { triggers, .. } => {
-                    // The approver's grounds, as a second operator's would be,
-                    // and then what the request gathered.
-                    attach_trigger(
-                        conn,
-                        operator,
-                        pause.id,
-                        &TriggerDetail::operator(),
-                        Some(grounds),
-                    )?;
-                    for trigger in triggers.iter() {
-                        let detail = TriggerDetail {
-                            kind: trigger.kind,
-                            moderation_action_id: trigger.moderation_action_id,
-                            entity_type: trigger.entity_type.clone(),
-                            entity_id: trigger.entity_id,
-                            note: trigger.note.clone(),
-                        };
-                        attach_trigger(conn, operator, pause.id, &detail, detail.note.as_deref())?;
-                    }
-                }
-            }
-            return Ok(PauseOutcome {
-                pause,
-                already_paused: true,
-            });
-        }
-    }
-
-    Err(PauseError::Database(format!(
-        "world {world_id} was neither paused nor pausable; another operator is pausing and lifting it at once"
-    )))
-}
-
-/// Lift `pause_id`, on `grounds`, as `operator`.
-///
-/// A single conditional update: it lifts a pause that is active, and does
-/// nothing to one that is not. Zero rows back is either a pause somebody else
-/// already lifted — reported with who and when — or no pause at all.
-///
-/// Sets the lift columns and nothing else. No content, membership or
-/// moderation row is touched (FR-041, FR-042): a scene taken down while the
-/// world was paused stays taken down.
-pub fn lift_pause(
-    conn: &mut PgConnection,
-    operator: Uuid,
-    pause_id: Uuid,
-    grounds: &str,
-) -> Result<PlayPause, PauseError> {
-    let grounds = grounds_of(grounds)?;
-    let operator_name = operator_name(conn, operator)?;
-    let now = chrono::Utc::now().naive_utc();
-
-    let lifted: Option<PlayPause> = diesel::update(
-        world_play_pauses::table
-            .filter(world_play_pauses::id.eq(pause_id))
-            .filter(world_play_pauses::lifted_at.is_null()),
-    )
-    .set((
-        world_play_pauses::lifted_by.eq(operator),
-        world_play_pauses::lifted_by_name.eq(&operator_name),
-        world_play_pauses::lifted_at.eq(now),
-        world_play_pauses::lift_grounds.eq(grounds),
-        world_play_pauses::updated_by.eq(operator),
-        world_play_pauses::updated_at.eq(now),
-    ))
-    .returning(PlayPause::as_returning())
-    .get_result(conn)
-    .optional()?;
-
-    if let Some(pause) = lifted {
-        return Ok(pause);
-    }
-
-    let existing: Option<PlayPause> = world_play_pauses::table
-        .filter(world_play_pauses::id.eq(pause_id))
-        .select(PlayPause::as_select())
-        .first(conn)
-        .optional()?;
-
-    match existing {
-        Some(PlayPause {
-            lifted_by: Some(lifted_by),
-            lifted_by_name: Some(lifted_by_name),
-            lifted_at: Some(lifted_at),
-            ..
-        }) => Err(PauseError::AlreadyLifted {
-            lifted_by,
-            lifted_by_name,
-            lifted_at,
-        }),
-        // Lifted columns are all-or-nothing by CHECK, so a row here is lifted;
-        // an unlifted one would have been updated above.
-        Some(_) => Err(PauseError::Database(format!(
-            "pause {pause_id} is neither active nor fully lifted"
-        ))),
-        None => Err(PauseError::PauseNotFound),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the record through sqlx. `pause_world` and `lift_pause` above
-// keep their Diesel bodies for the callers outside this area (the operator
-// mutations, `session_lifetime`, other areas' tests) until Phase 5.
-// ---------------------------------------------------------------------------
-
-/// [`operator_name`] through sqlx.
+/// The name an operator is recorded under. A snapshot: the record keeps it
+/// when the account is renamed or gone.
 pub(crate) async fn operator_name_pg(
     conn: &mut sqlx::PgConnection,
     operator: Uuid,
@@ -504,7 +242,20 @@ async fn attach_trigger_pg(
     Ok(())
 }
 
-/// [`pause_world`] through sqlx: one transaction, as there.
+/// Pause `world_id`'s play, on `grounds`, as `operator`.
+///
+/// One transaction: the pause, its trigger and world event code 28, or none of
+/// them. The event is the fast path for honest clients (research R1) and
+/// carries `pausedAt` and nothing else. What makes the pause hold is the gate
+/// and the stream poll, which read the row this writes.
+///
+/// A world that is already paused is not an error (FR-036). The call's grounds
+/// are attached to the active pause as a trigger — its `note`, unless the
+/// trigger already has one — and the outcome says `already_paused`.
+///
+/// The caller is responsible for `operator` being an operator. This function
+/// takes an id rather than a context so the approval path and the tests reach
+/// the same code the mutation does.
 pub async fn pause_world_pg(
     conn: &mut sqlx::PgConnection,
     operator: Uuid,
@@ -545,7 +296,9 @@ async fn active_pause_pg(
     .await
 }
 
-/// [`pause_in`] through sqlx, for a caller already inside a transaction.
+/// The body of [`pause_world_pg`], for a caller already inside a transaction —
+/// the approval of a request, which must pause in the same transaction that
+/// decides it. `grounds` has been through [`grounds_of`].
 pub(crate) async fn pause_in_pg(
     conn: &mut sqlx::PgConnection,
     operator: Uuid,
@@ -656,7 +409,15 @@ pub(crate) async fn pause_in_pg(
     )))
 }
 
-/// [`lift_pause`] through sqlx: the same single conditional update.
+/// Lift `pause_id`, on `grounds`, as `operator`.
+///
+/// A single conditional update: it lifts a pause that is active, and does
+/// nothing to one that is not. Zero rows back is either a pause somebody else
+/// already lifted — reported with who and when — or no pause at all.
+///
+/// Sets the lift columns and nothing else. No content, membership or
+/// moderation row is touched (FR-041, FR-042): a scene taken down while the
+/// world was paused stays taken down.
 pub async fn lift_pause_pg(
     conn: &mut sqlx::PgConnection,
     operator: Uuid,

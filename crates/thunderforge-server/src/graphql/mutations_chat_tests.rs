@@ -1,8 +1,10 @@
 //! Spec 103 T006: a chat line said as a token, against a real Postgres.
 
 use super::*;
-use crate::combat::fixtures::*;
+use crate::combat::fixtures::pg::table;
+use crate::combat::fixtures::{FightTable, OGRE_NAME};
 use crate::graphql::speaker::{REFUSED, SOMEONE};
+use crate::test_support::pg::test_db;
 use crate::test_support::test_app_state;
 
 fn line(t: &FightTable, body: &str, speaker: Option<Uuid>) -> SendChatMessageInput {
@@ -26,7 +28,7 @@ fn said(messages: &[GraphQLChatMessage], body: &str) -> (Option<Uuid>, Option<St
 #[tokio::test]
 async fn a_line_said_as_a_token_is_stored_with_its_name() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     let sent = send_chat_message_impl(&state, t.player, false, line(&t, "Onward!", Some(t.aria)))
         .await
@@ -51,7 +53,7 @@ async fn a_line_said_as_a_token_is_stored_with_its_name() {
 #[tokio::test]
 async fn a_hidden_speaker_is_someone_to_players() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     send_chat_message_impl(&state, t.gm, false, line(&t, "You dare?", Some(t.ogre)))
         .await
@@ -73,7 +75,7 @@ async fn a_hidden_speaker_is_someone_to_players() {
 #[tokio::test]
 async fn a_token_the_sender_may_not_speak_as_is_refused_and_not_sent() {
     let state = test_app_state();
-    let t = table(&mut state.db_pool.get().unwrap());
+    let t = table(&mut test_db());
 
     let err = send_chat_message_impl(
         &state,

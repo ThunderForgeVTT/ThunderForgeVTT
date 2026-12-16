@@ -429,7 +429,7 @@ pub async fn update_world_game_system_impl(
         // handed: the digest says *which* numbers were acknowledged, and a
         // world that gained content while the dialog was open is re-confirmed
         // rather than switched behind the Game Master's back.
-        let inventory = support::inventory_of(
+        let inventory = crate::graphql::queries::world_content::inventory_of_pg(
             &mut conn,
             &systems_dir,
             world_id,

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(SUM(pg_column_size(e.*)), 0)::bigint AS \"bytes!\"\n           FROM compendium_entries e WHERE e.compendium_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bytes!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "f027bcc9db7438a60f3cd13354a467d335e6b98569d049af8b8ae769d4d64b70"
+}

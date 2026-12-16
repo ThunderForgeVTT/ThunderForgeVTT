@@ -1,15 +1,12 @@
 //! Spec 105 T047: the characters a reader holds, and the players' recap.
 
 use super::*;
-use crate::combat::fixtures::{FightTable, table};
+use crate::combat::fixtures::FightTable;
 use crate::test_support::test_app_state;
 
-/// The combat fight table (area D's fixture, which has no sqlx twin yet:
-/// TODO(109) switch to it when area D adds one). Set up on a Diesel
-/// connection; everything the tests assert runs through sqlx.
-fn fight_table(state: &AppState) -> FightTable {
-    let mut conn = state.db_pool.get().expect("connection");
-    table(&mut conn)
+/// The combat fight table.
+fn fight_table(_state: &AppState) -> FightTable {
+    crate::combat::fixtures::pg::table(&mut crate::test_support::pg::test_db())
 }
 
 /// Gives `user` a player character called `label`, owned outright.

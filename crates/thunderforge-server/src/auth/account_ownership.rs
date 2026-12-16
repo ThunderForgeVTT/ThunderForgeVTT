@@ -159,10 +159,6 @@ mod tests {
     use crate::test_support::pg::{insert_test_user, test_db};
     use crate::test_support::test_app_state;
 
-    // `compendium::store::import_book` is the compendium area's and has no
-    // sqlx form yet: the books are imported through it on a Diesel
-    // connection, and the guard is asked through sqlx.
-
     fn a_book() -> NewBook {
         NewBook {
             book_title: "A Book Somebody Owns".to_string(),
@@ -179,10 +175,11 @@ mod tests {
     async fn the_importing_account_owns_what_it_imported() {
         let state = test_app_state();
         let mut db = test_db();
-        let mut diesel_conn = state.db_pool.get().unwrap();
         let mut conn = state.pg.acquire().await.unwrap();
         let owner = insert_test_user(&mut db);
-        let book = store::import_book(&mut diesel_conn, owner, a_book(), &[]).unwrap();
+        let book = store::import_book_pg(&mut conn, owner, a_book(), &[])
+            .await
+            .unwrap();
 
         assert!(
             require_account_owner_pg(&mut conn, owner, AccountOwned::Compendium(book.id))
@@ -198,11 +195,12 @@ mod tests {
     async fn another_account_is_refused() {
         let state = test_app_state();
         let mut db = test_db();
-        let mut diesel_conn = state.db_pool.get().unwrap();
         let mut conn = state.pg.acquire().await.unwrap();
         let owner = insert_test_user(&mut db);
         let stranger = insert_test_user(&mut db);
-        let book = store::import_book(&mut diesel_conn, owner, a_book(), &[]).unwrap();
+        let book = store::import_book_pg(&mut conn, owner, a_book(), &[])
+            .await
+            .unwrap();
 
         let refused =
             require_account_owner_pg(&mut conn, stranger, AccountOwned::Compendium(book.id)).await;
@@ -217,11 +215,12 @@ mod tests {
     async fn a_row_that_does_not_exist_is_refused_indistinguishably() {
         let state = test_app_state();
         let mut db = test_db();
-        let mut diesel_conn = state.db_pool.get().unwrap();
         let mut conn = state.pg.acquire().await.unwrap();
         let caller = insert_test_user(&mut db);
         let owner = insert_test_user(&mut db);
-        let somebody_elses = store::import_book(&mut diesel_conn, owner, a_book(), &[]).unwrap();
+        let somebody_elses = store::import_book_pg(&mut conn, owner, a_book(), &[])
+            .await
+            .unwrap();
 
         let missing =
             require_account_owner_pg(&mut conn, caller, AccountOwned::Compendium(Uuid::now_v7()))

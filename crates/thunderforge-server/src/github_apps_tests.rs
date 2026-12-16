@@ -15,7 +15,6 @@ use crate::settings::resolver::{Settings, Source, encrypt, resolve_all};
 use crate::settings::test_env::temp_env;
 use crate::state::AppState;
 use crate::test_support::test_app_state;
-use diesel::prelude::*;
 
 /// A real RSA key, so `GitHubApp::new` actually parses rather than being
 /// stubbed. The same throwaway fixture `thunderforge-repo-host`'s own tests
@@ -54,7 +53,6 @@ fn block_on<F: std::future::Future>(f: F) -> F::Output {
 }
 
 fn write_row(state: &AppState, key: &str, value: &str) {
-    use crate::schema::instance_settings;
     let stored = if crate::settings::registry::declaration(key)
         .expect("a declared key")
         .secret
@@ -63,33 +61,41 @@ fn write_row(state: &AppState, key: &str, value: &str) {
     } else {
         value.to_string()
     };
-    let mut conn = state.db_pool.get().expect("conn");
-    let now = chrono::Utc::now().naive_utc();
-    diesel::insert_into(instance_settings::table)
-        .values((
-            instance_settings::key.eq(key),
-            instance_settings::value.eq(&stored),
-            instance_settings::updated_at.eq(now),
-            instance_settings::created_at.eq(now),
-        ))
-        .on_conflict(instance_settings::key)
-        .do_update()
-        .set(instance_settings::value.eq(&stored))
-        .execute(&mut conn)
-        .expect("row written");
+    let key = key.to_owned();
+    crate::test_support::db_sync(move |c| {
+        Box::pin(async move {
+            let now = chrono::Utc::now().naive_utc();
+            sqlx::query!(
+                "INSERT INTO instance_settings (key, value, updated_at, created_at)
+                 VALUES ($1, $2, $3, $3)
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                key,
+                stored,
+                now,
+            )
+            .execute(c)
+            .await
+            .expect("row written");
+        })
+    });
 }
 
-fn clear_rows(state: &AppState) {
-    use crate::schema::instance_settings;
-    let mut conn = state.db_pool.get().expect("conn");
-    for scope in AppScope::all() {
-        for field in Field::all() {
-            let key = setting_key(*scope, *field);
-            diesel::delete(instance_settings::table.filter(instance_settings::key.eq(key)))
-                .execute(&mut conn)
-                .expect("row removed");
-        }
-    }
+fn clear_rows(_state: &AppState) {
+    let keys: Vec<String> = AppScope::all()
+        .iter()
+        .flat_map(|scope| Field::all().iter().map(|field| setting_key(*scope, *field)))
+        .map(|key| key.to_string())
+        .collect();
+    crate::test_support::db_sync(move |c| {
+        Box::pin(async move {
+            for key in keys {
+                sqlx::query!("DELETE FROM instance_settings WHERE key = $1", key)
+                    .execute(&mut *c)
+                    .await
+                    .expect("row removed");
+            }
+        })
+    });
 }
 
 /// Clear all fifteen variables, apply the ones this case sets, write the rows

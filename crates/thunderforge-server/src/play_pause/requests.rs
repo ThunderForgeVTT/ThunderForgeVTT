@@ -19,31 +19,22 @@
 //!
 //! # Generic on purpose
 //!
-//! [`raise`] takes any [`TriggerDetail`], so an abuse intake can raise requests
+//! [`raise_pg`] takes any [`TriggerDetail`], so an abuse intake can raise requests
 //! the day one exists (FR-037). Only [`raise_for_takedown`] knows about
 //! takedowns, and only in that it asks first whether anyone is playing.
 
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::live_play::in_live_play;
-use super::models::{
-    NewPauseTrigger, PauseRequest, PauseRequestState, PauseTrigger, PauseTriggerKind, PlayPause,
-};
-use super::{
-    PauseError, PauseOrigin, TriggerDetail, grounds_of, operator_name, operator_name_pg, pause_in,
-    pause_in_pg,
-};
+use super::models::{PauseRequest, PauseRequestState, PauseTrigger, PauseTriggerKind, PlayPause};
+use super::{PauseError, PauseOrigin, TriggerDetail, grounds_of, operator_name_pg, pause_in_pg};
 use crate::models::ContentModerationAction;
 use crate::moderation::action_type;
 use crate::moderation::reach::DisabledCopy;
-use crate::schema::{
-    world_play_pause_requests, world_play_pause_triggers, world_play_pauses, worlds,
-};
 use crate::state::AppState;
 
-/// What [`raise`] did.
+/// What [`raise_pg`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RaiseOutcome {
     /// The world is not in live play, so nothing was raised (US3 AS4).
@@ -53,99 +44,6 @@ pub enum RaiseOutcome {
     /// The world was already paused; the trigger is on that pause, and no
     /// request was made (FR-036).
     AddedToPause { pause_id: Uuid },
-}
-
-fn active_pause_id(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<Uuid>> {
-    world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(world_id))
-        .filter(world_play_pauses::lifted_at.is_null())
-        .select(world_play_pauses::id)
-        .first(conn)
-        .optional()
-}
-
-/// Record `trigger` on a request or a pause. Idempotent per moderation action
-/// and owner: the conflict is `world_play_pause_triggers_once_per_*`.
-fn insert_trigger(
-    conn: &mut PgConnection,
-    request_id: Option<Uuid>,
-    pause_id: Option<Uuid>,
-    trigger: &TriggerDetail,
-) -> QueryResult<()> {
-    diesel::insert_into(world_play_pause_triggers::table)
-        .values(NewPauseTrigger {
-            id: Uuid::now_v7(),
-            request_id,
-            pause_id,
-            kind: trigger.kind,
-            moderation_action_id: trigger.moderation_action_id,
-            entity_type: trigger.entity_type.as_deref(),
-            entity_id: trigger.entity_id,
-            note: trigger.note.as_deref(),
-            // Raised by the system: a takedown's claimant is nobody's account.
-            created_by: None,
-        })
-        .on_conflict_do_nothing()
-        .execute(conn)
-        .map(|_| ())
-}
-
-/// Ask for `world_id`'s play to be paused, because of `trigger`.
-///
-/// A paused world takes the trigger onto its pause (FR-036). Otherwise the
-/// world's pending request takes it, made first if there is none (FR-033).
-/// Never pauses anything (FR-032).
-pub fn raise(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    trigger: &TriggerDetail,
-) -> Result<RaiseOutcome, PauseError> {
-    conn.transaction(|conn| {
-        let world_name: String = worlds::table
-            .filter(worlds::id.eq(world_id))
-            .select(worlds::name)
-            .first(conn)
-            .optional()?
-            .ok_or(PauseError::WorldNotFound)?;
-
-        // Twice at most, as `pause_in` does: a pending request decided in the
-        // moment between the insert and the read leaves either a pause to
-        // attach to or room for a new request on the second pass.
-        for _ in 0..2 {
-            if let Some(pause_id) = active_pause_id(conn, world_id)? {
-                insert_trigger(conn, None, Some(pause_id), trigger)?;
-                return Ok(RaiseOutcome::AddedToPause { pause_id });
-            }
-
-            diesel::insert_into(world_play_pause_requests::table)
-                .values((
-                    world_play_pause_requests::id.eq(Uuid::now_v7()),
-                    world_play_pause_requests::world_id.eq(world_id),
-                    world_play_pause_requests::world_name.eq(&world_name),
-                ))
-                // The only unique constraint a fresh v7 id can meet is
-                // `world_play_pause_requests_one_pending`.
-                .on_conflict_do_nothing()
-                .execute(conn)?;
-
-            let pending: Option<Uuid> = world_play_pause_requests::table
-                .filter(world_play_pause_requests::world_id.eq(world_id))
-                .filter(world_play_pause_requests::state.eq(PauseRequestState::Pending))
-                .select(world_play_pause_requests::id)
-                .first(conn)
-                .optional()?;
-
-            if let Some(request_id) = pending {
-                insert_trigger(conn, Some(request_id), None, trigger)?;
-                return Ok(RaiseOutcome::Requested { request_id });
-            }
-        }
-
-        Err(PauseError::Database(format!(
-            "world {world_id} had neither a pause nor a pending request to take a trigger; \
-             operators are deciding it as it is raised"
-        )))
-    })
 }
 
 /// One world a takedown reached, and the moderation action that reached it:
@@ -292,7 +190,7 @@ pub enum Decision {
     Decline,
 }
 
-/// What [`decide`] did.
+/// What [`decide_pg`] did.
 #[derive(Debug, Clone)]
 pub struct DecisionOutcome {
     /// The request as decided — here, or by whoever got there first.
@@ -303,143 +201,6 @@ pub struct DecisionOutcome {
     /// The pause, when the request was approved, here or by the winner.
     pub pause: Option<PlayPause>,
 }
-
-/// The triggers a request gathered, oldest first.
-pub fn triggers_of_request(
-    conn: &mut PgConnection,
-    request_id: Uuid,
-) -> QueryResult<Vec<PauseTrigger>> {
-    world_play_pause_triggers::table
-        .filter(world_play_pause_triggers::request_id.eq(request_id))
-        .order((
-            world_play_pause_triggers::recorded_at.asc(),
-            world_play_pause_triggers::id.asc(),
-        ))
-        .select(PauseTrigger::as_select())
-        .load(conn)
-}
-
-/// The pause an approved request led to: the one naming it, or — when it was
-/// approved onto a world already paused — that world's active pause.
-fn pause_of_approved(
-    conn: &mut PgConnection,
-    request: &PauseRequest,
-) -> QueryResult<Option<PlayPause>> {
-    let named = world_play_pauses::table
-        .filter(world_play_pauses::request_id.eq(request.id))
-        .select(PlayPause::as_select())
-        .first(conn)
-        .optional()?;
-    if named.is_some() {
-        return Ok(named);
-    }
-    world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(request.world_id))
-        .filter(world_play_pauses::lifted_at.is_null())
-        .select(PlayPause::as_select())
-        .first(conn)
-        .optional()
-}
-
-/// Decide `request_id`, as `operator`, with `note`.
-///
-/// **Approve** pauses the world in this transaction, the note as its grounds
-/// and `request_id` set, recording event 28 as a direct pause does. A world
-/// already paused takes the request's triggers onto that pause instead
-/// (FR-036). **Decline** records the decision on the request and nothing
-/// else: no event, and nothing a member of the world can read (FR-034).
-///
-/// The caller is responsible for `operator` being an operator.
-pub fn decide(
-    conn: &mut PgConnection,
-    operator: Uuid,
-    request_id: Uuid,
-    decision: Decision,
-    note: &str,
-) -> Result<DecisionOutcome, PauseError> {
-    let note = grounds_of(note)?;
-
-    conn.transaction(|conn| {
-        let operator_name = operator_name(conn, operator)?;
-        let now = Utc::now().naive_utc();
-        let state = match decision {
-            Decision::Approve => PauseRequestState::Approved,
-            Decision::Decline => PauseRequestState::Declined,
-        };
-
-        let decided: Option<PauseRequest> = diesel::update(
-            world_play_pause_requests::table
-                .filter(world_play_pause_requests::id.eq(request_id))
-                .filter(world_play_pause_requests::state.eq(PauseRequestState::Pending)),
-        )
-        .set((
-            world_play_pause_requests::state.eq(state),
-            world_play_pause_requests::decided_by.eq(operator),
-            world_play_pause_requests::decided_by_name.eq(&operator_name),
-            world_play_pause_requests::decided_at.eq(now),
-            world_play_pause_requests::decision_note.eq(note),
-            world_play_pause_requests::updated_by.eq(operator),
-            world_play_pause_requests::updated_at.eq(now),
-        ))
-        .returning(PauseRequest::as_returning())
-        .get_result(conn)
-        .optional()?;
-
-        if let Some(request) = decided {
-            let pause = match decision {
-                Decision::Decline => None,
-                Decision::Approve => {
-                    let triggers = triggers_of_request(conn, request.id)?;
-                    let outcome = pause_in(
-                        conn,
-                        operator,
-                        request.world_id,
-                        note,
-                        PauseOrigin::Request {
-                            id: request.id,
-                            triggers: &triggers,
-                        },
-                    )?;
-                    Some(outcome.pause)
-                }
-            };
-            return Ok(DecisionOutcome {
-                request,
-                decided_here: true,
-                pause,
-            });
-        }
-
-        // Nothing updated: no such request, or somebody decided it first.
-        let request: PauseRequest = world_play_pause_requests::table
-            .filter(world_play_pause_requests::id.eq(request_id))
-            .select(PauseRequest::as_select())
-            .first(conn)
-            .optional()?
-            .ok_or(PauseError::RequestNotFound)?;
-        if request.state == PauseRequestState::Pending {
-            return Err(PauseError::Database(format!(
-                "request {request_id} is pending and could not be decided"
-            )));
-        }
-        let pause = match request.state {
-            PauseRequestState::Approved => pause_of_approved(conn, &request)?,
-            _ => None,
-        };
-        Ok(DecisionOutcome {
-            request,
-            decided_here: false,
-            pause,
-        })
-    })
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: raising and deciding through sqlx. `raise`, `decide` and
-// `triggers_of_request` above keep their Diesel bodies for callers outside
-// this area (`graphql::mutations_play_pause`, other areas' tests) until
-// Phase 5.
-// ---------------------------------------------------------------------------
 
 async fn active_pause_id_pg(
     conn: &mut sqlx::PgConnection,
@@ -453,7 +214,8 @@ async fn active_pause_id_pg(
     .await
 }
 
-/// [`insert_trigger`] through sqlx.
+/// Record `trigger` on a request or a pause. Idempotent per moderation action
+/// and owner: the conflict is `world_play_pause_triggers_once_per_*`.
 async fn insert_trigger_pg(
     conn: &mut sqlx::PgConnection,
     request_id: Option<Uuid>,
@@ -481,7 +243,11 @@ async fn insert_trigger_pg(
     .map(|_| ())
 }
 
-/// [`raise`] through sqlx: one transaction, as there.
+/// Ask for `world_id`'s play to be paused, because of `trigger`.
+///
+/// A paused world takes the trigger onto its pause (FR-036). Otherwise the
+/// world's pending request takes it, made first if there is none (FR-033).
+/// Never pauses anything (FR-032).
 pub async fn raise_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -537,7 +303,7 @@ pub async fn raise_pg(
     )))
 }
 
-/// [`triggers_of_request`] through sqlx.
+/// The triggers a request gathered, oldest first.
 pub async fn triggers_of_request_pg(
     conn: &mut sqlx::PgConnection,
     request_id: Uuid,
@@ -554,7 +320,8 @@ pub async fn triggers_of_request_pg(
     .await
 }
 
-/// [`pause_of_approved`] through sqlx.
+/// The pause an approved request led to: the one naming it, or — when it was
+/// approved onto a world already paused — that world's active pause.
 async fn pause_of_approved_pg(
     conn: &mut sqlx::PgConnection,
     request: &PauseRequest,
@@ -584,7 +351,15 @@ async fn pause_of_approved_pg(
     .await
 }
 
-/// [`decide`] through sqlx: one transaction, as there.
+/// Decide `request_id`, as `operator`, with `note`.
+///
+/// **Approve** pauses the world in this transaction, the note as its grounds
+/// and `request_id` set, recording event 28 as a direct pause does. A world
+/// already paused takes the request's triggers onto that pause instead
+/// (FR-036). **Decline** records the decision on the request and nothing
+/// else: no event, and nothing a member of the world can read (FR-034).
+///
+/// The caller is responsible for `operator` being an operator.
 pub async fn decide_pg(
     conn: &mut sqlx::PgConnection,
     operator: Uuid,

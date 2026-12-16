@@ -103,102 +103,6 @@ pub fn resolve(
     }
 }
 
-/// Every level of a scene, reduced to what the rule reads.
-pub fn levels_of_scene(conn: &mut PgConnection, scene_id: Uuid) -> QueryResult<Vec<LevelBrief>> {
-    use crate::schema::scene_levels;
-
-    Ok(scene_levels::table
-        .filter(scene_levels::scene_id.eq(scene_id))
-        .order(scene_levels::sort_order.asc())
-        .select((
-            scene_levels::level_id,
-            scene_levels::sort_order,
-            scene_levels::is_entry,
-        ))
-        .load::<(Uuid, i32, bool)>(conn)?
-        .into_iter()
-        .map(|(level_id, sort_order, is_entry)| LevelBrief {
-            level_id,
-            sort_order,
-            is_entry,
-        })
-        .collect())
-}
-
-/// The level of each token this user controls in the scene.
-pub fn levels_stood_on(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    scene_id: Uuid,
-) -> QueryResult<Vec<Uuid>> {
-    use crate::schema::tokens;
-
-    let controlled =
-        crate::combat::controllers::controlled_tokens_in_scene(conn, user_id, scene_id)?;
-    if controlled.is_empty() {
-        return Ok(Vec::new());
-    }
-    tokens::table
-        .filter(tokens::token_id.eq_any(controlled))
-        .select(tokens::level_id)
-        .distinct()
-        .load::<Uuid>(conn)
-}
-
-/// The levels of `scene_id` this viewer may read, in order.
-///
-/// `is_gm` is the caller's already-resolved standing in the scene's world
-/// (`world_membership::is_dm_of_scene`), passed in because every caller has
-/// just established it.
-pub fn readable_levels(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_gm: bool,
-    scene_id: Uuid,
-) -> QueryResult<Vec<Uuid>> {
-    let levels = levels_of_scene(conn, scene_id)?;
-    let standing_on = if is_gm {
-        Vec::new()
-    } else {
-        levels_stood_on(conn, user_id, scene_id)?
-    };
-    Ok(readable(&levels, is_gm, &standing_on))
-}
-
-/// The level a read of `scene_id` is answered for, or `None` when refused.
-///
-/// The database half of [`resolve`]. A caller that gets `None` answers with
-/// nothing — an empty list, a missing row — never with an error that would
-/// say the level exists.
-pub fn level_for_read(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_gm: bool,
-    scene_id: Uuid,
-    requested: Option<Uuid>,
-) -> QueryResult<Option<Uuid>> {
-    let levels = levels_of_scene(conn, scene_id)?;
-    let standing_on = if is_gm {
-        Vec::new()
-    } else {
-        levels_stood_on(conn, user_id, scene_id)?
-    };
-    Ok(resolve(&levels, is_gm, &standing_on, requested))
-}
-
-/// [`level_for_read`] for a caller that has not yet worked out whether the
-/// viewer runs the world.
-pub fn level_for_viewer(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    scene_id: Uuid,
-    requested: Option<Uuid>,
-) -> QueryResult<Option<Uuid>> {
-    let is_gm = crate::auth::world_membership::is_dm_of_scene(conn, user_id, is_admin, scene_id)?;
-    level_for_read(conn, user_id, is_gm, scene_id, requested)
-}
-
 /// The scene's entry level — where a thing lands when nobody said otherwise.
 pub fn entry_level(conn: &mut PgConnection, scene_id: Uuid) -> QueryResult<Uuid> {
     use crate::schema::scene_levels;
@@ -210,90 +114,12 @@ pub fn entry_level(conn: &mut PgConnection, scene_id: Uuid) -> QueryResult<Uuid>
         .first(conn)
 }
 
-/// Whether this viewer may fetch a canvas asset, as far as levels go.
-///
-/// A level's background is the floor plan of that level, so it is readable
-/// exactly when the level is. An asset that is no level's background is not
-/// this rule's business and passes. One that is the background of several
-/// levels passes if any of them is readable.
-///
-/// Asked after `scene_visibility::asset_scene_visible`, never instead of it.
-pub fn asset_level_readable(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_gm: bool,
-    asset_id: Uuid,
-) -> QueryResult<bool> {
-    use crate::schema::scene_levels;
-
-    if is_gm {
-        return Ok(true);
-    }
-    let floors: Vec<(Uuid, Uuid)> = scene_levels::table
-        .filter(scene_levels::background_asset_id.eq(asset_id))
-        .select((scene_levels::level_id, scene_levels::scene_id))
-        .load(conn)?;
-    if floors.is_empty() {
-        return Ok(true);
-    }
-    for (level_id, scene_id) in floors {
-        if readable_levels(conn, user_id, false, scene_id)?.contains(&level_id) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// The floor backgrounds, across `scene_ids`, that this viewer may not
-/// fetch — [`asset_level_readable`] answered for a whole world at once, for
-/// the sync plan, so the plan and the asset route cannot disagree.
-pub fn withheld_backgrounds(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_gm: bool,
-    scene_ids: &[Uuid],
-) -> QueryResult<std::collections::HashSet<Uuid>> {
-    use crate::schema::scene_levels;
-    use std::collections::hash_map::Entry;
-    use std::collections::{HashMap, HashSet};
-
-    if is_gm {
-        return Ok(HashSet::new());
-    }
-    let floors: Vec<(Uuid, Uuid, Option<Uuid>)> = scene_levels::table
-        .filter(scene_levels::scene_id.eq_any(scene_ids))
-        .filter(scene_levels::background_asset_id.is_not_null())
-        .select((
-            scene_levels::level_id,
-            scene_levels::scene_id,
-            scene_levels::background_asset_id,
-        ))
-        .load(conn)?;
-
-    let mut may_read: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-    let mut allowed = HashSet::new();
-    let mut withheld = HashSet::new();
-    for (level_id, scene_id, asset_id) in floors {
-        let Some(asset_id) = asset_id else { continue };
-        if let Entry::Vacant(unread) = may_read.entry(scene_id) {
-            unread.insert(readable_levels(conn, user_id, false, scene_id)?);
-        }
-        if may_read[&scene_id].contains(&level_id) {
-            allowed.insert(asset_id);
-        } else {
-            withheld.insert(asset_id);
-        }
-    }
-    // One readable floor using the image is enough to have it.
-    Ok(withheld.difference(&allowed).copied().collect())
-}
-
 // ============================================================================
-// Spec 109: the database half through sqlx. The Diesel forms above stay while
-// their callers outside the identity area still hold a Diesel connection.
+// Spec 109: the database half through sqlx. The Diesel `entry_level` above
+// stays while `map_import::scene_write` still holds a Diesel connection.
 // ============================================================================
 
-/// [`levels_of_scene`] through sqlx (spec 109).
+/// Every level of a scene, reduced to what the rule reads.
 pub async fn levels_of_scene_pg(
     conn: &mut sqlx::PgConnection,
     scene_id: Uuid,
@@ -315,13 +141,15 @@ pub async fn levels_of_scene_pg(
     .collect())
 }
 
-/// [`levels_stood_on`] through sqlx (spec 109).
+/// The level of each token this user controls in the scene, by
+/// `combat::controllers`' definition of control.
 pub async fn levels_stood_on_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
     scene_id: Uuid,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
-    let controlled = controlled_tokens_in_scene_pg(conn, user_id, scene_id).await?;
+    let controlled =
+        crate::combat::controllers::controlled_tokens_in_scene_pg(conn, user_id, scene_id).await?;
     if controlled.is_empty() {
         return Ok(Vec::new());
     }
@@ -333,42 +161,11 @@ pub async fn levels_stood_on_pg(
     .await
 }
 
-/// A private twin of `combat::controllers::controlled_tokens_in_scene`, which
-/// has no sqlx form yet (it belongs to the combat area): the tokens in a scene
-/// `user_id` controls as a player — their own, and those of actors they hold
-/// an explicit Owner grant on. Delete it for that area's twin once it exists.
-async fn controlled_tokens_in_scene_pg(
-    conn: &mut sqlx::PgConnection,
-    user_id: Uuid,
-    scene_id: Uuid,
-) -> Result<Vec<Uuid>, sqlx::Error> {
-    use crate::graphql::types::ActorPermissionLevel;
-
-    let granted_actors = sqlx::query!(
-        "SELECT actor_id, level FROM world_actor_permissions WHERE user_id = $1",
-        user_id,
-    )
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .filter_map(|row| {
-        ActorPermissionLevel::from_db_str(&row.level)
-            .filter(|level| level.rank() >= ActorPermissionLevel::Owner.rank())
-            .map(|_| row.actor_id)
-    })
-    .collect::<Vec<Uuid>>();
-    sqlx::query_scalar!(
-        "SELECT token_id FROM tokens
-         WHERE scene_id = $1 AND (owner_user_id = $2 OR actor_id = ANY($3))",
-        scene_id,
-        user_id,
-        &granted_actors,
-    )
-    .fetch_all(conn)
-    .await
-}
-
-/// [`readable_levels`] through sqlx (spec 109).
+/// The levels of `scene_id` this viewer may read, in order.
+///
+/// `is_gm` is the caller's already-resolved standing in the scene's world
+/// (`world_membership::is_dm_of_scene_pg`), passed in because every caller has
+/// just established it.
 pub async fn readable_levels_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -384,7 +181,11 @@ pub async fn readable_levels_pg(
     Ok(readable(&levels, is_gm, &standing_on))
 }
 
-/// [`level_for_read`] through sqlx (spec 109).
+/// The level a read of `scene_id` is answered for, or `None` when refused.
+///
+/// The database half of [`resolve`]. A caller that gets `None` answers with
+/// nothing — an empty list, a missing row — never with an error that would
+/// say the level exists.
 pub async fn level_for_read_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -401,7 +202,8 @@ pub async fn level_for_read_pg(
     Ok(resolve(&levels, is_gm, &standing_on, requested))
 }
 
-/// [`level_for_viewer`] through sqlx (spec 109).
+/// [`level_for_read_pg`] for a caller that has not yet worked out whether the
+/// viewer runs the world.
 pub async fn level_for_viewer_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -428,7 +230,14 @@ pub async fn entry_level_pg(
     .await
 }
 
-/// [`asset_level_readable`] through sqlx (spec 109).
+/// Whether this viewer may fetch a canvas asset, as far as levels go.
+///
+/// A level's background is the floor plan of that level, so it is readable
+/// exactly when the level is. An asset that is no level's background is not
+/// this rule's business and passes. One that is the background of several
+/// levels passes if any of them is readable.
+///
+/// Asked after `scene_visibility::asset_scene_visible_pg`, never instead of it.
 pub async fn asset_level_readable_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -458,7 +267,9 @@ pub async fn asset_level_readable_pg(
     Ok(false)
 }
 
-/// [`withheld_backgrounds`] through sqlx (spec 109).
+/// The floor backgrounds, across `scene_ids`, that this viewer may not
+/// fetch — [`asset_level_readable_pg`] answered for a whole world at once, for
+/// the sync plan, so the plan and the asset route cannot disagree.
 pub async fn withheld_backgrounds_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,

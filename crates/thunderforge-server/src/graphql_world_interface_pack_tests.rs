@@ -1,6 +1,7 @@
 use super::update_world_interface_pack_impl;
 use crate::graphql::input_types::UpdateWorldInterfacePackInput;
-use crate::test_support::*;
+use crate::test_support::pg::*;
+use crate::test_support::test_app_state;
 
 /// Test state's directories point at a temp dir, so the pack directory has
 /// to be aimed at the repository's real packs — this mutation's whole job
@@ -25,10 +26,9 @@ fn input(world_id: uuid::Uuid, pack: Option<&str>) -> UpdateWorldInterfacePackIn
 #[tokio::test]
 async fn a_dm_can_choose_the_worlds_interface_pack() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
 
     let updated =
         update_world_interface_pack_impl(&state, owner, false, input(world_id, Some("forge")))
@@ -41,12 +41,11 @@ async fn a_dm_can_choose_the_worlds_interface_pack() {
 #[tokio::test]
 async fn a_player_is_refused_and_told_what_authority_is_required() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
     let player = insert_test_user(&mut conn);
     insert_test_world_member(&mut conn, world_id, player, "Player");
-    drop(conn);
 
     let error =
         update_world_interface_pack_impl(&state, player, false, input(world_id, Some("forge")))
@@ -66,10 +65,9 @@ async fn a_player_is_refused_and_told_what_authority_is_required() {
 #[tokio::test]
 async fn a_pack_that_is_not_installed_is_refused() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
 
     let error = update_world_interface_pack_impl(
         &state,
@@ -88,10 +86,9 @@ async fn a_pack_that_is_not_installed_is_refused() {
 #[tokio::test]
 async fn null_clears_the_binding() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
 
     update_world_interface_pack_impl(&state, owner, false, input(world_id, Some("forge")))
         .await
@@ -109,10 +106,9 @@ async fn null_clears_the_binding() {
 #[tokio::test]
 async fn a_blank_id_clears_rather_than_failing_to_find_a_pack_called_nothing() {
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
 
     let updated =
         update_world_interface_pack_impl(&state, owner, false, input(world_id, Some("   ")))
@@ -125,25 +121,22 @@ async fn a_blank_id_clears_rather_than_failing_to_find_a_pack_called_nothing() {
 /// SC-001's "without reloading" true.
 #[tokio::test]
 async fn choosing_a_pack_records_a_world_event() {
-    use crate::schema::world_events;
-    use diesel::prelude::*;
-
     let state = state_with_real_packs();
-    let mut conn = state.db_pool.get().unwrap();
+    let mut conn = test_db();
     let owner = insert_test_user(&mut conn);
     let world_id = insert_test_world(&mut conn, owner);
-    drop(conn);
 
     update_world_interface_pack_impl(&state, owner, false, input(world_id, Some("forge")))
         .await
         .expect("set");
 
-    let mut conn = state.db_pool.get().unwrap();
-    let codes: Vec<i32> = world_events::table
-        .filter(world_events::world_id.eq(world_id))
-        .select(world_events::event_code)
-        .load(&mut conn)
-        .expect("events readable");
+    let codes: Vec<i32> = sqlx::query_scalar!(
+        "SELECT event_code FROM world_events WHERE world_id = $1",
+        world_id,
+    )
+    .fetch_all(&state.pg)
+    .await
+    .expect("events readable");
 
     assert!(
         codes.contains(&crate::world_events::EVENT_CODE_WORLD_APPEARANCE_CHANGED),

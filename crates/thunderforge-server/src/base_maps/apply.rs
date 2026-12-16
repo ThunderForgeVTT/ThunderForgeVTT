@@ -10,13 +10,12 @@
 //! A failure leaves the world as it was, blank, and the caller says so.
 
 use async_graphql::{ID, MaybeUndefined};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use super::{BaseMaps, Picture};
 use crate::map_import::{
-    MapImportError, MapWrite, PreparedBackground, StoredPlace, store_background_webp,
-    store_scene_preview_webp, write_map,
+    MapImportError, MapWrite, PreparedBackground, StoredPlace, store_background_webp_pg,
+    store_scene_preview_webp, write_map_pg,
 };
 use crate::state::AppState;
 
@@ -84,7 +83,7 @@ pub async fn apply(
         .map_err(|e| MapImportError::Io(format!("{}: {e}", full.display())))?;
 
     let storage_cfg = crate::storage::rustfs::RustFsConfig::resolve(state).await;
-    let background = store_background_webp(
+    let background = store_background_webp_pg(
         &storage_cfg,
         StoredPlace {
             owner_user_id: user_id,
@@ -98,7 +97,7 @@ pub async fn apply(
             height: map.height,
             grid_size: i32::try_from(map.grid_size).unwrap_or(i32::MAX),
         },
-        Some(state.db_pool.clone()),
+        Some(state.pg.clone()),
     )
     .await?;
 
@@ -133,19 +132,12 @@ pub async fn apply(
         // carry their mark from `maps.json`.
         replace_perimeter: false,
     };
-    // Spec 109: still Diesel, deliberately. Both writes here are area E's
-    // (`map_import`): `store_background_webp` takes the Diesel pool, and the
-    // transaction is `write_map`'s from end to end. Neither has a sqlx twin
-    // yet, and a copy of the map import's write here would be a second one to
-    // keep in step. TODO(109): switch when `map_import` converts (T031).
-    let pool = state.db_pool.clone();
-    tokio::task::spawn_blocking(move || -> Result<(), MapImportError> {
-        let mut conn = pool
-            .get()
-            .map_err(|e| MapImportError::Io(format!("Failed to get DB connection: {e}")))?;
-        conn.transaction(|conn| write_map(conn, &write))
-            .map_err(MapImportError::Database)
-    })
-    .await
-    .map_err(|_| MapImportError::Io("Failed to spawn blocking task".to_string()))?
+    // The transaction is `write_map_pg`'s from end to end, as an import's is.
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| MapImportError::Io(format!("Failed to get DB connection: {e}")))?;
+    let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    write_map_pg(&mut tx, &write).await?;
+    tx.commit().await?;
+    Ok(())
 }

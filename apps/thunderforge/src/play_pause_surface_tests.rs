@@ -27,7 +27,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use async_graphql::{ObjectType, Request, Schema, SubscriptionType};
-use diesel::prelude::*;
 use futures_util::StreamExt as _;
 use serde_json::Value;
 use uuid::Uuid;
@@ -39,11 +38,12 @@ use thunderforge_server::graphql::play_pause_surface_tables::{
 use thunderforge_server::graphql::{MutationRoot, QueryRoot, SubscriptionRoot};
 use thunderforge_server::play_pause::gate::WORLD_PLAY_PAUSED;
 use thunderforge_server::play_pause::surface::pack_surfaces;
-use thunderforge_server::play_pause::{TriggerDetail, pause_world};
+use thunderforge_server::play_pause::{TriggerDetail, pause_world_pg};
 use thunderforge_server::state::AppState;
-use thunderforge_server::test_support::{
-    insert_test_user, insert_test_world, insert_test_world_member, test_app_state,
+use thunderforge_server::test_support::pg::{
+    insert_test_user, insert_test_world, insert_test_world_member, test_db,
 };
+use thunderforge_server::test_support::test_app_state;
 
 use crate::schema_roots::{AppMutationRoot, AppQueryRoot, AppSchema};
 
@@ -291,14 +291,14 @@ fn fill(template: &str, ids: &BTreeMap<&'static str, String>) -> String {
     filled
 }
 
-fn world_event_count(state: &AppState, world: Uuid) -> i64 {
-    use thunderforge_server::schema::world_events;
-    let mut conn = state.db_pool.get().unwrap();
-    world_events::table
-        .filter(world_events::world_id.eq(world))
-        .count()
-        .get_result(&mut conn)
-        .unwrap()
+async fn world_event_count(state: &AppState, world: Uuid) -> i64 {
+    sqlx::query_scalar!(
+        r#"SELECT COUNT(*) AS "n!" FROM world_events WHERE world_id = $1"#,
+        world,
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap()
 }
 
 /// Half two: every gated pack field, called against a paused world by the
@@ -319,19 +319,15 @@ async fn every_gated_pack_field_refuses_a_paused_world() {
     let mut called = 0;
     // A world of its own per pack, so one pack's seed never meets another's.
     for surface in pack_surfaces().filter(|s| !s.gated.is_empty()) {
-        let mut conn = state.db_pool.get().unwrap();
-        let owner = insert_test_user(&mut conn);
-        let operator = insert_test_user(&mut conn);
-        diesel::update(
-            thunderforge_server::schema::users::table
-                .filter(thunderforge_server::schema::users::id.eq(operator)),
-        )
-        .set(thunderforge_server::schema::users::is_admin.eq(true))
-        .execute(&mut conn)
-        .unwrap();
-        let world = insert_test_world(&mut conn, owner);
-        insert_test_world_member(&mut conn, world, operator, "Player");
-        drop(conn);
+        let mut db = test_db();
+        let owner = insert_test_user(&mut db);
+        let operator = insert_test_user(&mut db);
+        sqlx::query!("UPDATE users SET is_admin = true WHERE id = $1", operator)
+            .execute(&state.pg)
+            .await
+            .unwrap();
+        let world = insert_test_world(&mut db, owner);
+        insert_test_world_member(&mut db, world, operator, "Player");
 
         let mut ids: BTreeMap<&'static str, String> = BTreeMap::new();
         ids.insert("world", world.to_string());
@@ -356,17 +352,18 @@ async fn every_gated_pack_field_refuses_a_paused_world() {
             ids.insert(step.key, id.to_string());
         }
 
-        let mut conn = state.db_pool.get().unwrap();
-        pause_world(
+        let mut conn = state.pg.acquire().await.unwrap();
+        pause_world_pg(
             &mut conn,
             operator,
             world,
             "Stopping play.",
             TriggerDetail::operator(),
         )
+        .await
         .expect("paused");
         drop(conn);
-        let events_before = world_event_count(&state, world);
+        let events_before = world_event_count(&state, world).await;
 
         for (name, document) in surface.gated {
             for (who, user) in [
@@ -387,7 +384,7 @@ async fn every_gated_pack_field_refuses_a_paused_world() {
             }
         }
 
-        let events_after = world_event_count(&state, world);
+        let events_after = world_event_count(&state, world).await;
         if events_after != events_before {
             failures.push(format!(
                 "{}: {} world events recorded by refused calls, so something wrote before it \

@@ -4,40 +4,21 @@
 //! `specs/014-dice-rolling-engine/contracts/graphql-roll.md`.
 
 use async_graphql::{Context, Error, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use std::collections::HashMap;
 
-use crate::auth::world_membership::{actor_in_world, is_dm_of_world, require_world_member};
-use crate::graphql::speaker::{readable_speakers, readable_speakers_pg, speaker_label};
+use crate::auth::world_membership::{actor_in_world_pg, is_dm_of_world, require_world_member_pg};
+use crate::graphql::speaker::{readable_speakers_pg, speaker_label};
 use crate::graphql::types::{GraphQLRollRecord, MaskedRoll, RollLinks, WorldRoll, WorldRollEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::RollRecord;
-use crate::rolls::reroll::{offers_from_db, offers_from_db_pg};
+use crate::rolls::reroll::offers_from_db_pg;
 use crate::rolls::visibility::{RollFacts, RollView, Viewer, Visibility, view_of};
-use crate::schema::{users, world_roll_records};
 use crate::state::AppState;
-use crate::world_system_settings::system_of_world;
 use thunderforge_dice::DiceFormula;
 
 const DEFAULT_ROLL_RECORD_LIMIT: i64 = 50;
-
-/// When the GM last cleared this world's rolls, if ever (spec 088 FR-040).
-/// Every read of a roll asks it first: a roll made at or before it reaches
-/// no one, the GM included (`rolls::visibility::cleared`).
-pub fn rolls_cleared_at(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-) -> QueryResult<Option<chrono::DateTime<chrono::Utc>>> {
-    use crate::schema::worlds;
-    Ok(worlds::table
-        .find(world_id)
-        .select(worlds::rolls_cleared_at)
-        .first::<Option<chrono::DateTime<chrono::Utc>>>(conn)
-        .optional()?
-        .flatten())
-}
 
 /// Whether a roll event recorded at `recorded_at` falls under the world's
 /// last clear (spec 088 FR-042). A database that cannot answer withholds
@@ -59,8 +40,9 @@ pub async fn roll_event_cleared(
         })
 }
 
-/// [`rolls_cleared_at`] through sqlx (spec 109). The Diesel version stays for
-/// callers in areas not yet converted.
+/// When the GM last cleared this world's rolls, if ever (spec 088 FR-040).
+/// Every read of a roll asks it first: a roll made at or before it reaches
+/// no one, the GM included (`rolls::visibility::cleared`).
 pub async fn rolls_cleared_at_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -130,33 +112,6 @@ const DEFAULT_FEED_LIMIT: i64 = 50;
 
 /// Who is asking, as the visibility rule needs it. A member, or an admin who
 /// may read any world; anyone else is refused.
-pub fn viewer_in_world(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    world_id: Uuid,
-) -> GraphQLResult<Viewer> {
-    if !is_admin && require_world_member(conn, user_id, world_id).is_err() {
-        return Err(Error::new("You must be a member of this world"));
-    }
-    Ok(Viewer {
-        user_id,
-        is_gm: actor_in_world(conn, user_id, false, world_id).runs_the_world(),
-        is_admin,
-    })
-}
-
-/// Usernames for these accounts, the name chat shows a speaker by.
-pub fn usernames(conn: &mut PgConnection, ids: &[Uuid]) -> QueryResult<HashMap<Uuid, String>> {
-    Ok(users::table
-        .filter(users::id.eq_any(ids))
-        .select((users::id, users::username))
-        .load::<(Uuid, String)>(conn)?
-        .into_iter()
-        .collect())
-}
-
-/// [`viewer_in_world`] through sqlx.
 pub async fn viewer_in_world_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -164,7 +119,7 @@ pub async fn viewer_in_world_pg(
     world_id: Uuid,
 ) -> GraphQLResult<Viewer> {
     if !is_admin
-        && crate::world::twins::require_world_member(conn, user_id, world_id)
+        && require_world_member_pg(conn, user_id, world_id)
             .await
             .is_err()
     {
@@ -172,14 +127,14 @@ pub async fn viewer_in_world_pg(
     }
     Ok(Viewer {
         user_id,
-        is_gm: crate::world::twins::actor_in_world(conn, user_id, false, world_id)
+        is_gm: actor_in_world_pg(conn, user_id, false, world_id)
             .await
             .runs_the_world(),
         is_admin,
     })
 }
 
-/// [`usernames`] through sqlx.
+/// Usernames for these accounts, the name chat shows a speaker by.
 pub async fn usernames_pg(
     conn: &mut sqlx::PgConnection,
     ids: &[Uuid],
@@ -208,65 +163,6 @@ pub struct RollContext {
 
 impl RollContext {
     /// One query for the system and one for every replacement of `ids`.
-    pub fn load(conn: &mut PgConnection, world_id: Uuid, ids: &[Uuid]) -> QueryResult<Self> {
-        let system_id = system_of_world(conn, world_id)?.unwrap_or_default();
-        let rerolled_by = world_roll_records::table
-            .filter(world_roll_records::reroll_of.eq_any(ids))
-            .select((world_roll_records::reroll_of, world_roll_records::id))
-            .load::<(Option<Uuid>, Uuid)>(conn)?
-            .into_iter()
-            .filter_map(|(of, by)| of.map(|of| (of, by)))
-            .collect();
-        Ok(RollContext {
-            system_id,
-            rerolled_by,
-            offers: HashMap::new(),
-            speakers: HashMap::new(),
-        })
-    }
-
-    /// Spec 084: what `viewer` could reroll each of their own `rows` by now.
-    /// Spec 103: and the speaker of each, "Someone" where the name is hidden.
-    pub fn offer(
-        &mut self,
-        conn: &mut PgConnection,
-        systems_dir: &str,
-        viewer: Viewer,
-        rows: &[RollRecord],
-    ) -> QueryResult<()> {
-        let readable = readable_speakers(
-            conn,
-            viewer.is_gm,
-            rows.iter().map(|row| row.speaker_token_id),
-        )?;
-        for row in rows {
-            let stored = row.speaker_label.clone();
-            if let Some(label) =
-                speaker_label(viewer.is_gm, &readable, row.speaker_token_id, stored)
-            {
-                self.speakers.insert(row.id, label);
-            }
-        }
-        let now = chrono::Utc::now();
-        for row in rows {
-            let rerolled_by = self.rerolled_by.get(&row.id).copied();
-            let offers = offers_from_db(
-                conn,
-                systems_dir,
-                &self.system_id,
-                viewer,
-                row,
-                rerolled_by,
-                now,
-            )?;
-            if !offers.is_empty() {
-                self.offers.insert(row.id, offers);
-            }
-        }
-        Ok(())
-    }
-
-    /// [`RollContext::load`] through sqlx.
     pub async fn load_pg(
         conn: &mut sqlx::PgConnection,
         world_id: Uuid,
@@ -292,7 +188,8 @@ impl RollContext {
         })
     }
 
-    /// [`RollContext::offer`] through sqlx.
+    /// Spec 084: what `viewer` could reroll each of their own `rows` by now.
+    /// Spec 103: and the speaker of each, "Someone" where the name is hidden.
     pub async fn offer_pg(
         &mut self,
         conn: &mut sqlx::PgConnection,

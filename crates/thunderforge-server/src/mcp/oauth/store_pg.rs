@@ -1,6 +1,5 @@
-//! The authorisation server's state through sqlx (spec 109): the same rules
-//! as `store.rs`, whose Diesel originals stay for the assistants area's
-//! callers until they move. The token endpoint's grants live only here.
+//! The authorisation server's state through sqlx (spec 109): the writes, on
+//! the rules `store.rs` holds. The token endpoint's grants live here too.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -19,7 +18,7 @@ use crate::mcp::grant::Perspective;
 use crate::mcp::models::AssistantClient;
 use crate::mcp::scopes::parse_scopes;
 
-/// [`super::store::register`] through sqlx (spec 109).
+/// Registers a public client; returns its `client_id`.
 pub async fn register_pg(
     conn: &mut PgConnection,
     request: &Registration,
@@ -37,7 +36,8 @@ pub async fn register_pg(
     })
 }
 
-/// [`super::store::insert_client`] through sqlx (spec 109).
+/// Registers a client, or updates the name and redirect URIs of one already
+/// registered under `client_id`.
 pub async fn insert_client_pg(
     conn: &mut PgConnection,
     client_id: &str,
@@ -62,7 +62,7 @@ pub async fn insert_client_pg(
     .await
 }
 
-/// [`super::store::find_client`] through sqlx (spec 109).
+/// The client registered under `client_id`, if any.
 pub async fn find_client_pg(
     conn: &mut PgConnection,
     client_id: &str,
@@ -79,7 +79,7 @@ pub async fn find_client_pg(
     .await
 }
 
-/// [`super::store::begin`] through sqlx (spec 109).
+/// Checks a request against its client and opens a consent request.
 pub async fn begin_pg(
     conn: &mut PgConnection,
     client: &AssistantClient,
@@ -109,7 +109,8 @@ pub async fn begin_pg(
     .map_err(|e| AuthorizeError::Page(e.to_string()))
 }
 
-/// [`super::store::open_request`] through sqlx (spec 109).
+/// An undecided, unexpired request, which `user_id` may answer: the first
+/// person to open it claims it.
 pub async fn open_request_pg(
     conn: &mut PgConnection,
     id: Uuid,
@@ -152,7 +153,9 @@ pub async fn open_request_pg(
     }
 }
 
-/// [`super::store::approve`] through sqlx (spec 109).
+/// Approves `request`: makes the connection and its worlds, and a code. The
+/// URL to send the person to. `scopes` are what the person kept of those
+/// asked for; the caller checks they are a subset.
 pub async fn approve_pg(
     conn: &mut PgConnection,
     request: &ConsentRequest,
@@ -217,7 +220,7 @@ pub async fn approve_pg(
     ))
 }
 
-/// [`super::store::decline`] through sqlx (spec 109).
+/// Declines `request`; the URL to send the person back to.
 pub async fn decline_pg(
     conn: &mut PgConnection,
     request: &ConsentRequest,
@@ -248,7 +251,7 @@ async fn decide_pg(
     .rows_affected())
 }
 
-/// [`super::store::revoke_connection`] through sqlx (spec 109).
+/// Ends a connection, saying why.
 pub async fn revoke_connection_pg(
     conn: &mut PgConnection,
     connection_id: Uuid,

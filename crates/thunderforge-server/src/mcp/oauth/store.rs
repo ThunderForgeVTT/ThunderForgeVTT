@@ -5,24 +5,15 @@
 //! own is the protocol (redirect rules, PKCE, single-use codes, refresh
 //! rotation); what stays here is the storage and the consent decision.
 //!
-//! Over one connection, so every rule is tested without HTTP. The sqlx side
-//! (spec 109) is in `store_pg.rs`; the Diesel originals here stay for the
-//! assistants area's callers until they move.
+//! Over one connection, so every rule is tested without HTTP. The writes
+//! (spec 109) are in `store_pg.rs`; the rules they share are here.
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use super::tokens::{hash_secret, new_secret};
 use crate::mcp::grant::Perspective;
-use crate::mcp::models::{
-    AssistantClient, AssistantConnectionWorld, NewAssistantClient, NewAssistantConnection,
-};
+use crate::mcp::models::AssistantClient;
 use crate::mcp::scopes::parse_scopes;
-use crate::schema::{
-    assistant_auth_codes, assistant_clients, assistant_connection_worlds, assistant_connections,
-    assistant_consent_requests,
-};
 
 /// How long a person has to answer a consent request.
 pub const CONSENT_LIFETIME: chrono::Duration = chrono::Duration::minutes(10);
@@ -124,23 +115,6 @@ pub(super) fn check_registration(request: &Registration) -> Result<(), String> {
     Ok(())
 }
 
-/// Registers a public client; returns its `client_id`.
-pub fn register(
-    conn: &mut PgConnection,
-    request: &Registration,
-) -> Result<RegisteredClient, String> {
-    check_registration(request)?;
-    let name = client_name(request.client_name.as_deref());
-    let client_id = Uuid::new_v4().to_string();
-    insert_client(conn, &client_id, &name, &request.redirect_uris, "dynamic")
-        .map_err(|e| e.to_string())?;
-    Ok(RegisteredClient {
-        client_id,
-        client_name: name,
-        redirect_uris: request.redirect_uris.clone(),
-    })
-}
-
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct RegisteredClient {
     pub client_id: String,
@@ -155,45 +129,6 @@ pub fn client_name(name: Option<&str>) -> String {
         .filter(|n| !n.is_empty())
         .unwrap_or("Unnamed assistant");
     name.chars().take(100).collect()
-}
-
-pub fn insert_client(
-    conn: &mut PgConnection,
-    client_id: &str,
-    name: &str,
-    redirect_uris: &[String],
-    registration: &str,
-) -> QueryResult<AssistantClient> {
-    diesel::insert_into(assistant_clients::table)
-        .values(NewAssistantClient {
-            client_id,
-            client_name: name,
-            redirect_uris: redirect_uris.iter().cloned().map(Some).collect(),
-            registration,
-        })
-        .on_conflict(assistant_clients::client_id)
-        .do_update()
-        .set((
-            assistant_clients::client_name.eq(name),
-            assistant_clients::redirect_uris.eq(redirect_uris
-                .iter()
-                .cloned()
-                .map(Some)
-                .collect::<Vec<_>>()),
-        ))
-        .returning(AssistantClient::as_returning())
-        .get_result(conn)
-}
-
-pub fn find_client(
-    conn: &mut PgConnection,
-    client_id: &str,
-) -> QueryResult<Option<AssistantClient>> {
-    assistant_clients::table
-        .filter(assistant_clients::client_id.eq(client_id))
-        .select(AssistantClient::as_select())
-        .first(conn)
-        .optional()
 }
 
 /// What `/oauth/authorize` was asked.
@@ -284,38 +219,8 @@ pub(super) fn check_authorize(
     })
 }
 
-/// Checks a request against its client and opens a consent request.
-pub fn begin(
-    conn: &mut PgConnection,
-    client: &AssistantClient,
-    request: &AuthorizeRequest,
-    resource: &str,
-    now: DateTime<Utc>,
-) -> Result<Uuid, AuthorizeError> {
-    let CheckedAuthorize {
-        redirect_uri,
-        challenge,
-        scopes,
-    } = check_authorize(client, request, resource)?;
-    diesel::insert_into(assistant_consent_requests::table)
-        .values((
-            assistant_consent_requests::client_id.eq(client.id),
-            assistant_consent_requests::redirect_uri.eq(&redirect_uri),
-            assistant_consent_requests::state.eq(&request.state),
-            assistant_consent_requests::code_challenge.eq(challenge),
-            assistant_consent_requests::requested_scopes
-                .eq(scopes.into_iter().map(Some).collect::<Vec<_>>()),
-            assistant_consent_requests::expires_at.eq(now + CONSENT_LIFETIME),
-        ))
-        .returning(assistant_consent_requests::id)
-        .get_result(conn)
-        .map_err(|e| AuthorizeError::Page(e.to_string()))
-}
-
 /// A consent request still waiting for its person.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = assistant_consent_requests)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+#[derive(Debug, Clone)]
 pub struct ConsentRequest {
     pub id: Uuid,
     pub client_id: Uuid,
@@ -332,41 +237,6 @@ pub struct ConsentRequest {
 impl ConsentRequest {
     pub fn scopes(&self) -> Vec<String> {
         self.requested_scopes.iter().flatten().cloned().collect()
-    }
-}
-
-/// An undecided, unexpired request, which `user_id` may answer: the first
-/// person to open it claims it.
-pub fn open_request(
-    conn: &mut PgConnection,
-    id: Uuid,
-    user_id: Uuid,
-    now: DateTime<Utc>,
-) -> QueryResult<Option<ConsentRequest>> {
-    let Some(request) = assistant_consent_requests::table
-        .find(id)
-        .select(ConsentRequest::as_select())
-        .first(conn)
-        .optional()?
-    else {
-        return Ok(None);
-    };
-    if request.decided_at.is_some() || request.expires_at <= now {
-        return Ok(None);
-    }
-    match request.user_id {
-        Some(owner) if owner != user_id => Ok(None),
-        Some(_) => Ok(Some(request)),
-        None => {
-            diesel::update(assistant_consent_requests::table.find(id))
-                .filter(assistant_consent_requests::user_id.is_null())
-                .set(assistant_consent_requests::user_id.eq(user_id))
-                .execute(conn)?;
-            Ok(Some(ConsentRequest {
-                user_id: Some(user_id),
-                ..request
-            }))
-        }
     }
 }
 
@@ -392,92 +262,6 @@ pub(super) fn redirect_with(uri: &str, pairs: &[(&str, &str)], state: Option<&st
     url.to_string()
 }
 
-/// Approves `request`: makes the connection and its worlds, and a code. The
-/// URL to send the person to. `scopes` are what the person kept of those
-/// asked for; the caller checks they are a subset.
-pub fn approve(
-    conn: &mut PgConnection,
-    request: &ConsentRequest,
-    user_id: Uuid,
-    worlds: &[ApprovedWorld],
-    scopes: &[String],
-    now: DateTime<Utc>,
-) -> QueryResult<String> {
-    conn.transaction(|conn| {
-        let client: AssistantClient = assistant_clients::table
-            .find(request.client_id)
-            .select(AssistantClient::as_select())
-            .first(conn)?;
-        let connection_id: Uuid = diesel::insert_into(assistant_connections::table)
-            .values(NewAssistantConnection {
-                user_id,
-                client_id: client.id,
-                client_name: &client.client_name,
-                scopes: scopes.iter().cloned().map(Some).collect(),
-                created_by: user_id,
-                updated_by: user_id,
-            })
-            .returning(assistant_connections::id)
-            .get_result(conn)?;
-        for world in worlds {
-            diesel::insert_into(assistant_connection_worlds::table)
-                .values(AssistantConnectionWorld {
-                    connection_id,
-                    world_id: world.world_id,
-                    perspective: world.perspective.as_str().to_owned(),
-                    actor_id: match world.perspective {
-                        Perspective::GameMaster => None,
-                        Perspective::Character => world.actor_id,
-                    },
-                })
-                .execute(conn)?;
-        }
-        let code = new_secret();
-        diesel::insert_into(assistant_auth_codes::table)
-            .values((
-                assistant_auth_codes::code_hash.eq(hash_secret(&code)),
-                assistant_auth_codes::connection_id.eq(connection_id),
-                assistant_auth_codes::consent_request_id.eq(request.id),
-                assistant_auth_codes::expires_at.eq(now + CODE_LIFETIME),
-            ))
-            .execute(conn)?;
-        decide(conn, request.id, "granted", now)?;
-        Ok(redirect_with(
-            &request.redirect_uri,
-            &[("code", &code)],
-            request.state.as_deref(),
-        ))
-    })
-}
-
-/// Declines `request`; the URL to send the person back to.
-pub fn decline(
-    conn: &mut PgConnection,
-    request: &ConsentRequest,
-    now: DateTime<Utc>,
-) -> QueryResult<String> {
-    decide(conn, request.id, "declined", now)?;
-    Ok(redirect_with(
-        &request.redirect_uri,
-        &[("error", "access_denied")],
-        request.state.as_deref(),
-    ))
-}
-
-fn decide(
-    conn: &mut PgConnection,
-    id: Uuid,
-    outcome: &str,
-    now: DateTime<Utc>,
-) -> QueryResult<usize> {
-    diesel::update(assistant_consent_requests::table.find(id))
-        .set((
-            assistant_consent_requests::decided_at.eq(now),
-            assistant_consent_requests::outcome.eq(outcome),
-        ))
-        .execute(conn)
-}
-
 /// What the token endpoint answers on success.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TokenPair {
@@ -500,22 +284,6 @@ pub(super) fn invalid_grant(description: &str) -> TokenError {
         error: "invalid_grant",
         description: description.to_owned(),
     }
-}
-
-/// Ends a connection, saying why.
-pub fn revoke_connection(
-    conn: &mut PgConnection,
-    connection_id: Uuid,
-    reason: &str,
-    now: DateTime<Utc>,
-) -> QueryResult<usize> {
-    diesel::update(assistant_connections::table.find(connection_id))
-        .filter(assistant_connections::revoked_at.is_null())
-        .set((
-            assistant_connections::revoked_at.eq(now),
-            assistant_connections::revoked_reason.eq(reason),
-        ))
-        .execute(conn)
 }
 
 pub use super::store_pg::{

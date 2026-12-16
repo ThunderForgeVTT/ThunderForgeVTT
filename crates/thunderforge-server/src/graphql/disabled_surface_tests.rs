@@ -17,7 +17,8 @@ use async_graphql::Request;
 
 use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::helpers::ACCOUNT_DISABLED;
-use crate::test_support::{insert_test_user, test_app_state};
+use crate::test_support::pg::{insert_test_user, test_db};
+use crate::test_support::test_app_state;
 
 /// `(file under src/, surface)` — the six a disabled account may reach.
 const ALLOWLIST: &[(&str, &str)] = &[
@@ -104,9 +105,7 @@ fn disabled(user_id: uuid::Uuid) -> AuthenticatedUser {
 #[tokio::test]
 async fn a_disabled_account_reaches_its_remedies_and_nothing_else() {
     let state = test_app_state();
-    let mut conn = state.db_pool.get().expect("conn");
-    let account = insert_test_user(&mut conn);
-    drop(conn);
+    let account = insert_test_user(&mut test_db());
 
     let schema = async_graphql::Schema::build(
         crate::graphql::QueryRoot::default(),
