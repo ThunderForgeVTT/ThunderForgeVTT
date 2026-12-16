@@ -188,7 +188,7 @@ pub fn is_roll(code: i32) -> bool {
         || code == crate::world_events::EVENT_CODE_ROLL_REVEALED
 }
 
-/// Counts one `record_world_event` call: `ok` or a failure, and, for a roll,
+/// Counts one `record_world_event_pg` call: `ok` or a failure, and, for a roll,
 /// the roll with its visibility read from the payload. Returns that
 /// visibility, for the span.
 pub fn count_world_event(

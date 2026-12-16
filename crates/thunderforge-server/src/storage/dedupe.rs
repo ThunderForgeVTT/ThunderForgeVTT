@@ -56,10 +56,8 @@
 //! (ADR-086), and they are deliberately stored *outside* this module's path so
 //! that expiring them is an ordinary delete rather than a refcount problem.
 //!
-//! Nothing that goes through `object_holding` is deletable, and that has not
+//! Nothing that goes through `object_holding_pg` is deletable, and that has not
 //! changed.
-
-use diesel::prelude::*;
 
 /// Where these exact bytes are already stored, if anywhere.
 ///
@@ -70,30 +68,14 @@ use diesel::prelude::*;
 /// A lookup failure answers `None`: the caller then writes its own copy, which
 /// costs storage and is otherwise entirely correct. Deduplication is an
 /// optimisation, and an optimisation that can fail an upload is a bad trade.
-pub fn object_holding(conn: &mut PgConnection, content_hash: &str) -> Option<String> {
-    use crate::schema::canvas_image_assets as assets;
-
-    assets::table
-        .filter(assets::content_hash.eq(content_hash))
-        .select(assets::storage_path)
-        // Oldest first: the copy most likely to have been backfilled, verified
-        // and fetched by clients already. Deterministic rather than arbitrary,
-        // so repeated uploads of one image converge on a single object instead
-        // of scattering across whichever row the planner happened to return.
-        .order(assets::created_at.asc())
-        .first::<String>(conn)
-        .optional()
-        .ok()
-        .flatten()
-}
-
-/// [`object_holding`] through sqlx (spec 109). The Diesel original stays
-/// while `map_import::store_background_webp` (base maps, area B1) uses it.
 pub async fn object_holding_pg(
     conn: &mut sqlx::PgConnection,
     content_hash: &str,
 ) -> Option<String> {
-    // Oldest first, as above.
+    // Oldest first: the copy most likely to have been backfilled, verified
+    // and fetched by clients already. Deterministic rather than arbitrary,
+    // so repeated uploads of one image converge on a single object instead
+    // of scattering across whichever row the planner happened to return.
     sqlx::query_scalar!(
         "SELECT storage_path FROM canvas_image_assets
          WHERE content_hash = $1

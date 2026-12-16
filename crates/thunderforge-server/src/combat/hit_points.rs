@@ -78,7 +78,7 @@ pub(crate) fn slot_column(
 }
 
 /// A transaction's failure: a sentence for the caller, whichever layer it
-/// came from. Diesel needs `From<diesel::result::Error>` to roll back.
+/// came from.
 struct Refusal(String);
 
 impl From<String> for Refusal {
@@ -87,7 +87,7 @@ impl From<String> for Refusal {
     }
 }
 
-/// Spec 109: the same, through sqlx.
+/// The change's database steps.
 #[path = "hit_points_pg.rs"]
 mod pg;
 pub use pg::*;

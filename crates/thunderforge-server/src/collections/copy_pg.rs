@@ -1,10 +1,15 @@
-//! Spec 109 (T019): the sqlx path of a collection copy, beside the Diesel
-//! one in the parent module until that goes (T035).
+//! The database half of a collection copy: each step, on the connection of
+//! the one transaction the parent module describes.
 
 use super::*;
 
-/// [`rescue_actors_sync`] through sqlx (spec 109): the same copies in the
-/// same order, on the rescue's connection.
+/// Move one player's characters into a world of theirs, on a connection the
+/// caller holds (spec 039, the account-deletion decision of 2026-09-08).
+///
+/// The same copy a collection gets, in the same order and for the same
+/// reason: each character's own abilities and inventory items first, so the
+/// character that follows points at the copies rather than recording them as
+/// losses. Everything copied is owned by `player`.
 pub(crate) async fn rescue_actors(
     conn: &mut sqlx::PgConnection,
     destination_world_id: Uuid,
@@ -57,7 +62,7 @@ pub(crate) async fn rescue_actors(
     Ok(ctx)
 }
 
-/// [`copy_ability`] through sqlx (spec 109).
+/// Copy one ability and its effects into the destination world.
 async fn copy_ability_pg(
     conn: &mut sqlx::PgConnection,
     ctx: &mut CopyContext,
@@ -74,8 +79,7 @@ async fn copy_ability_pg(
     .await?;
 
     // Only authored content can be in a collection (spec 049 FR-054a), and
-    // `gm_only` is preserved rather than reset — fail closed, as in
-    // `copy_ability`.
+    // `gm_only` is preserved rather than reset — fail closed.
     let copy = sqlx::query!(
         "INSERT INTO world_abilities (origin, world_id, name, description, classification,
              grade, gm_only, created_by, updated_by)
@@ -130,7 +134,7 @@ async fn copy_ability_pg(
     Ok(())
 }
 
-/// [`copy_item`] through sqlx (spec 109).
+/// Copy one item and its effects into the destination world.
 async fn copy_item_pg(
     conn: &mut sqlx::PgConnection,
     ctx: &mut CopyContext,
@@ -147,7 +151,7 @@ async fn copy_item_pg(
 
     let new_id = Uuid::now_v7();
     let now = chrono::Utc::now().naive_utc();
-    // FR-018: the icon travels, as in `copy_item`.
+    // FR-018: the icon travels.
     sqlx::query!(
         "INSERT INTO world_items (origin, id, world_id, name, description, icon_asset_id,
              created_by, created_at, updated_at)
@@ -195,8 +199,8 @@ async fn copy_item_pg(
     Ok(())
 }
 
-/// [`copy_actor`] through sqlx (spec 109): the same landing scene, the same
-/// rows and the same declared losses.
+/// Copy one actor, its images, abilities and inventory, re-pointed at the
+/// copies made before it; a reference left behind is a declared loss.
 async fn copy_actor_pg(
     conn: &mut sqlx::PgConnection,
     ctx: &mut CopyContext,
@@ -214,7 +218,7 @@ async fn copy_actor_pg(
     .await?;
     let label = source.label;
 
-    // FR-015a, as in `copy_actor`: its own scene if that came along, else the
+    // FR-015a: its own scene if that came along, else the
     // destination's active scene, else its oldest, else refused.
     let destination_scene = match ctx.scene_map.get(&source.scene_id) {
         Some(copied) => *copied,

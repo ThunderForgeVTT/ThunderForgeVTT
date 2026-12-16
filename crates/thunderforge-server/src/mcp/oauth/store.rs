@@ -6,7 +6,7 @@
 //! rotation); what stays here is the storage and the consent decision.
 //!
 //! Over one connection, so every rule is tested without HTTP. The writes
-//! (spec 109) are in `store_pg.rs`; the rules they share are here.
+//! are in `store_pg.rs`; the rules they share are here.
 
 use chrono::{DateTime, Utc};
 use uuid::Uuid;

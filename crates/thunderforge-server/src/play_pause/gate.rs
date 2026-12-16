@@ -23,10 +23,8 @@
 
 use async_graphql::{Error, ErrorExtensions as _};
 use chrono::NaiveDateTime;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::schema::world_play_pauses;
 use crate::state::AppState;
 
 /// The extension code every refusal because a world is paused carries.
@@ -98,21 +96,6 @@ impl std::fmt::Display for CarriedRefusal {
 
 impl std::error::Error for CarriedRefusal {}
 
-/// Refuse if `world_id`'s play is paused.
-///
-/// Reads the active pause's partial unique index and nothing else.
-pub fn refuse_if_paused(conn: &mut PgConnection, world_id: Uuid) -> Result<(), GateError> {
-    match active_pause_at(conn, world_id) {
-        Ok(None) => Ok(()),
-        Ok(Some(paused_at)) => Err(PlayPaused {
-            world_id,
-            paused_at,
-        }
-        .into()),
-        Err(e) => Err(GateError::Unreadable(e.to_string())),
-    }
-}
-
 /// [`refuse_if_paused_pg`], for async code that holds a world id but no
 /// connection. Takes one from the pool; a pool that gives none refuses, as an
 /// unreadable answer does.
@@ -122,25 +105,6 @@ pub async fn refuse_world_if_paused(state: &AppState, world_id: Uuid) -> Result<
     };
     refuse_if_paused_pg(&mut conn, world_id).await
 }
-
-/// When the world's active pause began, if it has one.
-pub(crate) fn active_pause_at(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-) -> QueryResult<Option<NaiveDateTime>> {
-    world_play_pauses::table
-        .filter(world_play_pauses::world_id.eq(world_id))
-        .filter(world_play_pauses::lifted_at.is_null())
-        .select(world_play_pauses::paused_at)
-        .first(conn)
-        .optional()
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the same gate through sqlx. The Diesel `refuse_if_paused` and
-// `active_pause_at` above stay for `combat::{attack, lair, offers}` and
-// `library::deltas::diesel_originals`, which still hold a Diesel connection.
-// ---------------------------------------------------------------------------
 
 /// A [`CarriedRefusal`] rides through sqlx's error: `?` beside the lookup,
 /// and the surrounding transaction rolls back. sqlx has no variant meant for
@@ -171,7 +135,9 @@ pub fn refusal_or_pg(e: sqlx::Error, message: &str) -> Error {
     }
 }
 
-/// [`refuse_if_paused`] through sqlx.
+/// Refuse if `world_id`'s play is paused.
+///
+/// Reads the active pause's partial unique index and nothing else.
 pub async fn refuse_if_paused_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -208,7 +174,7 @@ pub async fn refuse_scene_if_paused_pg(
     }
 }
 
-/// [`active_pause_at`] through sqlx.
+/// When the world's active pause began, if it has one.
 pub(crate) async fn active_pause_at_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

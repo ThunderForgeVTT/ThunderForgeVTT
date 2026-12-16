@@ -22,7 +22,7 @@
 //!
 //! [`reading_as`] runs a read as the caller's own character, as its player
 //! would see it: every [`Viewer`] built inside it has
-//! [`Viewer::as_character`] set, so [`Viewer::runs_world`] answers `false`
+//! [`Viewer::as_character`] set, so [`Viewer::runs_world_pg`] answers `false`
 //! and the only actor the caller holds is that character. Only the MCP
 //! executor uses it, for queries under a Game Master's character connection;
 //! never for a mutation.
@@ -39,10 +39,9 @@ use std::sync::Arc;
 use async_graphql::extensions::{Extension, ExtensionContext, ExtensionFactory, NextParseQuery};
 use async_graphql::parser::types::{ExecutableDocument, OperationType};
 use async_graphql::{Context, Error, Result as GraphQLResult, ServerError, Variables};
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::world_membership::{actor_in_world, actor_in_world_pg, require_world_member_pg};
+use crate::auth::world_membership::{actor_in_world_pg, require_world_member_pg};
 use crate::graphql::helpers::{app_state, authenticated_user};
 
 /// The request header naming the member a Game Master wants to see the world as.
@@ -98,7 +97,7 @@ pub struct Viewer {
     /// True when a Game Master is seeing the world as `user_id`.
     pub viewing_as: bool,
     /// The caller's own character, when they read their world as its player
-    /// (spec 107 R6): [`Viewer::runs_world`] is then `false` whatever their
+    /// (spec 107 R6): [`Viewer::runs_world_pg`] is then `false` whatever their
     /// role, and that character is the only actor they hold.
     pub as_character: Option<Uuid>,
 }
@@ -116,13 +115,6 @@ impl Viewer {
             viewing_as: as_character.is_some(),
             as_character,
         }
-    }
-
-    /// Whether this viewer runs `world_id`. The Diesel form stays for
-    /// `objective_visibility::for_viewer` and `markdown::link_reader`.
-    pub fn runs_world(&self, conn: &mut PgConnection, world_id: Uuid) -> bool {
-        self.as_character.is_none()
-            && actor_in_world(conn, self.user_id, self.is_admin, world_id).runs_the_world()
     }
 
     /// Whether this viewer runs `world_id`.
@@ -171,7 +163,7 @@ pub fn reader(ctx: &Context<'_>) -> GraphQLResult<Viewer> {
     Ok(Viewer::caller(user.user_id, user.is_admin))
 }
 
-/// [`viewer_for_sync`] for the caller of a GraphQL request.
+/// [`viewer_for_sync_pg`] for the caller of a GraphQL request.
 pub async fn viewer_for(ctx: &Context<'_>, world_id: Uuid) -> GraphQLResult<Viewer> {
     let user = authenticated_user(ctx)?;
     let (caller_id, caller_is_admin) = (user.user_id, user.is_admin);

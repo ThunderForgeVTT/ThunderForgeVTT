@@ -21,7 +21,7 @@
 //! There is no column for the bytes and no code path that would fill one.
 //!
 //! **A way to make uploaded content authored.** [`origin::ContentOrigin`] is
-//! written once, by [`store::import_book`], and there is no function in this
+//! written once, by [`store::import_book_pg`], and there is no function in this
 //! module that updates it. The database refuses the change as well, so the
 //! absence here is a convenience rather than the whole guarantee — see
 //! FR-057, and the trigger in the `2026-09-12-100000-0000_compendium`

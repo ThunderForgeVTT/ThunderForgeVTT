@@ -23,7 +23,7 @@
 //! `fan_out_forward` writes the parent's `counter_notice_forwarded`, with the
 //! same due date, into every child case. `effective_status`'s lazy restoration
 //! then brings each copy back on its own next read (FR-023d), and calls
-//! [`tell_of_restoration_sync`] so the adopter hears about it.
+//! [`tell_of_restoration`] so the adopter hears about it.
 //!
 //! # Disabled, never deleted
 //!
@@ -34,14 +34,12 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use serde_json::json;
 use sqlx::Connection as _;
 use uuid::Uuid;
 
 use crate::moderation::action_type;
 use crate::notices;
-use crate::schema::{content_adoptions, content_moderation_actions};
 
 /// Record that a copy happened, inside the transaction that made it.
 ///
@@ -123,66 +121,6 @@ async fn copies_of(
 }
 
 /// Who took this copy — for telling them it came back.
-fn adopter_of(
-    conn: &mut PgConnection,
-    entity_type: &str,
-    entity_id: Uuid,
-) -> QueryResult<Option<Uuid>> {
-    content_adoptions::table
-        .filter(content_adoptions::copy_entity_type.eq(entity_type))
-        .filter(content_adoptions::copy_entity_id.eq(entity_id))
-        .select(content_adoptions::adopted_by)
-        .first(conn)
-        .optional()
-}
-
-/// The copy's own name, in the adopter's world — `None` when it no longer
-/// exists. A notice names the adopter's copy so they know which one; it never
-/// names the source, the sharer or the claimant.
-fn name_of(
-    conn: &mut PgConnection,
-    entity_type: &str,
-    entity_id: Uuid,
-) -> QueryResult<Option<String>> {
-    use crate::schema::{world_abilities, world_actors, world_items, world_lore_entries};
-
-    match entity_type {
-        "world_actor" => world_actors::table
-            .filter(world_actors::id.eq(entity_id))
-            .select(world_actors::label)
-            .first(conn)
-            .optional(),
-        "world_item" => world_items::table
-            .filter(world_items::id.eq(entity_id))
-            .select(world_items::name)
-            .first(conn)
-            .optional(),
-        "world_ability" => world_abilities::table
-            .filter(world_abilities::id.eq(entity_id))
-            .select(world_abilities::name)
-            .first(conn)
-            .optional(),
-        "world_lore_entry" => world_lore_entries::table
-            .filter(world_lore_entries::id.eq(entity_id))
-            .select(world_lore_entries::title)
-            .first(conn)
-            .optional(),
-        // Spec 015 T042. Without this arm a copied scene reads as deleted, and
-        // `fan_out_disable` skips a deleted copy — so the adoption would be
-        // recorded and the takedown would still not reach it.
-        "scene" => {
-            use crate::schema::scenes;
-            scenes::table
-                .filter(scenes::scene_id.eq(entity_id))
-                .select(scenes::name)
-                .first(conn)
-                .optional()
-        }
-        _ => Ok(None),
-    }
-}
-
-/// [`adopter_of`] through sqlx (spec 109).
 async fn adopter_of_pg(
     conn: &mut sqlx::PgConnection,
     entity_type: &str,
@@ -199,7 +137,7 @@ async fn adopter_of_pg(
     .await
 }
 
-/// [`name_of`] through sqlx (spec 109): the same arms.
+/// The copy's name, for the notice that tells its adopter it is back.
 async fn name_of_pg(
     conn: &mut sqlx::PgConnection,
     entity_type: &str,
@@ -486,39 +424,8 @@ pub async fn fan_out_resolve(
 /// A case was just restored. If it is a copy's, tell the adopter it is back
 /// (FR-023d) — they did not ask, and should not have to find out by looking.
 /// Anything else is not this module's to announce, and returns quietly.
-pub fn tell_of_restoration_sync(
-    conn: &mut PgConnection,
-    case_id: Uuid,
-    entity_type: &str,
-    entity_id: Uuid,
-) -> QueryResult<()> {
-    let is_child: bool = diesel::select(diesel::dsl::exists(
-        content_moderation_actions::table
-            .filter(content_moderation_actions::case_id.eq(case_id))
-            .filter(content_moderation_actions::parent_case_id.is_not_null()),
-    ))
-    .get_result(conn)?;
-    if !is_child {
-        return Ok(());
-    }
-    let Some(adopter) = adopter_of(conn, entity_type, entity_id)? else {
-        return Ok(());
-    };
-    let Some(name) = name_of(conn, entity_type, entity_id)? else {
-        return Ok(());
-    };
-    notices::record_sync(
-        conn,
-        adopter,
-        notices::kind::ADOPTED_COPY_RESTORED,
-        Some(json!({ "caseIds": [case_id] })),
-        Some(json!({ "copies": [name] })),
-    )
-    .map(|_| ())
-}
-
-/// [`tell_of_restoration_sync`] through sqlx (spec 109): the same checks and
-/// the same notice, on the caller's connection.
+///
+/// On the caller's connection.
 pub async fn tell_of_restoration(
     conn: &mut sqlx::PgConnection,
     case_id: Uuid,

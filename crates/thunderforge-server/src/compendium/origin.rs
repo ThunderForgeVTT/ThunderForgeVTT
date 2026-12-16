@@ -24,7 +24,6 @@
 //! here is the vocabulary: [`origin_of`], the one per-entry lookup that the
 //! guard and the application both ask, and the refusal a person is shown.
 
-use diesel::prelude::*;
 use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -107,15 +106,6 @@ pub mod content_type {
     pub const COMPENDIUM: &str = "compendium";
 }
 
-diesel::define_sql_function! {
-    /// The database's answer, from the migration
-    /// `2026-09-13-120000-0000_origin_invariant`.
-    fn content_origin(
-        content_type: diesel::sql_types::Text,
-        content_id: diesel::sql_types::Uuid
-    ) -> diesel::sql_types::Nullable<crate::schema::sql_types::ContentOrigin>;
-}
-
 /// Where one piece of content came from, asked of that one entry.
 ///
 /// **The single lookup every sharing rule in this arc goes through**, and a
@@ -131,15 +121,6 @@ diesel::define_sql_function! {
 ///
 /// A new kind of content (spec 050's deltas, for one) becomes subject to the
 /// invariant by gaining an arm in the SQL function; nothing here changes.
-pub fn origin_of(
-    conn: &mut PgConnection,
-    content_type: &str,
-    content_id: Uuid,
-) -> QueryResult<Option<ContentOrigin>> {
-    diesel::select(content_origin(content_type, content_id)).get_result(conn)
-}
-
-/// [`origin_of`] through sqlx (spec 109): the same database function asked.
 pub async fn origin_of_pg(
     conn: &mut sqlx::PgConnection,
     content_type: &str,
@@ -186,23 +167,6 @@ impl LeaveRefusal {
 /// So that a route which never thought to ask about origin — the case the
 /// guard exists for — can still hand its caller FR-053's reason instead of a
 /// database error, by passing its error through here.
-pub fn refusal_from_database(error: &diesel::result::Error) -> Option<LeaveRefusal> {
-    let diesel::result::Error::DatabaseError(_, info) = error else {
-        return None;
-    };
-    let message = info.message();
-    if !message.contains(GUARD_MARKER) {
-        return None;
-    }
-    if message.starts_with("uploaded content") {
-        Some(LeaveRefusal::Uploaded)
-    } else {
-        Some(LeaveRefusal::NotEstablished)
-    }
-}
-
-/// [`refusal_from_database`] for a sqlx error (spec 109): the same marker,
-/// read from the same message.
 pub fn refusal_from_database_pg(error: &sqlx::Error) -> Option<LeaveRefusal> {
     let sqlx::Error::Database(info) = error else {
         return None;

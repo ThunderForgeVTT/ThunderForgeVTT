@@ -1,6 +1,5 @@
-//! [`super::export_content::load_content_sync`] through sqlx (spec 109): the
-//! same queries, kind by kind, on the caller's connection. The Diesel
-//! original stays for its callers outside the identity area until they move.
+//! Loading what a person made for their export ([`super::export_content`]'s
+//! shapes): one query per kind of thing, on the caller's connection.
 
 use std::collections::HashMap;
 
@@ -385,7 +384,8 @@ pub async fn load_content_pg(
     let (brought_characters, actor_imports) = load_sheets(conn, user_id, &actor_ids).await?;
 
     // The books on this person's shelf, which the export does not carry,
-    // decided by each book's origin (see `load_content_sync`).
+    // decided by each book's origin: an uploaded book is named, with the
+    // reason every other route gives, rather than silently left out.
     let withheld = sqlx::query!(
         r#"SELECT id, book_title, origin AS "origin: ContentOrigin" FROM compendiums
            WHERE owner_user_id = $1

@@ -42,11 +42,6 @@ pub(crate) struct DamageShape<'a> {
     pub melee: bool,
 }
 
-// ---------------------------------------------------------------------------
-// Spec 109: the same steps through sqlx, beside the Diesel ones until those go
-// (T035).
-// ---------------------------------------------------------------------------
-
 /// A hit's damage roll, shaped by the attacker's pack and recorded like any
 /// roll as `damage`, or `None` when the part has nothing to roll.
 #[allow(clippy::too_many_arguments)]

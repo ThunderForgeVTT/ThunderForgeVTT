@@ -1,6 +1,4 @@
-//! Spec 109: `links.rs` through sqlx. The same resolution, storage and
-//! rendering, on a sqlx connection; the Diesel forms in `links.rs` stay
-//! while callers outside the lore area still hold a Diesel connection.
+//! The database half of `links.rs`: resolving, storing and rendering links.
 //!
 //! A child of `links.rs`, so it shares that module's private pieces (the
 //! link pattern, `PreparedLink::new`, `html_escape`).
@@ -13,7 +11,9 @@ use super::{
 };
 use crate::auth::viewer::Viewer;
 
-/// [`super::resolve_title`] through sqlx.
+/// The first thing called `title` in `world_id` that `reader` may see, in
+/// a fixed order of kinds: lore entry, actor, item, ability, scene. Within a
+/// kind the oldest wins (FR-030a), so the same link resolves the same way.
 pub async fn resolve_title_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -147,8 +147,7 @@ fn occurrences(markdown: &str) -> Vec<Occurrence> {
         .collect()
 }
 
-/// `links.rs`'s `rewrite` with the targets already resolved, one per
-/// occurrence in order: the source with each occurrence replaced by its
+/// The targets already resolved, one per occurrence in order: the source with each occurrence replaced by its
 /// placeholder, and the links.
 fn rewrite_resolved(
     markdown: &str,
@@ -176,7 +175,9 @@ fn rewrite_resolved(
     (rewritten, links)
 }
 
-/// [`super::extract_and_resolve`] through sqlx.
+/// Extracts every `[[...]]` occurrence from `markdown` and resolves each in
+/// `reader`'s view (see [`resolve_title_pg`]). At save time the reader is the
+/// writer, and the result is what `world_lore_links` stores.
 pub async fn extract_and_resolve_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -239,8 +240,9 @@ pub async fn stored_links_pg(
     .await
 }
 
-/// [`super::replace_links`] through sqlx: the old rows go, then the new
-/// ones go in, in one statement each.
+/// Replaces the links stored for `source` with `links`, its text's links as
+/// its writer's save resolved them (spec 105 T062): the old rows go, then the
+/// new ones go in, in one statement each.
 pub async fn replace_links_pg(
     conn: &mut sqlx::PgConnection,
     source: LinkSource,
@@ -316,7 +318,8 @@ pub async fn replace_links_pg(
     Ok(())
 }
 
-/// [`super::save_links`] through sqlx.
+/// Resolves `markdown` in the writer's view and stores its links for
+/// `source`: what every save of a text with links does.
 pub async fn save_links_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,

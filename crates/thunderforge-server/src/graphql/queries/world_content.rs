@@ -12,14 +12,11 @@
 use async_graphql::{
     Context, Error, ErrorExtensions, Object, Result as GraphQLResult, SimpleObject,
 };
-use diesel::dsl::count_star;
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::ability_vocabulary::for_system;
 use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::{app_state, authenticated_user};
-use crate::schema::{world_abilities, world_actors, world_items};
 
 /// One kind of content, and the system it was authored under.
 #[derive(SimpleObject, Debug, Clone)]
@@ -97,92 +94,6 @@ pub fn digest_of(counts: &[GraphQLContentCount], becoming_unrecognised: i32) -> 
 /// Split from the resolver so the mutation can call it too: the guard
 /// recomputes rather than trusting what it was handed, which is the whole
 /// point of the digest.
-pub fn inventory_of(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    target_system_id: Option<&str>,
-) -> Result<GraphQLContentInventory, diesel::result::Error> {
-    // Actors carry their own `game_system_id`, so they are counted per system
-    // — that is what lets the warning say "12 actors authored for genie"
-    // rather than "12 actors".
-    let actors: Vec<(Option<String>, i64)> = world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .group_by(world_actors::game_system_id)
-        .select((world_actors::game_system_id, count_star()))
-        .load(conn)?;
-
-    let abilities: i64 = world_abilities::table
-        .filter(world_abilities::world_id.eq(world_id))
-        .count()
-        .get_result(conn)?;
-
-    let items: i64 = world_items::table
-        .filter(world_items::world_id.eq(world_id))
-        .count()
-        .get_result(conn)?;
-
-    let mut counts: Vec<GraphQLContentCount> = actors
-        .into_iter()
-        .map(|(system_id, count)| GraphQLContentCount {
-            kind: "actors".to_string(),
-            system_id,
-            count: count as i32,
-        })
-        .collect();
-
-    if abilities > 0 {
-        counts.push(GraphQLContentCount {
-            kind: "abilities".to_string(),
-            system_id: None,
-            count: abilities as i32,
-        });
-    }
-    if items > 0 {
-        counts.push(GraphQLContentCount {
-            kind: "items".to_string(),
-            system_id: None,
-            count: items as i32,
-        });
-    }
-
-    // FR-037: how many abilities lose their tab under the target system. Needs
-    // the target's vocabulary, which is why the query takes a target at all.
-    let becoming_unrecognised = match target_system_id {
-        None => 0,
-        Some(target) => {
-            let held: Vec<String> = world_abilities::table
-                .filter(world_abilities::world_id.eq(world_id))
-                .select(world_abilities::classification)
-                .load::<String>(conn)?;
-
-            let vocabulary = for_system(systems_dir, Some(target), &held);
-            held.iter()
-                .filter(|classification| !vocabulary.recognises(classification))
-                .count() as i32
-        }
-    };
-
-    let actor_total: i64 = counts
-        .iter()
-        .filter(|entry| entry.kind == "actors")
-        .map(|entry| i64::from(entry.count))
-        .sum();
-
-    let is_empty = actor_total == 0 && abilities == 0 && items == 0;
-    let digest = digest_of(&counts, becoming_unrecognised);
-
-    Ok(GraphQLContentInventory {
-        counts,
-        becoming_unrecognised,
-        is_empty,
-        digest,
-    })
-}
-
-/// [`inventory_of`] through sqlx (spec 109). The Diesel original stays
-/// while `graphql_tests` calls it; `mutations_worlds_support` carries a copy
-/// of this that can now point here.
 pub async fn inventory_of_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

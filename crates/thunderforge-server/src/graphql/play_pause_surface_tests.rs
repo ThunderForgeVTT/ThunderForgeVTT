@@ -848,9 +848,8 @@ async fn world_event_count(conn: &mut sqlx::PgConnection, world: Uuid) -> i64 {
 }
 
 /// A book on `owner`'s shelf with nothing in it, as
-/// `compendium::store::import_book` writes one with no entries: the shelf row
-/// alone, uploaded, its counts empty. A local twin until the compendium area
-/// converts (spec 109 T022, cluster P).
+/// `compendium::store::import_book_pg` writes one with no entries: the shelf
+/// row alone, uploaded, its counts empty.
 async fn import_empty_book(state: &AppState, owner: Uuid) -> Uuid {
     sqlx::query_scalar!(
         "INSERT INTO compendiums

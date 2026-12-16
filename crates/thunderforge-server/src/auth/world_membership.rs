@@ -12,20 +12,15 @@
 //! table) — is required, or the caller is rejected before any other
 //! work happens (FR-016).
 //!
-//! This is a synchronous function so it can run inside the
-//! `tokio::task::spawn_blocking` closures both call sites already use
-//! for Diesel access (Diesel's `PgConnection` is not `Send`-across-await
-//! safe in this codebase's usage pattern), rather than being `async`
-//! itself.
+//! It takes a connection the caller already holds, so it can run inside
+//! the caller's transaction.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use async_graphql::{Error, Result as GraphQLResult};
 
 use thunderforge_authz::{Actor, Role};
 
-use crate::schema::{world_members, worlds};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -34,12 +29,6 @@ pub enum WorldMembershipError {
     NotAMember,
     #[error("database error: {0}")]
     Database(String),
-}
-
-impl From<diesel::result::Error> for WorldMembershipError {
-    fn from(e: diesel::result::Error) -> Self {
-        WorldMembershipError::Database(e.to_string())
-    }
 }
 
 impl From<sqlx::Error> for WorldMembershipError {
@@ -64,41 +53,9 @@ impl From<sqlx::Error> for WorldMembershipError {
 /// `worlds.created_by` is this codebase's actual, already-enforced
 /// ownership source of truth (used directly by every existing
 /// scene/wall/shape/token mutation's `scenes::owner_id` chain back to
-/// it); this fallback makes `require_world_member` consistent with that
+/// it); this fallback makes `require_world_member_pg` consistent with that
 /// existing model rather than silently depending on the disabled
 /// auto-assignment being re-enabled first.
-pub fn require_world_member(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    world_id: Uuid,
-) -> Result<String, WorldMembershipError> {
-    let member_role = world_members::table
-        .filter(world_members::world_id.eq(world_id))
-        .filter(world_members::user_id.eq(user_id))
-        .select(world_members::role)
-        .first::<String>(conn)
-        .optional()?;
-
-    if let Some(role) = member_role {
-        return Ok(role);
-    }
-
-    let is_creator = worlds::table
-        .filter(worlds::id.eq(world_id))
-        .filter(worlds::created_by.eq(user_id))
-        .select(worlds::id)
-        .first::<Uuid>(conn)
-        .optional()?
-        .is_some();
-
-    if is_creator {
-        Ok("Owner".to_string())
-    } else {
-        Err(WorldMembershipError::NotAMember)
-    }
-}
-
-/// [`require_world_member`] through sqlx (spec 109).
 pub async fn require_world_member_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -138,26 +95,6 @@ pub async fn require_world_member_pg(
 /// place a stored role string is turned into a [`Role`], so a spelling the
 /// crate does not recognise becomes "no role" exactly once rather than at
 /// every call site that used to compare strings by hand.
-pub fn actor_in_world(
-    conn: &mut PgConnection,
-    user_id: uuid::Uuid,
-    is_admin: bool,
-    world_id: uuid::Uuid,
-) -> Actor {
-    if is_admin {
-        return Actor::site_admin();
-    }
-    match require_world_member(conn, user_id, world_id) {
-        Ok(stored) => Actor {
-            role: Role::from_stored(&stored),
-            is_site_admin: false,
-        },
-        // Not a member, or the lookup failed. Either way, nobody.
-        Err(_) => Actor::stranger(),
-    }
-}
-
-/// [`actor_in_world`] through sqlx (spec 109).
 pub async fn actor_in_world_pg(
     conn: &mut sqlx::PgConnection,
     user_id: uuid::Uuid,
@@ -227,15 +164,15 @@ mod tests {
 // Spec 027 (T049): `is_dm_of_world` moved here from `auth::actor_permissions`.
 //
 // It answers a world-level membership question and is already implemented by
-// calling `require_world_member` just above — it lived in an actor-specific
+// calling `require_world_member_pg` just above — it lived in an actor-specific
 // module only because spec 010 needed it first. With 49 call sites spanning
 // moderation, dice, items, abilities, lore and world mutations, that location
 // was actively misleading; `lore_permissions` had resorted to laundering the
 // import with `pub use`.
 //
 // The signature difference below is deliberate and should not be "harmonised":
-// `require_world_member` is synchronous over a borrowed connection, while this
-// is async over `AppState`. They answer the same question at two layers.
+// `require_world_member_pg` runs on a borrowed connection, while this runs
+// over `AppState`. They answer the same question at two layers.
 // ============================================================================
 
 /// Whether `user_id` is "the DM" of `world_id` — holds the world's Owner
@@ -408,9 +345,8 @@ mod dm_tests {
 // exactly half the writes refused.
 //
 // `is_dm_of_scene` is the same question `is_dm_of_world` answers, asked one
-// level down (from a scene, not a world) and synchronously, so it can run
-// inside the `spawn_blocking` closures the content mutations already use for
-// Diesel access. It delegates to `require_world_member` rather than
+// level down (from a scene, not a world), on the caller's connection. It
+// delegates to `require_world_member_pg` rather than
 // re-deriving the role, so there is still exactly one implementation of
 // "who is the DM here".
 //
@@ -422,43 +358,11 @@ mod dm_tests {
 /// Whether `user_id` may author content on `scene_id` — i.e. is the Owner or
 /// a GM of the world that scene belongs to (or a site admin).
 ///
-/// Synchronous by design: every caller is inside a `spawn_blocking` closure
-/// holding a `&mut PgConnection` with no async available, exactly the
-/// situation `require_world_member` was made synchronous for.
-///
 /// Answers `false`, never an error, for a scene that does not exist and for
 /// a caller who is not a member. It also answers `false` if the membership
 /// lookup itself fails: this gate is fail-closed, and every call site turns
 /// `false` into the same "not found or not permitted" refusal, so a database
 /// hiccup can only deny a write, never grant one.
-pub fn is_dm_of_scene(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    scene_id: Uuid,
-) -> Result<bool, diesel::result::Error> {
-    use crate::schema::scenes;
-
-    let world_id = scenes::table
-        .filter(scenes::scene_id.eq(scene_id))
-        .select(scenes::world_id)
-        .first::<Uuid>(conn)
-        .optional()?;
-
-    // A scene that does not exist has no world to be a DM of. Admins are no
-    // exception — there is nothing here to authorize against.
-    let Some(world_id) = world_id else {
-        return Ok(false);
-    };
-
-    if is_admin {
-        return Ok(true);
-    }
-
-    Ok(actor_in_world(conn, user_id, is_admin, world_id).runs_the_world())
-}
-
-/// [`is_dm_of_scene`] through sqlx (spec 109).
 pub async fn is_dm_of_scene_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,

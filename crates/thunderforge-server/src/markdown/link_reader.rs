@@ -4,12 +4,10 @@
 
 use std::collections::HashSet;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
 use crate::markdown::links::LinkTarget;
-use crate::schema::{world_lore_entries, world_lore_permissions, world_reveals};
 
 /// Built once per read, not per link.
 #[derive(Debug, Clone, Default)]
@@ -41,56 +39,6 @@ impl LinkReader {
     }
 
     /// `viewer`'s view of `world_id`.
-    pub fn for_viewer(
-        conn: &mut PgConnection,
-        viewer: Viewer,
-        world_id: Uuid,
-    ) -> QueryResult<Self> {
-        if viewer.runs_world(conn, world_id) {
-            return Ok(LinkReader::game_master());
-        }
-        let held: Vec<Uuid> =
-            crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)?
-                .into_iter()
-                .collect();
-        let shown = world_reveals::table
-            .filter(world_reveals::world_id.eq(world_id))
-            // Spec 108: a secret shown is not its entry shown.
-            .filter(world_reveals::target_kind.ne(crate::auth::reveals::LORE_SECRET))
-            .filter(
-                world_reveals::to_actor_id
-                    .is_null()
-                    .or(world_reveals::to_actor_id.eq_any(held.clone())),
-            )
-            .select((
-                world_reveals::target_actor_id,
-                world_reveals::target_lore_entry_id,
-                world_reveals::target_objective_id,
-            ))
-            .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
-        let mut reader = LinkReader::public();
-        reader.secrets = crate::auth::reveals::revealed_secrets(
-            conn,
-            world_id,
-            &held.iter().copied().collect(),
-        )?;
-        for (actor, lore, objective) in shown {
-            reader.actors.extend(actor);
-            reader.lore.extend(lore);
-            reader.objectives.extend(objective);
-        }
-        reader.lore.extend(
-            world_lore_permissions::table
-                .inner_join(world_lore_entries::table)
-                .filter(world_lore_permissions::world_member_user_id.eq(viewer.user_id))
-                .filter(world_lore_entries::world_id.eq(world_id))
-                .select(world_lore_permissions::lore_entry_id)
-                .load::<Uuid>(conn)?,
-        );
-        Ok(reader)
-    }
-
-    /// [`LinkReader::for_viewer`] through sqlx (spec 109).
     pub async fn for_viewer_pg(
         conn: &mut sqlx::PgConnection,
         viewer: Viewer,
@@ -178,7 +126,7 @@ impl LinkReader {
         self.runs_world || self.objectives.contains(&id)
     }
 
-    /// [`LinkReader::sees`] through sqlx (spec 109).
+    /// Whether this reader may see `target`; `None` when it does not exist.
     pub async fn sees_pg(
         &self,
         conn: &mut sqlx::PgConnection,

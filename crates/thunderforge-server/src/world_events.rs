@@ -9,11 +9,7 @@
 
 use async_graphql::{Error, Result as GraphQLResult};
 use chrono::Utc;
-use diesel::PgConnection;
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::world_events;
 
 /// Event codes for the `world_events` audit trail / NOTIFY payload.
 /// 1-5 are already used by token sync and invite/membership mutations
@@ -345,14 +341,14 @@ pub fn roll_event_reaches(
 /// remove — so the payload has one shape and none of them can add the user
 /// id the constant's comment explains is left out. Called after the write
 /// has committed, and best-effort like every other announcement: a failure
-/// is logged by `record_world_event` and costs a stale page, not the grant.
-pub fn announce_actor_access_changed(
-    conn: &mut PgConnection,
+/// is logged by `record_world_event_pg` and costs a stale page, not the grant.
+pub(crate) async fn announce_actor_access_changed_pg(
+    conn: &mut sqlx::PgConnection,
     world_id: Uuid,
     actor_id: Uuid,
     caller_id: Uuid,
 ) {
-    let _ = record_world_event(
+    let _ = record_world_event_pg(
         conn,
         world_id,
         EVENT_CODE_ACTOR_ACCESS_CHANGED,
@@ -361,7 +357,8 @@ pub fn announce_actor_access_changed(
             "actorId": actor_id,
         })),
         caller_id,
-    );
+    )
+    .await;
 }
 
 /// Spec 086: the span a world event is recorded under. `world.id` stays on
@@ -380,8 +377,8 @@ pub fn record_span(world_id: Uuid, event_code: i32) -> tracing::Span {
 ///
 /// # Failures are logged here, not at the call sites
 ///
-/// Almost every caller writes `let _ = record_world_event(...)`, and that is
-/// the right call shape: the mutation itself has already succeeded and
+/// Almost every caller writes `let _ = record_world_event_pg(...)`, and that
+/// is the right call shape: the mutation itself has already succeeded and
 /// committed, so failing it now would report an error for work that was done.
 /// An event is a nudge to other clients, not part of the transaction's
 /// promise.
@@ -396,86 +393,6 @@ pub fn record_span(world_id: Uuid, event_code: i32) -> tracing::Span {
 /// So the diagnostic lives here, once, where it cannot be forgotten by the
 /// next caller to adopt the same `let _ =`. The signature still returns the
 /// error, so a caller that *does* care keeps the choice.
-pub fn record_world_event(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    event_code: i32,
-    event_payload: Option<serde_json::Value>,
-    user_id: Uuid,
-) -> GraphQLResult<i64> {
-    let recorders = crate::telemetry::instruments::recorders();
-    let roll = crate::telemetry::instruments::is_roll(event_code);
-    let span = record_span(world_id, event_code);
-    let _entered = span.enter();
-    // Only a roll's payload is read, and only for its visibility.
-    let roll_payload = (roll && recorders.is_some())
-        .then(|| event_payload.clone())
-        .flatten();
-    let result = record_world_event_inner(conn, world_id, event_code, event_payload, user_id);
-    if let Some(r) = recorders {
-        let visibility = crate::telemetry::instruments::count_world_event(
-            r,
-            event_code,
-            roll_payload.as_ref(),
-            result.is_ok(),
-        );
-        if let Some(v) = visibility {
-            span.record("visibility", v);
-        }
-    }
-    if let Err(err) = &result {
-        // Deliberately loud. A world event that was not recorded means every
-        // other client in that world is now looking at stale state until
-        // something else happens to refresh it.
-        eprintln!(
-            "[world_events] ⚠️  FAILED to record event code={} world={} user={}: {} \
-             — subscribers will not be told about this change",
-            event_code, world_id, user_id, err.message
-        );
-    }
-    result
-}
-
-fn record_world_event_inner(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    event_code: i32,
-    event_payload: Option<serde_json::Value>,
-    user_id: Uuid,
-) -> GraphQLResult<i64> {
-    let now = Utc::now().naive_utc();
-
-    let event_id = diesel::insert_into(world_events::table)
-        .values((
-            world_events::world_id.eq(world_id),
-            world_events::event_code.eq(event_code),
-            world_events::token_event.eq(event_payload),
-            world_events::schema_version.eq(1),
-            world_events::created_at.eq(now),
-            world_events::updated_at.eq(now),
-            world_events::created_by.eq(user_id),
-            world_events::updated_by.eq(user_id),
-        ))
-        .returning(world_events::id)
-        .get_result::<i64>(conn)
-        .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
-
-    // Vestigial, and kept deliberately: `listener.rs` issues `LISTEN
-    // world_events_channel` and then never reads a notification — delivery is
-    // entirely the 100ms poll. This stays because an `AFTER INSERT` trigger
-    // sends the same notification anyway, and because a future listener that
-    // does consume it should not have to rediscover that the publish side was
-    // removed. It is not what makes an event arrive today.
-    diesel::sql_query("SELECT pg_notify('world_events_channel', $1)")
-        .bind::<diesel::sql_types::Text, _>(event_id.to_string())
-        .execute(conn)
-        .map_err(|e| Error::new(format!("Failed to notify: {}", e)))?;
-
-    Ok(event_id)
-}
-
-/// [`record_world_event`] through sqlx (spec 109): the same row, the same
-/// notification, the same telemetry and the same loud failure.
 pub async fn record_world_event_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -540,7 +457,12 @@ async fn record_world_event_inner_pg(
     .await
     .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
 
-    // Vestigial, as in `record_world_event_inner`: the trigger notifies too.
+    // Vestigial, and kept deliberately: `listener.rs` issues `LISTEN
+    // world_events_channel` and then never reads a notification — delivery is
+    // entirely the 100ms poll. This stays because an `AFTER INSERT` trigger
+    // sends the same notification anyway, and because a future listener that
+    // does consume it should not have to rediscover that the publish side was
+    // removed. It is not what makes an event arrive today.
     sqlx::query!(
         "SELECT pg_notify('world_events_channel', $1)",
         event_id.to_string()

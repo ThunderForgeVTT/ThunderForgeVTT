@@ -25,7 +25,7 @@
 //!
 //! # Origin is not an input
 //!
-//! FR-051. It is written by [`crate::compendium::store::import_book`], is not
+//! FR-051. It is written by [`crate::compendium::store::import_book_pg`], is not
 //! a field on anything a client can send, and there is no resolver here that
 //! could forward one. A field the client can set is a field an attacker can
 //! set, and this is the field every sharing rule in the arc is enforced

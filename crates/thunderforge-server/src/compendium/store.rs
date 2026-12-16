@@ -19,7 +19,7 @@
 //! # Every read is gated
 //!
 //! Reads take the caller and go through
-//! [`crate::auth::account_ownership::require_account_owner`], rather than
+//! [`crate::auth::account_ownership::require_account_owner_pg`], rather than
 //! trusting the caller to have checked. A compendium is one person's shelf
 //! and FR-055a says it must not become reachable by any other account,
 //! operators included.
@@ -33,17 +33,14 @@
 
 use std::collections::BTreeMap;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::auth::account_ownership::{AccountOwned, AccountOwnershipError, require_account_owner};
+use crate::auth::account_ownership::{AccountOwned, AccountOwnershipError};
 use crate::compendium::origin::ContentOrigin;
 use crate::content::Entry;
-use crate::schema::{compendium_entries, compendiums};
 
 /// A compendium as it is stored: one book, on one account's shelf.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = compendiums)]
+#[derive(Debug, Clone)]
 pub struct Compendium {
     pub id: Uuid,
     pub owner_user_id: Uuid,
@@ -73,8 +70,7 @@ pub struct Compendium {
 }
 
 /// One entry as it is stored.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = compendium_entries)]
+#[derive(Debug, Clone)]
 pub struct StoredEntry {
     pub id: Uuid,
     pub compendium_id: Uuid,
@@ -116,9 +112,6 @@ pub struct NewBook {
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
     #[error("database error: {0}")]
-    Database(#[from] diesel::result::Error),
-    /// The same, through sqlx (spec 109; the Diesel variant goes in T035).
-    #[error("database error: {0}")]
     Sql(#[from] sqlx::Error),
     /// An entry's read values could not be encoded for storage. Kept as its
     /// own variant rather than folded into a database error because it means
@@ -132,8 +125,6 @@ pub enum ImportError {
     NotYours(#[from] AccountOwnershipError),
 }
 
-#[derive(Insertable)]
-#[diesel(table_name = compendium_entries)]
 struct NewStoredEntry {
     id: Uuid,
     compendium_id: Uuid,
@@ -145,93 +136,6 @@ struct NewStoredEntry {
     prose_text: Option<String>,
     suspect: bool,
     extras: Option<serde_json::Value>,
-}
-
-/// Read a book onto an account's shelf: the compendium and every entry, in
-/// one transaction.
-///
-/// `owner` is both the shelf and the author of the record — there is no
-/// second `imported_by` beside `created_by`, because two fields meaning the
-/// same thing are two fields that can disagree.
-///
-/// Refuses a second import of the same file by the same account, by the
-/// unique constraint on (owner, hash) rather than by a check here: FR-047's
-/// "you already have this book" is only answerable if the answer cannot be
-/// two rows. Overwriting an existing one is [`replace_entries_pg`].
-pub fn import_book(
-    conn: &mut PgConnection,
-    owner: Uuid,
-    book: NewBook,
-    entries: &[Entry],
-) -> Result<Compendium, ImportError> {
-    let id = Uuid::now_v7();
-    let rows = encode_entries(id, entries)?;
-    let counts = count_by_kind(entries);
-
-    conn.transaction(|conn| {
-        let compendium = diesel::insert_into(compendiums::table)
-            .values((
-                compendiums::id.eq(id),
-                compendiums::owner_user_id.eq(owner),
-                compendiums::book_title.eq(&book.book_title),
-                compendiums::source_hash.eq(&book.source_hash),
-                compendiums::system_id.eq(&book.system_id),
-                // FR-051: everything this spec produces is uploaded, with
-                // nobody asked and no answer to get wrong.
-                compendiums::origin.eq(ContentOrigin::Uploaded),
-                compendiums::parser_version.eq(&book.parser_version),
-                compendiums::page_count.eq(book.page_count),
-                compendiums::silent_page_count.eq(book.silent_page_count),
-                compendiums::entry_counts.eq(&counts),
-                compendiums::created_by.eq(owner),
-                compendiums::updated_by.eq(owner),
-            ))
-            .returning(Compendium::as_select())
-            .get_result::<Compendium>(conn)?;
-
-        insert_entries(conn, rows)?;
-        Ok(compendium)
-    })
-}
-
-/// One account's shelf, newest first (050 FR-002).
-///
-/// Scoped to one owner by construction. There is deliberately no listing that
-/// spans accounts — FR-055a says an uploaded book must not become reachable
-/// by any other account, and a query shape that spans owners is the first
-/// step towards one that forgets to filter.
-pub fn library_for(conn: &mut PgConnection, owner: Uuid) -> QueryResult<Vec<Compendium>> {
-    compendiums::table
-        .filter(compendiums::owner_user_id.eq(owner))
-        .order(compendiums::created_at.desc())
-        .select(Compendium::as_select())
-        .load(conn)
-}
-
-/// What came out of one book, optionally of one kind (FR-042).
-pub fn entries_for(
-    conn: &mut PgConnection,
-    caller: Uuid,
-    compendium_id: Uuid,
-    kind: Option<&str>,
-) -> Result<Vec<StoredEntry>, AccountOwnershipError> {
-    require_account_owner(conn, caller, AccountOwned::Compendium(compendium_id))?;
-
-    let mut query = compendium_entries::table
-        .filter(compendium_entries::compendium_id.eq(compendium_id))
-        .into_boxed();
-    if let Some(kind) = kind {
-        query = query.filter(compendium_entries::kind.eq(kind.to_string()));
-    }
-
-    query
-        .order((
-            compendium_entries::kind.asc(),
-            compendium_entries::name.asc(),
-        ))
-        .select(StoredEntry::as_select())
-        .load(conn)
-        .map_err(Into::into)
 }
 
 /// How many of each kind this read produced (FR-041).
@@ -283,29 +187,9 @@ fn encode_entries(
         .collect()
 }
 
-/// Write the rows, in batches.
-///
-/// Chunked because a book can produce a couple of thousand entries and
-/// Postgres binds a limited number of parameters per statement; ten columns
-/// times a whole Monster Manual is past it. Inside the caller's transaction
-/// either way, so a batch that fails takes the whole import with it.
-fn insert_entries(conn: &mut PgConnection, rows: Vec<NewStoredEntry>) -> QueryResult<()> {
-    for chunk in rows.chunks(500) {
-        diesel::insert_into(compendium_entries::table)
-            .values(chunk)
-            .execute(conn)?;
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the same functions through sqlx. The Diesel originals above stay
-// while callers outside this module's area still use them (T035 removes them).
-// ---------------------------------------------------------------------------
-
-/// `auth::account_ownership::require_account_owner` through sqlx: a private
-/// twin of area A's gate for the shelf's sqlx paths, query for query. Every
-/// failure refuses, as the original's does.
+/// The shelf's ownership gate, query for query the one in
+/// `auth::account_ownership`, on the caller's connection. Every failure
+/// refuses.
 pub(crate) async fn require_account_owner_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -326,7 +210,7 @@ pub(crate) async fn require_account_owner_pg(
     }
 }
 
-/// One compendium row by id, through sqlx.
+/// One compendium row by id.
 pub(crate) async fn compendium_by_id_pg(
     conn: &mut sqlx::PgConnection,
     compendium_id: Uuid,
@@ -344,7 +228,17 @@ pub(crate) async fn compendium_by_id_pg(
     .await
 }
 
-/// [`import_book`] through sqlx.
+/// Read a book onto an account's shelf: the compendium and every entry, in
+/// one transaction.
+///
+/// `owner` is both the shelf and the author of the record — there is no
+/// second `imported_by` beside `created_by`, because two fields meaning the
+/// same thing are two fields that can disagree.
+///
+/// Refuses a second import of the same file by the same account, by the
+/// unique constraint on (owner, hash) rather than by a check here: FR-047's
+/// "you already have this book" is only answerable if the answer cannot be
+/// two rows. Overwriting an existing one is [`replace_entries_pg`].
 pub async fn import_book_pg(
     conn: &mut sqlx::PgConnection,
     owner: Uuid,
@@ -467,7 +361,12 @@ pub async fn rename_pg(
     Ok(())
 }
 
-/// [`library_for`] through sqlx.
+/// One account's shelf, newest first (050 FR-002).
+///
+/// Scoped to one owner by construction. There is deliberately no listing that
+/// spans accounts — FR-055a says an uploaded book must not become reachable
+/// by any other account, and a query shape that spans owners is the first
+/// step towards one that forgets to filter.
 pub async fn library_for_pg(
     conn: &mut sqlx::PgConnection,
     owner: Uuid,
@@ -527,7 +426,7 @@ pub async fn find_by_source_hash_pg(
     .await
 }
 
-/// [`entries_for`] through sqlx.
+/// What came out of one book, optionally of one kind (FR-042).
 pub async fn entries_for_pg(
     conn: &mut sqlx::PgConnection,
     caller: Uuid,
@@ -574,8 +473,12 @@ pub async fn remove_pg(
     Ok(())
 }
 
-/// [`insert_entries`] through sqlx: the same 500-row batches, each one
-/// statement over arrays.
+/// Write the rows, in batches of 500, each one statement over arrays.
+///
+/// Chunked because a book can produce a couple of thousand entries and
+/// Postgres binds a limited number of parameters per statement. Inside the
+/// caller's transaction either way, so a batch that fails takes the whole
+/// import with it.
 async fn insert_entries_pg(
     conn: &mut sqlx::PgConnection,
     rows: Vec<NewStoredEntry>,

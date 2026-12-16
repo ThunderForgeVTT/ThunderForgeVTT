@@ -1,13 +1,13 @@
-//! [`super::delete_user_data_on`] through sqlx (spec 109). The Diesel
-//! original stays for the termination sweep and other areas' tests, which
-//! hold a Diesel connection, until they move.
+//! Deleting an account's data, on a connection the caller holds — so the
+//! termination sweep (spec 039 US7) runs the same code a person deleting
+//! their own account does, inside the transaction that closes the window.
 
 use sqlx::{Connection as _, PgConnection};
 
 use super::{UserDataDeleteSummary, shape_cleanup};
 
-/// The deletion itself, on a connection the caller holds: the same
-/// statements, in the same order, in one transaction.
+/// The deletion itself, on a connection the caller holds, in one
+/// transaction.
 pub(crate) async fn delete_user_data_on_pg(
     conn: &mut PgConnection,
     user_id: uuid::Uuid,
@@ -90,14 +90,8 @@ pub(crate) async fn delete_user_data_on_pg(
 
     // Spec 039 FR-010/FR-037: the agreements survive the account, with the
     // name removed, in this transaction so the redaction and the deletion
-    // are one act. `attestation::redact_for_deleted_account` through sqlx,
-    // local until that area has a twin.
-    sqlx::query!(
-        "UPDATE attestations SET subject_username = NULL WHERE subject_user_id = $1",
-        user_id,
-    )
-    .execute(&mut *tx)
-    .await?;
+    // are one act.
+    crate::attestation::redact_for_deleted_account_pg(&mut tx, user_id).await?;
 
     // Spec 039 FR-037: a notice is addressed to a person and says nothing
     // once they are gone, so unlike an agreement it does not survive them.

@@ -9,8 +9,6 @@
 use crate::auth_middleware::AuthenticatedUser;
 use crate::models::*;
 use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::result::DatabaseErrorKind;
-use diesel::result::Error as DieselError;
 
 use crate::AppState;
 
@@ -222,20 +220,10 @@ pub fn prepare_world_input(
 // ERROR HANDLERS
 // ============================================================================
 
-/// Convert a Diesel database error to a user-friendly GraphQL error.
+/// Convert a database error to a user-friendly GraphQL error.
 ///
 /// Translates specific database error types (e.g., unique constraint violations)
 /// into meaningful messages. Falls back to a generic message if the error is unknown.
-pub fn world_write_error(error: DieselError, fallback_message: &str) -> Error {
-    match error {
-        DieselError::DatabaseError(DatabaseErrorKind::UniqueViolation, _) => {
-            Error::new("You already own a world with this name")
-        }
-        _ => Error::new(fallback_message),
-    }
-}
-
-/// [`world_write_error`] for a sqlx error (spec 109).
 pub fn world_write_error_pg(error: &sqlx::Error, fallback_message: &str) -> Error {
     if crate::db::Failure::of(error).is_unique() {
         Error::new("You already own a world with this name")

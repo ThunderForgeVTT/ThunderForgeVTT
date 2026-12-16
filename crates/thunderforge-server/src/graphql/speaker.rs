@@ -2,7 +2,7 @@
 //!
 //! One rule for both (research R4): the world's Game Master may speak as any
 //! token of the world, a player only as a token they may move
-//! (`controllers::may_move`). Anything else is refused, not downgraded, as a
+//! (`controllers::may_move_pg`). Anything else is refused, not downgraded, as a
 //! player asking for `gmOnly` is. A token that is not there is refused the
 //! same way, so the answer never tells a player which ids exist.
 //!

@@ -588,7 +588,7 @@ async fn round_trip_demo_matches_fixture_exactly() {
 /// as durably as the import itself. Exercises the same
 /// `walls`/`light_sources` update path `update_wall`/
 /// `create_light_source` use (research.md §3's ownership-filter
-/// pattern), at the Diesel level directly rather than through the
+/// pattern), at the SQL level directly rather than through the
 /// full GraphQL resolver (consistent with this file's/mutations_
 /// walls.rs's existing test style).
 #[tokio::test]

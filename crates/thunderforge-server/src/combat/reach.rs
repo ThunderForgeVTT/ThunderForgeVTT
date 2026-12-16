@@ -62,7 +62,7 @@ pub struct SceneMeasure {
 }
 
 impl SceneMeasure {
-    /// [`Self::load`] through sqlx (spec 109).
+    /// Load the scene's grid, units, walls and the named tokens' places.
     pub async fn load_pg(
         conn: &mut sqlx::PgConnection,
         systems_dir: &str,

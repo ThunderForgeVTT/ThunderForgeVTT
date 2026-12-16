@@ -100,29 +100,6 @@ pub(crate) async fn refuse_content_if_paused(
     }
 }
 
-/// `world_events::announce_actor_access_changed` through sqlx (spec 109): the
-/// same event, best-effort as the original (`record_world_event_pg` logs a
-/// failure). `world_events` has no sqlx twin of its own, and that file is
-/// group 1's in T030: pass 2 moves this there when the Diesel one goes.
-pub(crate) async fn announce_actor_access_changed_pg(
-    conn: &mut sqlx::PgConnection,
-    world_id: Uuid,
-    actor_id: Uuid,
-    caller_id: Uuid,
-) {
-    let _ = crate::world_events::record_world_event_pg(
-        conn,
-        world_id,
-        crate::world_events::EVENT_CODE_ACTOR_ACCESS_CHANGED,
-        Some(serde_json::json!({
-            "action": "changed",
-            "actorId": actor_id,
-        })),
-        caller_id,
-    )
-    .await;
-}
-
 /// Generates, per declared entity: the input object, the DM gate, the three
 /// testable `*_impl` cores, and the `Query`/`Mutation` resolver pair.
 ///
@@ -479,7 +456,7 @@ permissioned_entity_resolvers! {
                       granted_by_claim = false
                   RETURNING id, actor_id, user_id, level, created_at, updated_at, granted_by_claim",
         remove_sql: "DELETE FROM world_actor_permissions WHERE actor_id = $1 AND user_id = $2",
-        announce: announce_actor_access_changed_pg,
+        announce: crate::world_events::announce_actor_access_changed_pg,
     },
     item {
         input: SetItemPermissionInput,

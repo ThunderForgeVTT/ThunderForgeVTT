@@ -1,5 +1,5 @@
-//! The authorisation server's state through sqlx (spec 109): the writes, on
-//! the rules `store.rs` holds. The token endpoint's grants live here too.
+//! The authorisation server's state: the writes, on the rules `store.rs`
+//! holds. The token endpoint's grants live here too.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -13,8 +13,9 @@ use super::store::{
     CheckedAuthorize, ConsentRequest, RegisteredClient, Registration, TokenError, TokenPair,
     check_authorize, check_registration, client_name, invalid_grant, redirect_with,
 };
-use super::tokens::{hash_secret, issue_access_token_pg, load_live_grant_pg, new_secret};
+use super::tokens::{hash_secret, issue_access_token_pg, new_secret};
 use crate::mcp::grant::Perspective;
+use crate::mcp::grant::load_live_grant;
 use crate::mcp::models::AssistantClient;
 use crate::mcp::scopes::parse_scopes;
 
@@ -286,7 +287,7 @@ async fn pair(
     connection_id: Uuid,
     now: DateTime<Utc>,
 ) -> Result<TokenPair, TokenError> {
-    let Some(grant) = load_live_grant_pg(conn, connection_id, now)
+    let Some(grant) = load_live_grant(conn, connection_id, now)
         .await
         .map_err(db)?
     else {

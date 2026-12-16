@@ -1,6 +1,4 @@
-//! Spec 109: a hit-point change through sqlx, beside the Diesel one in the
-//! parent module until that goes (T035). The same statements in the same
-//! order, the same locks and the same sentences.
+//! A hit-point change's database steps: its statements, locks and sentences.
 
 use sqlx::{Connection as _, PgConnection};
 use uuid::Uuid;

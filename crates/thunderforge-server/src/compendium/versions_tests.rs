@@ -253,10 +253,10 @@ async fn the_database_refuses_a_version_of_an_imported_book() {
 }
 
 /// **ADR-098 condition 3, pinned.** An earlier version's entries are read in
-/// one place, [`read_at`], so a moderation check put there withholds content
-/// from every version at once. This fails the day a second read appears —
-/// through Diesel or through SQL — so that read is looked at rather than
-/// slipping past the condition.
+/// one place, [`read_at_pg`], so a moderation check put there withholds
+/// content from every version at once. This fails the day a second read
+/// appears, so that read is looked at rather than slipping past the
+/// condition.
 #[tokio::test]
 async fn an_earlier_version_is_read_in_one_function() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -270,59 +270,28 @@ async fn an_earlier_version_is_read_in_one_function() {
                 continue;
             }
             let file = path.file_name().unwrap().to_string_lossy().to_string();
-            if !file.ends_with(".rs") || file.ends_with("tests.rs") || file == "schema.rs" {
+            if !file.ends_with(".rs") || file.ends_with("tests.rs") {
                 continue;
             }
             let source = std::fs::read_to_string(&path).unwrap();
             let shown = path.strip_prefix(&root).unwrap().display().to_string();
-            if source.contains("shelf_collection_versions::entries") {
-                readers.push(format!("{shown} (entries)"));
-            }
             if source
                 .to_lowercase()
                 .contains("from shelf_collection_versions")
             {
-                readers.push(format!("{shown} (SQL)"));
+                readers.push(shown);
             }
         }
     }
     readers.sort();
-    // `record` writes the column; `read_at` is the only read of it. Spec 109:
-    // until T035 the module holds both drivers, so the sqlx twins' SQL reads
-    // of the table are here too, and pinned below to `read_at_pg` (the one
-    // that reads `entries`) and `history_pg` (which does not).
-    assert_eq!(
-        readers,
-        vec![
-            "compendium/versions.rs (SQL)".to_string(),
-            "compendium/versions.rs (entries)".to_string(),
-        ]
-    );
+    // `record_pg` writes the column; `read_at_pg` is the only read of it.
+    // `history_pg` also reads the table, but names versions, not entries.
+    assert_eq!(readers, vec!["compendium/versions.rs".to_string()]);
 
     let versions = std::fs::read_to_string(root.join("compendium/versions.rs")).unwrap();
-    let uses: Vec<usize> = versions
-        .match_indices("shelf_collection_versions::entries")
-        .map(|(at, _)| at)
-        .collect();
-    assert_eq!(
-        uses.len(),
-        2,
-        "one write in `record`, one read in `read_at`"
-    );
-    let read_at_begins = versions.find("pub fn read_at(").unwrap();
-    let read_at_ends = read_at_begins + versions[read_at_begins..].find("\n}\n").unwrap();
-    let record_begins = versions.find("pub(crate) fn record(").unwrap();
-    assert!(
-        uses[0] > record_begins && uses[0] < read_at_begins,
-        "the write is in `record`"
-    );
-    assert!(
-        (read_at_begins..read_at_ends).contains(&uses[1]),
-        "the read is in `read_at`"
-    );
 
-    // The same, through sqlx: every SQL read of the table is in one of two
-    // functions, and only `read_at_pg`'s names `entries`.
+    // Every SQL read of the table is in one of two functions, and only
+    // `read_at_pg`'s names `entries`.
     let lower = versions.to_lowercase();
     let reads: Vec<usize> = lower
         .match_indices("from shelf_collection_versions")

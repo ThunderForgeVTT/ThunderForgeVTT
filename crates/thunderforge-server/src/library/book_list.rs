@@ -13,7 +13,6 @@
 //! (FR-032, [`switch_off_report`]), never one a player discovers when a sword
 //! vanishes.
 
-use diesel::prelude::*;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -22,15 +21,10 @@ use thunderforge_authz::Role;
 use crate::compendium::ContentOrigin;
 use crate::compendium::store::{Compendium, StoredEntry};
 use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
-use crate::schema::world_books;
 use crate::world::twins::require_world_member;
 
-/// Spec 109: the Diesel original, for callers outside area E (Phase 5).
-pub use super::deltas::diesel_originals::switch_on;
-
 /// One row of the list, as it is stored.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = world_books)]
+#[derive(Debug, Clone)]
 pub struct BookOnList {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -119,14 +113,6 @@ pub enum BookListError {
     Database(String),
 }
 
-/// Spec 109: for the Diesel originals in `deltas::diesel_originals`, kept
-/// until Phase 5 for callers outside area E.
-impl From<diesel::result::Error> for BookListError {
-    fn from(e: diesel::result::Error) -> Self {
-        BookListError::Database(e.to_string())
-    }
-}
-
 impl From<sqlx::Error> for BookListError {
     fn from(e: sqlx::Error) -> Self {
         BookListError::Database(e.to_string())
@@ -182,10 +168,9 @@ pub(crate) async fn require_book_manager(
 
 /// The owner's book, or the refusal that says so.
 ///
-/// Spec 109: `require_account_owner` (area A) and `store::load` have no sqlx
-/// twins this module can lean on, so the account gate and the load are
-/// written here: the owner column compared to `owner` (a book that is not
-/// there refuses as somebody else's does), then the row itself.
+/// The account gate and the load in one query: the owner column compared to
+/// `owner` (a book that is not there refuses as somebody else's does), then
+/// the row itself.
 async fn from_the_owners_shelf(
     conn: &mut PgConnection,
     owner: Uuid,
@@ -237,9 +222,6 @@ async fn system_of_world(
 /// is deliberate: the caller asked for a state, the state holds, and a
 /// creation form that ticks three books should not fail because one of them
 /// was ticked a moment ago by a retried request.
-///
-/// Spec 109: the sqlx version; the Diesel original, [`switch_on`], stays in
-/// `deltas::diesel_originals` until Phase 5 for callers outside area E.
 pub async fn switch_on_pg(
     conn: &mut PgConnection,
     caller: Uuid,
@@ -345,8 +327,8 @@ pub async fn books_on(
 /// because a book read as one system says nothing intelligible to a world
 /// that has not said what it is.
 ///
-/// Spec 109: the shelf is read here as `store::library_for` reads it, newest
-/// first and scoped to the one owner.
+/// The shelf is read here as `store::library_for_pg` reads it, newest first
+/// and scoped to the one owner.
 pub async fn offerable_to_pg(
     conn: &mut PgConnection,
     caller: Uuid,

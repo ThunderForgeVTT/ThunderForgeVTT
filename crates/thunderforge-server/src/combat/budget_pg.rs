@@ -1,6 +1,4 @@
-//! Spec 109: the budget through sqlx, beside the Diesel functions in the
-//! parent module until those go (T035). Each function is its Diesel
-//! namesake's queries, in the same order.
+//! The budget's reads and writes.
 
 use std::collections::HashMap;
 
@@ -151,7 +149,7 @@ pub async fn start_turn_pg(
     Ok(())
 }
 
-/// [`super::world_system`] through sqlx.
+/// The world's system, if it has one.
 pub(crate) async fn world_system_pg(
     conn: &mut PgConnection,
     world_id: Uuid,
@@ -165,7 +163,10 @@ pub(crate) async fn world_system_pg(
     .flatten())
 }
 
-/// `speeds_for` through sqlx.
+/// Each combatant's speed for the budget's movement type, in system units:
+/// read from its creature's sheet — the token's actor (a copy reads its NPC's),
+/// else the combatant's own actor — through the pack's `movement` block, whose
+/// declared default stands in for a sheet that says nothing.
 async fn speeds_for_pg(
     conn: &mut PgConnection,
     systems_dir: &str,
@@ -227,7 +228,9 @@ async fn speeds_for_pg(
         .collect())
 }
 
-/// [`super::budgets_for`] through sqlx.
+/// Every combatant's budget, resolved, for the tracker. Empty when the
+/// world's system declares no budget: a ruleset without a turn economy is not
+/// given one (FR-031's rule for rounds, again).
 pub async fn budgets_for_pg(
     conn: &mut PgConnection,
     systems_dir: &str,

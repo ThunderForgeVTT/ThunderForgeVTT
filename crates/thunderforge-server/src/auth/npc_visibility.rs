@@ -42,18 +42,15 @@
 //! world-event nudge for a sheet change carries the actor's id too. Neither
 //! carries the name.
 
+use crate::auth::reveals::RevealTarget;
 use crate::auth::viewer::Viewer;
 use std::collections::HashSet;
 
 use async_graphql::{Error, ErrorExtensions, Result as GraphQLResult};
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::types::ActorPermissionLevel;
 use crate::models::WorldActor;
-use crate::schema::{
-    tokens, world_actor_claims, world_actor_permissions, world_actors, world_members,
-};
 use crate::state::AppState;
 
 /// What the rule needs to know about an actor.
@@ -83,85 +80,11 @@ impl Visibility {
     }
 }
 
-fn runs_the_world(conn: &mut PgConnection, viewer: Viewer, world_id: Uuid) -> bool {
-    viewer.runs_world(conn, world_id)
-}
-
 fn holding_levels() -> Vec<&'static str> {
     [ActorPermissionLevel::Editor, ActorPermissionLevel::Owner]
         .into_iter()
         .map(ActorPermissionLevel::as_db_str)
         .collect()
-}
-
-/// Every actor in `world_id` that `user_id` holds by a grant, a claim or a
-/// token, whatever the actor is. Three indexed reads, not one per actor.
-pub(crate) fn held_in_world(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    world_id: Uuid,
-) -> QueryResult<HashSet<Uuid>> {
-    let in_world = world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .select(world_actors::id);
-
-    let mut held: HashSet<Uuid> = world_actor_permissions::table
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .filter(world_actor_permissions::level.eq_any(holding_levels()))
-        .filter(world_actor_permissions::actor_id.eq_any(in_world))
-        .select(world_actor_permissions::actor_id)
-        .load::<Uuid>(conn)?
-        .into_iter()
-        .collect();
-
-    held.extend(
-        world_actor_claims::table
-            .inner_join(world_members::table)
-            .filter(world_members::user_id.eq(user_id))
-            .filter(world_members::world_id.eq(world_id))
-            .select(world_actor_claims::actor_id)
-            .load::<Uuid>(conn)?,
-    );
-
-    held.extend(
-        tokens::table
-            .filter(tokens::owner_user_id.eq(user_id))
-            .filter(tokens::actor_id.eq_any(in_world.nullable()))
-            .select(tokens::actor_id.assume_not_null())
-            .load::<Uuid>(conn)?,
-    );
-
-    Ok(held)
-}
-
-/// Whether `user_id` holds this one actor.
-fn holds(conn: &mut PgConnection, user_id: Uuid, actor_id: Uuid) -> QueryResult<bool> {
-    let granted = diesel::select(diesel::dsl::exists(
-        world_actor_permissions::table
-            .filter(world_actor_permissions::actor_id.eq(actor_id))
-            .filter(world_actor_permissions::user_id.eq(user_id))
-            .filter(world_actor_permissions::level.eq_any(holding_levels())),
-    ))
-    .get_result::<bool>(conn)?;
-    if granted {
-        return Ok(true);
-    }
-    let claimed = diesel::select(diesel::dsl::exists(
-        world_actor_claims::table
-            .inner_join(world_members::table)
-            .filter(world_actor_claims::actor_id.eq(actor_id))
-            .filter(world_members::user_id.eq(user_id)),
-    ))
-    .get_result::<bool>(conn)?;
-    if claimed {
-        return Ok(true);
-    }
-    diesel::select(diesel::dsl::exists(
-        tokens::table
-            .filter(tokens::actor_id.eq(actor_id))
-            .filter(tokens::owner_user_id.eq(user_id)),
-    ))
-    .get_result::<bool>(conn)
 }
 
 /// [`retain_visible_sync_pg`] for a list of world actors.
@@ -179,62 +102,6 @@ pub async fn retain_visible_actors(
     })
     .await
     .map_err(|_| Error::new("Failed to load world actors"))
-}
-
-/// Whether this caller may see this actor. `false` for an actor that does not
-/// exist, so the two cannot be told apart.
-pub fn is_actor_visible_sync(
-    conn: &mut PgConnection,
-    viewer: Viewer,
-    actor_id: Uuid,
-) -> QueryResult<bool> {
-    let user_id = viewer.user_id;
-    let Some((world_id, is_npc, visible_to_players, owned_by)) = world_actors::table
-        .filter(world_actors::id.eq(actor_id))
-        .select((
-            world_actors::world_id,
-            world_actors::is_npc,
-            world_actors::visible_to_players,
-            world_actors::owned_by,
-        ))
-        .first::<(Uuid, bool, bool, Uuid)>(conn)
-        .optional()?
-    else {
-        return Ok(false);
-    };
-    let v = Visibility {
-        id: actor_id,
-        is_npc,
-        visible_to_players,
-        owned_by,
-    };
-    // Reading as a player (spec 107 R6), the Game Master's ownership of the
-    // NPCs they made shows them nothing.
-    if v.seen_by_everyone() || (owned_by == user_id && viewer.as_character.is_none()) {
-        return Ok(true);
-    }
-    if runs_the_world(conn, viewer, world_id) {
-        return Ok(true);
-    }
-    let held = match viewer.as_character {
-        Some(character) => HashSet::from([character]),
-        None => {
-            if holds(conn, user_id, actor_id)? {
-                return Ok(true);
-            }
-            held_in_world(conn, user_id, world_id)?
-        }
-    };
-    if held.contains(&actor_id) {
-        return Ok(true);
-    }
-    // Spec 105 (US4): shown to the party, or to a character this caller holds.
-    crate::auth::reveals::is_revealed(
-        conn,
-        crate::auth::reveals::RevealTarget::Actor,
-        actor_id,
-        &held,
-    )
 }
 
 /// Refuses a by-id read of an actor this caller may not see, in the words a
@@ -307,49 +174,12 @@ fn name_rule(row: &TokenNameRow) -> bool {
     player_may_read_token_name(*name_visible, actor)
 }
 
-fn name_rows(conn: &mut PgConnection, token_ids: &[Uuid]) -> QueryResult<Vec<TokenNameRow>> {
-    use crate::schema::world_actors as actors;
-
-    tokens::table
-        .left_join(actors::table)
-        .filter(tokens::token_id.eq_any(token_ids))
-        .select((
-            tokens::token_id,
-            tokens::name_visible_to_players,
-            actors::is_npc.nullable(),
-            actors::visible_to_players.nullable(),
-        ))
-        .load::<TokenNameRow>(conn)
-}
-
-/// Of `token_ids`, the ones whose names players may read — one query for any
-/// number of tokens. A token id that is not there is not in the answer.
-pub fn readable_token_names_sync(
-    conn: &mut PgConnection,
-    token_ids: &[Uuid],
-) -> QueryResult<HashSet<Uuid>> {
-    if token_ids.is_empty() {
-        return Ok(HashSet::new());
-    }
-    Ok(name_rows(conn, token_ids)?
-        .into_iter()
-        .filter(name_rule)
-        .map(|(token_id, _, _, _)| token_id)
-        .collect())
-}
-
-/// Whether players may read this one token's name. `false` for a token that
-/// is not there.
-pub fn token_name_readable_sync(conn: &mut PgConnection, token_id: Uuid) -> QueryResult<bool> {
-    Ok(name_rows(conn, &[token_id])?.first().is_some_and(name_rule))
-}
-
 // ============================================================================
-// Spec 109: the same rule through sqlx. The Diesel forms above stay while
-// their callers outside the identity area still hold a Diesel connection.
+// The database half.
 // ============================================================================
 
-/// [`held_in_world`] through sqlx (spec 109).
+/// Every actor in `world_id` that `user_id` holds by a grant, a claim or a
+/// token, whatever the actor is. Three indexed reads, not one per actor.
 pub(crate) async fn held_in_world_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -396,7 +226,7 @@ pub(crate) async fn held_in_world_pg(
     Ok(held)
 }
 
-/// [`holds`] through sqlx.
+/// Whether `user_id` holds this one actor.
 async fn holds_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -442,50 +272,6 @@ async fn holds_pg(
     .await
 }
 
-/// A private twin of `auth::reveals::revealed_in_world` for actors, which has
-/// no sqlx form yet (`auth/reveals.rs` is outside the identity area). Delete
-/// it for that twin once it exists.
-async fn revealed_actors_pg(
-    conn: &mut sqlx::PgConnection,
-    world_id: Uuid,
-    held: &HashSet<Uuid>,
-) -> Result<HashSet<Uuid>, sqlx::Error> {
-    let held: Vec<Uuid> = held.iter().copied().collect();
-    Ok(sqlx::query_scalar!(
-        "SELECT target_actor_id FROM world_reveals
-         WHERE world_id = $1 AND target_kind = $2
-           AND (to_actor_id IS NULL OR to_actor_id = ANY($3))",
-        world_id,
-        crate::auth::reveals::RevealTarget::Actor.as_db_str(),
-        &held,
-    )
-    .fetch_all(conn)
-    .await?
-    .into_iter()
-    .flatten()
-    .collect())
-}
-
-/// A private twin of `auth::reveals::is_revealed` for one actor, as
-/// [`revealed_actors_pg`] is of `revealed_in_world`.
-async fn actor_revealed_pg(
-    conn: &mut sqlx::PgConnection,
-    actor_id: Uuid,
-    held: &HashSet<Uuid>,
-) -> Result<bool, sqlx::Error> {
-    let held: Vec<Uuid> = held.iter().copied().collect();
-    sqlx::query_scalar!(
-        r#"SELECT EXISTS (
-               SELECT 1 FROM world_reveals
-               WHERE target_actor_id = $1 AND (to_actor_id IS NULL OR to_actor_id = ANY($2))
-           ) AS "revealed!""#,
-        actor_id,
-        &held,
-    )
-    .fetch_one(conn)
-    .await
-}
-
 /// The actors of one world a caller may see, from a list already loaded.
 ///
 /// Every actor in `rows` must belong to `world_id`: the caller has already
@@ -510,7 +296,9 @@ pub async fn retain_visible_sync_pg<T>(
     };
     // Spec 105 (US4): what the Game Master has shown the party, or a
     // character this caller holds.
-    let shown = revealed_actors_pg(conn, world_id, &held).await?;
+    let shown =
+        crate::auth::reveals::revealed_in_world_pg(conn, world_id, RevealTarget::Actor, &held)
+            .await?;
     Ok(rows
         .into_iter()
         .filter(|row| {
@@ -523,7 +311,8 @@ pub async fn retain_visible_sync_pg<T>(
         .collect())
 }
 
-/// [`is_actor_visible_sync`] through sqlx (spec 109).
+/// Whether this caller may see this actor. `false` for an actor that does not
+/// exist, so the two cannot be told apart.
 pub async fn is_actor_visible_sync_pg(
     conn: &mut sqlx::PgConnection,
     viewer: Viewer,
@@ -568,10 +357,10 @@ pub async fn is_actor_visible_sync_pg(
         return Ok(true);
     }
     // Spec 105 (US4): shown to the party, or to a character this caller holds.
-    actor_revealed_pg(conn, actor_id, &held).await
+    crate::auth::reveals::is_revealed_pg(conn, RevealTarget::Actor, actor_id, &held).await
 }
 
-/// [`name_rows`] through sqlx.
+/// The rows [`name_rule`] reads, for `token_ids`.
 async fn name_rows_pg(
     conn: &mut sqlx::PgConnection,
     token_ids: &[Uuid],
@@ -597,7 +386,8 @@ async fn name_rows_pg(
     .collect())
 }
 
-/// [`readable_token_names_sync`] through sqlx (spec 109).
+/// Of `token_ids`, the ones whose names players may read — one query for any
+/// number of tokens. A token id that is not there is not in the answer.
 pub async fn readable_token_names_sync_pg(
     conn: &mut sqlx::PgConnection,
     token_ids: &[Uuid],
@@ -613,7 +403,8 @@ pub async fn readable_token_names_sync_pg(
         .collect())
 }
 
-/// [`token_name_readable_sync`] through sqlx (spec 109).
+/// Whether players may read this one token's name. `false` for a token that
+/// is not there.
 pub async fn token_name_readable_sync_pg(
     conn: &mut sqlx::PgConnection,
     token_id: Uuid,

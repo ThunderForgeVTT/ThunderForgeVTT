@@ -37,7 +37,6 @@
 //! The decision below is a pure function over three small inputs so that it
 //! can be tested without a database, and the database half only gathers them.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 /// The little of a level this rule needs.
@@ -103,20 +102,8 @@ pub fn resolve(
     }
 }
 
-/// The scene's entry level — where a thing lands when nobody said otherwise.
-pub fn entry_level(conn: &mut PgConnection, scene_id: Uuid) -> QueryResult<Uuid> {
-    use crate::schema::scene_levels;
-
-    scene_levels::table
-        .filter(scene_levels::scene_id.eq(scene_id))
-        .filter(scene_levels::is_entry.eq(true))
-        .select(scene_levels::level_id)
-        .first(conn)
-}
-
 // ============================================================================
-// Spec 109: the database half through sqlx. The Diesel `entry_level` above
-// stays while `map_import::scene_write` still holds a Diesel connection.
+// The database half: gathers the inputs the rule above reads.
 // ============================================================================
 
 /// Every level of a scene, reduced to what the rule reads.
@@ -216,8 +203,8 @@ pub async fn level_for_viewer_pg(
     level_for_read_pg(conn, user_id, is_gm, scene_id, requested).await
 }
 
-/// [`entry_level`] through sqlx (spec 109). A scene with no entry level is
-/// `RowNotFound`, as it was Diesel's `NotFound`.
+/// The scene's entry level — where a thing lands when nobody said otherwise.
+/// A scene with no entry level is `RowNotFound`.
 pub async fn entry_level_pg(
     conn: &mut sqlx::PgConnection,
     scene_id: Uuid,

@@ -28,12 +28,10 @@
 
 use std::collections::HashMap;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use thunderforge_pack_system_spec::conditions::{SystemCondition, conditions_from_manifest};
 
-use crate::schema::{world_actor_conditions, world_actors, worlds};
 use crate::world_events::{EVENT_CODE_ACTOR_SHEET_CHANGED, EVENT_CODE_TOKEN_CHANGED};
 use crate::world_system_settings::manifest_of_system;
 
@@ -48,61 +46,6 @@ pub fn declarations_for_system(systems_dir: &str, system_id: &str) -> Vec<System
 /// The declared conditions each of these actors is under, in manifest order.
 /// An actor under none is absent. One query for any number of actors, and no
 /// manifest is read unless one of them holds something.
-pub fn held_by_actors(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    actor_ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, Vec<SystemCondition>>> {
-    if actor_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let rows: Vec<(Uuid, String, Option<String>)> = world_actor_conditions::table
-        .inner_join(world_actors::table.inner_join(worlds::table))
-        .filter(world_actor_conditions::actor_id.eq_any(actor_ids))
-        .select((
-            world_actor_conditions::actor_id,
-            world_actor_conditions::condition_id,
-            worlds::game_system_id,
-        ))
-        .load(conn)?;
-
-    let mut stored: HashMap<Uuid, (String, Vec<String>)> = HashMap::new();
-    for (actor_id, condition_id, system_id) in rows {
-        let Some(system_id) = system_id else {
-            continue;
-        };
-        stored
-            .entry(actor_id)
-            .or_insert_with(|| (system_id, Vec::new()))
-            .1
-            .push(condition_id);
-    }
-
-    let mut declared: HashMap<String, Vec<SystemCondition>> = HashMap::new();
-    let mut held = HashMap::new();
-    for (actor_id, (system_id, ids)) in stored {
-        let declarations = declared
-            .entry(system_id)
-            .or_insert_with_key(|system_id| declarations_for_system(systems_dir, system_id));
-        let conditions: Vec<SystemCondition> = declarations
-            .iter()
-            .filter(|declaration| ids.contains(&declaration.id))
-            .cloned()
-            .collect();
-        if !conditions.is_empty() {
-            held.insert(actor_id, conditions);
-        }
-    }
-    Ok(held)
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the same through sqlx. Every Diesel function above is called from
-// outside Area B1 (`graphql::actor_conditions`, `graphql::token_art`), so it
-// stays until those areas move to these (Phase 5 removes the originals).
-// ---------------------------------------------------------------------------
-
-/// [`held_by_actors`] through sqlx.
 pub async fn held_by_actors_pg(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

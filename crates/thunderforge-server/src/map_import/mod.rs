@@ -57,13 +57,10 @@ mod warnings;
 
 pub use geometry::{LightInsert, ScenePlacement, WallInsert};
 pub use image::{
-    PreparedBackground, StoredPlace, store_background_webp, store_background_webp_pg,
-    store_scene_preview_webp,
+    PreparedBackground, StoredPlace, store_background_webp_pg, store_scene_preview_webp,
 };
 pub use offline::{OfflineImport, import_offline};
-pub use scene_write::{
-    MapWrite, SourceMap, stale_perimeter, stale_perimeter_pg, write_map, write_map_pg,
-};
+pub use scene_write::{MapWrite, SourceMap, stale_perimeter_pg, write_map_pg};
 pub use types::MapImportError;
 
 use ambient::ambient_level;
@@ -109,10 +106,9 @@ fn error_response(err: &MapImportError) -> (StatusCode, Json<serde_json::Value>)
         MapImportError::SceneNotOwned => StatusCode::FORBIDDEN,
         MapImportError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         MapImportError::MissingFileField => StatusCode::BAD_REQUEST,
-        MapImportError::Database(_)
-        | MapImportError::DatabasePg(_)
-        | MapImportError::Io(_)
-        | MapImportError::Storage(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        MapImportError::DatabasePg(_) | MapImportError::Io(_) | MapImportError::Storage(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
     };
     (status, Json(json!({ "error": err.to_string() })))
 }

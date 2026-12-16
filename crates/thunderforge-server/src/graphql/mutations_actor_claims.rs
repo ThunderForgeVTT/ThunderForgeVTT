@@ -9,7 +9,6 @@ use uuid::Uuid;
 
 use crate::auth::actor_permissions::require_actor_permission;
 use crate::compendium::origin::ContentOrigin;
-use crate::graphql::permissioned_entity_resolvers::announce_actor_access_changed_pg;
 use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{
@@ -18,6 +17,7 @@ use crate::graphql::{
 use crate::models::{ActorClaim, WorldActor};
 use crate::play_pause::gate::{refuse_if_paused_pg, refuse_world_if_paused};
 use crate::state::AppState;
+use crate::world_events::announce_actor_access_changed_pg;
 
 use relation::{
     ClaimError, actor_row, bind_claim, explain_failed_bind, grant_claim_access, member_of,

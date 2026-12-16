@@ -1,6 +1,4 @@
-//! Spec 109: a viewer's sight of a scene through sqlx, beside the Diesel
-//! loader in the parent module until that goes (T035). The same reads in the
-//! same order.
+//! Loading a viewer's sight of a scene.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,7 +14,8 @@ use crate::vision_profiles::{cells_to_world, resolve, vision_declaration_for_sys
 use thunderforge_canvas_core::vision::VisionProfile;
 
 impl SceneSight {
-    /// [`SceneSight::for_viewer`] through sqlx.
+    /// Everything `user_id` sees `scene_id` by. A Game Master's is empty and
+    /// sees everything, so nothing is loaded for one.
     pub async fn for_viewer_pg(
         conn: &mut PgConnection,
         systems_dir: &str,

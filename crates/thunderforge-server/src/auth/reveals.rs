@@ -13,10 +13,7 @@
 
 use std::collections::HashSet;
 
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::world_reveals;
 
 /// The kinds of thing a Game Master may show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,119 +37,13 @@ impl RevealTarget {
     }
 }
 
-/// Every target of this kind in `world_id` shown to the party or to one of
-/// the characters in `held`.
-pub fn revealed_in_world(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    target: RevealTarget,
-    held: &HashSet<Uuid>,
-) -> QueryResult<HashSet<Uuid>> {
-    let held: Vec<Uuid> = held.iter().copied().collect();
-    let rows = world_reveals::table
-        .filter(world_reveals::world_id.eq(world_id))
-        .filter(world_reveals::target_kind.eq(target.as_db_str()))
-        .filter(
-            world_reveals::to_actor_id
-                .is_null()
-                .or(world_reveals::to_actor_id.eq_any(held)),
-        )
-        .select((
-            world_reveals::target_actor_id,
-            world_reveals::target_lore_entry_id,
-            world_reveals::target_objective_id,
-            world_reveals::target_objective_task_id,
-        ))
-        .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|(actor, lore, objective, task)| match target {
-            RevealTarget::Actor => actor,
-            RevealTarget::LoreEntry => lore,
-            RevealTarget::Objective => objective,
-            RevealTarget::ObjectiveTask => task,
-        })
-        .collect())
-}
-
-/// Spec 108 (FR-027): every `(entry, secret key)` in `world_id` shown to
-/// the party or to a character in `held`.
-pub fn revealed_secrets(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    held: &HashSet<Uuid>,
-) -> QueryResult<HashSet<(Uuid, String)>> {
-    let held: Vec<Uuid> = held.iter().copied().collect();
-    Ok(world_reveals::table
-        .filter(world_reveals::world_id.eq(world_id))
-        .filter(world_reveals::target_kind.eq(LORE_SECRET))
-        .filter(
-            world_reveals::to_actor_id
-                .is_null()
-                .or(world_reveals::to_actor_id.eq_any(held)),
-        )
-        .select((
-            world_reveals::target_lore_entry_id,
-            world_reveals::target_secret_key,
-        ))
-        .load::<(Option<Uuid>, Option<String>)>(conn)?
-        .into_iter()
-        .filter_map(|(entry, key)| Some((entry?, key?)))
-        .collect())
-}
-
 /// Spec 108: the `target_kind` of a secret's reveal. Not a
 /// [`RevealTarget`]: secrets have their own tools, and every reader of
 /// whole-thing reveals leaves these rows out.
 pub const LORE_SECRET: &str = "lore_secret";
 
-/// Whether this one target was shown to the party or to a character in `held`.
-pub fn is_revealed(
-    conn: &mut PgConnection,
-    target: RevealTarget,
-    target_id: Uuid,
-    held: &HashSet<Uuid>,
-) -> QueryResult<bool> {
-    let held: Vec<Uuid> = held.iter().copied().collect();
-    let to_whom = world_reveals::to_actor_id
-        .is_null()
-        .or(world_reveals::to_actor_id.eq_any(held));
-    match target {
-        RevealTarget::Actor => diesel::select(diesel::dsl::exists(
-            world_reveals::table
-                .filter(world_reveals::target_actor_id.eq(target_id))
-                .filter(to_whom),
-        ))
-        .get_result(conn),
-        RevealTarget::LoreEntry => diesel::select(diesel::dsl::exists(
-            world_reveals::table
-                .filter(world_reveals::target_lore_entry_id.eq(target_id))
-                // Spec 108: a secret shown is not its entry shown.
-                .filter(world_reveals::target_kind.eq(RevealTarget::LoreEntry.as_db_str()))
-                .filter(to_whom),
-        ))
-        .get_result(conn),
-        RevealTarget::Objective => diesel::select(diesel::dsl::exists(
-            world_reveals::table
-                .filter(world_reveals::target_objective_id.eq(target_id))
-                .filter(to_whom),
-        ))
-        .get_result(conn),
-        RevealTarget::ObjectiveTask => diesel::select(diesel::dsl::exists(
-            world_reveals::table
-                .filter(world_reveals::target_objective_task_id.eq(target_id))
-                .filter(to_whom),
-        ))
-        .get_result(conn),
-    }
-}
-
-// ============================================================================
-// Spec 109: the same answers through sqlx. The Diesel forms above stay while
-// `npc_visibility`'s Diesel callers still need them.
-// ============================================================================
-
-/// [`revealed_in_world`] through sqlx.
+/// Every target of this kind in `world_id` shown to the party or to one of
+/// the characters in `held`.
 pub async fn revealed_in_world_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -183,7 +74,8 @@ pub async fn revealed_in_world_pg(
         .collect())
 }
 
-/// [`revealed_secrets`] through sqlx.
+/// Spec 108 (FR-027): every `(entry, secret key)` in `world_id` shown to
+/// the party or to a character in `held`.
 pub async fn revealed_secrets_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
@@ -206,7 +98,7 @@ pub async fn revealed_secrets_pg(
     .collect())
 }
 
-/// [`is_revealed`] through sqlx.
+/// Whether this one target was shown to the party or to a character in `held`.
 pub async fn is_revealed_pg(
     conn: &mut sqlx::PgConnection,
     target: RevealTarget,

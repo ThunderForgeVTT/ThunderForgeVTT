@@ -28,7 +28,7 @@
 //! # The sweep is a backstop, not the mechanism
 //!
 //! A termination opens the moment the third strike is recorded
-//! ([`tell_of_strike_sync`]), not at the next tick. [`run_due_standing_work`]
+//! ([`tell_of_strike`]), not at the next tick. [`run_due_standing_work`]
 //! catches what the moment missed — an account that crossed the threshold by
 //! some other route, a strike that aged out, a window that ran out — and is
 //! called from the periodic task, from the admin moderation query, and from the
@@ -44,15 +44,6 @@ use super::Strike;
 use crate::models::AccountTermination;
 use crate::notices;
 use crate::state::AppState;
-
-// Spec 109: the Diesel forms other areas still call on a Diesel connection
-// (`auth_middleware`, the share paths, `graphql::mutations_standing`). Their
-// bodies are unchanged; Phase 5 deletes the file.
-#[path = "standing_sync.rs"]
-mod sync;
-pub use sync::{
-    execute_by_administrator_sync, file_appeal_sync, is_disabled_sync, resolve_appeal_sync,
-};
 
 /// Config: the strike at which the person is warned. A notice; publishing is
 /// unaffected.
@@ -237,8 +228,7 @@ pub async fn standing_of(state: &AppState, account_id: Uuid) -> Result<Standing,
 }
 
 /// Is this account disabled right now? The one question every authenticated
-/// request asks, so it is one indexed `EXISTS` and nothing more. The sqlx form
-/// of [`is_disabled_sync`] (spec 109).
+/// request asks, so it is one indexed `EXISTS` and nothing more.
 pub async fn is_disabled(
     conn: &mut sqlx::PgConnection,
     account_id: Uuid,

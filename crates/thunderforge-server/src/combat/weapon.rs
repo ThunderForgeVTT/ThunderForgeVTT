@@ -101,11 +101,6 @@ fn part_from(
     })
 }
 
-// ---------------------------------------------------------------------------
-// Spec 109: the same reads through sqlx, beside the Diesel ones until those go
-// (T035).
-// ---------------------------------------------------------------------------
-
 async fn effects_of_ability_pg(
     conn: &mut sqlx::PgConnection,
     ability_id: Uuid,

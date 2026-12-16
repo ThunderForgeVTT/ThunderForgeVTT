@@ -1,4 +1,4 @@
-//! Spec 109: the reads `mutations_worlds` shares, through sqlx.
+//! The reads and writes `mutations_worlds` shares.
 //!
 //! Split out so the resolvers file stays under its length budget; nothing
 //! here is a decision of its own.
@@ -29,9 +29,12 @@ pub(super) async fn world_by_id(
     .await
 }
 
-/// [`super::insert_world_sync`] through sqlx (spec 109): the world, its starter
-/// scene, the scene made active and the system's hooks, in that order, on
-/// the caller's transaction.
+/// The whole of "a world exists": the row, its starter scene made active, and
+/// whatever its system does when a world appears — in that order, on the
+/// caller's transaction. One function, so every path that makes a world —
+/// creating one, and rescuing a player's characters into one (spec 039) —
+/// makes the same one. A system that could not set itself up should not leave
+/// a half-made world behind, so its error rolls the caller back.
 pub(crate) async fn insert_world(
     conn: &mut sqlx::PgConnection,
     world: &World,

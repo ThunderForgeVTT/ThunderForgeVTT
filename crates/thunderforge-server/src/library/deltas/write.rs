@@ -29,9 +29,6 @@ use crate::play_pause::gate::refuse_if_paused_pg;
 /// it holds is simply replaced.
 ///
 /// Returns the delta as it now stands, or `None` when nothing differs.
-///
-/// Spec 109: the sqlx version; the Diesel original, `change_entry`, stays in
-/// `diesel_originals` until Phase 5 for callers outside area E.
 pub async fn change_entry_pg(
     conn: &mut PgConnection,
     caller: Uuid,
@@ -153,9 +150,6 @@ pub async fn hide_entry(
 ///
 /// Authored, always, and not because a caller said so: [`DeltaForm::Added`]
 /// has one origin and the database refuses any other.
-///
-/// Spec 109: the sqlx version; the Diesel original, `add_entry`, stays in
-/// `diesel_originals` until Phase 5 for callers outside area E.
 pub async fn add_entry_pg(
     conn: &mut PgConnection,
     caller: Uuid,
@@ -336,7 +330,7 @@ async fn base_with_identity(
 }
 
 /// The base entry a delta may attach to, or the refusal (FR-025, FR-025a).
-pub(super) fn the_one<T>(mut base: Vec<T>, kind: &str, name: &str) -> Result<T, DeltaError> {
+fn the_one<T>(mut base: Vec<T>, kind: &str, name: &str) -> Result<T, DeltaError> {
     match base.len() {
         0 => Err(DeltaError::NoSuchEntry {
             kind: kind.to_string(),
@@ -401,7 +395,7 @@ async fn remove_held(
 }
 
 /// An addition's content, whole.
-pub(super) fn whole(content: Content) -> Result<(serde_json::Value, Option<String>), DeltaError> {
+fn whole(content: Content) -> Result<(serde_json::Value, Option<String>), DeltaError> {
     Ok(match content {
         Content::Fields(fields) => (
             serde_json::to_value(&fields).map_err(|e| DeltaError::Unstorable(e.to_string()))?,
@@ -544,9 +538,8 @@ pub async fn remove_kept_addition(
 }
 
 /// What a change to a book entry keeps: only what differs from the book
-/// (FR-023), laid over any change already `held`. Shared with the Diesel
-/// original (spec 109) so the rule is written once.
-pub(super) fn difference(
+/// (FR-023), laid over any change already `held`.
+fn difference(
     base_fields: &serde_json::Value,
     base_prose: Option<&str>,
     held: Option<&Delta>,
@@ -594,8 +587,8 @@ pub(super) fn difference(
 
 /// What an addition holds after `content` is laid over it. There is no book
 /// to differ from, so the fields named are laid over the addition's own and
-/// prose is replaced. Shared with the Diesel original (spec 109).
-pub(super) fn addition_content(
+/// prose is replaced.
+fn addition_content(
     addition: &Delta,
     content: Content,
 ) -> Result<(serde_json::Value, Option<String>), DeltaError> {

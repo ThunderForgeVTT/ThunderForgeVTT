@@ -37,10 +37,7 @@
 //! and for the same reason: an identifier that leaks a fact nobody chose to
 //! publish is a worse identifier.
 
-use diesel::prelude::*;
 use uuid::Uuid;
-
-use crate::schema::instance_identity;
 
 /// This deployment's identity, generating it on first call.
 ///
@@ -49,35 +46,6 @@ use crate::schema::instance_identity;
 /// callers racing at first launch produce one row and both then read it. A
 /// check-then-insert would have a window between the two, and first launch is
 /// exactly when several requests arrive at once.
-pub fn instance_id(conn: &mut PgConnection) -> Result<Uuid, String> {
-    if let Some(existing) = instance_identity::table
-        .select(instance_identity::instance_id)
-        .first::<Uuid>(conn)
-        .optional()
-        .map_err(|e| format!("Could not read the instance identity: {e}"))?
-    {
-        return Ok(existing);
-    }
-
-    diesel::insert_into(instance_identity::table)
-        .values((
-            instance_identity::id.eq(1),
-            instance_identity::instance_id.eq(Uuid::new_v4()),
-        ))
-        .on_conflict(instance_identity::id)
-        .do_nothing()
-        .execute(conn)
-        .map_err(|e| format!("Could not create the instance identity: {e}"))?;
-
-    instance_identity::table
-        .select(instance_identity::instance_id)
-        .first::<Uuid>(conn)
-        .map_err(|e| format!("Could not read the instance identity back: {e}"))
-}
-
-/// [`instance_id`] through sqlx (spec 109): the same read, insert and
-/// read-back. The Diesel original stays for the binary's startup, which holds
-/// a Diesel connection, until it moves.
 pub async fn instance_id_pg(conn: &mut sqlx::PgConnection) -> Result<Uuid, String> {
     if let Some(existing) = sqlx::query_scalar!("SELECT instance_id FROM instance_identity LIMIT 1")
         .fetch_optional(&mut *conn)

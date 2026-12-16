@@ -40,13 +40,6 @@
 
 use uuid::Uuid;
 
-// Diesel stays only for `token_label`, which `graphql/speaker.rs` still
-// calls on a Diesel connection (spec 109 T035).
-use diesel::PgConnection;
-use diesel::prelude::*;
-
-use crate::schema::{tokens, world_actors};
-
 use crate::combat::reach::{Measured, Reach};
 use crate::combat::turn::TurnCheck;
 use crate::combat::weapon::Part;
@@ -96,8 +89,7 @@ impl FightRefusal {
     }
 }
 
-/// [`FightRefusal`] from a sqlx error (spec 109): the same sentence as a
-/// Diesel failure gives.
+/// [`FightRefusal`] from a database error.
 impl From<sqlx::Error> for FightRefusal {
     fn from(error: sqlx::Error) -> Self {
         FightRefusal::Failed(format!("Failed to resolve the attack: {error}"))
@@ -213,28 +205,6 @@ pub(crate) struct Settled {
     pub measured: Vec<Measured>,
     pub action_cost: ActionCost,
     pub legendary_cost: i32,
-}
-
-/// A token's name as the server knows it: its own label, else its actor's.
-pub fn token_label(conn: &mut PgConnection, token_id: Uuid) -> QueryResult<String> {
-    let (metadata, actor_id) = tokens::table
-        .filter(tokens::token_id.eq(token_id))
-        .select((tokens::metadata, tokens::actor_id))
-        .first::<(Option<serde_json::Value>, Option<Uuid>)>(conn)?;
-    if let Some(label) = crate::graphql::types_scene::written_label(metadata.as_ref()) {
-        return Ok(label);
-    }
-    let actor_label = match actor_id {
-        Some(actor_id) => world_actors::table
-            .filter(world_actors::id.eq(actor_id))
-            .select(world_actors::label)
-            .first::<String>(conn)
-            .optional()?,
-        None => None,
-    };
-    Ok(actor_label
-        .filter(|label| !label.trim().is_empty())
-        .unwrap_or_else(|| "Unnamed creature".to_string()))
 }
 
 #[path = "attack_pg.rs"]

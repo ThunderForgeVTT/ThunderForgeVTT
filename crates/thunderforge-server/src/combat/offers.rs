@@ -40,11 +40,6 @@ pub const ALREADY_RESOLVED: &str = "That offer has already been resolved";
 /// The relink rule's sentence.
 pub const RELINKED_SINCE: &str = "That creature was relinked after this offer was made, so its hit points are a different record now. Decline the offer, and change its hit points by hand if the hit should stand.";
 
-// ---------------------------------------------------------------------------
-// Spec 109: the same rules through sqlx, beside the Diesel ones until those go
-// (T035).
-// ---------------------------------------------------------------------------
-
 async fn offer_for_update_pg(
     conn: &mut sqlx::PgConnection,
     offer_id: Uuid,

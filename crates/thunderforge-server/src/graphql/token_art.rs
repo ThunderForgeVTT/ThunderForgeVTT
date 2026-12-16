@@ -23,56 +23,17 @@
 //! carry ids only, so the broadcast never needs the same care.
 //!
 //! What counts as hidden is not this module's to decide: it asks
-//! `auth::npc_visibility::readable_token_names_sync`, which is one switch for
+//! `auth::npc_visibility::readable_token_names_sync_pg`, which is one switch for
 //! the token and the creature it stands for (owner decision 2026-09-15) — a
 //! hidden NPC's token is nameless here whatever its own switch says.
 
 use std::collections::HashMap;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::graphql::GraphQLToken;
 use crate::graphql::mutations_actor_images::ROLE_TOKEN;
 use crate::graphql::types_scene::written_label;
-
-/// Each actor's token image, as its asset id — one query for any number of
-/// actors.
-pub(crate) fn token_art_by_actor(
-    conn: &mut PgConnection,
-    actor_ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, Uuid>> {
-    use crate::schema::world_actor_images;
-
-    if actor_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let rows: Vec<(Uuid, Uuid)> = world_actor_images::table
-        .filter(world_actor_images::actor_id.eq_any(actor_ids))
-        .filter(world_actor_images::role.eq(ROLE_TOKEN))
-        // Oldest first, so collecting keeps each actor's latest.
-        .order(world_actor_images::updated_at.asc())
-        .select((world_actor_images::actor_id, world_actor_images::asset_id))
-        .load(conn)?;
-    Ok(rows.into_iter().collect())
-}
-
-/// Each actor's name — one query for any number of actors.
-fn character_names(
-    conn: &mut PgConnection,
-    actor_ids: &[Uuid],
-) -> QueryResult<HashMap<Uuid, String>> {
-    use crate::schema::world_actors;
-
-    if actor_ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let rows: Vec<(Uuid, String)> = world_actors::table
-        .filter(world_actors::id.eq_any(actor_ids))
-        .select((world_actors::id, world_actors::label))
-        .load(conn)?;
-    Ok(rows.into_iter().collect())
-}
 
 /// Where the engine loads a character's token image from.
 pub(crate) fn token_art_url(asset_id: Uuid) -> String {
@@ -89,50 +50,6 @@ fn has_no_photo(photo_url: Option<&str>) -> bool {
 /// the viewer runs the world, and each one carrying the conditions its
 /// character is under (spec 067 Story 4) — which is what makes a condition
 /// reach exactly the clients its token does.
-pub(crate) fn tokens_with_art(
-    conn: &mut PgConnection,
-    tokens: Vec<crate::models::Token>,
-    viewer_runs_the_world: bool,
-    systems_dir: &str,
-) -> QueryResult<Vec<GraphQLToken>> {
-    let wanting_art: Vec<Uuid> = tokens
-        .iter()
-        .filter(|token| has_no_photo(token.photo_url.as_deref()))
-        .filter_map(|token| token.actor_id)
-        .collect();
-    let art = token_art_by_actor(conn, &wanting_art)?;
-
-    let wanting_name: Vec<Uuid> = tokens
-        .iter()
-        .filter(|token| written_label(token.metadata.as_ref()).is_none())
-        .filter_map(|token| token.actor_id)
-        .collect();
-    let names = character_names(conn, &wanting_name)?;
-
-    let with_actor: Vec<Uuid> = tokens.iter().filter_map(|token| token.actor_id).collect();
-    let conditions = crate::actor_conditions::held_by_actors(conn, systems_dir, &with_actor)?;
-
-    // Whose names this viewer may read. A Game Master reads them all, so
-    // nothing is loaded for one.
-    let readable = if viewer_runs_the_world {
-        std::collections::HashSet::new()
-    } else {
-        let token_ids: Vec<Uuid> = tokens.iter().map(|token| token.token_id).collect();
-        crate::auth::npc_visibility::readable_token_names_sync(conn, &token_ids)?
-    };
-
-    Ok(assemble(
-        tokens,
-        &art,
-        &names,
-        &conditions,
-        &readable,
-        viewer_runs_the_world,
-    ))
-}
-
-/// [`tokens_with_art`] through sqlx (spec 109). The Diesel original stays
-/// while `graphql::queries::scene` and `auth::npc_visibility_tests` call it.
 pub(crate) async fn tokens_with_art_pg(
     conn: &mut sqlx::PgConnection,
     tokens: Vec<crate::models::Token>,
@@ -174,7 +91,8 @@ pub(crate) async fn tokens_with_art_pg(
     ))
 }
 
-/// [`token_art_by_actor`] through sqlx.
+/// Each actor's token image, as its asset id — one query for any number of
+/// actors.
 async fn token_art_by_actor_pg(
     conn: &mut sqlx::PgConnection,
     actor_ids: &[Uuid],
@@ -198,7 +116,7 @@ async fn token_art_by_actor_pg(
         .collect())
 }
 
-/// [`character_names`] through sqlx.
+/// Each actor's name — one query for any number of actors.
 async fn character_names_pg(
     conn: &mut sqlx::PgConnection,
     actor_ids: &[Uuid],
@@ -339,7 +257,7 @@ mod tests {
 
     /// Owner decision 2026-09-15: one switch. A token whose own switch is on
     /// still says nothing to a player while the creature it stands for is
-    /// hidden — `tokens_with_art` asks the rule, and passes what it answers.
+    /// hidden — `tokens_with_art_pg` asks the rule, and passes what it answers.
     #[test]
     fn a_hidden_creatures_token_is_nameless_even_with_its_own_switch_on() {
         let player = GraphQLToken::from(token(Some("The Lich"), true)).for_viewer(false, false);

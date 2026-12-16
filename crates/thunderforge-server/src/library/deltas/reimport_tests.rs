@@ -373,7 +373,6 @@ async fn a_reimport_that_fails_partway_changes_nothing() {
 
     let failed = reread(&mut conn, &t, &broken).await;
     assert!(
-        // Spec 109: the sqlx path reports the database's refusal as `Sql`.
         matches!(failed, Err(ImportError::Sql(_))),
         "the database refused it, inside the write: {failed:?}"
     );

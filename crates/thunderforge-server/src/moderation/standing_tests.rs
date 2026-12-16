@@ -631,11 +631,10 @@ async fn downloading_and_appealing_leave_each_other_alone_in_either_order() {
     }
 }
 
-/// Spec 109 T019: the sqlx twin answers what `is_disabled_sync` answers, for
-/// an account with no window, a disabling one, a non-disabling one and a
-/// closed one.
+/// `is_disabled` answers for an account with no window, a disabling one, a
+/// non-disabling one and a closed one.
 #[tokio::test]
-async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
+async fn is_disabled_answers_for_each_kind_of_window() {
     let state = test_app_state();
     let accounts: Vec<(Uuid, bool)> = {
         let mut conn = crate::db::acquire(&state.pg).await.expect("connection");
@@ -671,12 +670,7 @@ async fn the_sqlx_is_disabled_answers_what_the_diesel_one_answers() {
 
     let mut pg = crate::db::acquire(&state.pg).await.expect("pg");
     for (account, expected) in accounts {
-        let by_diesel = {
-            let mut conn = state.db_pool.get().expect("connection");
-            sync::is_disabled_sync(&mut conn, account).expect("diesel")
-        };
-        let by_sqlx = is_disabled(&mut pg, account).await.expect("sqlx");
-        assert_eq!(by_diesel, expected);
-        assert_eq!(by_sqlx, by_diesel);
+        let disabled = is_disabled(&mut pg, account).await.expect("is_disabled");
+        assert_eq!(disabled, expected);
     }
 }

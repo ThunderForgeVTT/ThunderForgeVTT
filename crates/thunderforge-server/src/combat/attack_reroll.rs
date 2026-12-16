@@ -34,8 +34,7 @@ pub struct RerolledAttack {
 /// Re-judge the attack `old_roll_id` was the to-hit of, with `new_roll` as
 /// its to-hit. Refused for a hit, and for a to-hit no attack was made with.
 ///
-/// Spec 109: through sqlx, on the caller's transaction. Its only caller,
-/// `graphql::mutations_reroll`, is sqlx now, so the Diesel version is gone.
+/// On the caller's transaction.
 pub(crate) async fn reroll_attack_pg<R: Rng + Send>(
     conn: &mut sqlx::PgConnection,
     systems_dir: &str,

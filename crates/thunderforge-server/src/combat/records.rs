@@ -62,7 +62,7 @@ pub struct OfferRecord {
     pub updated_at: chrono::NaiveDateTime,
 }
 
-/// Write an attack row (spec 109: the sqlx path of `insert_into(world_attacks)`).
+/// Write an attack row.
 pub async fn insert_attack_pg(
     conn: &mut sqlx::PgConnection,
     r: &AttackRecord,
@@ -106,7 +106,7 @@ pub async fn insert_attack_pg(
     .map(|_| ())
 }
 
-/// Write an offer row (spec 109: the sqlx path of `insert_into(world_offers)`).
+/// Write an offer row.
 pub async fn insert_offer_pg(
     conn: &mut sqlx::PgConnection,
     r: &OfferRecord,
@@ -138,7 +138,7 @@ pub async fn insert_offer_pg(
     .map(|_| ())
 }
 
-/// One attack row by id, through sqlx (spec 109).
+/// One attack row by id.
 pub async fn attack_pg(
     conn: &mut sqlx::PgConnection,
     id: Uuid,
@@ -157,7 +157,7 @@ pub async fn attack_pg(
     .await
 }
 
-/// One offer row by id, through sqlx (spec 109).
+/// One offer row by id.
 pub async fn offer_pg(
     conn: &mut sqlx::PgConnection,
     id: Uuid,

@@ -180,73 +180,6 @@ pub struct PreparedBackground {
 /// Stores a prepared background, sharing the object with any earlier one
 /// holding the same bytes. Every world that opens on the same base map
 /// points at one object.
-pub async fn store_background_webp(
-    cfg: &crate::storage::rustfs::RustFsConfig,
-    place: StoredPlace,
-    background: PreparedBackground,
-    db_pool: Option<crate::state::DbPool>,
-) -> Result<SavedBackgroundImage, MapImportError> {
-    let asset_id = Uuid::now_v7();
-    let key = crate::storage::rustfs::object_key(
-        place.owner_user_id,
-        place.world_id,
-        Some(place.scene_id),
-        asset_id,
-    );
-    let byte_size = background.webp_bytes.len() as i64;
-
-    // Spec 028 FR-005, the same rule and the same reasoning as
-    // `upload_canvas_image_impl`: fingerprint the bytes about to be STORED,
-    // not the ones that arrived. The client never receives the uploaded
-    // image — it receives this WebP — so hashing the input would produce a
-    // value no client could verify against what it holds. Computed here
-    // while the bytes are already in memory, because hashing on read would
-    // mean pulling every object back out of RustFS on every sync, which is
-    // the load this feature exists to remove.
-    let content_hash =
-        thunderforge_cache_core::Fingerprint::of_bytes(&background.webp_bytes).to_hex();
-
-    // The same map imported into a second world stores no second copy. The
-    // scene still gets its own asset row, with its own world, scene and owner
-    // — only the object is shared. See `storage::dedupe`.
-    let existing_object = match db_pool {
-        None => None,
-        Some(pool) => {
-            let hash = content_hash.clone();
-            tokio::task::spawn_blocking(move || {
-                let mut conn = pool.get().ok()?;
-                crate::storage::dedupe::object_holding(&mut conn, &hash)
-            })
-            .await
-            .ok()
-            .flatten()
-        }
-    };
-
-    let key = match existing_object {
-        Some(path) => path,
-        None => {
-            crate::storage::rustfs::write_object(cfg, &key, background.webp_bytes, "image/webp")
-                .await
-                .map_err(|e| MapImportError::Storage(e.to_string()))?;
-            key
-        }
-    };
-
-    Ok(SavedBackgroundImage {
-        asset_id,
-        grid_size: background.grid_size,
-        storage_path: key,
-        original_format: background.original_format,
-        width_px: background.width as i32,
-        height_px: background.height as i32,
-        byte_size,
-        content_hash,
-    })
-}
-
-/// [`store_background_webp`] through sqlx (spec 109): the dedupe lookup runs
-/// on `pg`. The Diesel original stays while `base_maps::apply` calls it.
 pub async fn store_background_webp_pg(
     cfg: &crate::storage::rustfs::RustFsConfig,
     place: StoredPlace,
@@ -261,10 +194,20 @@ pub async fn store_background_webp_pg(
         asset_id,
     );
     let byte_size = background.webp_bytes.len() as i64;
-    // The bytes about to be stored, as in `store_background_webp`.
+    // Spec 028 FR-005, the same rule and the same reasoning as
+    // `upload_canvas_image_impl`: fingerprint the bytes about to be STORED,
+    // not the ones that arrived. The client never receives the uploaded
+    // image — it receives this WebP — so hashing the input would produce a
+    // value no client could verify against what it holds. Computed here
+    // while the bytes are already in memory, because hashing on read would
+    // mean pulling every object back out of RustFS on every sync, which is
+    // the load this feature exists to remove.
     let content_hash =
         thunderforge_cache_core::Fingerprint::of_bytes(&background.webp_bytes).to_hex();
 
+    // The same map imported into a second world stores no second copy. The
+    // scene still gets its own asset row, with its own world, scene and owner
+    // — only the object is shared. See `storage::dedupe`.
     let existing_object = match pg {
         None => None,
         Some(pool) => match crate::db::acquire(&pool).await {

@@ -15,11 +15,9 @@ pub mod standing;
 pub mod validation;
 
 use chrono::Utc;
-use diesel::prelude::*;
 use uuid::Uuid;
 
-use crate::models::{ContentModerationAction, NewContentModerationAction};
-use crate::schema::content_moderation_actions;
+use crate::models::ContentModerationAction;
 use crate::state::AppState;
 use async_graphql::{Error, Result as GraphQLResult};
 
@@ -82,29 +80,6 @@ pub fn counts_as_strike(action: &str) -> bool {
 /// apart. Each case is judged by its latest event within the lookback; `only`
 /// narrows to one account without changing that rule, because every event on a
 /// case carries the same `account_id`.
-pub fn strikes_by_account(
-    conn: &mut PgConnection,
-    only: Option<Uuid>,
-    lookback_days: i64,
-) -> QueryResult<std::collections::BTreeMap<Uuid, Vec<Strike>>> {
-    let cutoff = Utc::now() - chrono::Duration::days(lookback_days);
-    let mut query = content_moderation_actions::table
-        .filter(content_moderation_actions::created_at.ge(cutoff))
-        .filter(content_moderation_actions::account_id.is_not_null())
-        .into_boxed();
-    if let Some(account_id) = only {
-        query = query.filter(content_moderation_actions::account_id.eq(account_id));
-    }
-    let rows = query
-        .order(content_moderation_actions::created_at.asc())
-        .select(ContentModerationAction::as_select())
-        .load::<ContentModerationAction>(conn)?;
-    Ok(strikes_from_rows(rows))
-}
-
-/// [`strikes_by_account`] through sqlx (spec 109): the same rows, judged by
-/// the same rule. `only` narrows with a bound `NULL`-or-equal rather than a
-/// second statement.
 pub async fn strikes_by_account_pg(
     conn: &mut sqlx::PgConnection,
     only: Option<Uuid>,
@@ -173,17 +148,6 @@ fn strikes_from_rows(
 }
 
 /// One account's strikes inside the lookback, oldest first.
-pub fn strikes_of(
-    conn: &mut PgConnection,
-    account_id: Uuid,
-    lookback_days: i64,
-) -> QueryResult<Vec<Strike>> {
-    Ok(strikes_by_account(conn, Some(account_id), lookback_days)?
-        .remove(&account_id)
-        .unwrap_or_default())
-}
-
-/// [`strikes_of`] through sqlx (spec 109).
 pub async fn strikes_of_pg(
     conn: &mut sqlx::PgConnection,
     account_id: Uuid,
@@ -196,11 +160,6 @@ pub async fn strikes_of_pg(
 }
 
 /// How many strikes one account holds under the lookback in force.
-pub fn strike_count(conn: &mut PgConnection, account_id: Uuid) -> QueryResult<i64> {
-    Ok(strikes_of(conn, account_id, repeat_infringer_lookback_days())?.len() as i64)
-}
-
-/// [`strike_count`] through sqlx (spec 109).
 pub async fn strike_count_pg(
     conn: &mut sqlx::PgConnection,
     account_id: Uuid,
@@ -245,21 +204,6 @@ fn is_disabled_status(action_type: &str) -> bool {
 /// Loads the most recent moderation event for `(entity_type, entity_id)`
 /// across all its cases (there should only ever be one active case per
 /// entity, but this always takes the latest event overall to be safe).
-fn latest_event(
-    conn: &mut PgConnection,
-    entity_type: &str,
-    entity_id: Uuid,
-) -> Result<Option<ContentModerationAction>, diesel::result::Error> {
-    content_moderation_actions::table
-        .filter(content_moderation_actions::entity_type.eq(entity_type))
-        .filter(content_moderation_actions::entity_id.eq(entity_id))
-        .order(content_moderation_actions::created_at.desc())
-        .select(ContentModerationAction::as_select())
-        .first::<ContentModerationAction>(conn)
-        .optional()
-}
-
-/// [`latest_event`] through sqlx (spec 109).
 async fn latest_event_pg(
     conn: &mut sqlx::PgConnection,
     entity_type: &str,
@@ -305,77 +249,11 @@ pub async fn effective_status(
         .map_err(|_| Error::new("Failed to load moderation status"))
 }
 
-/// [`effective_status`], on a connection the caller already holds.
-///
-/// Exists for the scene paths (spec 015 T042): `auth::scene_visibility` answers
-/// on a blocking connection for both the sync plan and the canvas byte route,
-/// and taking a second pooled connection to ask one more question of the same
-/// database would be the N+1 that module was written to avoid. It is the same
-/// rule, not a copy of it — the async form is now a wrapper around this — so
-/// the lazy restoration cannot happen on one path and not the other.
-pub fn effective_status_sync(
-    conn: &mut PgConnection,
-    entity_type: &str,
-    entity_id: Uuid,
-) -> QueryResult<Option<String>> {
-    let Some(event) = latest_event(conn, entity_type, entity_id)? else {
-        return Ok(None);
-    };
-
-    // Lazy auto-restoration: a forwarded counter-notice whose waiting
-    // period has elapsed, with no newer event recorded, restores now.
-    if event.action_type == action_type::COUNTER_NOTICE_FORWARDED {
-        if let Some(due_at) = event.restoration_due_at
-            && Utc::now() >= due_at
-        {
-            diesel::insert_into(content_moderation_actions::table)
-                .values(NewContentModerationAction {
-                    case_id: event.case_id,
-                    action_type: action_type::CONTENT_RESTORED.to_string(),
-                    entity_type: event.entity_type.clone(),
-                    entity_id: event.entity_id,
-                    world_id: event.world_id,
-                    account_id: None,
-                    claimant_name: String::new(),
-                    claimant_contact: String::new(),
-                    copyrighted_work_description: String::new(),
-                    infringing_material_location: String::new(),
-                    good_faith_statement: false,
-                    accuracy_statement: false,
-                    signature: String::new(),
-                    validity_result: None,
-                    missing_elements: None,
-                    counter_notice_id: None,
-                    restoration_due_at: None,
-                    created_by: None,
-                })
-                .execute(conn)?;
-            // Spec 039 FR-023d: a copy that comes back with its source is
-            // announced to its adopter. Any other case returns quietly.
-            reach::tell_of_restoration_sync(
-                conn,
-                event.case_id,
-                &event.entity_type,
-                event.entity_id,
-            )?;
-
-            return Ok(None);
-        }
-        // Waiting period not yet elapsed: content stays disabled while forwarded.
-        return Ok(Some(action_type::CONTENT_DISABLED.to_string()));
-    }
-
-    if is_disabled_status(&event.action_type) {
-        Ok(Some(event.action_type))
-    } else {
-        Ok(None)
-    }
-}
-
-/// [`effective_status_sync`] through sqlx (spec 109): the same rule, statement
-/// for statement, including the lazy restoration it writes and the adopter's
-/// notice that restoration sends ([`reach::tell_of_restoration`]). For a
-/// caller that already holds a connection — a scene path, or a transaction.
+/// [`effective_status`], on a connection the caller already holds — a scene
+/// path, or a transaction. The same rule, not a copy of it — the async form
+/// is a wrapper around this — including the lazy restoration it writes and
+/// the adopter's notice that restoration sends ([`reach::tell_of_restoration`]),
+/// so the restoration cannot happen on one path and not the other.
 pub async fn effective_status_pg(
     conn: &mut sqlx::PgConnection,
     entity_type: &str,

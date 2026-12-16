@@ -6,41 +6,12 @@
 //! created whatever `TELEMETRY` says, so turning telemetry on later does not
 //! make a new instance.
 
-use crate::schema::instance_settings;
-use diesel::prelude::*;
-
 /// Under `settings::registry::RESERVED_PREFIX`: not a setting, not editable,
 /// not reported as unrecognised.
 pub const INSTANCE_ID_KEY: &str = "system.telemetry_instance_id";
 
 /// The stored id, creating it if there is none. A stored value that is not a
 /// UUID is returned as it is, with a warning: only deleting the row replaces it.
-pub fn ensure_instance_id(conn: &mut PgConnection) -> QueryResult<String> {
-    let minted = uuid::Uuid::new_v4().to_string();
-    diesel::insert_into(instance_settings::table)
-        .values((
-            instance_settings::key.eq(INSTANCE_ID_KEY),
-            instance_settings::value.eq(&minted),
-        ))
-        .on_conflict(instance_settings::key)
-        .do_nothing()
-        .execute(conn)?;
-    let value: String = instance_settings::table
-        .filter(instance_settings::key.eq(INSTANCE_ID_KEY))
-        .select(instance_settings::value)
-        .first(conn)?;
-    if uuid::Uuid::parse_str(&value).is_err() {
-        tracing::warn!(
-            key = INSTANCE_ID_KEY,
-            "the stored telemetry instance id is not a UUID; delete the row to mint a new one"
-        );
-    }
-    Ok(value)
-}
-
-/// [`ensure_instance_id`] through sqlx (spec 109): the same insert and read.
-/// The Diesel original stays for the binary's startup, which holds a Diesel
-/// connection, until it moves.
 pub async fn ensure_instance_id_pg(conn: &mut sqlx::PgConnection) -> Result<String, sqlx::Error> {
     let minted = uuid::Uuid::new_v4().to_string();
     sqlx::query!(

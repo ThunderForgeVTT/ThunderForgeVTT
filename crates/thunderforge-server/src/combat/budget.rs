@@ -69,143 +69,13 @@
 //! "Unknown" shows its budget under "Unknown" and gives nothing else away.
 //! Budgets travel with the combat refetch (event 18), never a per-token fan-out.
 
-use std::collections::HashMap;
-
-use thunderforge_canvas_core::movement_budget::speeds_from;
 use thunderforge_combat::budget::Spent;
 use uuid::Uuid;
 
-// Diesel stays only for `budgets_for` (and what it reads through), which the
-// Diesel `load_combat` that `auth/npc_visibility_tests.rs` (group 1 of spec
-// 109 T030) still calls needs; pass 2 removes it.
-use diesel::PgConnection;
-use diesel::prelude::*;
-
-use crate::combat::manifest::{SystemTurnBudget, turn_budget_for_system};
-use crate::combat::records::KIND_LAIR;
-// The tests build grids and units by hand (`use super::*`).
-use crate::models::{ActorSystemData, Combatant};
-use crate::schema::{tokens, world_actor_system_data, world_combatant_budgets, worlds};
-
-/// The world's system, if it has one.
-pub(crate) fn world_system(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<String>> {
-    Ok(worlds::table
-        .filter(worlds::id.eq(world_id))
-        .select(worlds::game_system_id)
-        .first::<Option<String>>(conn)
-        .optional()?
-        .flatten())
-}
-
-/// Each combatant's speed for the budget's movement type, in system units:
-/// read from its creature's sheet — the token's actor (a copy reads its NPC's),
-/// else the combatant's own actor — through the pack's `movement` block, whose
-/// declared default stands in for a sheet that says nothing.
-fn speeds_for(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    system_id: &str,
-    speed_kind: &str,
-    combatants: &[Combatant],
-) -> QueryResult<HashMap<Uuid, f64>> {
-    let declarations = crate::attributes::movement_declarations_for_system(systems_dir, system_id);
-    let token_ids: Vec<Uuid> = combatants.iter().filter_map(|c| c.token_id).collect();
-    let token_actors: HashMap<Uuid, Option<Uuid>> = if token_ids.is_empty() {
-        HashMap::new()
-    } else {
-        tokens::table
-            .filter(tokens::token_id.eq_any(&token_ids))
-            .select((tokens::token_id, tokens::actor_id))
-            .load::<(Uuid, Option<Uuid>)>(conn)?
-            .into_iter()
-            .collect()
-    };
-    let actor_of = |c: &Combatant| match c.token_id {
-        Some(token) => token_actors.get(&token).copied().flatten().or(c.actor_id),
-        None => c.actor_id,
-    };
-    let actor_ids: Vec<Uuid> = combatants.iter().filter_map(actor_of).collect();
-    let sheets: Vec<ActorSystemData> = if actor_ids.is_empty() {
-        Vec::new()
-    } else {
-        world_actor_system_data::table
-            .filter(world_actor_system_data::actor_id.eq_any(&actor_ids))
-            .select(ActorSystemData::as_select())
-            .load(conn)?
-    };
-    let empty = serde_json::json!({});
-    Ok(combatants
-        .iter()
-        .map(|c| {
-            let sheet = actor_of(c).and_then(|actor| {
-                sheets
-                    .iter()
-                    .filter(|row| row.actor_id == actor)
-                    .max_by_key(|row| row.game_system_id == system_id)
-            });
-            let ability_data = sheet
-                .and_then(|row| row.ability_data.as_ref())
-                .unwrap_or(&empty);
-            let speed = speeds_from(ability_data, &declarations)
-                .get(speed_kind)
-                .unwrap_or(0.0);
-            (c.id, speed as f64)
-        })
-        .collect())
-}
-
-/// Every combatant's budget, resolved, for the tracker. Empty when the
-/// world's system declares no budget: a ruleset without a turn economy is not
-/// given one (FR-031's rule for rounds, again).
-pub fn budgets_for(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    world_id: Uuid,
-    combatants: &[Combatant],
-) -> QueryResult<HashMap<Uuid, TurnBudget>> {
-    let Some(system_id) = world_system(conn, world_id)? else {
-        return Ok(HashMap::new());
-    };
-    let Some(declared) = turn_budget_for_system(systems_dir, &system_id) else {
-        return Ok(HashMap::new());
-    };
-    // A lair is not a creature and has no budget (module documentation).
-    let combatants: Vec<Combatant> = combatants
-        .iter()
-        .filter(|c| c.kind != KIND_LAIR)
-        .cloned()
-        .collect();
-    let combatants = combatants.as_slice();
-    if combatants.is_empty() {
-        return Ok(HashMap::new());
-    }
-    let ids: Vec<Uuid> = combatants.iter().map(|c| c.id).collect();
-    let rows: HashMap<Uuid, BudgetRow> = world_combatant_budgets::table
-        .filter(world_combatant_budgets::combatant_id.eq_any(&ids))
-        .select(BudgetRow::as_select())
-        .load::<BudgetRow>(conn)?
-        .into_iter()
-        .map(|row| (row.combatant_id, row))
-        .collect();
-    let unit = crate::vision_profiles::vision_declaration_for_system(systems_dir, &system_id)
-        .grid_units()
-        .label;
-    let speeds = match declared.movement.as_ref() {
-        Some(movement) => speeds_for(conn, systems_dir, &system_id, &movement.speed, combatants)?,
-        None => HashMap::new(),
-    };
-    Ok(combatants
-        .iter()
-        .map(|c| {
-            let row = rows
-                .get(&c.id)
-                .cloned()
-                .unwrap_or_else(|| BudgetRow::fresh(c.id));
-            let speed = speeds.get(&c.id).copied().unwrap_or(0.0);
-            (c.id, resolve(&declared, speed, &row, &unit))
-        })
-        .collect())
-}
+use crate::combat::manifest::SystemTurnBudget;
+// The tests build combatants by hand (`use super::*`).
+#[cfg(test)]
+use crate::models::Combatant;
 
 #[cfg(test)]
 use thunderforge_canvas_core::{
@@ -213,11 +83,8 @@ use thunderforge_canvas_core::{
     measure::GridUnits,
 };
 
-/// One combatant's row: what it has spent this turn. Diesel reads it only
-/// for `budgets_for` (see the note on the Diesel imports).
-#[derive(Queryable, Selectable, Debug, Clone, PartialEq)]
-#[diesel(table_name = world_combatant_budgets)]
-#[diesel(check_for_backend(diesel::pg::Pg))]
+/// One combatant's row: what it has spent this turn.
+#[derive(Debug, Clone, PartialEq)]
 pub struct BudgetRow {
     pub combatant_id: Uuid,
     pub action_spent: i32,
@@ -268,7 +135,7 @@ impl BudgetRow {
     }
 }
 
-/// Spec 109: the same, through sqlx.
+/// The budget's reads and writes.
 #[path = "budget_pg.rs"]
 mod pg;
 pub use pg::*;

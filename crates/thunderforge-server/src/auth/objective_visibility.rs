@@ -16,11 +16,9 @@
 
 use std::collections::HashSet;
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 use crate::auth::viewer::Viewer;
-use crate::schema::world_reveals;
 
 #[derive(Debug, Clone, Default)]
 pub struct ObjectiveSight {
@@ -43,21 +41,7 @@ impl ObjectiveSight {
         }
     }
 
-    /// `viewer`'s sight of `world_id`'s objectives. The Diesel form stays for
-    /// `graphql::objectives_types`, which still holds a Diesel connection.
-    pub fn for_viewer(
-        conn: &mut PgConnection,
-        viewer: Viewer,
-        world_id: Uuid,
-    ) -> QueryResult<Self> {
-        if viewer.runs_world(conn, world_id) {
-            return Ok(Self::game_master());
-        }
-        let held = crate::auth::npc_visibility::held_in_world(conn, viewer.user_id, world_id)?;
-        Self::for_held(conn, world_id, &held)
-    }
-
-    /// [`ObjectiveSight::for_viewer`] through sqlx (spec 109).
+    /// `viewer`'s sight of `world_id`'s objectives.
     pub async fn for_viewer_pg(
         conn: &mut sqlx::PgConnection,
         viewer: Viewer,
@@ -72,30 +56,6 @@ impl ObjectiveSight {
     }
 
     /// The sight of a player holding `held` in `world_id`.
-    pub fn for_held(
-        conn: &mut PgConnection,
-        world_id: Uuid,
-        held: &HashSet<Uuid>,
-    ) -> QueryResult<Self> {
-        let held: Vec<Uuid> = held.iter().copied().collect();
-        let rows = world_reveals::table
-            .filter(world_reveals::world_id.eq(world_id))
-            .filter(world_reveals::target_kind.eq_any(["objective", "objective_task"]))
-            .filter(
-                world_reveals::to_actor_id
-                    .is_null()
-                    .or(world_reveals::to_actor_id.eq_any(held)),
-            )
-            .select((
-                world_reveals::target_objective_id,
-                world_reveals::target_objective_task_id,
-                world_reveals::to_actor_id,
-            ))
-            .load::<(Option<Uuid>, Option<Uuid>, Option<Uuid>)>(conn)?;
-        Ok(Self::from_reveals(rows))
-    }
-
-    /// [`ObjectiveSight::for_held`] through sqlx (spec 109).
     pub async fn for_held_pg(
         conn: &mut sqlx::PgConnection,
         world_id: Uuid,

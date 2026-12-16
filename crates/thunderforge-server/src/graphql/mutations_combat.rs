@@ -23,13 +23,6 @@ use async_graphql::{ComplexObject, Context, Error, InputObject, Result as GraphQ
 use chrono::Utc;
 use uuid::Uuid;
 
-// Diesel stays only for `combat_world` and `load_combat`, which `auth/npc_visibility_tests.rs` (group 1
-// of spec 109 T030) still calls on a Diesel connection; pass 2 removes it.
-use diesel::PgConnection;
-use diesel::prelude::*;
-
-use crate::schema::{world_combatants, world_combats};
-
 use sqlx::PgConnection as SqlxConnection;
 
 use crate::auth::world_membership::{is_dm_of_world, require_world_member_pg};
@@ -38,69 +31,6 @@ use crate::models::{Combat, Combatant};
 use crate::play_pause::gate::refuse_if_paused_pg;
 use crate::state::AppState;
 use crate::world_events::{EVENT_CODE_COMBAT_CHANGED, record_world_event_pg};
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn combat_world(conn: &mut PgConnection, combat_id: Uuid) -> Result<Combat, String> {
-    world_combats::table
-        .filter(world_combats::id.eq(combat_id))
-        .select(Combat::as_select())
-        .first::<Combat>(conn)
-        .map_err(|_| "Combat not found".to_string())
-}
-
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) fn load_combat(
-    conn: &mut PgConnection,
-    systems_dir: &str,
-    combat: Combat,
-    user_id: Uuid,
-    is_admin: bool,
-) -> Result<GraphQLCombat, String> {
-    let mut combatants = world_combatants::table
-        .filter(world_combatants::combat_id.eq(combat.id))
-        .select(Combatant::as_select())
-        .load::<Combatant>(conn)
-        .map_err(|e| format!("Failed to load combatants: {e}"))?;
-
-    sort_combatants(&mut combatants);
-    let mut budgets =
-        crate::combat::budget::budgets_for(conn, systems_dir, combat.world_id, &combatants)
-            .map_err(|e| format!("Failed to load budgets: {e}"))?;
-
-    let runs_the_world =
-        crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, combat.world_id)
-            .runs_the_world();
-    if !runs_the_world {
-        let token_ids: Vec<Uuid> = combatants.iter().filter_map(|c| c.token_id).collect();
-        let readable = crate::auth::npc_visibility::readable_token_names_sync(conn, &token_ids)
-            .map_err(|e| format!("Failed to load token names: {e}"))?;
-        for combatant in &mut combatants {
-            if combatant.token_id.is_some_and(|id| !readable.contains(&id)) {
-                combatant.label = UNKNOWN_COMBATANT.to_string();
-            }
-        }
-    }
-
-    Ok(GraphQLCombat {
-        id: combat.id,
-        world_id: combat.world_id,
-        scene_id: combat.scene_id,
-        round: combat.round,
-        active_combatant_id: combat.active_combatant_id,
-        ended_at: combat.ended_at,
-        combatants: combatants
-            .into_iter()
-            .map(|row| {
-                let budget = budgets.remove(&row.id);
-                GraphQLCombatant {
-                    budget,
-                    ..GraphQLCombatant::from(row)
-                }
-            })
-            .collect(),
-        auto_apply: combat.auto_apply,
-    })
-}
 
 #[path = "mutations_combat_pg.rs"]
 mod pg;

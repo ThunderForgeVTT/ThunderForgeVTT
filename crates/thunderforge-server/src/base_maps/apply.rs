@@ -4,7 +4,7 @@
 //! `createWorld` decides the map before the world exists, so an unknown id
 //! is refused with nothing created, and applies it after the world's own
 //! transaction has committed. The apply is the map import's own write
-//! (`map_import::write_map`), fed from the prepared files instead of a
+//! (`map_import::write_map_pg`), fed from the prepared files instead of a
 //! `.dd2vtt`: the background goes in through the storage adapter, then the
 //! size, grid, walls, doors, lights and `MAP_IMPORTED` in one transaction.
 //! A failure leaves the world as it was, blank, and the caller says so.

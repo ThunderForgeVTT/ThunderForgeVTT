@@ -16,7 +16,7 @@
 //!
 //! # Why this takes a row and not an owner
 //!
-//! [`require_account_owner`] is given the thing being acted on, and looks the
+//! [`require_account_owner_pg`] is given the thing being acted on, and looks the
 //! owner up itself. Handing it an owner id the caller had already fetched
 //! would be the inline comparison again, wearing a function's name: the
 //! lookup is the part that gets written differently, not the `==`.
@@ -41,7 +41,6 @@
 //! is written the same way for the same reason: a database hiccup must only
 //! ever be able to deny a request, never to grant one.
 
-use diesel::prelude::*;
 use uuid::Uuid;
 
 /// Why an account-scoped request was refused.
@@ -55,12 +54,6 @@ pub enum AccountOwnershipError {
     NotTheOwner,
     #[error("database error: {0}")]
     Database(String),
-}
-
-impl From<diesel::result::Error> for AccountOwnershipError {
-    fn from(e: diesel::result::Error) -> Self {
-        AccountOwnershipError::Database(e.to_string())
-    }
 }
 
 impl From<sqlx::Error> for AccountOwnershipError {
@@ -85,20 +78,6 @@ pub enum AccountOwned {
 ///
 /// Private on purpose: a caller that can ask "who owns this?" without being
 /// told "and it is not you" is a caller that can forget the second half.
-fn owner_of(conn: &mut PgConnection, owned: AccountOwned) -> QueryResult<Option<Uuid>> {
-    match owned {
-        AccountOwned::Compendium(id) => {
-            use crate::schema::compendiums;
-            compendiums::table
-                .filter(compendiums::id.eq(id))
-                .select(compendiums::owner_user_id)
-                .first::<Uuid>(conn)
-                .optional()
-        }
-    }
-}
-
-/// [`owner_of`] through sqlx.
 async fn owner_of_pg(
     conn: &mut sqlx::PgConnection,
     owned: AccountOwned,
@@ -117,29 +96,14 @@ async fn owner_of_pg(
 
 /// Refuse unless `user_id` is the account that owns `owned`.
 ///
-/// The single gate for everything account-scoped in this arc. Synchronous
-/// over a borrowed connection for the same reason [`super::world_membership::require_world_member`]
-/// is: every call site is inside a `spawn_blocking` closure already holding a
-/// `&mut PgConnection`, with no async available to it.
+/// The single gate for everything account-scoped in this arc, on the
+/// caller's connection so it can run inside the caller's transaction.
 ///
 /// A row that does not exist refuses with [`AccountOwnershipError::NotTheOwner`]
 /// rather than with a distinct "not found". That is deliberate and it is the
 /// no-enumeration property in miniature: a caller who can tell "there is no
 /// such compendium" from "there is one and it is not yours" can walk an id
 /// space and learn what other people have on their shelves.
-pub fn require_account_owner(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    owned: AccountOwned,
-) -> Result<(), AccountOwnershipError> {
-    match owner_of(conn, owned)? {
-        Some(owner) if owner == user_id => Ok(()),
-        // Somebody else's, or nobody's. The same refusal, on purpose.
-        _ => Err(AccountOwnershipError::NotTheOwner),
-    }
-}
-
-/// [`require_account_owner`] through sqlx (spec 109).
 pub async fn require_account_owner_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -241,14 +205,10 @@ mod tests {
     }
 
     /// A database failure denies. This exercises the conversion the fail-closed
-    /// property rests on: any `sqlx::Error` becomes a refusal, never an `Ok` —
-    /// and any `diesel::result::Error`, while the Diesel guard remains for its
-    /// callers outside the identity area (spec 109).
+    /// property rests on: any `sqlx::Error` becomes a refusal, never an `Ok`.
     #[test]
     fn a_lookup_failure_is_a_refusal() {
         let refusal: AccountOwnershipError = sqlx::Error::RowNotFound.into();
-        assert!(matches!(refusal, AccountOwnershipError::Database(_)));
-        let refusal: AccountOwnershipError = diesel::result::Error::NotFound.into();
         assert!(matches!(refusal, AccountOwnershipError::Database(_)));
     }
 

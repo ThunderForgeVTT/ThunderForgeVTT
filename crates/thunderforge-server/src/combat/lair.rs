@@ -19,7 +19,7 @@
 //! - **Reach, range and line of sight (C3)**: not measured. There is no
 //!   footprint to measure from, so the attack has no `distance` and none of
 //!   those flags; and so auto-apply never waits on line of sight for it.
-//! - **Budget (C9)**: none. A lair has no budget (`budget::budgets_for`), so
+//! - **Budget (C9)**: none. A lair has no budget (`budget::budgets_for_pg`), so
 //!   nothing is spent and it is never flagged `overspent`.
 //! - **Redaction (§3)**: a lair's action is recorded with `attacker_kind =
 //!   'lair'` and its label, and every seat is told the label and what it used.
@@ -47,11 +47,6 @@ pub const LAIR_TIEBREAK: i32 = -1;
 
 /// The refusal for a lair's action rolled with advantage or disadvantage.
 pub const LAIR_NO_ADVANTAGE: &str = "A lair does not roll with advantage.";
-
-// ---------------------------------------------------------------------------
-// Spec 109: the same rules through sqlx, beside the Diesel ones until those go
-// (T035).
-// ---------------------------------------------------------------------------
 
 /// The lair and its encounter, which must still be running.
 pub async fn lair_in_fight_pg(

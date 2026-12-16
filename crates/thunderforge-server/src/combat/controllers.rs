@@ -14,14 +14,6 @@
 
 use uuid::Uuid;
 
-// Diesel stays only for `may_move` and `controlled_tokens_in_scene`, whose
-// callers in `graphql/speaker.rs` and `auth/level_visibility.rs` are still
-// Diesel (spec 109 T035).
-use diesel::PgConnection;
-use diesel::prelude::*;
-
-use crate::schema::{tokens, world_actor_permissions, world_actors};
-
 use crate::graphql::types::ActorPermissionLevel;
 
 /// The rows of a token this module reads.
@@ -32,11 +24,6 @@ pub struct TokenControl {
     pub owner_user_id: Option<Uuid>,
     pub actor_id: Option<Uuid>,
 }
-
-// ---------------------------------------------------------------------------
-// Spec 109: the same rules through sqlx, beside the Diesel ones until those
-// go (T035).
-// ---------------------------------------------------------------------------
 
 fn is_owner_level(level: &str) -> bool {
     ActorPermissionLevel::from_db_str(level)
@@ -86,7 +73,13 @@ async fn holds_owner_grant_pg(
     Ok(level.as_deref().is_some_and(is_owner_level))
 }
 
-/// [`may_move`] through sqlx.
+/// The rule `moveOwnToken` has always applied: the token's owner, or Owner on
+/// its actor — which a Game Master of the actor's world holds implicitly
+/// (spec 010), exactly as `effective_actor_permission` resolves it.
+///
+/// A Game Master is *not* granted an actorless token they do not own here;
+/// they move those with `updateToken`. [`may_act_for_pg`] is the rule for
+/// everything a Game Master may do for any creature.
 pub async fn may_move_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -163,7 +156,9 @@ pub async fn player_controllers_pg(
     Ok(players)
 }
 
-/// [`controlled_tokens_in_scene`] through sqlx.
+/// The tokens in a scene `user_id` controls as a player: the eyes a viewer sees
+/// an attack through (contract §3). A Game Master's own tokens count as theirs
+/// only by ownership or grant — a Game Master is never redacted anyway.
 pub async fn controlled_tokens_in_scene_pg(
     conn: &mut sqlx::PgConnection,
     user_id: Uuid,
@@ -188,90 +183,6 @@ pub async fn controlled_tokens_in_scene_pg(
     )
     .fetch_all(&mut *conn)
     .await
-}
-
-fn runs_the_world(conn: &mut PgConnection, user_id: Uuid, is_admin: bool, world_id: Uuid) -> bool {
-    crate::auth::world_membership::actor_in_world(conn, user_id, is_admin, world_id)
-        .runs_the_world()
-}
-
-/// Whether `user_id` holds Owner on `actor_id` by an explicit grant.
-fn holds_owner_grant(conn: &mut PgConnection, user_id: Uuid, actor_id: Uuid) -> QueryResult<bool> {
-    let level = world_actor_permissions::table
-        .filter(world_actor_permissions::actor_id.eq(actor_id))
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .select(world_actor_permissions::level)
-        .first::<String>(conn)
-        .optional()?;
-    Ok(level
-        .and_then(|value| ActorPermissionLevel::from_db_str(&value))
-        .is_some_and(|level| level.rank() >= ActorPermissionLevel::Owner.rank()))
-}
-
-/// The rule `moveOwnToken` has always applied: the token's owner, or Owner on
-/// its actor — which a Game Master of the actor's world holds implicitly
-/// (spec 010), exactly as `effective_actor_permission` resolves it.
-///
-/// A Game Master is *not* granted an actorless token they do not own here;
-/// they move those with `updateToken`. [`may_act_for_pg`] is the rule for
-/// everything a Game Master may do for any creature.
-pub fn may_move(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    is_admin: bool,
-    token: &TokenControl,
-) -> QueryResult<bool> {
-    if token.owner_user_id == Some(user_id) {
-        return Ok(true);
-    }
-    let Some(actor_id) = token.actor_id else {
-        return Ok(false);
-    };
-    let Some(actor_world) = world_actors::table
-        .filter(world_actors::id.eq(actor_id))
-        .select(world_actors::world_id)
-        .first::<Uuid>(conn)
-        .optional()?
-    else {
-        return Ok(false);
-    };
-    if runs_the_world(conn, user_id, is_admin, actor_world) {
-        return Ok(true);
-    }
-    holds_owner_grant(conn, user_id, actor_id)
-}
-
-/// The tokens in a scene `user_id` controls as a player: the eyes a viewer sees
-/// an attack through (contract §3). A Game Master's own tokens count as theirs
-/// only by ownership or grant — a Game Master is never redacted anyway.
-pub fn controlled_tokens_in_scene(
-    conn: &mut PgConnection,
-    user_id: Uuid,
-    scene_id: Uuid,
-) -> QueryResult<Vec<Uuid>> {
-    let granted_actors = world_actor_permissions::table
-        .filter(world_actor_permissions::user_id.eq(user_id))
-        .select((
-            world_actor_permissions::actor_id,
-            world_actor_permissions::level,
-        ))
-        .load::<(Uuid, String)>(conn)?
-        .into_iter()
-        .filter_map(|(actor, level)| {
-            ActorPermissionLevel::from_db_str(&level)
-                .filter(|level| level.rank() >= ActorPermissionLevel::Owner.rank())
-                .map(|_| actor)
-        })
-        .collect::<Vec<Uuid>>();
-    tokens::table
-        .filter(tokens::scene_id.eq(scene_id))
-        .filter(
-            tokens::owner_user_id
-                .eq(user_id)
-                .or(tokens::actor_id.eq_any(granted_actors)),
-        )
-        .select(tokens::token_id)
-        .load::<Uuid>(conn)
 }
 
 #[cfg(test)]

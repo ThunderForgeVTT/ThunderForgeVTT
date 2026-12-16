@@ -401,7 +401,7 @@ pub(crate) async fn setup_complete(
 /// setup_complete`.
 ///
 /// One transaction, with the singleton row taken `FOR UPDATE`, for the reason
-/// `instance_identity::instance_id` gives about check-then-insert: first launch
+/// `instance_identity::instance_id_pg` gives about check-then-insert: first launch
 /// is exactly when several requests arrive at once, and a window between the
 /// check and the write is a window in which both of them pass. Without the
 /// lock the loser of the race got a generic `500` out of a unique-constraint
@@ -504,7 +504,7 @@ pub(crate) async fn admin_setup_basic(
     // same instant serialise on it. Without that, both callers passed the
     // "does an administrator exist" check and the loser hit
     // `users_username_key` — a generic `500` where the truth is `409
-    // setup_complete`. `instance_identity::instance_id` documents the same
+    // setup_complete`. `instance_identity::instance_id_pg` documents the same
     // window; first launch is exactly when several requests arrive at once.
     let result = create_first_administrator(
         &mut conn,

@@ -41,7 +41,7 @@ pub const SPAN_FIELDS: &[&str] = &[
     "world.id",
 ];
 
-pub use instance_id::{INSTANCE_ID_KEY, ensure_instance_id};
+pub use instance_id::INSTANCE_ID_KEY;
 pub use served_config::BrowserTelemetry;
 pub use status::TelemetryStatus;
 /// Re-exported, never redefined: `tier_for` is the only decision (FR-006).

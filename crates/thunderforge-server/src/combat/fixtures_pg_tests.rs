@@ -1,9 +1,6 @@
-//! The fight's table through sqlx (spec 109): the same names and arguments
-//! as the Diesel fixtures in the parent module, taking a [`TestDb`] where
-//! those take a Diesel connection, as `test_support::pg` does for the shared
-//! fixtures. Synchronous, so they work in a `#[test]` and a `#[tokio::test]`
-//! alike: each call runs on a connection of its own. When Diesel goes (T035)
-//! these become the only fixtures.
+//! The fight's table, built on a [`TestDb`] as `test_support::pg` builds the
+//! shared fixtures. Synchronous, so they work in a `#[test]` and a
+//! `#[tokio::test]` alike: each call runs on a connection of its own.
 
 use serde_json::json;
 use uuid::Uuid;
@@ -20,7 +17,11 @@ pub use super::{
     rng,
 };
 
-/// The party has met these two (see the Diesel `show_npcs`).
+/// The party has met these two. Owner decision 2026-09-15 makes every NPC
+/// hidden until its Game Master shows it, and a hidden NPC's tokens are
+/// nameless to players whatever their own switch says — so a test about what
+/// the *board* shows says so here, and leaves sight the only variable. A test
+/// about NPC visibility itself takes the table as it comes.
 pub fn show_npcs(db: &mut TestDb, t: &FightTable) {
     let ids = [t.goblin_actor, t.ogre_actor];
     db.run(move |c| {

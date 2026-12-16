@@ -10,7 +10,7 @@
 //!
 //! # Written inside the caller's transaction
 //!
-//! [`record_sync`] takes a connection the caller already holds, so the
+//! [`record`] takes a connection the caller already holds, so the
 //! attestation and the share row it authorised commit together or not at all.
 //! There is no interleaving in which a published thing has no agreement behind
 //! it, and none in which an agreement exists for a publish that failed.
@@ -21,13 +21,10 @@
 //! # What can never happen to a row here
 //!
 //! No update, no delete, no admin edit. A record somebody can revise is not a
-//! record. The single permitted mutation is [`redact_for_deleted_account`],
+//! record. The single permitted mutation is [`redact_for_deleted_account_pg`],
 //! which nulls the one field that names a human and changes nothing else.
 
-use diesel::prelude::*;
-
-use crate::models::{Attestation, NewAttestation};
-use crate::schema::attestations;
+use crate::models::Attestation;
 use crate::state::AppState;
 
 /// What is being published. `str` values are the ones the CHECK constraint and
@@ -146,35 +143,12 @@ pub struct PendingAttestation {
     pub world_id: Option<uuid::Uuid>,
 }
 
-/// Write the record, on a connection the caller already holds.
+/// Write the record, on a connection the caller already holds, and so inside
+/// its transaction.
 ///
 /// `share_id` is the row this publish just minted. It carries no foreign key
 /// (see the migration): revoking or deleting the share leaves the record
 /// standing, which is FR-007.
-pub fn record_sync(
-    conn: &mut PgConnection,
-    pending: &PendingAttestation,
-    share_id: uuid::Uuid,
-) -> Result<uuid::Uuid, diesel::result::Error> {
-    let id = uuid::Uuid::now_v7();
-    diesel::insert_into(attestations::table)
-        .values(&NewAttestation {
-            id,
-            purpose: purpose::SHARE.to_string(),
-            subject_user_id: pending.subject_user_id,
-            subject_username: pending.subject_username.clone(),
-            terms_version_id: pending.terms_version_id.clone(),
-            publishable_kind: Some(pending.kind.as_str().to_string()),
-            publishable_id: Some(pending.publishable_id),
-            share_id: Some(share_id),
-            world_id: pending.world_id,
-        })
-        .execute(conn)?;
-    Ok(id)
-}
-
-/// [`record_sync`] through sqlx (spec 109): the same row, on the caller's
-/// connection and so inside its transaction.
 pub async fn record(
     conn: &mut sqlx::PgConnection,
     pending: &PendingAttestation,
@@ -252,10 +226,10 @@ pub async fn for_content(
     kind: CoveredKind,
     id: uuid::Uuid,
 ) -> Result<Vec<Attestation>, String> {
-    // Spec 109: one statement for every kind. A kind that is never published
-    // alone binds NULL for its own arm, and one that is never a member binds
-    // NULL for the collection arm, so each arm is off exactly where the
-    // Diesel original left out its `or_filter`.
+    // One statement for every kind. A kind that is never published alone
+    // binds NULL for its own arm, and one that is never a member binds NULL
+    // for the collection arm, so each arm is off exactly where it does not
+    // apply.
     let alone = kind.published_alone_as().map(PublishableKind::as_str);
     let member_type = kind.member_type();
     sqlx::query_as!(
@@ -316,19 +290,8 @@ pub async fn for_subject(
 /// evidence for a claim already filed against it — which is also why the table
 /// has no foreign key to `users` to force the question.
 ///
-/// Sync, and called from `delete_user_data_sync`'s transaction: the redaction
+/// Called inside `users::delete_user_data_on_pg`'s transaction: the redaction
 /// and the deletion are one act.
-pub fn redact_for_deleted_account(
-    conn: &mut PgConnection,
-    subject_user_id: uuid::Uuid,
-) -> Result<usize, diesel::result::Error> {
-    diesel::update(attestations::table.filter(attestations::subject_user_id.eq(subject_user_id)))
-        .set(attestations::subject_username.eq::<Option<String>>(None))
-        .execute(conn)
-}
-
-/// [`redact_for_deleted_account`] through sqlx (spec 109): the same update,
-/// inside the caller's transaction.
 pub async fn redact_for_deleted_account_pg(
     conn: &mut sqlx::PgConnection,
     subject_user_id: uuid::Uuid,

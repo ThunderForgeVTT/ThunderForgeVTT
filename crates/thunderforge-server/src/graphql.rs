@@ -1,7 +1,6 @@
 use async_graphql::{Error, Json, MergedObject, Result as GraphQLResult, Schema};
 use base64::Engine;
 use chrono::Utc;
-use diesel::prelude::*;
 
 use crate::admin::{
     load_admin_stats, recalculate_disk_usage as calculate_disk_usage,
@@ -14,7 +13,6 @@ use crate::models::{
     WorldActor,
     // Policy - disabled pending schema
 };
-use crate::schema::worlds; // policies disabled
 use crate::state::AppState;
 // Phase 4.8.1: thunderforge_system_dnd5e will be loaded at runtime via game system registry
 
@@ -49,7 +47,7 @@ pub use helpers::{
     admin_user, app_state, authenticated_user, get_world_id_from_scene, load_all_worlds,
     load_owned_world_event_by_id, load_owned_world_events, load_owned_worlds,
     load_visible_world_by_id, normalize_world_name, prepare_world_input, require_visible_world,
-    validate_world_name, world_write_error,
+    validate_world_name,
 };
 
 // Phase 4.9.Z Step 5: Query extraction into separate modules

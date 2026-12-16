@@ -1,6 +1,5 @@
-//! Spec 109: an attack through sqlx, beside the Diesel path in the parent
-//! module until that goes (T035). The same rules in the same order; see the
-//! parent's documentation.
+//! An attack's database steps. The rules and their order are the parent
+//! module's documentation.
 
 use rand::Rng;
 use sqlx::Connection as _;
@@ -30,7 +29,7 @@ use crate::world_events::{
     EVENT_CODE_ATTACK_MADE, EVENT_CODE_ROLL_MADE, record_world_event_pg, roll_event_payload,
 };
 
-/// [`super::token_label`] through sqlx.
+/// A token's name as the server knows it: its own label, else its actor's.
 pub async fn token_label_pg(
     conn: &mut sqlx::PgConnection,
     token_id: Uuid,

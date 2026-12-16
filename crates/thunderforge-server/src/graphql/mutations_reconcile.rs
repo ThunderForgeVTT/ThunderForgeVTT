@@ -712,7 +712,7 @@ async fn apply_one(
     // Spec 046 C1: a queued move meets the turn the way a live one does — at
     // replay, against the combat the server holds now, not the one there was
     // when the move was made. Position only: rotation and scale are not a
-    // move. A Game Master is never held (`turn_check` asks).
+    // move. A Game Master is never held (`turn_check_pg` asks).
     if edit.x.is_some() || edit.y.is_some() {
         let is_admin = false;
         match combat_pg::turn_check(

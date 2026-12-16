@@ -16,10 +16,7 @@
 //! fixed, and a notice's value is that it was produced — so a wording fix
 //! should reach every notice ever written, not require rewriting them.
 
-use diesel::prelude::*;
-
-use crate::models::{AccountNotice, NewAccountNotice};
-use crate::schema::account_notices;
+use crate::models::AccountNotice;
 use crate::state::AppState;
 
 /// `kind`, mirrored by the migration's CHECK constraint.
@@ -54,28 +51,6 @@ pub mod kind {
 
 /// Write one notice, on a connection the caller already holds — so it lands
 /// with the event it describes rather than after it.
-pub fn record_sync(
-    conn: &mut PgConnection,
-    account_id: uuid::Uuid,
-    kind: &str,
-    subject_ref: Option<serde_json::Value>,
-    payload: Option<serde_json::Value>,
-) -> QueryResult<uuid::Uuid> {
-    let id = uuid::Uuid::now_v7();
-    diesel::insert_into(account_notices::table)
-        .values(&NewAccountNotice {
-            id,
-            account_id,
-            kind: kind.to_string(),
-            subject_ref,
-            payload,
-        })
-        .execute(conn)?;
-    Ok(id)
-}
-
-/// [`record_sync`] through sqlx (spec 109): the same row, on the caller's
-/// connection.
 pub async fn record(
     conn: &mut sqlx::PgConnection,
     account_id: uuid::Uuid,

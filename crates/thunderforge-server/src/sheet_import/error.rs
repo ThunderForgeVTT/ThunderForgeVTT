@@ -106,12 +106,6 @@ impl SheetImportError {
     }
 }
 
-impl From<diesel::result::Error> for SheetImportError {
-    fn from(error: diesel::result::Error) -> Self {
-        Self::Database(error.to_string())
-    }
-}
-
 impl From<sqlx::Error> for SheetImportError {
     fn from(error: sqlx::Error) -> Self {
         Self::Database(error.to_string())

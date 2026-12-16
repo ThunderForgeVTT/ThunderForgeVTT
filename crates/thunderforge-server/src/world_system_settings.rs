@@ -22,14 +22,11 @@
 //! Roll for Shoes' "a world with no row is not an error" (ADR-108), made the
 //! rule for every system at once.
 
-use diesel::prelude::*;
 use serde_json::Value;
 use uuid::Uuid;
 
 use thunderforge_canvas_core::system_contribution::contribution_for;
 use thunderforge_pack_system_spec::settings::{SystemSetting, settings_from_manifest};
-
-use crate::schema::worlds;
 
 /// One declared setting and what this world plays by.
 #[derive(Debug, Clone, PartialEq)]
@@ -68,20 +65,6 @@ pub fn validate(system_id: &str, declaration: &SystemSetting, value: &Value) -> 
     }
     Ok(())
 }
-
-/// The game system a world plays, if it has chosen one.
-pub fn system_of_world(conn: &mut PgConnection, world_id: Uuid) -> QueryResult<Option<String>> {
-    worlds::table
-        .find(world_id)
-        .select(worlds::game_system_id)
-        .first::<Option<String>>(conn)
-}
-
-// ---------------------------------------------------------------------------
-// Spec 109: the reads and the write through sqlx. The Diesel
-// `system_of_world` above stays for `objectives::grant` and
-// `graphql::objectives_types`, which still hold a Diesel connection.
-// ---------------------------------------------------------------------------
 
 /// The game system a world plays, if it has chosen one.
 pub async fn system_of_world_pg(

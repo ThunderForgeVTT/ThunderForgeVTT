@@ -24,7 +24,7 @@
 //! neither (FR-025a). The refusal happens twice, because the ambiguity can
 //! arrive twice:
 //!
-//! * **at write time**, where [`change_entry`] and [`hide_entry`] refuse with
+//! * **at write time**, where [`change_entry_pg`] and [`hide_entry`] refuse with
 //!   [`DeltaError::Ambiguous`] and change nothing — the person is told the
 //!   book holds two of those and nothing is guessed;
 //! * **at read time**, where a delta that was written when the identity was
@@ -54,7 +54,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use diesel::prelude::*;
 use diesel_derive_enum::DbEnum;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -63,7 +62,6 @@ use uuid::Uuid;
 use crate::compendium::ContentOrigin;
 use crate::compendium::store::StoredEntry;
 use crate::content::ReadValue;
-use crate::schema::world_entry_deltas;
 
 use super::book_list::{self, BookListError};
 
@@ -112,10 +110,7 @@ impl DeltaForm {
 }
 
 /// One delta, as it is stored.
-///
-/// Spec 109: the Diesel derives stay for `diesel_originals` until Phase 5.
-#[derive(Debug, Clone, Queryable, Selectable)]
-#[diesel(table_name = world_entry_deltas)]
+#[derive(Debug, Clone)]
 pub struct Delta {
     pub id: Uuid,
     pub world_id: Uuid,
@@ -303,13 +298,6 @@ pub enum DeltaError {
     NothingToSync,
     #[error("database error: {0}")]
     Database(String),
-}
-
-/// Spec 109: for the Diesel originals in `diesel_originals` (Phase 5).
-impl From<diesel::result::Error> for DeltaError {
-    fn from(e: diesel::result::Error) -> Self {
-        DeltaError::Database(e.to_string())
-    }
 }
 
 impl From<sqlx::Error> for DeltaError {
@@ -743,7 +731,6 @@ pub struct RemovalConsequence {
     pub kept: Vec<String>,
 }
 
-pub(crate) mod diesel_originals;
 mod reimport;
 mod sync_back;
 mod write;
@@ -751,8 +738,6 @@ mod write;
 pub use reimport::{WorldUnattached, unattached_after_reimport_pg};
 pub use sync_back::{ShelfChange, SyncOutcome, SyncPlan, plan_sync_back_pg, sync_back_pg};
 
-/// Spec 109: the Diesel originals, for callers outside area E (Phase 5).
-pub use diesel_originals::{add_entry, change_entry};
 use write::origin_of_book;
 pub use write::{add_entry_pg, change_entry_pg, hide_entry, remove_kept_addition, restore_entry};
 

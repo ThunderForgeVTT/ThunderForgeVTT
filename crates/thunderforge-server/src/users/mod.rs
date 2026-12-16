@@ -1,10 +1,6 @@
 use crate::admin::user_role;
 use crate::auth_middleware::AuthenticatedUser;
 use crate::models::{User, World, WorldEvent}; // Policy disabled
-use crate::schema::{
-    login_two_factor_challenges, oauth_link_challenges, user_oauth_accounts, user_sessions, users,
-    world_events, worlds,
-};
 use crate::state::AppState;
 use axum::{
     Json, Router,
@@ -15,7 +11,6 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose};
 use chrono::{DateTime, Utc};
-use diesel::prelude::*;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::io::{Cursor, Write};
@@ -443,98 +438,6 @@ async fn delete_user_data(
     )
 }
 
-/// The deletion itself, on a connection the caller holds — so the termination
-/// sweep (spec 039 US7) runs the same code a person deleting their own account
-/// does, inside the transaction that closes the window.
-pub(crate) fn delete_user_data_on(
-    conn: &mut PgConnection,
-    user_id: uuid::Uuid,
-) -> Result<UserDataDeleteSummary, diesel::result::Error> {
-    conn.transaction(|conn| {
-        let mut summary = UserDataDeleteSummary::default();
-
-        let owned_world_ids = worlds::table
-            .filter(worlds::created_by.eq(user_id))
-            .select(worlds::id)
-            .load::<uuid::Uuid>(conn)?;
-
-        // Decided 2026-09-08 (spec 039's contract records it): the account's
-        // worlds go, including ones other people play in — but every
-        // character owned by somebody else is moved to its player first. In
-        // this transaction, so a rescue that failed means nothing was deleted.
-        crate::collections::rescue::rescue_characters_sync(conn, user_id, &owned_world_ids)?;
-
-        if !owned_world_ids.is_empty() {
-            summary.world_events_deleted += diesel::delete(
-                world_events::table.filter(world_events::world_id.eq_any(&owned_world_ids)),
-            )
-            .execute(conn)? as i64;
-
-            summary.worlds_deleted +=
-                diesel::delete(worlds::table.filter(worlds::id.eq_any(&owned_world_ids)))
-                    .execute(conn)? as i64;
-        }
-
-        // Spec 082 R9: their drawings in worlds that remain, before the
-        // user row goes, or its foreign keys refuse the deletion.
-        summary.shapes_deleted += shape_cleanup::forget_shapes_of(conn, user_id)?;
-
-        // Spec 048 T085: the sheets the account brought go with it; the
-        // files are deleted by the caller once this commits.
-        let sheets = crate::sheet_import::account::forget_sheets_of_sync(conn, user_id)?;
-        summary.brought_characters_deleted += sheets.characters;
-        summary.sheet_file_keys = sheets.keys;
-
-        summary.world_events_deleted +=
-            diesel::delete(world_events::table.filter(world_events::created_by.eq(user_id)))
-                .execute(conn)? as i64;
-
-        //         summary.policies_deleted +=
-        //             diesel::delete(policies::table.filter(policies::created_by.eq(user_id)))
-        //                 .execute(conn)? as i64;
-
-        summary.oauth_link_challenges_deleted += diesel::delete(
-            oauth_link_challenges::table.filter(oauth_link_challenges::user_id.eq(user_id)),
-        )
-        .execute(conn)? as i64;
-
-        summary.login_challenges_deleted += diesel::delete(
-            login_two_factor_challenges::table
-                .filter(login_two_factor_challenges::user_id.eq(user_id)),
-        )
-        .execute(conn)? as i64;
-
-        summary.oauth_links_deleted += diesel::delete(
-            user_oauth_accounts::table.filter(user_oauth_accounts::user_id.eq(user_id)),
-        )
-        .execute(conn)? as i64;
-
-        summary.sessions_deleted +=
-            diesel::delete(user_sessions::table.filter(user_sessions::user_id.eq(user_id)))
-                .execute(conn)? as i64;
-
-        // Spec 039 FR-010/FR-037: the agreements survive the account, with the
-        // name removed. Inside this transaction so the redaction and the
-        // deletion are one act — never a deleted account whose name is still
-        // on its records, and never a redaction for a deletion that rolled back.
-        crate::attestation::redact_for_deleted_account(conn, user_id)?;
-
-        // Spec 039 FR-037: a notice is addressed to a person and says nothing
-        // once they are gone, so unlike an agreement it does not survive them.
-        // The moderation cases it described are untouched.
-        diesel::delete(
-            crate::schema::account_notices::table
-                .filter(crate::schema::account_notices::account_id.eq(user_id)),
-        )
-        .execute(conn)?;
-
-        summary.users_deleted +=
-            diesel::delete(users::table.filter(users::id.eq(user_id))).execute(conn)? as i64;
-
-        Ok::<UserDataDeleteSummary, diesel::result::Error>(summary)
-    })
-}
-
 fn normalize_export_format(format: Option<&str>) -> Result<&'static str, &'static str> {
     match format
         .unwrap_or("json")
@@ -642,7 +545,7 @@ mod tests {
     /// goes, its agreements stay, and the name is the only thing that leaves
     /// with it.
     ///
-    /// `attestation_tests` proves `redact_for_deleted_account` does the right
+    /// `attestation_tests` proves `redact_for_deleted_account_pg` does the right
     /// thing. This proves somebody calls it — remove the redaction from
     /// `delete_user_data_on_pg` and the name survives the account.
     #[tokio::test]

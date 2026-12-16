@@ -1,7 +1,4 @@
-//! Spec 109: the tracker's shared helpers through sqlx, beside the Diesel
-//! ones in the parent module until those go (T035). The Diesel originals stay
-//! for callers outside this area (`auth::npc_visibility_tests`) and for
-//! `combat::budget`'s Diesel path.
+//! The tracker's shared database helpers.
 
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -26,7 +23,9 @@ pub(crate) async fn combatants_of_pg(
     .await
 }
 
-/// [`super::load_combat`] through sqlx (spec 109).
+/// A combat as `user_id` reads it: its combatants in order, their budgets,
+/// and a hidden token's name read as "Unknown" by anyone who does not run
+/// the world.
 pub(crate) async fn load_combat_pg(
     conn: &mut PgConnection,
     systems_dir: &str,
@@ -108,7 +107,7 @@ pub(crate) async fn find_active_combat_pg(
     .map_err(|e| format!("Failed to load combat: {e}"))
 }
 
-/// [`super::combat_world`] through sqlx (spec 109).
+/// The combat by id; "Combat not found" when there is none.
 pub(crate) async fn combat_world_pg(
     conn: &mut PgConnection,
     combat_id: Uuid,

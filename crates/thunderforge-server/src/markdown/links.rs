@@ -27,16 +27,9 @@
 //! Master too. A link that leads nowhere is marked as such only for readers
 //! who may edit the text.
 
-use diesel::prelude::*;
 use once_cell::sync::Lazy;
 use regex::Regex;
 use uuid::Uuid;
-
-use crate::auth::viewer::Viewer;
-use crate::schema::{
-    scenes, world_abilities, world_actors, world_items, world_lore_entries, world_lore_links,
-    world_objectives,
-};
 
 /// Matches `[[Title]]` or `[[Title|Display Text]]`. Title/Display may not
 /// contain `]` or `|`.
@@ -92,104 +85,6 @@ impl LinkTarget {
 
 /// Whose eyes a link is resolved or read with; see `link_reader.rs`.
 pub use crate::markdown::link_reader::LinkReader;
-
-/// The first thing called `title` in `world_id` that `reader` may see, in
-/// a fixed order of kinds: lore entry, actor, item, ability, scene. Within a
-/// kind the oldest wins (FR-030a), so the same link resolves the same way.
-pub fn resolve_title(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    title: &str,
-    reader: &LinkReader,
-) -> QueryResult<Option<LinkTarget>> {
-    let lore = world_lore_entries::table
-        .filter(world_lore_entries::world_id.eq(world_id))
-        .filter(world_lore_entries::title.ilike(title))
-        .order(world_lore_entries::created_at.asc())
-        .select((world_lore_entries::id, world_lore_entries::hidden))
-        .load::<(Uuid, bool)>(conn)?;
-    if let Some((id, _)) = lore
-        .into_iter()
-        .find(|(id, hidden)| reader.sees_lore(*id, *hidden))
-    {
-        return Ok(Some(LinkTarget::LoreEntry(id)));
-    }
-    // Spec 108 (FR-015): another name for an entry, right after titles.
-    let aliased = crate::schema::world_lore_aliases::table
-        .inner_join(world_lore_entries::table)
-        .filter(crate::schema::world_lore_aliases::world_id.eq(world_id))
-        .filter(crate::schema::world_lore_aliases::alias.ilike(title))
-        .select((world_lore_entries::id, world_lore_entries::hidden))
-        .load::<(Uuid, bool)>(conn)?;
-    if let Some((id, _)) = aliased
-        .into_iter()
-        .find(|(id, hidden)| reader.sees_lore(*id, *hidden))
-    {
-        return Ok(Some(LinkTarget::LoreEntry(id)));
-    }
-    let actors = world_actors::table
-        .filter(world_actors::world_id.eq(world_id))
-        .filter(world_actors::label.ilike(title))
-        .order(world_actors::created_at.asc())
-        .select((
-            world_actors::id,
-            world_actors::is_npc,
-            world_actors::visible_to_players,
-        ))
-        .load::<(Uuid, bool, bool)>(conn)?;
-    if let Some((id, _, _)) = actors
-        .into_iter()
-        .find(|(id, npc, visible)| reader.sees_actor(*id, *npc, *visible))
-    {
-        return Ok(Some(LinkTarget::Actor(id)));
-    }
-    if let Some(id) = world_items::table
-        .filter(world_items::world_id.eq(world_id))
-        .filter(world_items::name.ilike(title))
-        .order(world_items::created_at.asc())
-        .select(world_items::id)
-        .first::<Uuid>(conn)
-        .optional()?
-    {
-        return Ok(Some(LinkTarget::Item(id)));
-    }
-    let abilities = world_abilities::table
-        .filter(world_abilities::world_id.eq(world_id))
-        .filter(world_abilities::name.ilike(title))
-        .order(world_abilities::created_at.asc())
-        .select((world_abilities::id, world_abilities::gm_only))
-        .load::<(Uuid, bool)>(conn)?;
-    if let Some((id, _)) = abilities
-        .into_iter()
-        .find(|(_, gm_only)| reader.sees_ability(*gm_only))
-    {
-        return Ok(Some(LinkTarget::Ability(id)));
-    }
-    let scenes_named = scenes::table
-        .filter(scenes::world_id.eq(world_id))
-        .filter(scenes::name.ilike(title))
-        .order(scenes::created_at.asc())
-        .select((scenes::scene_id, scenes::hidden))
-        .load::<(Uuid, bool)>(conn)?;
-    if let Some((id, _)) = scenes_named
-        .into_iter()
-        .find(|(_, hidden)| reader.sees_scene(*hidden))
-    {
-        return Ok(Some(LinkTarget::Scene(id)));
-    }
-    // Spec 106 US7: objectives last, so a link that named something else
-    // before objectives existed still leads there.
-    let objectives = world_objectives::table
-        .filter(world_objectives::world_id.eq(world_id))
-        .filter(world_objectives::title.ilike(title))
-        .order(world_objectives::created_at.asc())
-        .select(world_objectives::id)
-        .load::<Uuid>(conn)?;
-    Ok(objectives
-        .into_iter()
-        .find(|id| reader.sees_objective(*id))
-        .map(LinkTarget::Objective))
-}
 
 /// One resolved (or unresolved) `[[...]]` occurrence, ready both for
 /// persisting a `world_lore_links` row and for substituting real HTML in
@@ -278,62 +173,6 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Calls `resolve` for every `[[...]]` in `markdown`, in order, and returns
-/// the source with each occurrence replaced by its placeholder.
-fn rewrite(
-    markdown: &str,
-    world_id: Uuid,
-    mut resolve: impl FnMut(&str) -> QueryResult<Option<LinkTarget>>,
-) -> QueryResult<(String, Vec<PreparedLink>)> {
-    let mut links = Vec::new();
-    let mut failure = None;
-    let rewritten = LINK_PATTERN
-        .replace_all(markdown, |caps: &regex::Captures| {
-            let title = caps[1].trim().to_string();
-            let display = caps
-                .get(2)
-                .map(|m| m.as_str().trim().to_string())
-                .unwrap_or_else(|| title.clone());
-            let placeholder = format!("\u{E001}LORELINK{}\u{E002}", links.len());
-            let target = match resolve(&title) {
-                Ok(target) => target,
-                Err(e) => {
-                    failure.get_or_insert(e);
-                    None
-                }
-            };
-            links.push(PreparedLink::new(
-                placeholder.clone(),
-                title,
-                display,
-                world_id,
-                target,
-            ));
-            placeholder
-        })
-        .into_owned();
-    match failure {
-        Some(e) => Err(e),
-        None => Ok((rewritten, links)),
-    }
-}
-
-/// Extracts every `[[...]]` occurrence from `markdown` and resolves each in
-/// `reader`'s view (see [`resolve_title`]). At save time the reader is the
-/// writer, and the result is what `world_lore_links` stores.
-///
-/// Blocking — callers run this inside `tokio::task::spawn_blocking`.
-pub fn extract_and_resolve(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    markdown: &str,
-    reader: &LinkReader,
-) -> Result<(String, Vec<PreparedLink>), diesel::result::Error> {
-    rewrite(markdown, world_id, |title| {
-        resolve_title(conn, world_id, title, reader)
-    })
-}
-
 /// What the writer's save resolved, one row per `[[...]]` occurrence.
 #[derive(Debug, Clone)]
 pub struct StoredLink {
@@ -358,93 +197,6 @@ pub enum LinkSource {
     ObjectiveTask(Uuid),
     /// Spec 108 (US5): a session recap's text.
     SessionRecap(Uuid),
-}
-
-/// Replaces the links stored for `source` with `links`, its text's links as
-/// its writer's save resolved them (spec 105 T062).
-pub fn replace_links(
-    conn: &mut PgConnection,
-    source: LinkSource,
-    links: &[PreparedLink],
-) -> QueryResult<()> {
-    let existing = world_lore_links::table.into_boxed();
-    let existing = match source {
-        LinkSource::LoreEntry(id) => existing.filter(world_lore_links::source_lore_entry_id.eq(id)),
-        LinkSource::Actor(id) => existing.filter(world_lore_links::source_actor_id.eq(id)),
-        LinkSource::Item(id) => existing.filter(world_lore_links::source_item_id.eq(id)),
-        LinkSource::Scene(id) => existing.filter(world_lore_links::source_scene_id.eq(id)),
-        LinkSource::Objective(id) => existing.filter(world_lore_links::source_objective_id.eq(id)),
-        LinkSource::ObjectiveTask(id) => {
-            existing.filter(world_lore_links::source_objective_task_id.eq(id))
-        }
-        LinkSource::SessionRecap(id) => {
-            existing.filter(world_lore_links::source_session_recap_id.eq(id))
-        }
-    };
-    let ids: Vec<Uuid> = existing.select(world_lore_links::id).load(conn)?;
-    diesel::delete(world_lore_links::table.filter(world_lore_links::id.eq_any(ids)))
-        .execute(conn)?;
-    let rows: Vec<crate::models::NewLoreLink> = links
-        .iter()
-        .map(|link| crate::models::NewLoreLink {
-            id: Uuid::now_v7(),
-            source_lore_entry_id: match source {
-                LinkSource::LoreEntry(id) => Some(id),
-                _ => None,
-            },
-            source_actor_id: match source {
-                LinkSource::Actor(id) => Some(id),
-                _ => None,
-            },
-            source_item_id: match source {
-                LinkSource::Item(id) => Some(id),
-                _ => None,
-            },
-            source_scene_id: match source {
-                LinkSource::Scene(id) => Some(id),
-                _ => None,
-            },
-            source_objective_id: match source {
-                LinkSource::Objective(id) => Some(id),
-                _ => None,
-            },
-            source_objective_task_id: match source {
-                LinkSource::ObjectiveTask(id) => Some(id),
-                _ => None,
-            },
-            source_session_recap_id: match source {
-                LinkSource::SessionRecap(id) => Some(id),
-                _ => None,
-            },
-            raw_title: link.raw_title.clone(),
-            target_kind: link.target_kind.to_string(),
-            target_lore_entry_id: link.target_lore_entry_id,
-            target_actor_id: link.target_actor_id,
-            target_item_id: link.target_item_id,
-            target_ability_id: link.target_ability_id,
-            target_scene_id: link.target_scene_id,
-            target_objective_id: link.target_objective_id,
-            secret_key: link.secret_key.clone(),
-        })
-        .collect();
-    diesel::insert_into(world_lore_links::table)
-        .values(rows)
-        .execute(conn)?;
-    Ok(())
-}
-
-/// Resolves `markdown` in the writer's view and stores its links for
-/// `source`: what every save of a text with links does.
-pub fn save_links(
-    conn: &mut PgConnection,
-    world_id: Uuid,
-    source: LinkSource,
-    markdown: &str,
-    writer: Viewer,
-) -> QueryResult<()> {
-    let reader = LinkReader::for_viewer(conn, writer, world_id)?;
-    let (_, links) = extract_and_resolve(conn, world_id, markdown, &reader)?;
-    replace_links(conn, source, &links)
 }
 
 pub use super::lore_entry_links::{GM_ONLY, lore_entry_links_pg, reindex_lore_entry_pg};
