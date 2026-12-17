@@ -1,0 +1,117 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.asset_id, a.world_id, a.kind AS \"kind: CanvasImageAssetKindEnum\",\n                  a.width_px, a.height_px, a.byte_size, a.created_at,\n                  (s.background_asset_id IS NOT DISTINCT FROM a.asset_id) AS \"background!\"\n           FROM canvas_image_assets a\n           JOIN scenes s ON s.scene_id = a.scene_id\n           WHERE a.scene_id = $1\n           ORDER BY a.created_at DESC, a.asset_id DESC",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "asset_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "kind: CanvasImageAssetKindEnum",
+        "type_info": {
+          "Custom": {
+            "name": "\"CanvasImageAssetKind\"",
+            "kind": {
+              "Enum": [
+                "Background",
+                "Pasted"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "width_px",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "width_px"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "height_px",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "height_px"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "byte_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "byte_size"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "canvas_image_assets",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "background!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "1ddd9b457c482cabb1a17eff5f725fabc97f5a45e6145331662dbe47d33d7de9"
+}

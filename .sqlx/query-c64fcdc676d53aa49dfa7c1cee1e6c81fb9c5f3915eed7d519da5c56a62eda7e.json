@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_image_assets\n           (id, lore_entry_id, uploaded_by, original_filename, content_type, byte_size,\n            created_at)\n         VALUES ($1, $2, $3, NULL, 'image/png', 1, now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c64fcdc676d53aa49dfa7c1cee1e6c81fb9c5f3915eed7d519da5c56a62eda7e"
+}

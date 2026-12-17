@@ -38,7 +38,7 @@ pub enum UploadLoreImageError {
     Paused(GateError),
 }
 
-fn to_graphql_error(e: UploadLoreImageError) -> Error {
+pub(crate) fn to_graphql_error(e: UploadLoreImageError) -> Error {
     if let UploadLoreImageError::Paused(refused) = e {
         return refused.into();
     }
@@ -180,8 +180,8 @@ pub struct LoreImageUploadTicket {
 }
 
 /// Spec 110 FR-001: refuses exactly as [`upload_lore_image_impl`] would,
-/// then issues the ticket. `origin` makes the URL whole; without one it is
-/// root-relative.
+/// then issues the ticket (spec 111: a `lore` ticket of the general
+/// table). `origin` makes the URL whole; without one it is root-relative.
 pub async fn request_lore_image_upload_impl(
     state: &AppState,
     user_id: Uuid,
@@ -194,24 +194,22 @@ pub async fn request_lore_image_upload_impl(
     let mut conn = crate::db::acquire(&state.pg)
         .await
         .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
-    let issued = crate::lore_upload_tickets::issue(
+    let issued = crate::image_upload_tickets::issue(
         &mut conn,
         user_id,
-        lore_entry_id,
+        &crate::image_upload_tickets::Target::Lore {
+            entry_id: lore_entry_id,
+        },
         is_admin,
         connection_id,
         Utc::now(),
     )
     .await
     .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
-    let origin = origin.unwrap_or_default().trim_end_matches('/');
     Ok(LoreImageUploadTicket {
         id: issued.id,
         lore_entry_id,
-        url: format!(
-            "{origin}{}",
-            crate::lore_upload_tickets::upload_path(&issued.token)
-        ),
+        url: crate::image_upload_tickets::upload_url(origin, &issued.token),
         expires_at: issued.expires_at,
     })
 }

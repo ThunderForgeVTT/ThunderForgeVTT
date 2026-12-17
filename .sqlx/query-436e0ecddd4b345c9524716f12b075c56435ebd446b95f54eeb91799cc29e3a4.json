@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT t.used_at, t.expires_at,\n                  (t.connection_id IS NOT NULL AND c.revoked_at IS NOT NULL) AS \"ended!\"\n           FROM lore_image_upload_tickets t\n           LEFT JOIN assistant_connections c ON c.id = t.connection_id\n           WHERE t.token_hash = $1",
+  "query": "SELECT t.used_at, t.expires_at,\n                  (t.connection_id IS NOT NULL AND c.revoked_at IS NOT NULL) AS \"ended!\"\n           FROM image_upload_tickets t\n           LEFT JOIN assistant_connections c ON c.id = t.connection_id\n           WHERE t.token_hash = $1",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "lore_image_upload_tickets",
+            "table": "image_upload_tickets",
             "name": "used_at"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "lore_image_upload_tickets",
+            "table": "image_upload_tickets",
             "name": "expires_at"
           }
         }
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "f044cf6a220096602851281e6b9c34ebe6840673c7684df27067692711a9f801"
+  "hash": "436e0ecddd4b345c9524716f12b075c56435ebd446b95f54eeb91799cc29e3a4"
 }

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT level_id FROM scene_levels WHERE scene_id = $1 AND is_entry = true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "level_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scene_levels",
+            "name": "level_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f62ea1fee4f83f8ea85a5391431d5e107a6020535d0225749a993b9678b8f23"
+}

@@ -590,6 +590,31 @@ pub const GATED: &[(&str, &str)] = &[
         "requestLoreImageUpload",
         r#"mutation { requestLoreImageUpload(loreEntryId: "{lore}") { __typename } }"#,
     ),
+    // Spec 111: each refuses as its target's upload or update does.
+    (
+        "requestActorImageUpload",
+        r#"mutation { requestActorImageUpload(actorId: "{actor}", role: "portrait") { __typename } }"#,
+    ),
+    (
+        "requestWorldImageUpload",
+        r#"mutation { requestWorldImageUpload(worldId: "{world}", role: ICON) { __typename } }"#,
+    ),
+    (
+        "requestSceneImageUpload",
+        r#"mutation { requestSceneImageUpload(sceneId: "{scene}") { __typename } }"#,
+    ),
+    (
+        "setSceneBackground",
+        r#"mutation { setSceneBackground(sceneId: "{scene}", assetId: "{scene}") { __typename } }"#,
+    ),
+    (
+        "clearSceneBackground",
+        r#"mutation { clearSceneBackground(sceneId: "{scene}") }"#,
+    ),
+    (
+        "removeLoreImage",
+        r#"mutation { removeLoreImage(loreImageId: "{loreImage}") }"#,
+    ),
     (
         "setLoreEntryImagery",
         r#"mutation { setLoreEntryImagery(input: { loreEntryId: "{lore}" }) { __typename } }"#,

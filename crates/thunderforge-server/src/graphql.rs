@@ -167,6 +167,8 @@ pub use mutations_lore_sync::LoreSyncMutation;
 // Spec 105 US2: the lore destination's search, and hiding an entry
 /// Spec 105 US5: what links to a thing, from every kind.
 pub mod backlinks;
+/// Spec 111: an assistant manages a world's images.
+pub mod image_assets;
 /// Spec 106 US6: where an item came from.
 pub mod inventory_origins;
 pub mod lore_destination;
@@ -448,6 +450,8 @@ pub struct QueryRoot(
     // Spec 039 US8: what this instance's operator took on.
     operator_acknowledgement::OperatorAcknowledgementQuery,
     AssetQuery,
+    // Spec 111: each target's images, for an assistant.
+    image_assets::ImageAssetQuery,
     ActorQuery,
     ActorPermissionQuery,
     ActorShareQuery,
@@ -613,6 +617,8 @@ pub struct MutationRoot(
     LoreImageMutation,
     // Spec 105 US7: a world's icon, header, background and map.
     mutations_world_images::WorldImageMutation,
+    // Spec 111: upload tickets for actors, worlds and scenes; backgrounds.
+    image_assets::ImageAssetMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT background_asset_id FROM scenes WHERE scene_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "background_asset_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "background_asset_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "b8aede80e882f55ffa654731cafca15bce51ec5a17e472932fbb0eff0f54fc09"
+}

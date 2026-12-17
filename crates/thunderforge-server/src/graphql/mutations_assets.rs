@@ -95,7 +95,7 @@ pub enum UploadCanvasImageError {
 /// so a second impl would conflict (E0119). Called explicitly at each
 /// GraphQL resolver call site instead, to attach the `FORBIDDEN`
 /// extension code (FR-016) that a bare `?`-conversion would drop.
-fn to_graphql_error(e: UploadCanvasImageError) -> Error {
+pub(crate) fn to_graphql_error(e: UploadCanvasImageError) -> Error {
     if let UploadCanvasImageError::Paused(refusal) = e {
         return refusal.into();
     }
@@ -105,6 +105,29 @@ fn to_graphql_error(e: UploadCanvasImageError) -> Error {
     } else {
         Error::new(msg)
     }
+}
+
+/// May `user_id` upload a canvas image to `world_id` right now: an owner or
+/// accepted member (FR-016), and the world not paused. Shared by the upload
+/// and by its ticket (spec 111), so the two refuse alike. Takes and drops
+/// its own connection; call it holding none.
+pub async fn authorize_canvas_image_upload(
+    state: &AppState,
+    user_id: Uuid,
+    world_id: Uuid,
+) -> Result<(), UploadCanvasImageError> {
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
+    require_world_member(&mut conn, user_id, world_id)
+        .await
+        .map_err(|e| match e {
+            WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
+            WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
+        })?;
+    refuse_if_paused_pg(&mut conn, world_id)
+        .await
+        .map_err(UploadCanvasImageError::Paused)
 }
 
 /// FR-011, FR-012, FR-013, FR-015, FR-016, FR-017. Ordering is
@@ -121,20 +144,7 @@ pub async fn upload_canvas_image_impl(
     file_bytes: Vec<u8>,
 ) -> Result<CanvasImageAsset, UploadCanvasImageError> {
     // 1. Authorize BEFORE any transcode/storage/DB work (FR-016).
-    {
-        let mut conn = crate::db::acquire(&state.pg)
-            .await
-            .map_err(|e| UploadCanvasImageError::Database(e.to_string()))?;
-        require_world_member(&mut conn, user_id, world_id)
-            .await
-            .map_err(|e| match e {
-                WorldMembershipError::NotAMember => UploadCanvasImageError::Forbidden,
-                WorldMembershipError::Database(msg) => UploadCanvasImageError::Database(msg),
-            })?;
-        refuse_if_paused_pg(&mut conn, world_id)
-            .await
-            .map_err(UploadCanvasImageError::Paused)?;
-    }
+    authorize_canvas_image_upload(state, user_id, world_id).await?;
 
     // 2. Decode + transcode to WebP, enforcing MAX_UPLOAD_BYTES (FR-012, FR-013).
     let transcoded = transcode_to_webp(&file_bytes).map_err(|e| match e {

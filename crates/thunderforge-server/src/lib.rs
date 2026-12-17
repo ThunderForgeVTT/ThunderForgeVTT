@@ -57,6 +57,7 @@ pub mod feedback;
 pub mod github_apps;
 pub mod graphql;
 pub mod heroes;
+pub mod image_upload_tickets;
 pub mod instance_identity;
 pub mod interaction;
 pub mod interface_packs;
@@ -74,7 +75,6 @@ pub mod library;
 pub mod light_effects;
 pub mod lore_kinds;
 pub mod lore_sync;
-pub mod lore_upload_tickets;
 /// Spec 040 US4: whether this instance can tell somebody something.
 ///
 /// A transport behind a trait, a durable outbox nothing bypasses, and a

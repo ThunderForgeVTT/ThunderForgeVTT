@@ -1,6 +1,7 @@
 //! Spec 110: a ticket works once, for 10 minutes, as the person who asked,
 //! re-checked when it is used; every refusal is its own clear answer, and
-//! only a stored image uses it up.
+//! only a stored image uses it up. Spec 111: the same ticket for an actor,
+//! a world and a scene, each stored through the target's own upload.
 
 use std::collections::BTreeSet;
 
@@ -11,6 +12,12 @@ use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
 use super::*;
+use crate::graphql::image_assets::{
+    Asker, actor_images_for, request_actor_image_upload_impl, request_scene_image_upload_impl,
+    request_world_image_upload_impl, scene_images_impl, set_scene_background_impl,
+    world_images_for,
+};
+use crate::graphql::mutations_actors::{CreateActorInput, create_actor_impl};
 use crate::graphql::mutations_lore::{CreateLoreEntryInput, create_lore_entry_impl};
 use crate::graphql::mutations_lore_images::request_lore_image_upload_impl;
 use crate::graphql::{MutationRoot, QueryRoot};
@@ -20,8 +27,8 @@ use crate::mcp::oauth::store::{ApprovedWorld, AuthorizeRequest, Registration};
 use crate::mcp::oauth::store_pg as oauth;
 use crate::mcp::tools::{McpSurface, build_request};
 use crate::test_support::pg::{
-    insert_test_user, insert_test_world, insert_test_world_member, remove_test_world_member,
-    test_db,
+    insert_test_scene, insert_test_user, insert_test_world, insert_test_world_member,
+    remove_test_world_member, test_db,
 };
 use crate::test_support::{test_app_state, tiny_png_bytes};
 
@@ -89,7 +96,7 @@ async fn put(
 
 async fn row(state: &AppState, token: &str) -> (Option<DateTime<Utc>>, Option<Uuid>) {
     let r = sqlx::query!(
-        "SELECT used_at, asset_id FROM lore_image_upload_tickets WHERE token_hash = $1",
+        "SELECT used_at, asset_id FROM image_upload_tickets WHERE token_hash = $1",
         hash_secret(token),
     )
     .fetch_one(&state.pg)
@@ -151,9 +158,16 @@ async fn an_unknown_or_expired_ticket_is_refused() {
     let issued = {
         let mut conn = crate::db::acquire(&state.pg).await.unwrap();
         let long_ago = Utc::now() - LIFETIME - Duration::seconds(1);
-        issue(&mut conn, gm, entry, false, None, long_ago)
-            .await
-            .unwrap()
+        issue(
+            &mut conn,
+            gm,
+            &Target::Lore { entry_id: entry },
+            false,
+            None,
+            long_ago,
+        )
+        .await
+        .unwrap()
     };
     let (status, body) = put(
         &state,
@@ -329,6 +343,40 @@ async fn connect(conn: &mut PgConnection, user: Uuid, world: Uuid) -> Uuid {
     .unwrap()
 }
 
+/// Calls `tool` as an assistant would, checking its description tells the
+/// whole flow.
+async fn call_tool(grant: &McpGrant, name: &str, scope: &str, args: Value) -> Value {
+    let schema = Schema::build(
+        QueryRoot::default(),
+        MutationRoot::default(),
+        EmptySubscription,
+    )
+    .data(test_app_state())
+    .finish();
+    let surface = McpSurface::from_sdl(&schema.sdl()).unwrap();
+    let tool = surface.tool(name).expect("a tool");
+    assert_eq!(tool.scope, scope);
+    assert!(
+        tool.description
+            .as_deref()
+            .is_some_and(|d| d.contains("curl -X PUT")),
+        "{name}'s description tells the whole flow"
+    );
+    let arguments: Map<String, Value> = serde_json::from_value(args).unwrap();
+    let request = build_request(tool, &arguments).unwrap();
+    ThunderForgeExecutor::new(test_app_state(), schema)
+        .with_switch(true)
+        .with_origin(&format!("{ORIGIN}/"))
+        .run(Call {
+            grant,
+            tool,
+            arguments: &arguments,
+            request,
+        })
+        .await
+        .expect("issued")
+}
+
 /// Calls the `requestLoreImageUpload` tool as an assistant would.
 async fn ask_as_assistant(grant: &McpGrant, entry: Uuid) -> Value {
     let schema = Schema::build(
@@ -411,4 +459,348 @@ async fn an_assistant_asks_for_a_ticket_and_ending_its_connection_ends_it() {
     let (status, body) = put(&state, &second, Some("image/png"), None, tiny_png_bytes()).await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(body["code"], "TICKET_EXPIRED");
+}
+
+// --- Spec 111: actors, worlds and scenes ------------------------------------
+
+fn asker(user: Uuid) -> Asker<'static> {
+    Asker {
+        user_id: user,
+        is_admin: false,
+        connection_id: None,
+        origin: Some(ORIGIN),
+    }
+}
+
+/// The ticket's secret, from its URL.
+fn token_of(url: &str) -> String {
+    let prefix = format!("{ORIGIN}/api{ROUTE_PREFIX}/");
+    assert!(url.starts_with(&prefix), "{url}");
+    url[prefix.len()..].to_owned()
+}
+
+async fn actor(state: &AppState, owner: Uuid, world: Uuid) -> Uuid {
+    create_actor_impl(
+        state,
+        owner,
+        false,
+        CreateActorInput {
+            world_id: world,
+            label: "Ser Anwen".to_string(),
+            is_npc: true,
+            actor_type: None,
+            game_system_id: None,
+            description: None,
+        },
+    )
+    .await
+    .expect("the owner makes an actor")
+    .id
+}
+
+#[tokio::test]
+async fn an_actor_ticket_sets_the_role_and_replaces_it() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    insert_test_scene(&mut db, world, gm);
+    let actor = actor(&state, gm, world).await;
+
+    let ticket = request_actor_image_upload_impl(&state, asker(gm), actor, "portrait".into())
+        .await
+        .expect("a ticket");
+    assert_eq!(ticket.target_id, actor);
+    assert_eq!(ticket.role.as_deref(), Some("portrait"));
+    let token = token_of(&ticket.url);
+    let (status, body) = put(&state, &token, Some("image/png"), None, tiny_png_bytes()).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["kind"], "actor");
+    assert_eq!(body["actorId"], json!(actor));
+    assert_eq!(body["role"], "portrait");
+    let first: Uuid = body["assetId"].as_str().unwrap().parse().unwrap();
+    assert_eq!(row(&state, &token).await.1, Some(first));
+
+    let (status, _) = put(&state, &token, Some("image/png"), None, tiny_png_bytes()).await;
+    assert_eq!(status, StatusCode::GONE);
+
+    // A second ticket for the role replaces the image.
+    let again = request_actor_image_upload_impl(&state, asker(gm), actor, "portrait".into())
+        .await
+        .unwrap();
+    let (status, body) = put(
+        &state,
+        &token_of(&again.url),
+        Some("image/png"),
+        None,
+        tiny_png_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let images = actor_images_for(
+        &state,
+        crate::auth::viewer::Viewer::caller(gm, false),
+        actor,
+    )
+    .await
+    .unwrap();
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].role, "portrait");
+    assert_ne!(images[0].asset_id, first, "replaced");
+}
+
+#[tokio::test]
+async fn an_actor_ticket_is_refused_for_an_unknown_role_and_checked_again_at_use() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    insert_test_scene(&mut db, world, owner);
+    let actor = actor(&state, owner, world).await;
+
+    let refused =
+        request_actor_image_upload_impl(&state, asker(owner), actor, "background".into()).await;
+    assert!(
+        refused.is_err_and(|e| e.message.contains("unknown image role")),
+        "an unknown role is refused at request"
+    );
+
+    let gm = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, gm, "GM");
+    let ticket = request_actor_image_upload_impl(&state, asker(gm), actor, "token".into())
+        .await
+        .expect("a GM may");
+    remove_test_world_member(&mut db, world, gm);
+    let token = token_of(&ticket.url);
+    let (status, body) = put(&state, &token, Some("image/png"), None, tiny_png_bytes()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "FORBIDDEN");
+    assert_eq!(row(&state, &token).await, (None, None), "not used up");
+}
+
+#[tokio::test]
+async fn a_world_ticket_sets_the_worlds_image_for_its_game_master_only() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let player = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, player, "Player");
+
+    let refused =
+        request_world_image_upload_impl(&state, asker(player), world, WorldImageRole::Icon).await;
+    assert!(refused.is_err_and(|e| e.message.contains("Only the Game Master")));
+
+    let ticket = request_world_image_upload_impl(&state, asker(gm), world, WorldImageRole::Icon)
+        .await
+        .expect("the GM may");
+    let (status, body) = put(
+        &state,
+        &token_of(&ticket.url),
+        Some("image/png"),
+        None,
+        tiny_png_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["kind"], "world");
+    assert_eq!(body["role"], "icon");
+    let images = world_images_for(&state, player, false, world)
+        .await
+        .unwrap();
+    assert_eq!(
+        images.icon.map(|i| i.id.to_string()),
+        body["id"].as_str().map(str::to_owned)
+    );
+    assert!(images.header.is_none());
+}
+
+#[tokio::test]
+async fn a_scene_ticket_stores_art_that_becomes_the_background() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+
+    let ticket = request_scene_image_upload_impl(
+        &state,
+        asker(gm),
+        scene,
+        GraphQLCanvasImageAssetKind::Background,
+    )
+    .await
+    .expect("a member may");
+    assert_eq!(ticket.role.as_deref(), Some("background"));
+    let (status, body) = put(
+        &state,
+        &token_of(&ticket.url),
+        Some("image/png"),
+        None,
+        tiny_png_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    assert_eq!(body["kind"], "scene");
+    assert_eq!(body["sceneId"], json!(scene));
+    let asset: Uuid = body["id"].as_str().unwrap().parse().unwrap();
+
+    let before = scene_images_impl(&state, gm, false, scene).await.unwrap();
+    assert!(before.iter().any(|i| i.id == asset && !i.background));
+    let set = set_scene_background_impl(&state, gm, false, scene, asset, false)
+        .await
+        .expect("the GM sets it");
+    assert!(set.background);
+    let background = sqlx::query_scalar!(
+        "SELECT background_asset_id FROM scenes WHERE scene_id = $1",
+        scene
+    )
+    .fetch_one(&state.pg)
+    .await
+    .unwrap();
+    assert_eq!(background, Some(asset));
+}
+
+#[tokio::test]
+async fn spec_110s_path_takes_any_ticket() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let ticket = request_world_image_upload_impl(&state, asker(gm), world, WorldImageRole::Map)
+        .await
+        .unwrap();
+    let response = router()
+        .with_state(state.clone())
+        .oneshot(
+            Request::builder()
+                .method("PUT")
+                .uri(format!("{LORE_ROUTE_PREFIX}/{}", token_of(&ticket.url)))
+                .header(header::CONTENT_TYPE, "image/png")
+                .body(Body::from(tiny_png_bytes()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn an_assistant_asks_for_actor_world_and_scene_tickets() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let actor = actor(&state, gm, world).await;
+    let connection = {
+        let mut conn = crate::db::acquire(&state.pg).await.unwrap();
+        connect(&mut conn, gm, world).await
+    };
+    let grant = McpGrant {
+        connection_id: connection,
+        user_id: gm,
+        client_name: "Claude".into(),
+        scopes: BTreeSet::from([
+            "world:read".to_owned(),
+            "characters:write".to_owned(),
+            "scenery:write".to_owned(),
+        ]),
+        worlds: vec![WorldGrant {
+            world_id: world,
+            perspective: Perspective::GameMaster,
+            actor_id: None,
+        }],
+    };
+    for (name, scope, args) in [
+        (
+            "requestActorImageUpload",
+            "characters:write",
+            json!({ "actorId": actor, "role": "token" }),
+        ),
+        (
+            "requestWorldImageUpload",
+            "scenery:write",
+            json!({ "worldId": world, "role": "HEADER" }),
+        ),
+        (
+            "requestSceneImageUpload",
+            "scenery:write",
+            json!({ "sceneId": scene }),
+        ),
+    ] {
+        let answer = call_tool(&grant, name, scope, args).await;
+        let url = answer[name]["url"].as_str().expect("a url");
+        let (status, body) = put(
+            &state,
+            &token_of(url),
+            Some("image/png"),
+            None,
+            tiny_png_bytes(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{name}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn world_and_scene_tickets_are_checked_again_at_use() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let owner = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, owner);
+    let scene = insert_test_scene(&mut db, world, owner);
+    let gm = insert_test_user(&mut db);
+    insert_test_world_member(&mut db, world, gm, "GM");
+
+    let world_ticket =
+        request_world_image_upload_impl(&state, asker(gm), world, WorldImageRole::Header)
+            .await
+            .expect("a GM may");
+    let scene_ticket = request_scene_image_upload_impl(
+        &state,
+        asker(gm),
+        scene,
+        GraphQLCanvasImageAssetKind::Pasted,
+    )
+    .await
+    .expect("a member may");
+    remove_test_world_member(&mut db, world, gm);
+
+    for url in [&world_ticket.url, &scene_ticket.url] {
+        let token = token_of(url);
+        let (status, body) = put(&state, &token, Some("image/png"), None, tiny_png_bytes()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(row(&state, &token).await, (None, None), "not used up");
+    }
+}
+
+#[tokio::test]
+async fn a_ticket_whose_target_is_gone_stores_nothing() {
+    let state = test_app_state();
+    let mut db = test_db();
+    let gm = insert_test_user(&mut db);
+    let world = insert_test_world(&mut db, gm);
+    let scene = insert_test_scene(&mut db, world, gm);
+    let ticket = request_scene_image_upload_impl(
+        &state,
+        asker(gm),
+        scene,
+        GraphQLCanvasImageAssetKind::Background,
+    )
+    .await
+    .unwrap();
+    sqlx::query!("DELETE FROM scenes WHERE scene_id = $1", scene)
+        .execute(&state.pg)
+        .await
+        .unwrap();
+    let (status, body) = put(
+        &state,
+        &token_of(&ticket.url),
+        Some("image/png"),
+        None,
+        tiny_png_bytes(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
 }

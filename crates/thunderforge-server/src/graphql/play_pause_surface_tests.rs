@@ -600,6 +600,23 @@ async fn seed(
     }
     ids.insert("offer", offer.to_string());
 
+    // Spec 111: an image on the seeded entry, for `removeLoreImage`. The
+    // bytes are never read: the row is what the removal checks.
+    let lore_image = Uuid::now_v7();
+    sqlx::query!(
+        "INSERT INTO world_lore_image_assets
+           (id, lore_entry_id, uploaded_by, original_filename, content_type, byte_size,
+            created_at)
+         VALUES ($1, $2, $3, NULL, 'image/png', 1, now())",
+        lore_image,
+        ids["lore"].parse::<Uuid>().unwrap(),
+        owner,
+    )
+    .execute(pg)
+    .await
+    .expect("a lore image");
+    ids.insert("loreImage", lore_image.to_string());
+
     // A checked query needs its SQL as a literal, so each call spells out
     // its whole statement (a `tt`, which reaches `query!` unwrapped), and
     // check-sqlx finds the text in the source.

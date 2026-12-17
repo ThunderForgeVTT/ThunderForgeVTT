@@ -46,7 +46,7 @@ pub struct GraphQLUpdateSceneLevelInput {
     pub wall_edges: Option<bool>,
 }
 
-fn said(e: LevelError, fallback: &str) -> Error {
+pub(crate) fn said(e: LevelError, fallback: &str) -> Error {
     match e {
         LevelError::Refused(why) => Error::new(why),
         // A paused world's refusal travels inside the database error.

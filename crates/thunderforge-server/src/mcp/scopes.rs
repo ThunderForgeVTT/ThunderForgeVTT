@@ -14,6 +14,10 @@ pub const CHARACTERS_WRITE: &str = "characters:write";
 pub const ITEMS_WRITE: &str = "items:write";
 pub const OBJECTIVES_WRITE: &str = "objectives:write";
 pub const SOURCE_WRITE: &str = "source:write";
+/// Spec 111: the world's own images and scenes' art. Its own scope: no
+/// other reached a world's or a scene's setup, so folding it into one would
+/// hand it to connections whose people never ticked it.
+pub const SCENERY_WRITE: &str = "scenery:write";
 /// Removing content the other write scopes reach. Its own scope, asked for
 /// and shown on its own, so no connection made before it gains it.
 pub const CONTENT_DELETE: &str = "content:delete";
@@ -36,8 +40,12 @@ pub const SCOPES: &[(&str, &str)] = &[
         "write into your collections, and give you a link to import a book",
     ),
     (
+        SCENERY_WRITE,
+        "set your worlds' own images, and add art and backgrounds to scenes (never a scene in play)",
+    ),
+    (
         CONTENT_DELETE,
-        "delete lore, items, abilities, objectives and inventory entries you may delete",
+        "delete lore, items, abilities, objectives, inventory entries and images you may delete",
     ),
 ];
 

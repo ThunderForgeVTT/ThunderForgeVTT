@@ -24,7 +24,7 @@ use crate::auth::world_membership::is_dm_of_world;
 use crate::graphql::types::GraphQLWorld;
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{World, WorldImage};
-use crate::play_pause::gate::refuse_if_paused_pg;
+use crate::play_pause::gate::{GateError, refuse_if_paused_pg};
 use crate::state::AppState;
 use crate::storage::rustfs::{RustFsConfig, delete_object, write_object};
 use crate::storage::transcode::{TranscodeError, transcode_to_renditions_within};
@@ -45,6 +45,13 @@ impl WorldImageRole {
             Self::Background => "background",
             Self::Map => "map",
         }
+    }
+
+    /// The role [`Self::as_str`] names.
+    pub fn parse(stored: &str) -> Option<Self> {
+        [Self::Icon, Self::Header, Self::Background, Self::Map]
+            .into_iter()
+            .find(|role| role.as_str() == stored)
     }
 
     /// The longest edge the stored image may have.
@@ -129,6 +136,58 @@ fn forbidden() -> Error {
         .extend_with(|_, ext| ext.set("code", "FORBIDDEN"))
 }
 
+/// Why a world image was not stored, for the upload and its ticket (spec
+/// 111) alike.
+#[derive(Debug, thiserror::Error)]
+pub enum WorldImageError {
+    #[error("Only the Game Master can change how this world looks")]
+    Forbidden,
+    #[error("play paused")]
+    Paused(GateError),
+    #[error("That image is too large: the limit is {} MB", .max / (1024 * 1024))]
+    TooLarge { max: usize, actual: usize },
+    #[error("That file could not be read as an image (PNG, JPEG, WebP or GIF)")]
+    Unreadable(String),
+    #[error("Failed to store the image: {0}")]
+    Storage(String),
+    #[error("{0}")]
+    Database(String),
+}
+
+/// Not a `From` impl: async-graphql's blanket one over `Display` would
+/// conflict, and would drop the codes this keeps.
+pub fn world_image_error(e: WorldImageError) -> Error {
+    match e {
+        WorldImageError::Forbidden => forbidden(),
+        WorldImageError::Paused(refused) => refused.into(),
+        other => Error::new(other.to_string()),
+    }
+}
+
+/// May `user_id` change `world_id`'s images right now: whoever runs the
+/// world, and play not paused. Shared by the upload, its ticket (spec 111)
+/// and the removal. Takes and drops its own connections; call it holding
+/// none.
+pub async fn authorize_world_image_upload(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+) -> Result<(), WorldImageError> {
+    let runs = is_dm_of_world(state, user_id, is_admin, world_id)
+        .await
+        .map_err(|e| WorldImageError::Database(e.message))?;
+    if !runs {
+        return Err(WorldImageError::Forbidden);
+    }
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| WorldImageError::Database("Failed to get DB connection".into()))?;
+    refuse_if_paused_pg(&mut conn, world_id)
+        .await
+        .map_err(WorldImageError::Paused)
+}
+
 /// Whoever runs the world, and play not paused.
 async fn require_gm_unpaused(
     state: &AppState,
@@ -136,15 +195,9 @@ async fn require_gm_unpaused(
     is_admin: bool,
     world_id: Uuid,
 ) -> GraphQLResult<()> {
-    if !is_dm_of_world(state, user_id, is_admin, world_id).await? {
-        return Err(forbidden());
-    }
-    let mut conn = crate::db::acquire(&state.pg)
+    authorize_world_image_upload(state, user_id, is_admin, world_id)
         .await
-        .map_err(|_| Error::new("Failed to get DB connection"))?;
-    refuse_if_paused_pg(&mut conn, world_id)
-        .await
-        .map_err(Error::from)
+        .map_err(world_image_error)
 }
 
 /// Deletes an image's two objects. Failures are logged, not returned: the
@@ -167,15 +220,36 @@ pub async fn upload_world_image_impl(
     content_type: String,
     bytes: Vec<u8>,
 ) -> GraphQLResult<WorldImage> {
-    require_gm_unpaused(state, user_id, is_admin, world_id).await?;
+    store_world_image(
+        state,
+        user_id,
+        is_admin,
+        world_id,
+        role,
+        content_type,
+        bytes,
+    )
+    .await
+    .map_err(world_image_error)
+}
+
+/// [`upload_world_image_impl`] with its refusals typed, so the upload ticket
+/// (spec 111) can answer each with its own status.
+pub async fn store_world_image(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+    role: WorldImageRole,
+    content_type: String,
+    bytes: Vec<u8>,
+) -> Result<WorldImage, WorldImageError> {
+    authorize_world_image_upload(state, user_id, is_admin, world_id).await?;
 
     let renditions =
         transcode_to_renditions_within(&bytes, role.max_dimension()).map_err(|e| match e {
-            TranscodeError::TooLarge { max, .. } => Error::new(format!(
-                "That image is too large: the limit is {} MB",
-                max / (1024 * 1024)
-            )),
-            _ => Error::new("That file could not be read as an image (PNG, JPEG, WebP or GIF)"),
+            TranscodeError::TooLarge { max, actual } => WorldImageError::TooLarge { max, actual },
+            other => WorldImageError::Unreadable(other.to_string()),
         })?;
 
     let image_id = Uuid::now_v7();
@@ -187,7 +261,7 @@ pub async fn upload_world_image_impl(
         "image/webp",
     )
     .await
-    .map_err(|e| Error::new(format!("Failed to store the image: {e}")))?;
+    .map_err(|e| WorldImageError::Storage(e.to_string()))?;
     write_object(
         &cfg,
         &thumb_key(image_id),
@@ -195,7 +269,7 @@ pub async fn upload_world_image_impl(
         "image/webp",
     )
     .await
-    .map_err(|e| Error::new(format!("Failed to store the image: {e}")))?;
+    .map_err(|e| WorldImageError::Storage(e.to_string()))?;
 
     let row = WorldImage {
         id: image_id,
@@ -241,7 +315,9 @@ pub async fn upload_world_image_impl(
         tx.commit().await?;
         Ok::<_, sqlx::Error>((saved, replaced))
     };
-    let (saved, replaced) = save.await.map_err(|e| Error::new(e.to_string()))?;
+    let (saved, replaced) = save
+        .await
+        .map_err(|e| WorldImageError::Database(e.to_string()))?;
 
     if let Some(old) = replaced {
         delete_objects(state, old).await;
@@ -338,7 +414,9 @@ impl WorldImageMutation {
     }
 
     /// Spec 105 (FR-030): clear one of the world's images. `false` if it
-    /// had none.
+    /// had none. See them with `worldImages`; a new one replaces the old
+    /// through `requestWorldImageUpload`, so removing first is never needed.
+    #[graphql(directive = crate::mcp::directive::mcp::apply("content:delete".to_owned(), None))]
     async fn remove_world_image(
         &self,
         ctx: &Context<'_>,

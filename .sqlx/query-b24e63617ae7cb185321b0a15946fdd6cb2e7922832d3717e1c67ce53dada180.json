@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT used_at, asset_id FROM lore_image_upload_tickets WHERE token_hash = $1",
+  "query": "SELECT used_at, asset_id FROM image_upload_tickets WHERE token_hash = $1",
   "describe": {
     "columns": [
       {
@@ -9,7 +9,7 @@
         "type_info": "Timestamptz",
         "origin": {
           "Table": {
-            "table": "lore_image_upload_tickets",
+            "table": "image_upload_tickets",
             "name": "used_at"
           }
         }
@@ -20,7 +20,7 @@
         "type_info": "Uuid",
         "origin": {
           "Table": {
-            "table": "lore_image_upload_tickets",
+            "table": "image_upload_tickets",
             "name": "asset_id"
           }
         }
@@ -36,5 +36,5 @@
       true
     ]
   },
-  "hash": "e067fa5468ea3354c22591b962671f552cfd1c62b2f74c104f3b43b103224fe0"
+  "hash": "b24e63617ae7cb185321b0a15946fdd6cb2e7922832d3717e1c67ce53dada180"
 }

@@ -113,6 +113,10 @@ mod tests {
         // Spec 108's removals under `content:delete`: an alias, a kind, a
         // pin and a recap.
         // Spec 110: the lore image upload ticket.
-        assert_eq!(tools.len(), 106, "{tools:?}");
+        // Spec 111: tickets for actors, worlds and scenes (3), their images
+        // read (4), a scene's background set (1), and removals under
+        // `content:delete` (4: an actor's or a world's image, a lore image,
+        // a scene's background).
+        assert_eq!(tools.len(), 118, "{tools:?}");
     }
 }

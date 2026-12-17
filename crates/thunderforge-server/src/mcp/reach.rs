@@ -31,6 +31,8 @@ pub enum IdKind {
     LoreRevision,
     /// Spec 108: an image uploaded to a lore entry (cover or lead).
     LoreImage,
+    /// Spec 111: an image uploaded to a scene.
+    SceneImage,
     /// Spec 108: a world's own kind of lore entry.
     LoreKind,
     /// Spec 108: another name an entry answers to.
@@ -63,6 +65,8 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("targetEntryId", IdKind::LoreEntry),
     ("placeLoreEntryId", IdKind::LoreEntry),
     ("entryId", IdKind::LoreEntry),
+    // Spec 111: `removeLoreImage`'s image.
+    ("loreImageId", IdKind::LoreImage),
     ("itemId", IdKind::Item),
     ("abilityId", IdKind::Ability),
     ("objectiveId", IdKind::Objective),
@@ -98,6 +102,8 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("setLoreEntryImagery", "coverAssetId", IdKind::LoreImage),
     ("removeLoreAlias", "aliasId", IdKind::LoreAlias),
     ("setLoreEntryImagery", "leadAssetId", IdKind::LoreImage),
+    // Spec 111: a background is one of the scene's world's images.
+    ("setSceneBackground", "assetId", IdKind::SceneImage),
     ("updateItemEffect", "effectId", IdKind::ItemEffect),
     ("updateAbilityEffect", "effectId", IdKind::AbilityEffect),
     ("reorderObjectives", "ids", IdKind::Objective),
@@ -407,6 +413,14 @@ pub async fn world_of(
             sqlx::query_scalar!("SELECT e.world_id FROM world_lore_image_assets i JOIN world_lore_entries e ON e.id = i.lore_entry_id WHERE i.id = $1", id)
                 .fetch_optional(&mut *conn)
                 .await?
+        }
+        IdKind::SceneImage => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM canvas_image_assets WHERE asset_id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
         }
         IdKind::SessionRecap => {
             sqlx::query_scalar!("SELECT world_id FROM world_session_recaps WHERE id = $1", id)

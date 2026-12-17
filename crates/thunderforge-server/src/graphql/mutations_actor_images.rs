@@ -78,7 +78,7 @@ pub enum UploadActorImageError {
     HeroSpec(HeroSpecRefusal),
 }
 
-fn to_graphql_error(e: UploadActorImageError) -> Error {
+pub(crate) fn to_graphql_error(e: UploadActorImageError) -> Error {
     if let UploadActorImageError::Paused(refusal) = e {
         return refusal;
     }
@@ -93,6 +93,32 @@ fn to_graphql_error(e: UploadActorImageError) -> Error {
         });
     }
     Error::new(e.to_string())
+}
+
+/// May `user_id` upload `role`'s image to `actor_id` right now: a role this
+/// feature renders, spec 044's B6 (Editor by the ladder, or the player
+/// holding the character while neither the world setting nor a lock
+/// withdraws it), and the actor's world not paused. Shared by the upload and
+/// by its ticket (spec 111), so the two refuse alike. Takes and drops its
+/// own connections; call it holding none.
+pub async fn authorize_actor_image_upload(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    actor_id: Uuid,
+    role: &str,
+) -> Result<(), UploadActorImageError> {
+    if !KNOWN_ROLES.contains(&role) {
+        return Err(UploadActorImageError::UnknownRole(role.to_owned()));
+    }
+    may_change_actor_imagery(state, user_id, is_admin, actor_id)
+        .await
+        // An actor that cannot be resolved is refused as before, not reported.
+        .unwrap_or(Err(ImageryRefusal::NotHolder))
+        .map_err(UploadActorImageError::Forbidden)?;
+    refuse_content_if_paused(state, PausableContent::Actor(actor_id))
+        .await
+        .map_err(UploadActorImageError::Paused)
 }
 
 /// FR-036. Ordering mirrors `upload_lore_image_impl`: authorize (Editor or
@@ -122,20 +148,7 @@ pub async fn upload_actor_image_impl(
     file_bytes: Vec<u8>,
     hero_spec: Option<serde_json::Value>,
 ) -> Result<WorldActorImage, UploadActorImageError> {
-    if !KNOWN_ROLES.contains(&role.as_str()) {
-        return Err(UploadActorImageError::UnknownRole(role));
-    }
-
-    // Spec 044 B6: Editor by the ladder, or the player holding the character
-    // while neither the world setting nor a lock withdraws it.
-    may_change_actor_imagery(state, user_id, is_admin, actor_id)
-        .await
-        // An actor that cannot be resolved is refused as before, not reported.
-        .unwrap_or(Err(ImageryRefusal::NotHolder))
-        .map_err(UploadActorImageError::Forbidden)?;
-    refuse_content_if_paused(state, PausableContent::Actor(actor_id))
-        .await
-        .map_err(UploadActorImageError::Paused)?;
+    authorize_actor_image_upload(state, user_id, is_admin, actor_id, &role).await?;
     if let Some(spec) = &hero_spec {
         check_hero_spec(spec).map_err(UploadActorImageError::HeroSpec)?;
     }
@@ -278,6 +291,11 @@ impl ActorImageMutation {
         Ok(image.into())
     }
 
+    /// Take one of an actor's images off: `role` is `portrait` or `token`.
+    /// `false` if the actor had no image in that role. See an actor's
+    /// images with `actorImages`; a new one replaces the old through
+    /// `requestActorImageUpload`, so removing first is never needed.
+    #[graphql(directive = crate::mcp::directive::mcp::apply("content:delete".to_owned(), None))]
     async fn remove_actor_image(
         &self,
         ctx: &Context<'_>,

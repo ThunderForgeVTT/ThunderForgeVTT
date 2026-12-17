@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.world_id, (w.active_scene_id IS NOT DISTINCT FROM s.scene_id) AS \"active!\"\n           FROM scenes s JOIN worlds w ON w.id = s.world_id\n           WHERE s.scene_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "scenes",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "active!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "5c267b1b5a5e5a3342c68a60fcf45a47d525f3e8cbf8eb1f547375bbc65bbf95"
+}

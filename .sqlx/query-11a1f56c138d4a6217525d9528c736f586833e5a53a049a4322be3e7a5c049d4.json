@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE lore_image_upload_tickets SET asset_id = $2 WHERE id = $1",
+  "query": "UPDATE image_upload_tickets SET asset_id = $2 WHERE id = $1",
   "describe": {
     "columns": [],
     "parameters": {
@@ -11,5 +11,5 @@
     },
     "nullable": []
   },
-  "hash": "65b899dffef3b8aec9cfc7e302b824e21ab2e3873555e254c56bf31e5d4a2a77"
+  "hash": "11a1f56c138d4a6217525d9528c736f586833e5a53a049a4322be3e7a5c049d4"
 }

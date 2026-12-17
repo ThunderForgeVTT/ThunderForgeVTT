@@ -753,7 +753,13 @@ type AppMutationRoot {
 	the spec nor the image.
 	"""
 	uploadActorImage(actorId: UUID!, role: String!, file: Upload!, heroSpec: JSON): GraphQLActorImage!
-	removeActorImage(actorId: UUID!, role: String!): Boolean!
+	"""
+	Take one of an actor's images off: `role` is `portrait` or `token`.
+	`false` if the actor had no image in that role. See an actor's
+	images with `actorImages`; a new one replaces the old through
+	`requestActorImageUpload`, so removing first is never needed.
+	"""
+	removeActorImage(actorId: UUID!, role: String!): Boolean! @mcp(scope: "content:delete")
 	createLoreEntry(input: CreateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	"""
 	Spec 105 (R4): hide an entry from players, or show it again. The Game
@@ -796,14 +802,97 @@ type AppMutationRoot {
 	uploadWorldImage(worldId: UUID!, role: WorldImageRole!, file: Upload!): WorldImage!
 	"""
 	Spec 105 (FR-030): clear one of the world's images. `false` if it
-	had none.
+	had none. See them with `worldImages`; a new one replaces the old
+	through `requestWorldImageUpload`, so removing first is never needed.
 	"""
-	removeWorldImage(worldId: UUID!, role: WorldImageRole!): Boolean!
+	removeWorldImage(worldId: UUID!, role: WorldImageRole!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Spec 105 (FR-035): whether a shared link to this world unfurls as a
 	card with its name, description, icon and header.
 	"""
 	setWorldLinkPreviews(worldId: UUID!, enabled: Boolean!): GraphQLWorld!
+	"""
+	Give a character or NPC a portrait or token picture from an image
+	file, without sending its bytes through this conversation. Two
+	steps:
+	
+	1. Call this with the actor's id and `role`: `portrait` (the face on
+	its sheet) or `token` (what stands on the map). It answers with a
+	`url`, good for one upload within 10 minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @portrait.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the image (`id`,
+	`assetId`, `url`, `thumbnailUrl`); a refusal says why in
+	`message` (expired or used URL: ask for a new one).
+	
+	The upload is the set: it replaces any image the actor had in that
+	role, and nothing else needs calling. See the actor's images with
+	`actorImages`; take one off with `removeActorImage`. Images up to
+	25 MB, in any common format; they are stored as WebP.
+	"""
+	requestActorImageUpload(actorId: UUID!, role: String!): ImageUploadTicket! @mcp(scope: "characters:write")
+	"""
+	Set one of the world's own images (its icon, header, background or
+	map) from an image file, without sending its bytes through this
+	conversation. Only whoever runs the world may. Two steps:
+	
+	1. Call this with the world's id and `role`. It answers with a `url`,
+	good for one upload within 10 minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @crest.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the image (`id`,
+	`url`, `width`, `height`); a refusal says why in `message`
+	(expired or used URL: ask for a new one).
+	
+	The upload is the set: it replaces any image in that role. See them
+	with `worldImages`; take one off with `removeWorldImage`. Images up to
+	25 MB; an icon is scaled to 512 px, a header or background to 2048,
+	a map to 4096.
+	"""
+	requestWorldImageUpload(worldId: UUID!, role: WorldImageRole!): ImageUploadTicket! @mcp(scope: "scenery:write")
+	"""
+	Add an image file to a scene (a map to use as its background, or art
+	to paste on it), without sending its bytes through this
+	conversation. Three steps:
+	
+	1. Call this with the scene's id (`kind` is `BACKGROUND` unless
+	given). It answers with a `url`, good for one upload within 10
+	minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @crypt.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the new image's `id`;
+	a refusal says why in `message` (expired or used URL: ask for a
+	new one).
+	3. To make it the scene's background, call `setSceneBackground` with
+	that `id` as `assetId`.
+	
+	See a scene's images with `sceneImages`. Images up to 50 MB; they
+	are stored as WebP.
+	"""
+	requestSceneImageUpload(sceneId: UUID!, kind: GraphQLCanvasImageAssetKind): ImageUploadTicket! @mcp(scope: "scenery:write")
+	"""
+	Make one of the scene's images its background (`assetId` from
+	`sceneImages`, or from an upload through `requestSceneImageUpload`).
+	`wallEdges` (default true) walls the image's edges, as the app does.
+	Only whoever runs the world may, and not for the scene on the table
+	while the world is being played.
+	"""
+	setSceneBackground(sceneId: UUID!, assetId: UUID!, wallEdges: Boolean): SceneImage! @mcp(scope: "scenery:write")
+	"""
+	Take the scene's background off; the image stays among its
+	`sceneImages`. `false` if it had none. Not for the scene on the table
+	while the world is being played.
+	"""
+	clearSceneBackground(sceneId: UUID!): Boolean! @mcp(scope: "content:delete")
+	"""
+	Remove an image uploaded to a lore entry (`loreImageId` from
+	`loreEntryImages`). Refused while the entry's text shows it; if it
+	was the entry's cover or lead image, that is taken off too.
+	"""
+	removeLoreImage(loreImageId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
 	Spec 105 (FR-018): what the Game Master tells the players about last
 	time. Every member reads it; an empty recap clears it.
@@ -1768,6 +1857,28 @@ type AppQueryRoot {
 	"""
 	instanceOperatorAcknowledgement: OperatorAcknowledgementState!
 	canvasImageAssetsForScene(sceneId: UUID!): [GraphQLCanvasImageAsset!]!
+	"""
+	Every image uploaded to a lore entry, newest first. Any of them can be
+	its cover or lead (`setLoreEntryImagery`); upload another with
+	`requestLoreImageUpload`.
+	"""
+	loreEntryImages(loreEntryId: UUID!): [GraphQLLoreImageAsset!]! @mcp(scope: "world:read")
+	"""
+	An actor's images by role (`portrait`, `token`). Replace one with
+	`requestActorImageUpload`.
+	"""
+	actorImages(actorId: UUID!): [GraphQLActorImage!]! @mcp(scope: "world:read")
+	"""
+	The world's icon, header, background and map; each is null until it
+	is set. Set one with `requestWorldImageUpload`.
+	"""
+	worldImages(worldId: UUID!): WorldImages! @mcp(scope: "world:read")
+	"""
+	The images uploaded to a scene, newest first, each saying whether it
+	is the scene's background. Make one the background with
+	`setSceneBackground`; upload another with `requestSceneImageUpload`.
+	"""
+	sceneImages(sceneId: UUID!): [SceneImage!]! @mcp(scope: "world:read")
 	"""
 	All actors (NPCs and player characters, distinguished by `isNpc`)
 	belonging to a world, across every scene. World-scoped (not
@@ -6511,6 +6622,42 @@ enum HitPointChange {
 }
 
 """
+What an upload ticket puts its image on.
+"""
+enum ImageUploadTarget {
+	LORE_ENTRY
+	ACTOR
+	WORLD
+	SCENE
+}
+
+"""
+Spec 111: a one-time URL to upload one image to one target.
+"""
+type ImageUploadTicket {
+	"""
+	The ticket's own id (not its secret).
+	"""
+	id: UUID!
+	target: ImageUploadTarget!
+	"""
+	The lore entry, actor, world or scene the image goes on.
+	"""
+	targetId: UUID!
+	"""
+	The actor's or world's role the image fills, or the scene image's
+	kind (`background` or `pasted`).
+	"""
+	role: String
+	"""
+	`PUT` the image's raw bytes here, with its `Content-Type`. The URL is
+	the whole credential: send no other.
+	"""
+	url: String!
+	expiresAt: DateTime!
+}
+
+"""
 One entry, as the review approved it.
 """
 input ImportedEntryInput {
@@ -8248,6 +8395,25 @@ enum RollVisibility {
 	EVERYONE
 	GM_EYES
 	GM_ONLY
+}
+
+"""
+One image uploaded to a scene.
+"""
+type SceneImage {
+	id: UUID!
+	sceneId: UUID!
+	worldId: UUID!
+	kind: GraphQLCanvasImageAssetKind!
+	url: String!
+	width: Int!
+	height: Int!
+	byteSize: Int!
+	createdAt: NaiveDateTime!
+	"""
+	Whether it is the scene's background now.
+	"""
+	background: Boolean!
 }
 
 """
