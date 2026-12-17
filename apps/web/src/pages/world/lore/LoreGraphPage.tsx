@@ -34,6 +34,13 @@ export function filterGraph(
   return { ...graph, nodes, edges };
 }
 
+/** Where a node's name hangs from its dot, so it stays on the drawing. */
+function labelAnchor(x: number): "start" | "middle" | "end" {
+  if (x < WIDTH / 5) return "start";
+  if (x > (WIDTH * 4) / 5) return "end";
+  return "middle";
+}
+
 function toggle(set: Set<string>, value: string): Set<string> {
   const next = new Set(set);
   if (next.has(value)) next.delete(value);
@@ -190,7 +197,7 @@ export default function LoreGraphPage() {
           <svg
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             className="h-[min(70vh,44rem)] w-full touch-none select-none"
-            role="img"
+            role="group"
             aria-label="Graph of lore relationships; the list beside it says the same"
             data-testid="lore-graph-canvas"
             onPointerDown={(e) => {
@@ -267,7 +274,9 @@ export default function LoreGraphPage() {
                     <text
                       x={p.x}
                       y={p.y + 20}
-                      textAnchor="middle"
+                      // A name near an edge reads inwards, never off the
+                      // drawing.
+                      textAnchor={labelAnchor(p.x)}
                       className="fill-foreground text-[12px]"
                     >
                       {n.entry.title}

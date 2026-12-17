@@ -272,6 +272,27 @@ const DEMO_LORE_KINDS = [
   },
 ];
 
+/** Spec 113: the eight kinds of relationship every world has. */
+const BUILT_IN_RELATIONSHIP_TYPES = (
+  [
+    ["member_of", "member of", "has member"],
+    ["ally_of", "ally of", null],
+    ["enemy_of", "enemy of", null],
+    ["located_in", "located in", "location of"],
+    ["parent_of", "parent of", "child of"],
+    ["rules", "rules", "ruled by"],
+    ["worships", "worships", "worshipped by"],
+    ["serves", "serves", "served by"],
+  ] as const
+).map(([key, forward, reverse]) => ({
+  key,
+  forward,
+  reverse,
+  bothWays: reverse === null,
+  builtIn: true,
+  retired: false,
+}));
+
 export const loreQueries: Record<string, Handler> = {
   // Spec 105 (FR-022): what links to a thing. The demo's only linking
   // texts are lore entries, read in this viewer's view.
@@ -355,6 +376,26 @@ export const loreQueries: Record<string, Handler> = {
         }),
       )
       .map((entry) => loreView(state, entry));
+  },
+  // Spec 113: lore links itself on a server. The demo's lore is read-only,
+  // so it reads as a world with nothing linked for you, no proposals and no
+  // relationships yet, with the built-in kinds of relationship.
+  loreAutoLink: () => true,
+  loreAutoLinks: () => [],
+  loreLinkProposals: () => [],
+  loreImportSource: () => null,
+  loreEntryRelationships: () => [],
+  worldLoreRelationshipTypes: () => BUILT_IN_RELATIONSHIP_TYPES,
+  worldLoreGraph: () => {
+    const state = demoState();
+    return {
+      nodes: [...visibleLore(state)].map((entry) => ({
+        entry: loreView(state, entry),
+        kind: (entry.kind as string | null | undefined) ?? null,
+      })),
+      edges: [],
+      types: [],
+    };
   },
   // Spec 105 (FR-011): an entry's address is its id; an old link may still
   // carry its slug.

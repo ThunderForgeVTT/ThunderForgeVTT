@@ -18,7 +18,7 @@ import {
   PNG_BASE64,
   type WikiPage,
   wikiPages,
-} from "./fixtures/wikijs/generate.mjs";
+} from "./fixtures/wikijs/generate";
 
 interface ImportResult {
   outcome: string;
@@ -34,13 +34,28 @@ const BUILT_IN: Record<string, string> = {
   "parent of": "parent_of",
 };
 
-/** Counts every tool call it passes on. */
+/**
+ * Counts every call the server accepted, and waits out the per-connection
+ * limit (spec 107 FR-032, 60 a minute) as a well-behaved client does.
+ */
 class Counted {
   calls = 0;
+  waits = 0;
   constructor(private readonly client: McpClient) {}
-  call<T>(name: string, args: Record<string, unknown>): Promise<T> {
-    this.calls += 1;
-    return this.client.callJson<T>(name, args);
+  async call<T>(name: string, args: Record<string, unknown>): Promise<T> {
+    for (;;) {
+      const result = await this.client.callTool(name, args);
+      const text = result.content.find((c) => c.type === "text")?.text ?? "";
+      const limited = /too many calls; try again in (\d+) seconds/.exec(text);
+      if (result.isError && limited) {
+        this.waits += 1;
+        await new Promise((r) => setTimeout(r, Number(limited[1]) * 1000));
+        continue;
+      }
+      if (result.isError) throw new Error(`${name}: ${text}`);
+      this.calls += 1;
+      return JSON.parse(text) as T;
+    }
   }
 }
 
@@ -52,7 +67,8 @@ test("an assistant brings in a wiki of more than a hundred pages, linked", async
   page,
   browser,
 }) => {
-  test.setTimeout(600_000);
+  // About 400 calls at 60 a minute: the limit, not the server, sets the pace.
+  test.setTimeout(1_200_000);
   await switchAssistantsOn(browser);
   const suffix = uniqueSuffix();
   const worldId = await registerAndCreateWorld(
@@ -186,6 +202,10 @@ test("an assistant brings in a wiki of more than a hundred pages, linked", async
 
   const pageCount = pages.length;
   await test.step(`at most five calls a page (SC-007): ${pageCount} pages`, () => {
+    console.log(
+      `wiki import: ${pageCount} pages, ${assistant.calls} calls, ` +
+        `${assistant.waits} waits on the rate limit`,
+    );
     expect(assistant.calls / pageCount).toBeLessThanOrEqual(5);
   });
 
@@ -307,23 +327,24 @@ test("an assistant brings in a wiki of more than a hundred pages, linked", async
         },
       },
     );
-    const again = await client.callJson<
-      ImportResult & { lastEditedBy: string }
-    >("importLorePage", {
-      input: {
-        worldId,
-        source: SOURCE,
-        path: town.path,
-        title: town.title,
-        content: "The wiki's newer text.",
+    const again = await assistant.call<ImportResult & { lastEditedBy: string }>(
+      "importLorePage",
+      {
+        input: {
+          worldId,
+          source: SOURCE,
+          path: town.path,
+          title: town.title,
+          content: "The wiki's newer text.",
+        },
       },
-    });
+    );
     expect(again.outcome).toBe("SKIPPED_EDITED");
     expect(again.lastEditedBy).toBeTruthy();
   });
 
   await test.step("proposals through the tools", async () => {
-    const groups = await client.callJson<
+    const groups = await assistant.call<
       {
         sourceEntry: { id: string };
         expectedRevisionId: string | null;
@@ -333,7 +354,7 @@ test("an assistant brings in a wiki of more than a hundred pages, linked", async
     expect(Array.isArray(groups)).toBe(true);
     if (groups.length > 0) {
       const first = groups[0]!;
-      const results = await client.callJson<{ outcome: string }[]>(
+      const results = await assistant.call<{ outcome: string }[]>(
         "applyLoreLinkProposals",
         {
           worldId,

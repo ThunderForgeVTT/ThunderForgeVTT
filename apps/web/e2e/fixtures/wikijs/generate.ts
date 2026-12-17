@@ -8,13 +8,26 @@
 // every fifth), deterministically: the same pages, in the same order,
 // every run, with no clock and no randomness.
 //
-//   node apps/web/e2e/fixtures/wikijs/generate.mjs   # prints a summary
+// A TypeScript module, not `.mjs`: Playwright loads specs as CommonJS, where
+// `import.meta` does not exist.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 
-const HERE = fileURLToPath(new URL(".", import.meta.url));
-const ROOT = join(HERE, "en");
+export interface WikiPage {
+  path: string;
+  parentPath: string | null;
+  title: string;
+  hidden: boolean;
+  tags: string[];
+  aliases: string[];
+  relations: { type: string; path: string }[];
+  images: string[];
+  session: boolean;
+  playedOn: string | null;
+  content: string;
+}
+
+const ROOT = join(__dirname, "en");
 
 /** How many pages to derive beyond the hand-written ones. */
 export const DERIVED = 108;
@@ -23,7 +36,7 @@ export const DERIVED = 108;
 export const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-function files(dir) {
+function files(dir: string): string[] {
   return readdirSync(dir)
     .sort()
     .flatMap((name) => {
@@ -33,9 +46,9 @@ function files(dir) {
 }
 
 /** Front matter and body of one Wiki.js Markdown page. */
-export function parsePage(path, text) {
+export function parsePage(path: string, text: string): WikiPage {
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
-  const meta = {};
+  const meta: Record<string, string> = {};
   let body = text;
   if (match) {
     for (const line of match[1].split("\n")) {
@@ -48,13 +61,13 @@ export function parsePage(path, text) {
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
-  let aliases = [];
-  body = body.replace(/^Also known as: (.+)\n\n?/m, (_, names) => {
+  let aliases: string[] = [];
+  body = body.replace(/^Also known as: (.+)\n\n?/m, (_, names: string) => {
     aliases = names.split(",").map((n) => n.trim());
     return "";
   });
-  const relations = [];
-  body = body.replace(/\n## Relations\n((?:- .+\n?)+)/, (_, lines) => {
+  const relations: { type: string; path: string }[] = [];
+  body = body.replace(/\n## Relations\n((?:- .+\n?)+)/, (_, lines: string) => {
     for (const line of lines.trim().split("\n")) {
       const rel = /^- ([^:]+): \[[^\]]*\]\(([^)]+)\)/.exec(line);
       if (rel) relations.push({ type: rel[1].trim(), path: rel[2].trim() });
@@ -81,7 +94,7 @@ export function parsePage(path, text) {
 }
 
 /** The hand-written pages, as paths like `/en/people/mother-hesk`. */
-export function handWritten() {
+export function handWritten(): WikiPage[] {
   return files(ROOT).map((file) => {
     const rel = relative(ROOT, file).split(sep).join("/").replace(/\.md$/, "");
     return parsePage(`/en/${rel}`, readFileSync(file, "utf8"));
@@ -102,7 +115,7 @@ const FIRST = [
 const TRADE = ["Miller", "Weaver", "Cooper", "Tanner", "Chandler", "Fletcher"];
 
 /** Every page: the hand-written ones, then the derived villagers. */
-export function wikiPages() {
+export function wikiPages(): WikiPage[] {
   const pages = handWritten();
   for (let i = 0; i < DERIVED; i += 1) {
     const name = `${FIRST[i % FIRST.length]} ${TRADE[i % TRADE.length]} ${i + 1}`;
@@ -127,7 +140,7 @@ export function wikiPages() {
               : { type: "Member of", path: "/en/factions/humming-order" },
           ]
         : [];
-    const page = {
+    const page: WikiPage = {
       path: `/en/people/${slug}`,
       parentPath: "/en/people",
       title: name,
@@ -148,14 +161,4 @@ export function wikiPages() {
     pages.push(page);
   }
   return pages;
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const pages = wikiPages();
-  const count = (f) => pages.filter(f).length;
-  console.log(
-    `${pages.length} pages: ${count((p) => p.session)} session notes, ` +
-      `${count((p) => p.hidden)} unpublished, ${pages.reduce((n, p) => n + p.images.length, 0)} images, ` +
-      `${pages.reduce((n, p) => n + p.relations.length, 0)} stated relationships`,
-  );
 }

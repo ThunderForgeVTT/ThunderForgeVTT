@@ -49,6 +49,13 @@ test.describe("Spec 108 US2: lore as a wiki", () => {
     browser,
   }) => {
     const worldId = await registerAndCreateWorld(page, "Wiki World", "e2ewiki");
+    // Spec 113 FR-001/FR-002 link names on save in a new world; this
+    // scenario is spec 108's manual tools, so it writes with that off.
+    await must(
+      page,
+      `mutation ($w: UUID!) { setLoreAutoLink(worldId: $w, on: false) }`,
+      { w: worldId },
+    );
     const hesk = await createEntry(
       page,
       worldId,

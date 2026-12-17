@@ -203,8 +203,14 @@ test.describe("Spec 113 US3: relationships", () => {
         type: key,
       });
 
-      page.once("dialog", (d) => void d.accept("bound to"));
-      page.once("dialog", (d) => void d.accept("holds the bond of"));
+      // Two prompts, one after the other: each answer in its turn.
+      const answers = ["bound to", "holds the bond of"];
+      const answer = (d: import("@playwright/test").Dialog) => {
+        const next = answers.shift();
+        if (answers.length === 0) page.off("dialog", answer);
+        void d.accept(next);
+      };
+      page.on("dialog", answer);
       await types.getByRole("button", { name: "Rename" }).click();
       await expect(types).toContainText("bound to / holds the bond of");
       await types.getByRole("button", { name: "Retire" }).click();

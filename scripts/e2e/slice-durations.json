@@ -19,6 +19,16 @@
     "measuredAt": "2026-09-22",
     "commit": "cc96588"
   },
+  "assistants": {
+    "wallSeconds": 781,
+    "specs": 13,
+    "passed": 24,
+    "failed": 2,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-17",
+    "commit": "27018bfa-dirty"
+  },
   "book-import": {
     "wallSeconds": 102,
     "specs": 4,
@@ -178,6 +188,16 @@
     "skipped": 1,
     "measuredAt": "2026-09-22",
     "commit": "4177c9e"
+  },
+  "lore-linking": {
+    "wallSeconds": 162,
+    "specs": 8,
+    "passed": 13,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-17",
+    "commit": "27018bfa-dirty"
   },
   "moderation": {
     "wallSeconds": 196,
