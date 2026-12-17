@@ -68,6 +68,7 @@ initiative outside a save someone made.
 - Q: Should a save link every unlinked mention of another entry, or only the first in each entry? → A: Only the first mention of each target in an entry, and none when the entry already links that target.
 - Q: May a Game Master add their own relationship types per world? → A: Yes, per world, each with a wording for both directions and a both-ways flag, modelled on custom entry kinds; the rules for renaming and retiring a type are FR-035 to FR-039.
 - Q: What does importing the same source again do to entries a previous import made? → A: It updates only entries nobody has edited since that import, and reports the rest.
+- Planning (2026-12-17) found that a non-hidden entry is seen by every member, while hidden entries and secret blocks can each be shown to chosen players later. So "never linked from text players can see" becomes: hidden entries are never the target of an automatic link or a proposal, wherever the mention is (FR-004).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -87,9 +88,9 @@ other links stay.
 
 *The Sealed Vault* is a hidden draft. The open entry mentions "the vault"
 nowhere, but a later open entry says "the Sealed Vault", and that name is
-not linked: a link would tell players the entry exists. Inside a secret
-block of the same entry, the Game Master's own text, the same name is
-linked.
+not linked: a link would tell players the entry exists. Nor is it linked
+inside a secret block or another hidden entry, because those can be shown
+to players later; the Game Master can still link it by hand.
 
 A Game Master who prefers to link by hand switches the world's setting off,
 and saves leave text exactly as written.
@@ -117,10 +118,10 @@ player.
 3. **Given** an undone link, **When** the editor later links the same name
    by hand, **Then** the hand-made link stays; undoing records a refusal of
    automatic links only, never of links people make.
-4. **Given** a target that is hidden, or that some reader of the source may
-   not see, **When** a player-visible part of the source names it, **Then**
-   no link is made; **And** when the name is inside a secret block or the
-   source itself is hidden, **Then** the link is made.
+4. **Given** a target that is hidden, **When** any entry names it,
+   anywhere in its text (secret blocks and hidden entries included, since
+   they may be shown to players later), **Then** no automatic link or
+   proposal is made; a link typed by hand is kept as typed.
 5. **Given** a name shared by two entries, an entry naming itself, or a name
    inside code, an existing link, a Markdown link or a block fence, **When**
    the entry is saved, **Then** no link is made there.
@@ -341,7 +342,7 @@ import again on a changed export.
   apply to the entry, not to the old words.
 - A target entry is hidden after links to it were made: existing links are
   left as they are (a reader who may not see the target already sees plain
-  words); new links to it from player-visible text stop.
+  words); new automatic links to it stop.
 - A refusal's target entry is deleted: the refusal goes with it.
 - Two editors save the same entry at once: the existing conflict rule
   (second save refused, reload) applies; automatic links never turn a save
@@ -385,10 +386,11 @@ import again on a changed export.
 - **FR-003**: Automatic links MUST NOT be made to the entry itself, to a name
   shared by more than one entry, to names shorter than three letters, or
   inside code, existing links, Markdown links or block fences.
-- **FR-004**: Text a player may see MUST NOT gain a link to an entry that is
-  hidden, or that any reader who may see that text may not see. Text only
-  those who run the world see (a hidden entry, a secret block) MAY link to
-  any entry.
+- **FR-004**: Automatic links and proposals MUST NOT target a hidden entry,
+  wherever the mention is: text that only those who run the world see today
+  (a hidden entry, a secret block) can be shown to players later. A link
+  typed by hand to a hidden entry is kept, and is shown to a player as plain
+  words, as today.
 - **FR-005**: An editor MUST be able to undo an automatic link. Undoing
   restores the plain words as a new revision and records a refusal for that
   source entry and that target, so later saves and Story 2 never propose
