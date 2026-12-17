@@ -139,9 +139,9 @@ Rust suite green; T003–T004 green unchanged.
 
 ## Phase 7: US5 — wake on commit (after landing, its own change)
 
-- [ ] T047 [US5] Test first: a delivery-latency test (commit → client receipt) and a dropped-listener test (every event still arrives by the poll) in `S/network/listener_tests.rs`
-- [ ] T048 [US5] One `PgListener` on `world_events_channel` in `S/network/listener.rs` waking the poll loop early; reconnect forces one poll; the 100 ms timer stays; the payload stays the id (FR-020, R15)
-- [ ] T049 [US5] Measure SC-008 (median commit → receipt below 100 ms) and record it in the ADR
+- [x] T047 [US5] Test first: a delivery-latency test (commit → client receipt) and a dropped-listener test (every event still arrives by the poll) in `S/network/listener_tests.rs`
+- [x] T048 [US5] One `PgListener` on `world_events_channel` in `S/network/listener.rs` waking the poll loop early; reconnect forces one poll; the 100 ms timer stays; the payload stays the id (FR-020, R15)
+- [x] T049 [US5] Measure SC-008 (median commit → receipt below 100 ms) and record it in the ADR
 
 ---
 
