@@ -41,6 +41,7 @@ impl From<GraphQLCanvasImageAssetKind> for CanvasImageAssetKindEnum {
 }
 
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct GraphQLCanvasImageAsset {
     pub id: Uuid,
     pub world_id: Uuid,

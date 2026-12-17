@@ -23,6 +23,8 @@ pub mod admission;
 pub mod candidate;
 pub mod graphql;
 pub mod jobs;
+pub mod metrics;
+pub mod provenance;
 pub mod sweep;
 pub mod targets;
 pub mod worker_keys;
@@ -73,18 +75,21 @@ pub struct Hub {
     /// Keys with a claim waiting now: a second concurrent claim from one key
     /// is refused (`TOO_MANY_CLAIMS`).
     claiming: Mutex<HashSet<Uuid>>,
+    /// Jobs being used now: a second concurrent "Use this" for one picture
+    /// is refused rather than storing it twice.
+    accepting: Mutex<HashSet<Uuid>>,
 }
 
-/// Held while a key's claim waits; lets the key claim again when dropped.
+/// Held while a key's claim waits, or while a picture is being used; lets
+/// it go again when dropped.
 pub struct ClaimGuard<'a> {
-    hub: &'a Hub,
+    set: &'a Mutex<HashSet<Uuid>>,
     key_id: Uuid,
 }
 
 impl Drop for ClaimGuard<'_> {
     fn drop(&mut self) {
-        self.hub
-            .claiming
+        self.set
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .remove(&self.key_id);
@@ -110,11 +115,20 @@ impl Hub {
 
     /// Starts a key's claim, unless one is already waiting.
     pub fn start_claim(&self, key_id: Uuid) -> Option<ClaimGuard<'_>> {
-        self.claiming
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(key_id)
-            .then_some(ClaimGuard { hub: self, key_id })
+        Self::start(&self.claiming, key_id)
+    }
+
+    /// Starts using a job's picture, unless that is already under way in
+    /// this process.
+    pub fn start_accept(&self, job_id: Uuid) -> Option<ClaimGuard<'_>> {
+        Self::start(&self.accepting, job_id)
+    }
+
+    /// The lock is let go before a guard exists: a guard dropped while it
+    /// is held would lock it again and never return.
+    fn start(set: &Mutex<HashSet<Uuid>>, id: Uuid) -> Option<ClaimGuard<'_>> {
+        let inserted = set.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+        inserted.then(|| ClaimGuard { set, key_id: id })
     }
 
     /// Wakes a person's waiting claims.

@@ -99,6 +99,27 @@ pub(crate) async fn delete_user_data_on_pg(
         .execute(&mut *tx)
         .await?;
 
+    // Spec 112: pictures still in the making stop, and unused ones expire
+    // now (the sweep deletes their objects). Used ones keep their records,
+    // naming the person by name (FR-019).
+    sqlx::query!(
+        "UPDATE image_generation_jobs
+         SET state = 'cancelled', reason_code = 'cancelled',
+             reason_message = 'The account was deleted.', counts_against_limit = false,
+             finished_at = now(), updated_at = now()
+         WHERE requested_by = $1 AND state IN ('waiting', 'running')",
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "UPDATE image_generation_jobs SET candidate_expires_at = now(), updated_at = now()
+         WHERE requested_by = $1 AND state = 'finished'",
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
     summary.users_deleted += sqlx::query!("DELETE FROM users WHERE id = $1", user_id)
         .execute(&mut *tx)
         .await?

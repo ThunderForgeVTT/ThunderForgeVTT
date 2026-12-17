@@ -66,7 +66,7 @@ impl WorldImageRole {
 
 /// One of a world's images, as a member's browser fetches it.
 #[derive(SimpleObject, Clone, Debug)]
-#[graphql(name = "WorldImage")]
+#[graphql(name = "WorldImage", complex)]
 pub struct GraphQLWorldImage {
     pub id: Uuid,
     pub url: String,

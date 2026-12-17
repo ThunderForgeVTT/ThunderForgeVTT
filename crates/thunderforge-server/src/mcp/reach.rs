@@ -282,6 +282,12 @@ impl Refused {
     }
 }
 
+/// What a picture tool writes, for [`decide`] (spec 112). A picture's
+/// target is not an actor argument, so the one-character rule for a Game
+/// Master's character connection is held by
+/// `image_generation::admission::character_bound` instead.
+pub const PICTURE_WRITES: &str = "picture";
+
 /// One world a call reaches, with what decides it.
 #[derive(Debug, Clone)]
 pub struct Reached {
@@ -358,6 +364,7 @@ pub fn decide(
                     // NPC is the Game Master's, not the character's.
                     let writes_actor = kind == "actor" || kind.starts_with("actor:");
                     if runs
+                        && kind != PICTURE_WRITES
                         && (!writes_actor
                             || actors.is_empty()
                             || actors.iter().any(|a| Some(*a) != granted.actor_id))

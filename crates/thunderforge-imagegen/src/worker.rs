@@ -26,8 +26,8 @@ use crate::protocol::{
 };
 use crate::{GenerateError, GenerateRequest, ImageGenerator};
 
-/// What the loop needs to know.
-#[derive(Debug, Clone)]
+/// What the loop needs to know. Its `Debug` never shows the key.
+#[derive(Clone)]
 pub struct WorkerConfig {
     /// The instance's public URL.
     pub server: Url,
@@ -44,6 +44,18 @@ pub struct WorkerConfig {
     /// The first and the longest wait after a network error.
     pub backoff_min: Duration,
     pub backoff_max: Duration,
+}
+
+impl std::fmt::Debug for WorkerConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorkerConfig")
+            .field("server", &self.server.as_str())
+            .field("key", &"[redacted]")
+            .field("version", &self.version)
+            .field("capacity", &self.capacity)
+            .field("log_prompts", &self.log_prompts)
+            .finish_non_exhaustive()
+    }
 }
 
 impl WorkerConfig {

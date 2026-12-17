@@ -30,6 +30,11 @@ export interface GenerateImageButtonProps {
   onAccepted: (asset: GeneratedImageAsset) => void;
   /** Names the slot for a screen reader: "for Aria". */
   ofWhat?: string;
+  /**
+   * Set by "Generate again from this": each new value opens the dialog
+   * with it.
+   */
+  again?: { prompt: string; negativePrompt: string } | null;
 }
 
 export function GenerateImageButton(props: GenerateImageButtonProps) {
@@ -45,9 +50,19 @@ function GenerateImageButtonOn({
   defaultShape,
   onAccepted,
   ofWhat,
+  again,
 }: GenerateImageButtonProps) {
   const generation = useImageGeneration(worldId, true);
   const [open, setOpen] = useState(false);
+  const [initial, setInitial] = useState<GenerateImageButtonProps["again"]>();
+  const [seenAgain, setSeenAgain] = useState(again);
+  if (again !== seenAgain) {
+    setSeenAgain(again);
+    if (again) {
+      setInitial(again);
+      setOpen(true);
+    }
+  }
   const status = generation.status;
   const testId = `generate-image-${target.kind.toLowerCase()}-${target.role ?? "image"}`;
   if (status === null) return null;
@@ -89,13 +104,17 @@ function GenerateImageButtonOn({
             open
             onOpenChange={(next) => {
               setOpen(next);
-              if (!next) void generation.refetch();
+              if (!next) {
+                setInitial(null);
+                void generation.refetch();
+              }
             }}
             target={target}
             slotLabel={slotLabel}
             defaultShape={defaultShape}
             generation={generation}
             onAccepted={onAccepted}
+            initial={initial}
           />
         </Suspense>
       ) : null}

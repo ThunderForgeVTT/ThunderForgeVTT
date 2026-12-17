@@ -46,6 +46,8 @@ import type { LoreEntryRecord } from "@/types/lore";
 import type { WorldRecord } from "@/types/world";
 import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
+import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
+import { useImageProvenance } from "@/hooks/useImageProvenance";
 
 export interface LoreEntryDetailPageProps {
   mode: "view" | "edit";
@@ -76,6 +78,11 @@ export default function LoreEntryDetailPage({
   const [isDeleting, setIsDeleting] = useState(false);
   const [copyStatus, setCopyStatus] = useState<string | null>(null);
   const { isGm: isDm } = useWorldRole(worldId, world);
+  // Spec 112 US5: a generated cover or lead says so.
+  const { marks } = useImageProvenance(
+    entry ? { kind: "lore", loreEntryId: entry.id } : null,
+    `${entry?.cover?.assetId}:${entry?.lead?.assetId}`,
+  );
 
   // Reset during render rather than at the top of the effect below: this
   // is state derived from the arguments, and doing it in the effect commits
@@ -280,6 +287,16 @@ export default function LoreEntryDetailPage({
             {entry.aiAssisted ? (
               <AiAssistedTag tag={entry.aiAssisted} className="mt-1" />
             ) : null}
+            <div className="mt-1 flex flex-wrap gap-2">
+              <ImageProvenanceMark
+                mark={entry.cover ? marks[entry.cover.assetId] : undefined}
+                testId="lore-view-cover-generated"
+              />
+              <ImageProvenanceMark
+                mark={entry.lead ? marks[entry.lead.assetId] : undefined}
+                testId="lore-view-lead-generated"
+              />
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             {canEdit && mode === "view" ? (

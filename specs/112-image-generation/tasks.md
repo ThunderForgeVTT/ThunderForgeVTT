@@ -256,12 +256,20 @@ the owner can run it for real, then US2 and US3 for the five deities.
 - **T066** lives in `E/image-generation-flag.spec.ts`, inside this slice,
   not in `instance-feature-flags.spec.ts`. That spec's suite is built around
   `feature.book_import`, and this way the instance slice need not rerun.
-- **T026** is partial: GM generate → Use this and cancel are proven; Discard,
-  and a player generating with player art allowed, are not yet in e2e (the
-  player path is covered by server tests in `targets.rs`).
+- **T026**: GM generate → Use this, cancel and Discard are in e2e
+  (`image-generation-portrait`, `image-generation-targets`). A player with
+  player art allowed (and withheld) is a server test
+  (`a_player_makes_their_own_characters_portrait_only_while_the_world_allows`),
+  not e2e: it needs a second account with its own worker.
 - **T031**: the hook follows with `imageGenerationJob(waitSeconds: 25)`
-  rather than the subscription. The subscription exists
-  (`imageGenerationJobUpdated`); the web does not yet use it. No Vitest yet.
+  (long-polling, kept by decision); the subscription
+  (`imageGenerationJobUpdated`) exists and moving the web to it is a
+  follow-up. The follow loop is `followJob`, tested in
+  `useImageGeneration.test.ts` with the refusal and state helpers. The web
+  has no React test renderer, so the hook's wiring is proven by e2e.
+- **T036**: lore cover (`image-generation-provenance`) and world header
+  (`image-generation-targets`) in e2e. A scene background's button lives on
+  the board's level tabs; it is proven by server tests, not e2e.
 - **discardGeneratedImage** returns the job, not `Boolean` (the MCP surface
   rule: a write tool says what it writes or returns an id).
   `GeneratedImageAsset` carries the job's `id` for the same reason.
@@ -274,9 +282,52 @@ the owner can run it for real, then US2 and US3 for the five deities.
   keys, cancel, discard and the subscription are `NOT_WORLD_SCOPED`.
 - **Admin view** (T065) is a panel under Admin → Storage beside the
   assistants' usage, not a new admin section.
-- **Account deletion**: rows keep the requester's name with `requested_by`
-  null (FK `ON DELETE SET NULL`); an unused candidate is removed by the
-  sweep when it expires (24 h). T059's explicit deletion is not done.
+- **Account deletion** (T059): the person's waiting and running jobs are
+  cancelled (not counted) and their unused candidates are made due for the
+  sweep; every row keeps the requester's name with `requested_by` null.
+  Found, not fixed (predates spec 112): an account that has put any image
+  on somebody else's world cannot be deleted, because the image tables
+  (`canvas_image_assets.owner_user_id`, the lore and actor image
+  `uploaded_by`/`created_by`) reference `users` without `ON DELETE`.
+- **Copies** (T059): collection copies carry actor and scene images, so
+  they carry their records (`collections/copy_pg.rs`,
+  `collections/scene_copy_pg.rs`). Actor shares copy no images; item and
+  ability shares neither. Lore and world images are not copied anywhere.
+- **Provenance** (T058): `generated`/`generation` on `ActorImage`,
+  `LoreImageAsset`, `WorldImage`, `CanvasImageAsset` and `SceneImage`.
+  `generation` is for whoever may edit the target, never a pause check.
+  The web marks images in the actor, lore and world pickers and on the lore
+  entry page; the actor page shows its imagery panel, so its marks come from
+  there. There is no web scene-image picker yet.
+- **"Use this" twice** (T070): a second concurrent accept of one picture is
+  refused in-process (`Hub::start_accept`). Two server processes could
+  still both store it; the state move then lets only one count as used.
+  Fixing that found a latent deadlock in `Hub::start_claim` (`then_some`
+  built and dropped the guard under the lock), fixed for both.
+- **MCP** (T041): an error's `retryAfterSeconds` is put into the words an
+  assistant gets ("… (try again in 10 seconds)"). Reach let a Game Master's
+  character connection make no picture at all (the target is not an actor
+  argument); picture tools now pass reach's one-character rule as
+  `PICTURE_WRITES` and are held by `admission::character_bound`.
+- **Flag** (US6, owner decision): with `feature.image_generation` off the
+  server refuses `generateImage` and `createLocalAiKey` (GraphQL and MCP
+  alike), the worker routes answer `FEATURE_OFF`, and the web shows no
+  Generate button, no Local AI suite card on the welcome page and a
+  "switched off" page at `/settings/local-ai`. Accept, discard, list and
+  revoke keep working, so nothing already made is stranded.
+- **Telemetry** (T067): five instruments (`thunderforge.image_generation.*`:
+  `jobs`, `refusals`, `duration`, `in_flight`, `workers_connected`) and the
+  `reason` metric attribute, labels from fixed lists (`metrics.rs`, anything
+  else is `other`). Spans carry `outcome` only. Appendix A of spec 086
+  discloses categories ("counts"), so it is unchanged; the guide's list of
+  counts names these. The gateway reads the same policy crate: release it
+  before the server, or it drops the new series.
+- **Security** (T070): a worker key is checked only by the worker routes;
+  `/mcp` finds no grant for it (tested) and `/api/graphql` reads only the
+  session cookie. No prompt is logged on the server; the worker logs one
+  only with `--log-prompts`. Keys never reach a log: network errors are
+  reduced to a reason, and `WorkerConfig`'s `Debug` now redacts the key
+  (tested). ComfyUI is published on `127.0.0.1:8188` only.
 - **Not done**: T025 (beyond actor accept, cancel, flag-off), T035, T036,
   T041, T044, T057-T062 (provenance), T063, T067 (telemetry needs the
   gateway policy first), T070, T071 (owner's GPU run), T072, T073's

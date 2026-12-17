@@ -262,6 +262,33 @@ fn a_game_masters_character_connection_writes_only_when_allowed_and_only_its_cha
             "{kind}"
         );
     }
+    // A picture names its target as an image target, not an actor: the
+    // one-character rule is the picture's own (spec 112), and the world's
+    // allowance still applies.
+    assert_eq!(
+        decide(
+            &g,
+            Some(PICTURE_WRITES),
+            &world_only,
+            None,
+            std::slice::from_ref(&allowed)
+        ),
+        Ok(())
+    );
+    assert_eq!(
+        decide(
+            &g,
+            Some(PICTURE_WRITES),
+            &world_only,
+            None,
+            &[reached(
+                world,
+                WorldCapabilities::from_flags(false, false, true, false),
+                true,
+            )]
+        ),
+        Err(Refused::WritingNotAllowed)
+    );
     assert_eq!(
         decide(&g, Some("actor:actorId"), &own, None, &[allowed]),
         Ok(())

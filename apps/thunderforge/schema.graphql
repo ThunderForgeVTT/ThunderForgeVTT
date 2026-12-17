@@ -3654,6 +3654,11 @@ type GeneratedImageAsset {
 	scene background, actor or world role).
 	"""
 	attached: Boolean!
+	"""
+	The stored picture's size, in pixels.
+	"""
+	width: Int!
+	height: Int!
 }
 
 enum GenieRewardRecipientMode {
@@ -4018,6 +4023,15 @@ type GraphQLActorImage {
 	`validateHero` before drawing it (FR-037).
 	"""
 	heroSpec: JSON
+	"""
+	Made by the instance's image generator (spec 112).
+	"""
+	generated: Boolean!
+	"""
+	How it was made. Null unless the reader may edit the image's
+	target.
+	"""
+	generation: ImageGeneration
 }
 
 type GraphQLActorPermission {
@@ -4159,6 +4173,15 @@ type GraphQLCanvasImageAsset {
 	heightPx: Int!
 	byteSize: Int!
 	createdAt: NaiveDateTime!
+	"""
+	Made by the instance's image generator (spec 112).
+	"""
+	generated: Boolean!
+	"""
+	How it was made. Null unless the reader may edit the image's
+	target.
+	"""
+	generation: ImageGeneration
 }
 
 enum GraphQLCanvasImageAssetKind {
@@ -5279,6 +5302,15 @@ type GraphQLLoreImageAsset {
 	thumbnailUrl: String!
 	byteSize: Int!
 	createdAt: NaiveDateTime!
+	"""
+	Made by the instance's image generator (spec 112).
+	"""
+	generated: Boolean!
+	"""
+	How it was made. Null unless the reader may edit the image's
+	target.
+	"""
+	generation: ImageGeneration
 }
 
 """
@@ -8682,6 +8714,15 @@ type SceneImage {
 	Whether it is the scene's background now.
 	"""
 	background: Boolean!
+	"""
+	Made by the instance's image generator (spec 112).
+	"""
+	generated: Boolean!
+	"""
+	How it was made. Null unless the reader may edit the image's
+	target.
+	"""
+	generation: ImageGeneration
 }
 
 """
@@ -10008,6 +10049,15 @@ type WorldImage {
 	thumbUrl: String!
 	width: Int!
 	height: Int!
+	"""
+	Made by the instance's image generator (spec 112).
+	"""
+	generated: Boolean!
+	"""
+	How it was made. Null unless the reader may edit the image's
+	target.
+	"""
+	generation: ImageGeneration
 }
 
 enum WorldImageRole {

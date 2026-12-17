@@ -140,6 +140,9 @@ pub async fn end(
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    if moved > 0 {
+        super::metrics::job(to, reason_code);
+    }
     Ok(moved > 0)
 }
 

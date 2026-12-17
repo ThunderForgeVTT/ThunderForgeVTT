@@ -127,6 +127,31 @@ pub async fn character_bound(
 
 /// Admits a request, or refuses it. Takes its connections one at a time.
 pub async fn admit(state: &AppState, who: &Requester, req: Request) -> GraphQLResult<JobRow> {
+    let span = tracing::info_span!(
+        target: crate::telemetry::SPAN_TARGET,
+        "image_generation.admit",
+        outcome = tracing::field::Empty,
+    );
+    let result = tracing::Instrument::instrument(admit_inner(state, who, req), span.clone()).await;
+    match &result {
+        Ok(_) => {
+            span.record("outcome", "ok");
+        }
+        Err(e) => {
+            span.record("outcome", "refused");
+            let code = e
+                .extensions
+                .as_ref()
+                .and_then(|x| x.get("code"))
+                .map(|v| v.to_string().trim_matches('"').to_owned())
+                .unwrap_or_default();
+            super::metrics::refused(&code);
+        }
+    }
+    result
+}
+
+async fn admit_inner(state: &AppState, who: &Requester, req: Request) -> GraphQLResult<JobRow> {
     // 1. The flag.
     let (on, limits) = super::resolve(state).await.map_err(Error::new)?;
     if !on {

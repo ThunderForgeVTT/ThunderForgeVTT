@@ -43,11 +43,15 @@ export interface ImageGenerationTarget {
 }
 
 export interface GeneratedImageAsset {
+  /** The job that made it. */
+  id: string;
   assetKind: string;
   assetId: string;
   url: string;
   thumbnailUrl: string | null;
   attached: boolean;
+  width: number;
+  height: number;
 }
 
 export interface ImageGenerationRecord {
@@ -111,7 +115,7 @@ export interface GenerateImageInput {
   seed?: number | null;
 }
 
-const ASSET = `assetKind assetId url thumbnailUrl attached`;
+const ASSET = `id assetKind assetId url thumbnailUrl attached width height`;
 const JOB = `
   id worldId
   target { kind id role }

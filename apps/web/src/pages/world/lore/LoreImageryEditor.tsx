@@ -18,6 +18,8 @@ import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { Switch } from "@thunderforge/ui/switch.tsx";
 import { focalPosition } from "@/pages/world/lore/LoreCover";
 import { GenerateImageButton } from "@/components/images/GenerateImageButton";
+import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
+import { useImageProvenance } from "@/hooks/useImageProvenance";
 import type { LoreEntryRecord } from "@/types/lore";
 
 /** How far an arrow key moves the focal point. */
@@ -52,6 +54,14 @@ export function LoreImageryEditor({
   const leadInput = useRef<HTMLInputElement>(null);
   const captionId = useId();
   const cover = entry.cover ?? null;
+  // Spec 112 US5: the generated mark on the cover and the lead.
+  const { marks } = useImageProvenance(
+    { kind: "lore", loreEntryId: entry.id },
+    `${cover?.assetId}:${entry.lead?.assetId}`,
+  );
+  type Again = { prompt: string; negativePrompt: string } | null;
+  const [coverAgain, setCoverAgain] = useState<Again>(null);
+  const [leadAgain, setLeadAgain] = useState<Again>(null);
 
   const save = async (input: Omit<LoreEntryImageryInput, "loreEntryId">) => {
     setBusy(true);
@@ -163,6 +173,12 @@ export function LoreImageryEditor({
             defaultShape="WIDE"
             // Accepting set the cover; saving it again returns the entry.
             onAccepted={(asset) => void save({ coverAssetId: asset.assetId })}
+            again={coverAgain}
+          />
+          <ImageProvenanceMark
+            mark={cover ? marks[cover.assetId] : undefined}
+            onGenerateAgain={setCoverAgain}
+            testId="lore-cover-generated"
           />
           <input
             ref={coverInput}
@@ -256,6 +272,12 @@ export function LoreImageryEditor({
             slotLabel="lead image"
             defaultShape="SQUARE"
             onAccepted={(asset) => void save({ leadAssetId: asset.assetId })}
+            again={leadAgain}
+          />
+          <ImageProvenanceMark
+            mark={entry.lead ? marks[entry.lead.assetId] : undefined}
+            onGenerateAgain={setLeadAgain}
+            testId="lore-lead-generated"
           />
           <input
             ref={leadInput}

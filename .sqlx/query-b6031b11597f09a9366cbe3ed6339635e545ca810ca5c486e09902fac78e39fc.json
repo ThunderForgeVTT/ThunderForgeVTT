@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_generation_jobs\n             (id, world_id, target_kind, target_id, target_role, requested_by,\n              requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n              height, seed_requested, seed_used, worker_name, model_label,\n              workflow_fingerprint, state, deadline_at, counts_against_limit, asset_kind,\n              asset_id, copied_from, created_at, updated_at, finished_at, accepted_at,\n              created_by, updated_by)\n         SELECT gen_random_uuid(), $5, target_kind, $3, target_role, NULL,\n                requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n                height, seed_requested, seed_used, worker_name, model_label,\n                workflow_fingerprint, 'accepted', deadline_at, false, asset_kind,\n                COALESCE($4, asset_id), id, created_at, now(), finished_at, accepted_at,\n                $6, $6\n         FROM image_generation_jobs\n         WHERE state = 'accepted' AND asset_kind = $1 AND target_id = $2\n           AND ($7::uuid IS NULL OR asset_id = $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b6031b11597f09a9366cbe3ed6339635e545ca810ca5c486e09902fac78e39fc"
+}

@@ -308,6 +308,18 @@ async fn copy_actor_pg(
         .execute(&mut *conn)
         .await?;
     }
+    // Spec 112 FR-019: a generated portrait or token keeps its record.
+    crate::image_generation::provenance::copy_records(
+        &mut *conn,
+        crate::image_generation::provenance::AssetKind::Actor,
+        source_id,
+        None,
+        new_id,
+        None,
+        ctx.destination_world_id,
+        ctx.user_id,
+    )
+    .await?;
 
     // FR-014: an actor that knows an included ability must know the copy.
     let known = sqlx::query!(

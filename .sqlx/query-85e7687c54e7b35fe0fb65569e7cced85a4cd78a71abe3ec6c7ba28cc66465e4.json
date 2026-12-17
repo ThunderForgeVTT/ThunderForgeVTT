@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM image_generation_jobs\n               WHERE state IN ('waiting', 'running')) AS \"in_flight!\",\n             (SELECT count(*) FROM local_ai_keys\n               WHERE revoked_at IS NULL\n                 AND last_seen_at > now() - make_interval(secs => $1)) AS \"workers!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in_flight!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "workers!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "85e7687c54e7b35fe0fb65569e7cced85a4cd78a71abe3ec6c7ba28cc66465e4"
+}

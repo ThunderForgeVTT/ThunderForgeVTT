@@ -435,6 +435,7 @@ impl From<LorePermission> for GraphQLLorePermission {
 
 /// An uploaded/pasted image attached to a lore entry (FR-008/009).
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct GraphQLLoreImageAsset {
     pub id: uuid::Uuid,
     pub lore_entry_id: uuid::Uuid,

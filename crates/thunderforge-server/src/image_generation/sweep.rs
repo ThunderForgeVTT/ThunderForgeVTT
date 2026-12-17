@@ -88,7 +88,28 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
     .execute(&mut *conn)
     .await?
     .rows_affected();
+    // The two gauges: jobs in the making, and generators heard from lately.
+    let now = sqlx::query!(
+        r#"SELECT
+             (SELECT count(*) FROM image_generation_jobs
+               WHERE state IN ('waiting', 'running')) AS "in_flight!",
+             (SELECT count(*) FROM local_ai_keys
+               WHERE revoked_at IS NULL
+                 AND last_seen_at > now() - make_interval(secs => $1)) AS "workers!""#,
+        super::CONNECTED_WITHIN.num_seconds() as f64
+    )
+    .fetch_one(&mut *conn)
+    .await?;
     drop(conn);
+    super::metrics::set_in_flight(now.in_flight);
+    super::metrics::set_workers_connected(now.workers);
+    super::metrics::jobs(
+        "interrupted",
+        Some("worker_silent"),
+        swept.interrupted.len() as u64,
+    );
+    super::metrics::jobs("timed_out", Some("timeout"), swept.timed_out.len() as u64);
+    super::metrics::jobs("expired", None, expired.len() as u64);
 
     for row in &expired {
         candidate::delete(state, row.candidate_key.as_deref()).await;

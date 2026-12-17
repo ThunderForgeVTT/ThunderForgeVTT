@@ -58,6 +58,9 @@ test("off hides Generate and the connect, and the server refuses; on brings them
 
   await writeSettingOrThrow(admin, FLAG, "false");
   expect(await keyRefusal(page)).not.toBe("");
+  await page.goto("/welcome");
+  await expect(page.getByText("Connected assistants").first()).toBeVisible();
+  await expect(page.getByTestId("welcome-local-ai")).toHaveCount(0);
   await page.goto("/settings/local-ai");
   await expect(page.getByTestId("local-ai-off")).toBeVisible();
   await expect(page.getByTestId("local-ai-key-create")).toHaveCount(0);
@@ -73,4 +76,6 @@ test("off hides Generate and the connect, and the server refuses; on brings them
   await expect(page.getByTestId("generate-image-actor-portrait")).toBeVisible();
   await page.goto("/settings/local-ai");
   await expect(page.getByTestId("local-ai-key-create")).toBeVisible();
+  await page.goto("/welcome");
+  await expect(page.getByTestId("welcome-local-ai")).toBeVisible();
 });

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'cancelled', reason_code = 'cancelled',\n             reason_message = 'The account was deleted.', counts_against_limit = false,\n             finished_at = now(), updated_at = now()\n         WHERE requested_by = $1 AND state IN ('waiting', 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9419eb7da895dec970c38e10049368b2f984c513d138e41caaddf9897a5b9079"
+}

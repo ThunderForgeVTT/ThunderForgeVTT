@@ -70,6 +70,7 @@ pub struct ImageUploadTicket {
 
 /// One image uploaded to a scene.
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct SceneImage {
     pub id: Uuid,
     pub scene_id: Uuid,

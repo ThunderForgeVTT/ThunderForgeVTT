@@ -66,6 +66,9 @@ pub struct Recorders {
     pub mcp_oauth: Counter<u64>,
     pub mcp_rate_limited: Counter<u64>,
     pub map_import_perimeter_walls: Histogram<f64>,
+    pub image_generation_jobs: Counter<u64>,
+    pub image_generation_refusals: Counter<u64>,
+    pub image_generation_duration: Histogram<f64>,
 }
 
 impl Recorders {
@@ -100,6 +103,9 @@ impl Recorders {
                 .with_unit(unit("thunderforge.map_import.perimeter_walls"))
                 .with_boundaries(super::first_session::PERIMETER_BOUNDARIES.to_vec())
                 .build(),
+            image_generation_jobs: counter("thunderforge.image_generation.jobs"),
+            image_generation_refusals: counter("thunderforge.image_generation.refusals"),
+            image_generation_duration: histogram("thunderforge.image_generation.duration"),
         }
     }
 }
@@ -157,12 +163,18 @@ pub fn observe_atomics(meter: &Meter) {
             .build();
     }
 
-    let gauges: [(&'static str, fn() -> i64); 2] = [
+    let gauges: [(&'static str, fn() -> i64); 4] = [
         ("thunderforge.backplane.cursor", || {
             delivery().cursor.load(Ordering::Relaxed)
         }),
         ("thunderforge.websocket.sockets_open", || {
             subs::SOCKETS_OPEN.load(Ordering::Relaxed)
+        }),
+        ("thunderforge.image_generation.in_flight", || {
+            crate::image_generation::metrics::IN_FLIGHT.load(Ordering::Relaxed)
+        }),
+        ("thunderforge.image_generation.workers_connected", || {
+            crate::image_generation::metrics::WORKERS_CONNECTED.load(Ordering::Relaxed)
         }),
     ];
     for (name, read) in gauges {
@@ -412,6 +424,9 @@ mod tests {
         r.mcp_oauth.add(1, &none);
         r.mcp_rate_limited.add(1, &none);
         r.map_import_perimeter_walls.record(0.0, &none);
+        r.image_generation_jobs.add(1, &none);
+        r.image_generation_refusals.add(1, &none);
+        r.image_generation_duration.record(1.0, &none);
         let seen = m.collect();
         for (name, kind, _) in INSTRUMENTS {
             if matches!(kind, InstrumentKind::Counter | InstrumentKind::Histogram) {

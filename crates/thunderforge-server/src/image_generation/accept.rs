@@ -23,6 +23,9 @@ pub struct Accepted {
     pub url: String,
     pub thumbnail_url: Option<String>,
     pub attached: bool,
+    /// The stored picture's size.
+    pub width: i32,
+    pub height: i32,
 }
 
 fn db(_: sqlx::Error) -> Error {
@@ -70,6 +73,15 @@ pub async fn accept(
     connection_id: Option<Uuid>,
     job_id: Uuid,
 ) -> GraphQLResult<Accepted> {
+    // One "Use this" at a time per picture: a double press would otherwise
+    // store it twice. The state check below then refuses the second.
+    let hub = state.image_generation.clone();
+    let Some(_using) = hub.start_accept(job_id) else {
+        return Err(refusal(
+            "JOB_NOT_FINISHED",
+            "This picture is already being used",
+        ));
+    };
     let job = own_job(state, user_id, job_id).await?;
     finished_and_fresh(&job)?;
     let target = candidate::target_of(&job).ok_or_else(|| Error::new("Unknown target"))?;
@@ -104,6 +116,7 @@ pub async fn accept(
     .rows_affected();
     drop(conn);
     if moved == 1 {
+        super::metrics::job("accepted", None);
         candidate::delete(state, job.candidate_key.as_deref()).await;
     }
     state.image_generation.changed(job_id);
@@ -136,6 +149,8 @@ async fn store(
                 url: image.url,
                 thumbnail_url: Some(image.thumbnail_url),
                 attached: true,
+                width: job.width,
+                height: job.height,
             })
         }
         TargetKind::World => {
@@ -164,6 +179,8 @@ async fn store(
                 url: image.url,
                 thumbnail_url: Some(image.thumb_url),
                 attached: true,
+                width: image.width,
+                height: image.height,
             })
         }
         TargetKind::LoreEntry => {
@@ -194,6 +211,8 @@ async fn store(
                 url: asset.url,
                 thumbnail_url: Some(asset.thumbnail_url),
                 attached,
+                width: job.width,
+                height: job.height,
             })
         }
         TargetKind::Scene => {
@@ -231,6 +250,8 @@ async fn store(
                 url: format!("/api/canvas-assets/{}.webp", asset.asset_id),
                 thumbnail_url: None,
                 attached: background,
+                width: job.width,
+                height: job.height,
             })
         }
     }
@@ -288,6 +309,7 @@ pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLRe
     let row = jobs::load(&mut conn, job_id).await.map_err(db)?;
     drop(conn);
     if moved == 1 {
+        super::metrics::job("discarded", None);
         candidate::delete(state, job.candidate_key.as_deref()).await;
     }
     state.image_generation.changed(job_id);

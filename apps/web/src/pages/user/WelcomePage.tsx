@@ -10,6 +10,8 @@ import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useAuth } from "@/hooks/useAuth";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
+import { FEATURE_IMAGE_GENERATION } from "@/api/featureFlags";
 import type { SeoConfig } from "@/types/seo";
 import {
   isWorldMemberRole,
@@ -83,6 +85,9 @@ export default function WelcomePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { worlds, error } = useMyWorlds();
+  // Spec 112 US6: the Local AI suite card is there only while the instance
+  // offers image generation.
+  const imageGeneration = useFeatureFlag(FEATURE_IMAGE_GENERATION);
   const [inviteCode, setInviteCode] = useState("");
   const sortedWorlds = worlds ? sortWorldsByRole(worlds) : [];
 
@@ -237,18 +242,23 @@ export default function WelcomePage() {
                   <Link to="/settings/assistants">Connected assistants</Link>
                 </Button>
               </Card>
-              <Card surface="stone" className="grid gap-3 p-6">
-                <h3 className="text-lg font-semibold">Local AI suite</h3>
-                <p className="text-muted-foreground">
-                  Make pictures for your characters, lore and scenes on your own
-                  graphics card.
-                </p>
-                <Button asChild variant="secondary">
-                  <Link to="/settings/local-ai" data-testid="welcome-local-ai">
-                    Local AI suite
-                  </Link>
-                </Button>
-              </Card>
+              {imageGeneration ? (
+                <Card surface="stone" className="grid gap-3 p-6">
+                  <h3 className="text-lg font-semibold">Local AI suite</h3>
+                  <p className="text-muted-foreground">
+                    Make pictures for your characters, lore and scenes on your
+                    own graphics card.
+                  </p>
+                  <Button asChild variant="secondary">
+                    <Link
+                      to="/settings/local-ai"
+                      data-testid="welcome-local-ai"
+                    >
+                      Local AI suite
+                    </Link>
+                  </Button>
+                </Card>
+              ) : null}
               <Card surface="stone" className="grid gap-3 p-6">
                 <h3 className="text-lg font-semibold">Your data</h3>
                 <p className="text-muted-foreground">

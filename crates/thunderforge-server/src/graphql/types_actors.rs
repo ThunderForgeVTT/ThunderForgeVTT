@@ -75,6 +75,7 @@ pub struct SharedActorPreview {
 /// told what it was. `assetId` is exposed alongside the URLs because the
 /// engine's asset pipeline addresses images by id.
 #[derive(SimpleObject, Debug, Clone)]
+#[graphql(complex)]
 pub struct GraphQLActorImage {
     pub id: uuid::Uuid,
     pub actor_id: uuid::Uuid,

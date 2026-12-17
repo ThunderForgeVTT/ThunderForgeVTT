@@ -35,6 +35,8 @@ export interface GenerateImageDialogProps {
   defaultShape: ImageShape;
   generation: UseImageGenerationResult;
   onAccepted: (asset: GeneratedImageAsset) => void;
+  /** "Generate again from this": the description to start from. */
+  initial?: { prompt: string; negativePrompt: string } | null;
 }
 
 const SHAPES: { value: ImageShape; label: string }[] = [
@@ -68,11 +70,12 @@ export function GenerateImageDialog({
   defaultShape,
   generation,
   onAccepted,
+  initial,
 }: GenerateImageDialogProps) {
   const { job, refusal, busy, start, cancel, accept, discard, reset } =
     generation;
-  const [prompt, setPrompt] = useState("");
-  const [negative, setNegative] = useState("");
+  const [prompt, setPrompt] = useState(initial?.prompt ?? "");
+  const [negative, setNegative] = useState(initial?.negativePrompt ?? "");
   const [shape, setShape] = useState<ImageShape>(defaultShape);
   const [seed, setSeed] = useState("");
   const [more, setMore] = useState(false);

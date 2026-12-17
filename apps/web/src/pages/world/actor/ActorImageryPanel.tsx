@@ -11,6 +11,8 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { imageForRole } from "@/pages/world/actor/actorImagery";
 import { GenerateImageButton } from "@/components/images/GenerateImageButton";
+import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
+import { useImageProvenance } from "@/hooks/useImageProvenance";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
 
 /**
@@ -90,6 +92,14 @@ export function ActorImageryPanel({
   // Spec 044 FR-023: the builder is mounted only while it is open, so its
   // code loads on the press and not with the page.
   const [building, setBuilding] = useState(false);
+  // Spec 112 US5: which of these were generated, and "Generate again".
+  const { marks } = useImageProvenance(
+    { kind: "actor", actorId },
+    images.map((image) => image.assetId).join(),
+  );
+  const [again, setAgain] = useState<
+    Record<string, { prompt: string; negativePrompt: string } | null>
+  >({});
 
   useEffect(() => {
     let active = true;
@@ -221,6 +231,15 @@ export function ActorImageryPanel({
                   None
                 </div>
               )}
+              <ImageProvenanceMark
+                mark={image ? marks[slot.role] : undefined}
+                onGenerateAgain={
+                  canEdit
+                    ? (from) => setAgain((a) => ({ ...a, [slot.role]: from }))
+                    : undefined
+                }
+                testId={`actor-imagery-generated-${slot.role}`}
+              />
               <p className="text-xs text-muted-foreground">{slot.hint}</p>
               {canEdit ? (
                 <div className="grid gap-2">
@@ -250,6 +269,7 @@ export function ActorImageryPanel({
                     }
                     ofWhat={ofActor}
                     onAccepted={(asset) => handleGenerated(slot.role, asset)}
+                    again={again[slot.role] ?? null}
                   />
                   {image ? (
                     <Button

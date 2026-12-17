@@ -93,6 +93,9 @@ pub struct GeneratedImageAsset {
     /// Whether accepting already put it in the target's role (cover, lead,
     /// scene background, actor or world role).
     pub attached: bool,
+    /// The stored picture's size, in pixels.
+    pub width: i32,
+    pub height: i32,
 }
 
 impl From<accept::Accepted> for GeneratedImageAsset {
@@ -104,6 +107,8 @@ impl From<accept::Accepted> for GeneratedImageAsset {
             url: a.url,
             thumbnail_url: a.thumbnail_url,
             attached: a.attached,
+            width: a.width,
+            height: a.height,
         }
     }
 }
@@ -222,6 +227,8 @@ impl From<JobRow> for ImageGenerationJob {
                     url,
                     thumbnail_url,
                     attached: job.target_role.is_some(),
+                    width: job.width,
+                    height: job.height,
                 })
             }
             _ => None,

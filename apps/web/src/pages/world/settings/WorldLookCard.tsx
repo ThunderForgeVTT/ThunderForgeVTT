@@ -9,6 +9,8 @@ import {
 } from "@/api/worldImages";
 import type { WorldImageRole, WorldImages } from "@/types/world";
 import { GenerateImageButton } from "@/components/images/GenerateImageButton";
+import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
+import { useImageProvenance } from "@/hooks/useImageProvenance";
 
 /**
  * Spec 105 US7 (FR-030, FR-033, FR-035): how a world looks, and whether a
@@ -88,6 +90,14 @@ export function WorldLookCard({
   const [busy, setBusy] = useState<WorldImageRole | "previews" | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const current = images ?? EMPTY;
+  // Spec 112 US5: the generated mark on each of the world's images.
+  const { marks } = useImageProvenance(
+    { kind: "world", worldId },
+    SLOTS.map((slot) => current[slot.key]?.id ?? "").join(),
+  );
+  const [again, setAgain] = useState<
+    Record<string, { prompt: string; negativePrompt: string } | null>
+  >({});
 
   const upload = async (slot: (typeof SLOTS)[number], file: File) => {
     setBusy(slot.role);
@@ -167,6 +177,13 @@ export function WorldLookCard({
                   None
                 </div>
               )}
+              <ImageProvenanceMark
+                mark={image ? marks[slot.key] : undefined}
+                onGenerateAgain={(from) =>
+                  setAgain((a) => ({ ...a, [slot.key]: from }))
+                }
+                testId={`world-look-generated-${slot.key}`}
+              />
               <p className="text-xs text-muted-foreground">{slot.hint}</p>
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -201,12 +218,13 @@ export function WorldLookCard({
                         id: asset.assetId,
                         url: asset.url,
                         thumbUrl: asset.thumbnailUrl ?? asset.url,
-                        width: 0,
-                        height: 0,
+                        width: asset.width,
+                        height: asset.height,
                       },
                     });
                     setStatus(`${slot.label} saved.`);
                   }}
+                  again={again[slot.key] ?? null}
                 />
                 {image ? (
                   <Button

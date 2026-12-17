@@ -577,6 +577,10 @@ async fn run() {
     .data(app_state.clone())
     // Spec 107: `aiAssisted` on a list's items, read in one query.
     .data(thunderforge_server::mcp::ai_tag::loader(app_state.clone()))
+    // Spec 112 US5: which images were generated, batched per response.
+    .data(thunderforge_server::image_generation::provenance::loader(
+        app_state.clone(),
+    ))
     .extension(thunderforge_server::telemetry::graphql_extension::GraphQLTelemetry::installed())
     // Spec 105 (R6): a request that sees the world as a player changes nothing.
     .extension(thunderforge_server::auth::viewer::ViewAsGuard)

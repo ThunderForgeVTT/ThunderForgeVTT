@@ -332,3 +332,14 @@ fn backoff_doubles_to_its_cap() {
     b.reset();
     assert_eq!(b.next().as_secs(), 1);
 }
+
+#[test]
+fn a_config_never_prints_its_key() {
+    let config = WorkerConfig::new(
+        Url::parse("https://vtt.example/").unwrap(),
+        "tfai_secret_never_shown",
+    );
+    let shown = format!("{config:?}");
+    assert!(!shown.contains("tfai_secret_never_shown"), "{shown}");
+    assert!(shown.contains("[redacted]"));
+}

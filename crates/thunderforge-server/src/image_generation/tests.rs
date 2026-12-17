@@ -785,3 +785,9 @@ fn the_mem_worker_makes_a_picture_end_to_end() {
         let _ = tokio::time::timeout(Duration::from_secs(5), worker).await;
     });
 }
+
+#[path = "tests_flows.rs"]
+mod flows;
+
+#[path = "tests_mcp.rs"]
+mod mcp;

@@ -59,6 +59,32 @@ export function isFinal(job: ImageGenerationJob | null): boolean {
   return job !== null && FINAL_STATES.includes(job.state);
 }
 
+/**
+ * Follows a job until it leaves the making, or until `stillFollowing` says
+ * the caller stopped watching it. Each answer goes to `onChange`. A failed
+ * look is tried again after `retryMs`.
+ */
+export async function followJob(
+  first: ImageGenerationJob,
+  look: (id: string) => Promise<ImageGenerationJob>,
+  stillFollowing: () => boolean,
+  onChange: (job: ImageGenerationJob) => void,
+  retryMs = 2000,
+): Promise<ImageGenerationJob> {
+  let current = first;
+  while (stillFollowing() && inMaking(current)) {
+    try {
+      current = await look(first.id);
+    } catch {
+      // A dropped request: look again in a moment.
+      await new Promise((r) => setTimeout(r, retryMs));
+      continue;
+    }
+    if (stillFollowing()) onChange(current);
+  }
+  return current;
+}
+
 export interface UseImageGenerationResult {
   status: ImageGenerationStatus | null;
   job: ImageGenerationJob | null;
@@ -113,17 +139,12 @@ export function useImageGeneration(
 
   const follow = useCallback(async (first: ImageGenerationJob) => {
     following.current = first.id;
-    let current = first;
-    while (following.current === first.id && inMaking(current)) {
-      try {
-        current = await fetchImageGenerationJob(first.id, 25);
-      } catch {
-        // A dropped request: look again in a moment.
-        await new Promise((r) => setTimeout(r, 2000));
-        continue;
-      }
-      if (following.current === first.id) setJob(current);
-    }
+    await followJob(
+      first,
+      (id) => fetchImageGenerationJob(id, 25),
+      () => following.current === first.id,
+      setJob,
+    );
   }, []);
 
   const start = useCallback(

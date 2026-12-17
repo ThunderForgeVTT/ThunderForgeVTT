@@ -252,8 +252,13 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         let grant = call.grant.clone();
         // A write scope's tool, with the kind it writes ("" when it writes
         // no content, as a source link does).
-        let writes: Option<String> = super::scopes::is_write(&call.tool.scope)
-            .then(|| call.tool.writes.clone().unwrap_or_default());
+        let writes: Option<String> = super::scopes::is_write(&call.tool.scope).then(|| {
+            if call.tool.scope == super::scopes::IMAGES_GENERATE {
+                reach::PICTURE_WRITES.to_owned()
+            } else {
+                call.tool.writes.clone().unwrap_or_default()
+            }
+        });
         let mut conn = crate::db::acquire(&self.state.pg)
             .await
             .map_err(|_| Stopped::Failed(vec!["Failed to get DB connection".into()]))?;
@@ -332,7 +337,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         };
         if !response.errors.is_empty() {
             return Err(Stopped::Failed(
-                response.errors.into_iter().map(|e| e.message).collect(),
+                response.errors.into_iter().map(with_retry_after).collect(),
             ));
         }
         response
@@ -366,6 +371,24 @@ impl Stopped {
             Stopped::Refused(text) | Stopped::RateLimited(text) => ToolError::Refused(text),
             Stopped::Failed(messages) => ToolError::GraphQl(messages),
         }
+    }
+}
+
+/// An error's words, and when to try again if it says (spec 112: an
+/// assistant sees only the words, so a refusal's `retryAfterSeconds` is
+/// put into them).
+fn with_retry_after(e: async_graphql::ServerError) -> String {
+    let retry = e
+        .extensions
+        .as_ref()
+        .and_then(|x| x.get("retryAfterSeconds"))
+        .and_then(|v| match v {
+            async_graphql::Value::Number(n) => n.as_i64(),
+            _ => None,
+        });
+    match retry {
+        Some(seconds) => format!("{} (try again in {seconds} seconds)", e.message),
+        None => e.message,
     }
 }
 
@@ -412,8 +435,19 @@ fn written_only(call: &Call<'_>, data: &Value) -> Value {
         .writes
         .as_deref()
         .and_then(Kind::parse)
-        .and_then(|kind| content_id(kind, &call.tool.name, data, call.arguments));
+        .and_then(|kind| content_id(kind, &call.tool.name, data, call.arguments))
+        .map(|id| Value::String(id.to_string()))
+        .or_else(|| picture_job_id(call, data));
     serde_json::json!({ "id": id, "written": true })
+}
+
+/// Spec 112: a picture tool writes no content kind; its id is the job's,
+/// which the assistant needs to follow and use the picture. A job says
+/// nothing a player may not know: it is the requester's own.
+fn picture_job_id(call: &Call<'_>, data: &Value) -> Option<Value> {
+    (call.tool.scope == super::scopes::IMAGES_GENERATE)
+        .then(|| data.get(&call.tool.name)?.get("id").cloned())
+        .flatten()
 }
 
 #[cfg(test)]

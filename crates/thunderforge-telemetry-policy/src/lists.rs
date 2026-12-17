@@ -69,6 +69,9 @@ pub const SERVER_METRIC_ATTRIBUTES: &[&str] = &[
     "result",
     // Spec 107 (R13): which OAuth endpoint, from a fixed set.
     "endpoint",
+    // Spec 112 (R13): why an image job failed or a request was refused,
+    // from fixed lists.
+    "reason",
 ];
 
 /// A browser's resource (contracts/browser-events.md).
@@ -285,6 +288,26 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
         Histogram,
         "{wall}",
     ),
+    // Spec 112 (R13): image jobs by outcome and reason, refusals by reason,
+    // how long a picture took, and the jobs and generators at the moment.
+    // No description, seed, key, name or id.
+    ("thunderforge.image_generation.jobs", Counter, "{job}"),
+    (
+        "thunderforge.image_generation.refusals",
+        Counter,
+        "{refusal}",
+    ),
+    ("thunderforge.image_generation.duration", Histogram, "s"),
+    (
+        "thunderforge.image_generation.in_flight",
+        ObservableGauge,
+        "{job}",
+    ),
+    (
+        "thunderforge.image_generation.workers_connected",
+        ObservableGauge,
+        "{worker}",
+    ),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).
@@ -402,7 +425,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 36);
+        assert_eq!(INSTRUMENTS.len(), 41);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

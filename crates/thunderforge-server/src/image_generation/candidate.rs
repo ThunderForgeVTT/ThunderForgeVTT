@@ -169,6 +169,11 @@ pub async fn receive(
     drop(conn);
     match finished {
         Ok(r) if r.rows_affected() == 1 => {
+            super::metrics::job("finished", None);
+            super::metrics::duration(
+                "finished",
+                (Utc::now() - job.created_at).num_milliseconds() as f64 / 1000.0,
+            );
             state.image_generation.changed(job_id);
             (
                 StatusCode::CREATED,

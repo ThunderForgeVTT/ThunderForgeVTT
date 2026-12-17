@@ -346,6 +346,29 @@ async fn copy_background_asset(
     )
     .execute(&mut *conn)
     .await?;
+    // Spec 112 FR-019: a generated background keeps its record. The target
+    // is whatever scene the source record named; the copy names the new one.
+    let source_scene = sqlx::query_scalar!(
+        "SELECT target_id FROM image_generation_jobs
+         WHERE state = 'accepted' AND asset_kind = 'canvas_image' AND asset_id = $1
+         LIMIT 1",
+        source_asset_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some(source_scene) = source_scene {
+        crate::image_generation::provenance::copy_records(
+            &mut *conn,
+            crate::image_generation::provenance::AssetKind::Canvas,
+            source_scene,
+            Some(source_asset_id),
+            new_scene_id,
+            Some(new_asset_id),
+            ctx.destination_world_id,
+            ctx.user_id,
+        )
+        .await?;
+    }
 
     Ok(Some(new_asset_id))
 }

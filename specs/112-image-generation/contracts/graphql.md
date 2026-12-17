@@ -65,6 +65,8 @@ type ImageGenerationJob {
 }
 
 type GeneratedImageAsset {
+  """The job that made it (an MCP write tool returns an id)."""
+  id: UUID!
   assetKind: String!   # lore_image | actor_image | world_image | canvas_image
   assetId: UUID!
   url: String!
@@ -72,6 +74,9 @@ type GeneratedImageAsset {
   """Whether accepting already put it in the target's role (cover, lead,
   scene background, actor or world role)."""
   attached: Boolean!
+  """The stored picture's size, in pixels."""
+  width: Int!
+  height: Int!
 }
 
 """How an image was made. Visible to whoever may edit its target.
@@ -139,7 +144,7 @@ Each image type (`LoreImageAsset`, `ActorImage`, `WorldImage`,
 | `myImageGenerationJobs(worldId: UUID!): [ImageGenerationJob!]!` | Query | none | Requester | Running and finished-unaccepted jobs, so a second tab or a reload finds them. |
 | `cancelImageGeneration(jobId: UUID!): ImageGenerationJob!` | Mutation | `images:generate` | Requester | WAITING or RUNNING; the worker learns at its next beat (≤ 3 s) and stops only that run. |
 | `acceptGeneratedImage(jobId: UUID!): GeneratedImageAsset!` | Mutation | `images:generate` | Requester, re-checked | FINISHED and unexpired; runs the target's upload as the accepter. Play-pause gated; scene in play refused when it would set the background. |
-| `discardGeneratedImage(jobId: UUID!): Boolean!` | Mutation | `images:generate` | Requester | FINISHED → DISCARDED; deletes the candidate. |
+| `discardGeneratedImage(jobId: UUID!): ImageGenerationJob!` | Mutation | `images:generate` | Requester | FINISHED → DISCARDED; deletes the candidate; returns the job (an MCP write tool returns an id). |
 | `imageGenerationJobUpdated(jobId: UUID!): ImageGenerationJob!` | Subscription | none | Requester | Emits on each state change; ends after a terminal state. |
 | `imageGenerations(first: Int, after: String, worldId: UUID): ImageGenerationConnection!` | Query | none | Instance admin | Requester name, world, target kind, state, worker name, time; `generation` (with prompt) readable by admins for answering a notice. |
 | `connectedLocalAiSuites: [LocalAiKey!]!` | Query | none | Instance admin | Names, owners' display names, last seen; never a secret. |
