@@ -350,8 +350,8 @@ import again on a changed export.
 - An auto-link pass that would push an entry over its size limit: the entry
   is saved as written, without links, and the editor is told.
 - A relationship from an entry to itself: refused.
-- A relationship whose type is removed or renamed (if types are the world's
-  own): see FR-018.
+- A relationship whose world type is renamed or retired: see FR-037 and
+  FR-038.
 - A relationship between two entries a player may each see, but marked as
   the Game Master's: hidden from that player on both entries, in the graph
   and from any count.
@@ -515,11 +515,13 @@ import again on a changed export.
 **Across all stories**
 
 - **FR-029**: Every change here (a save with automatic links, an accepted
-  batch, a refusal, a relationship added, changed or removed, the setting
-  switched) MUST go through the server, be authorised there, be persisted
-  with who made it and when, and fan out to the world's other members as
-  world events, so open entries, panels and the graph update without a
-  reload.
+  batch, an undone link, a relationship or relationship type added, changed
+  or removed, the setting switched) MUST go through the server, be
+  authorised there, be persisted with who made it and when, and fan out to
+  the world's other members as world events, so open entries, panels and
+  the graph update without a reload. A rejection that changes no entry is
+  persisted the same way but announces nothing: only those who run the
+  world see refusals, and their own view refreshes.
 - **FR-030**: World events and their payloads MUST carry identifiers, never
   titles, aliases, notes or text, so a player's client learns of a change
   only by reading it through the same visibility rules as any other read.

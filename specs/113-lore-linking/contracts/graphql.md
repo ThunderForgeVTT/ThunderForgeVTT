@@ -8,7 +8,12 @@ announces a lore event after commit ([world-events.md](world-events.md)).
 ## Types
 
 ```graphql
-type LoreAutoLink { target: LoreEntry!  words: String! }
+type LoreAutoLink {
+  target: LoreEntry!
+  words: String!
+  "True when the entry's current revision made this link: the editor's \"Linked N names\" count."
+  madeInCurrentRevision: Boolean!
+}
 
 extend type LoreEntry {
   "Links a save made in this entry's current text (FR-006). Editors only; empty for others."

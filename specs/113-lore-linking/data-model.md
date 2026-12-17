@@ -22,6 +22,7 @@ A link a save made (R3).
 | `target_lore_entry_id` | `UUID NOT NULL` → `world_lore_entries` `ON DELETE CASCADE` | |
 | `words` | `TEXT NOT NULL` | the author's words inside `[[ ]]` |
 | `revision_id` | `UUID NOT NULL` → `world_lore_revisions` `ON DELETE CASCADE` | the save that made it |
+| `created_by` | `UUID` → `users` `ON DELETE SET NULL` | who saved (constitution III) |
 | `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 Primary key `(lore_entry_id, target_lore_entry_id)`: one automatic link per
@@ -104,7 +105,8 @@ type refused for new rows; Editor on the source entry.
 | `session_recap_id` | `UUID NULL` → `world_session_recaps` `ON DELETE CASCADE` | |
 | `imported_revision_id` | `UUID NULL` | the entry revision the import last wrote |
 | `imported_at` | `TIMESTAMP NOT NULL` | the recap's `updated_at` the import last wrote |
-| `created_by` | `UUID` → `users` `ON DELETE SET NULL` | |
+| `created_by`, `updated_by` | `UUID` → `users` `ON DELETE SET NULL` | a re-run or link resolution sets `updated_by` |
+| `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 Checks: exactly one of `lore_entry_id`, `session_recap_id`. Unique
 `(world_id, source, path)`.

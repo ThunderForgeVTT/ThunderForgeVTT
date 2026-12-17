@@ -44,7 +44,7 @@ consumed by a `useLoreChanged` hook that refetches.
 
 **Constraints**: never a second pool connection while one is held (spec 109); event payloads carry ids and a flag only (FR-030); no hidden entry is ever an automatic-link or proposal target (FR-004); nothing runs the table (assistants propose and import, the Game Master decides); files under 1000 lines (`scripts/check-file-length`)
 
-**Scale/Scope**: 3 migrations, ~17 new GraphQL fields (5 queries, 12 mutations, all tools), 1 world event code, 6 new server modules, ~8 new web files, 1 route, 2 guides updated
+**Scale/Scope**: 3 migrations, ~21 new GraphQL fields (5 queries, 2 object fields, 14 mutations; every query and mutation a tool), 1 world event code, 6 new server modules, ~8 new web files, 1 route, 2 guides updated
 
 ## Constitution Check
 
