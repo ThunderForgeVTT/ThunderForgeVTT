@@ -69,6 +69,9 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
     data-testid="connections-section-assistants">`;
   - a load failure shows its error with a Retry button inside the section
     (FR-012);
+  - each Disconnect button is named for what it disconnects:
+    `aria-label="Disconnect {assistant name}"`, e.g. "Disconnect Claude"
+    (FR-011);
   - the empty state links to `docs/guides/ai-assistants.md` on GitHub, as
     the local AI page links its guide.
 - [ ] T006 [P] Move the body of `W/pages/user/LocalAiSuiteSettingsPage.tsx`
@@ -76,6 +79,10 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
   - anchor `local-ai`, test id `connections-section-local-ai`;
   - keep every `local-ai-key*` and `local-ai-none` test id, the create form,
     the secret shown once and the confirmation;
+  - a load failure shows its error with a Retry button inside this section
+    only, without touching the assistants section (FR-012);
+  - each revoke button is named for the key it disconnects:
+    `aria-label="Disconnect {key label}"` (FR-011);
   - remove its own flag check and the `local-ai-off` branch, since the page
     decides now (research R5).
 
@@ -125,7 +132,9 @@ Disconnect removes each.
   - the assistant shows its worlds and scopes; Disconnect with Cancel keeps
     it, and with OK removes it;
   - creating a key shows its secret once;
-  - revoking a key removes it.
+  - revoking a key removes it;
+  - each Disconnect is found by its accessible name
+    (`getByRole("button", { name: "Disconnect <name>" })`), proving FR-011.
 
   Turn both flags on with `flagOnForSpec` and `switchAssistantsOn`.
 

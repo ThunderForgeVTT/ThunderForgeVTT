@@ -50,8 +50,9 @@ components use the existing api/hooks modules. The new page is `React.lazy`.
 Phone widths of 375 px with no horizontal scroll, and touch targets of at
 least 44 px.
 
-**Scale/Scope**: About 8 web files touched or added, 1 server string, 3
-guides, 1 telemetry route list, and 1 slice entry.
+**Scale/Scope**: About 8 web files touched or added, 1 server string, the
+words in the local AI worker app and compose file that say where to connect,
+3 guides plus CONTRIBUTING, 1 telemetry route list, and 1 slice entry.
 
 ## Constitution Check
 
