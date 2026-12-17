@@ -213,18 +213,6 @@ pub async fn delete(state: &AppState, key: Option<&str>) {
     }
 }
 
-#[cfg(test)]
-mod unit {
-    #[test]
-    fn decodes_only_raster_pictures() {
-        assert!(super::decodes(&crate::test_support::tiny_png_bytes()));
-        assert!(!super::decodes(
-            b"<svg xmlns='http://www.w3.org/2000/svg'/>"
-        ));
-        assert!(!super::decodes(b"not a picture"));
-    }
-}
-
 /// `GET /api/image-generations/{job}/candidate`: the picture, to the person
 /// who asked for it and nobody else (anyone else gets the 404 an unknown id
 /// gets). Behind the signed-in layer; not behind the flag, so a candidate
@@ -273,4 +261,16 @@ async fn serve(
 /// Where the requester's browser fetches a candidate.
 pub fn url(job_id: Uuid) -> String {
     format!("/api/image-generations/{job_id}/candidate")
+}
+
+#[cfg(test)]
+mod unit {
+    #[test]
+    fn decodes_only_raster_pictures() {
+        assert!(super::decodes(&crate::test_support::tiny_png_bytes()));
+        assert!(!super::decodes(
+            b"<svg xmlns='http://www.w3.org/2000/svg'/>"
+        ));
+        assert!(!super::decodes(b"not a picture"));
+    }
 }

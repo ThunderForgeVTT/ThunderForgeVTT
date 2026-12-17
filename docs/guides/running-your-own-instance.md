@@ -60,3 +60,27 @@ containers `thunderforge-app-*`. If a script of yours used those ports, add
 `docker exec thunderforge-app-postgres`, use
 `docker compose exec postgres` instead. Your data is untouched; the volumes
 keep their names.
+
+## Image generation
+
+People on your instance can make pictures on their own graphics cards with
+ThunderForge's [local AI suite](local-ai-suite.md). Your server never runs a
+model: it only queues requests and stores the pictures people keep. It is
+off until you switch on **Image generation** under Admin → Instance →
+Features (`feature.image_generation`).
+
+The same page's "Image generation" group sets the limits. Each can also be
+fixed by an environment variable, which then wins:
+
+| Setting | Variable | Default |
+| --- | --- | --- |
+| How long one picture may take, in seconds | `THUNDERFORGE_IMAGEGEN_TIMEOUT_SECONDS` | 180 |
+| Pictures one person may have in the making at once | `THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT_PER_USER` | 1 |
+| Pictures one person may make a day | `THUNDERFORGE_IMAGEGEN_DAILY_PER_USER` | 40 |
+| Pictures the whole instance may make a day | `THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE` | 300 |
+| Words a description may not contain, one per line | `THUNDERFORGE_IMAGEGEN_REFUSED_TERMS` | none |
+
+Admin → Storage lists what was generated, by whom and on which suite, and
+opens one record (its description, model and seed) when you need to answer
+a notice about a picture. A picture someone used is an ordinary image: a
+takedown hides it exactly as it would an upload.

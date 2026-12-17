@@ -51,7 +51,8 @@ docker compose -f compose.yml -f compose.ports.yml up -d
 ```
 
 [Running your own instance](docs/guides/running-your-own-instance.md) has the
-details.
+details. To make pictures on your own graphics card, see the
+[local AI suite](docs/guides/local-ai-suite.md).
 
 > **Upgrading from an earlier install?** `compose.yml` no longer publishes
 > PostgreSQL (42432), RustFS (42900) or Mailpit (42025, 42825), and its

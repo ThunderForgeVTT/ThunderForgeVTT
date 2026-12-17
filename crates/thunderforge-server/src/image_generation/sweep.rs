@@ -40,8 +40,7 @@ pub struct Swept {
 pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
     let silence = SILENCE.num_seconds() as f64;
     let mut conn = crate::db::acquire(&state.pg).await?;
-    let mut swept = Swept::default();
-    swept.interrupted = sqlx::query_scalar!(
+    let interrupted = sqlx::query_scalar!(
         "UPDATE image_generation_jobs
          SET state = 'interrupted', counts_against_limit = false,
              reason_code = CASE WHEN state = 'waiting' THEN 'not_claimed' ELSE 'worker_silent' END,
@@ -57,6 +56,10 @@ pub async fn run_once(state: &AppState) -> Result<Swept, sqlx::Error> {
     )
     .fetch_all(&mut *conn)
     .await?;
+    let mut swept = Swept {
+        interrupted,
+        ..Swept::default()
+    };
     swept.timed_out = sqlx::query_scalar!(
         "UPDATE image_generation_jobs
          SET state = 'timed_out', reason_code = 'timeout',

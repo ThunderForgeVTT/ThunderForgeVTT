@@ -145,6 +145,30 @@ yourself), sends the file straight to ThunderForge, and the picture is
 set. The image never passes through the conversation itself. It can also
 list the pictures something already has.
 
+### Making a picture
+
+If you run ThunderForge's [local AI suite](local-ai-suite.md) on your own
+computer, and you allowed it to generate pictures, an assistant can have
+your suite make one for a lore entry, a character or NPC, the world, or a
+scene: anything you could upload a picture to yourself. The picture is made
+on your own graphics card, never by an outside service.
+
+It asks with `generateImage`, follows the job with `imageGenerationJob`
+(which waits up to 25 seconds for news), and, once you are happy with it,
+uses it with `acceptGeneratedImage`, or throws it away with
+`discardGeneratedImage`. Nothing changes until it is used. A picture used
+for a lore entry or a scene without a role arrives as an image the
+assistant then sets with `setLoreEntryImagery` or `setSceneBackground`.
+
+Your suite makes one picture at a time. If it is busy, the assistant is
+told how many seconds to wait. If no suite is connected, it is told:
+
+> No image generator is connected to your profile. Run ThunderForge's local
+> AI suite and connect it under Profile → Local AI suite.
+
+An assistant connected as a character makes pictures for that character
+only.
+
 Some things stay yours, whatever you allow:
 
 - **It deletes only with your say-so.** Without the delete permission it

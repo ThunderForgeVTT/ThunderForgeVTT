@@ -61,6 +61,7 @@ fn job_unknown() -> Response {
 }
 
 /// The flag, then the key. `Err` is the response to give.
+#[allow(clippy::result_large_err)] // the response itself, given as it is
 async fn admit(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response> {
     let on = crate::settings::features::flag_on(state, crate::settings::features::IMAGE_GENERATION)
         .await
@@ -182,7 +183,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
     .await?;
     let now = Utc::now();
     let ticket = image_upload_tickets::issue(
-        &mut *tx,
+        &mut tx,
         bearer.user_id,
         &TicketTarget::Generation { job_id: job.id },
         false,

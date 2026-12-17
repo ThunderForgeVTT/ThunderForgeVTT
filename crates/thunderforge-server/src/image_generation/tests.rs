@@ -24,8 +24,7 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::settings::test_env::thread_env;
 use crate::state::AppState;
 use crate::test_support::pg::{
-    insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
-    insert_test_world_member, test_db,
+    insert_test_actor, insert_test_scene, insert_test_user, insert_test_world, test_db,
 };
 use crate::test_support::{test_app_state, tiny_png_bytes};
 

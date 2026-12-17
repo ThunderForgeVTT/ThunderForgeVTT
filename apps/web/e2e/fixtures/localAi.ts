@@ -18,7 +18,7 @@ import { graphql } from "./helpers";
 
 export const FLAG = "feature.image_generation";
 
-const REPO = resolve(import.meta.dirname, "../../../..");
+const REPO = resolve(__dirname, "../../../..");
 
 export function workerBinary(): string {
   const dir = process.env.CARGO_TARGET_DIR ?? resolve(REPO, "target");
