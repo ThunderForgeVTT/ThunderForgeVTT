@@ -87,8 +87,10 @@ rest are off until you tick them. Each says what it allows:
 - write and edit objectives, their sub-tasks and planned rewards (never
   progress, and never granting a reward);
 - write into your collections, and give you a link to import a book;
-- delete lore, items, abilities, objectives and inventory entries you may
-  delete.
+- set your worlds' own images, and add art and backgrounds to scenes (never
+  a scene in play);
+- delete lore, items, abilities, objectives, inventory entries and images
+  you may delete.
 
 An assistant never gets more than you can do yourself, and deletes nothing
 unless you tick the last line. Where a world does not allow writing for the way you connected,
@@ -124,24 +126,38 @@ earlier revision), characters and NPCs and what they know and carry, items
 and abilities with their effects, attacks and prices, and objectives with
 their steps and planned rewards, in the order you want.
 
-It can also put a picture from your computer on a lore entry, as its cover
-or the image beside its opening: ask it to use the file by name. The
-assistant gets a one-time upload link for that entry (it works once, within
-10 minutes, and only while you may still edit the entry), sends the file
-straight to ThunderForge, and sets the picture. The image never passes
-through the conversation itself.
+It can also use pictures from your computer: ask it to use a file by name.
+
+- **Lore entries**: as an entry's cover or the image beside its opening
+  (with permission to write lore).
+- **Characters and NPCs**: as a portrait or token art, replacing the one
+  they had (with permission to write characters).
+- **The world**: its icon, header, background or map, and **scenes**: art
+  for a scene, and making it the scene's background (with permission to set
+  your worlds' images and scene art). The world's images and a scene's
+  background are the Game Master's to set, as in the app. A scene's
+  background is never changed while that scene is on the table and the
+  world is being played.
+
+The assistant gets a one-time upload link for that one thing (it works
+once, within 10 minutes, and only while you may still make that change
+yourself), sends the file straight to ThunderForge, and the picture is
+set. The image never passes through the conversation itself. It can also
+list the pictures something already has.
 
 Some things stay yours, whatever you allow:
 
 - **It deletes only with your say-so.** Without the delete permission it
   removes nothing. With it, it can remove lore entries and their tags,
   items, abilities and their effects, prices, an ability from an actor,
-  inventory entries, objectives, their steps and planned rewards. Worlds,
+  inventory entries, objectives, their steps and planned rewards, and
+  pictures: a lore entry's (never one its text still shows), a character's
+  portrait or token art, the world's own, and a scene's background. Worlds,
   scenes, collections and anyone's access are never its to remove.
 - **It shows and hides nothing.** Revealing lore, an NPC or an objective
   to players, and hiding it again, is the Game Master's call.
-- **It never runs the table.** Scenes, tokens, rolls, combat and turns are
-  out of its reach.
+- **It never runs the table.** Tokens, rolls, combat and turns, and the
+  scene being played, are out of its reach.
 - **It manages no one.** Members, invitations, sharing and settings are
   out of its reach too.
 
