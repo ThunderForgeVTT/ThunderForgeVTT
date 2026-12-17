@@ -3,7 +3,7 @@
 **Feature**: [../spec.md](../spec.md) | **Data model**: [../data-model.md](../data-model.md)
 
 While `feature.image_generation` is off, `generateImage` and
-`createImageWorkerKey` are refused with `FEATURE_OFF` and `imageGenerationStatus`
+`createLocalAiKey` are refused with `FEATURE_OFF` and `imageGenerationStatus`
 answers unavailable. Reading jobs, cancelling, accepting and discarding keep
 working, so candidates made before the switch can still be used for their 24
 hours (spec US6-1); listing and revoking keys keep working too. Refusals are GraphQL errors with
@@ -102,7 +102,7 @@ type ImageGenerationStatus {
   inFlight: Int!
 }
 
-type ImageWorkerKey {
+type LocalAiKey {
   id: UUID!
   name: String!
   connected: Boolean!
@@ -112,8 +112,8 @@ type ImageWorkerKey {
   createdAt: DateTime!
 }
 
-type CreatedImageWorkerKey {
-  key: ImageWorkerKey!
+type CreatedLocalAiKey {
+  key: LocalAiKey!
   """Shown once."""
   secret: String!
 }
@@ -133,8 +133,8 @@ Each image type (`LoreImageAsset`, `ActorImage`, `WorldImage`,
 
 | Operation | Kind | `@mcp` | Who | Notes |
 |---|---|---|---|---|
-| `imageGenerationStatus(worldId: UUID!): ImageGenerationStatus!` | Query | `images:generate` | GM of the world | Drives whether "Generate" shows. |
-| `generateImage(input: GenerateImageInput!): ImageGenerationJob!` | Mutation | `images:generate` | GM + target's own check | Admission order and refusals in plan.md. Play-pause gated. |
+| `imageGenerationStatus(worldId: UUID!): ImageGenerationStatus!` | Query | `images:generate` | Any member of the world | Drives whether "Generate" shows. |
+| `generateImage(input: GenerateImageInput!): ImageGenerationJob!` | Mutation | `images:generate` | Exactly the target's upload check | Admission order and refusals in plan.md. Play-pause gated. |
 | `imageGenerationJob(id: UUID!, waitSeconds: Int = 0): ImageGenerationJob!` | Query | `images:generate` | Requester | `waitSeconds` 0-25: returns when the state changes or the wait ends. |
 | `myImageGenerationJobs(worldId: UUID!): [ImageGenerationJob!]!` | Query | none | Requester | Running and finished-unaccepted jobs, so a second tab or a reload finds them. |
 | `cancelImageGeneration(jobId: UUID!): ImageGenerationJob!` | Mutation | `images:generate` | Requester | WAITING or RUNNING; the worker learns at its next beat (≤ 3 s) and stops only that run. |
@@ -142,10 +142,10 @@ Each image type (`LoreImageAsset`, `ActorImage`, `WorldImage`,
 | `discardGeneratedImage(jobId: UUID!): Boolean!` | Mutation | `images:generate` | Requester | FINISHED → DISCARDED; deletes the candidate. |
 | `imageGenerationJobUpdated(jobId: UUID!): ImageGenerationJob!` | Subscription | none | Requester | Emits on each state change; ends after a terminal state. |
 | `imageGenerations(first: Int, after: String, worldId: UUID): ImageGenerationConnection!` | Query | none | Instance admin | Requester name, world, target kind, state, worker name, time; `generation` (with prompt) readable by admins for answering a notice. |
-| `connectedImageWorkers: [ImageWorkerKey!]!` | Query | none | Instance admin | Names, owners' display names, last seen; never a secret. |
-| `myImageWorkerKeys: [ImageWorkerKey!]!` | Query | none | Signed-in person | Their keys. |
-| `createImageWorkerKey(name: String!): CreatedImageWorkerKey!` | Mutation | none | Signed-in person, flag on | At most 5 unrevoked. Never a tool. |
-| `revokeImageWorkerKey(id: UUID!): Boolean!` | Mutation | none | Owner | Running jobs on it end as interrupted. Never a tool. |
+| `connectedLocalAiSuites: [LocalAiKey!]!` | Query | none | Instance admin | Names, owners' display names, last seen; never a secret. |
+| `myLocalAiKeys: [LocalAiKey!]!` | Query | none | Signed-in person | Their keys. |
+| `createLocalAiKey(name: String!): CreatedLocalAiKey!` | Mutation | none | Signed-in person, flag on | At most 5 unrevoked. Never a tool. |
+| `revokeLocalAiKey(id: UUID!): Boolean!` | Mutation | none | Owner | Running jobs on it end as interrupted. Never a tool. |
 
 Not tools: `myImageGenerationJobs` (an assistant has the id it was given),
 the subscription (tools cannot subscribe), the admin queries, and every
@@ -157,13 +157,13 @@ worker itself uses [worker-protocol.md](worker-protocol.md), not GraphQL.
 | Code | When | Extra |
 |---|---|---|
 | `FEATURE_OFF` | Flag off | "An administrator can switch image generation on." |
-| `NO_GENERATOR_CONNECTED` | None of the requester's workers is connected | "No image generator is connected. Start your image worker." |
+| `NO_GENERATOR_CONNECTED` | None of the requester's generators is connected | "No image generator is connected to your profile. Run ThunderForge's local AI suite and connect it under Profile → Local AI suite." |
 | `GENERATOR_BUSY` | The requester's workers are all at capacity | `retryAfterSeconds` |
 | `ALREADY_GENERATING` | Requester's in-flight limit reached | `retryAfterSeconds` |
 | `DAILY_LIMIT` | Per-person or per-instance day count reached | `retryAfterSeconds` until the oldest counted job leaves the window |
 | `PROMPT_INVALID` | Length rules | |
 | `PROMPT_REFUSED` | Contains an operator-refused term | Does not say which term. |
-| `FORBIDDEN` | Not a GM, target's own check fails, wrong connection or scope | |
+| `FORBIDDEN` | The target's upload check fails (including a world withholding players' art), wrong connection or scope | |
 | `WORLD_PLAY_PAUSED` | Target's world paused (generate, accept) | |
 | `SCENE_IN_PLAY` | Accept would set the background of a scene in play | Candidate kept. |
 | `JOB_NOT_FINISHED` / `CANDIDATE_EXPIRED` / `JOB_UNKNOWN` | Accept/discard on the wrong state; someone else's job reads as unknown | |
@@ -180,8 +180,8 @@ Job reason codes (terminal states, lower-case as stored): `generator_unreachable
   `acceptGeneratedImage` to use it (nothing changes until you accept). If
   refused GENERATOR_BUSY or ALREADY_GENERATING, wait `retryAfterSeconds`
   before trying again; do not start several at once. If refused
-  NO_GENERATOR_CONNECTED, tell the person their image worker is not
-  running; do not retry."
+  NO_GENERATOR_CONNECTED, pass on its message (how to connect their
+  local AI suite); do not retry."
 - `acceptGeneratedImage`: "Use a finished picture. For a character or world
   role, and for a lore or scene target asked for with a role, it is in place
   (`attached: true`). Otherwise attach it: lore with `setLoreEntryImagery`,

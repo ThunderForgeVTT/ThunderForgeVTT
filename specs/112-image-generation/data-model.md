@@ -1,26 +1,27 @@
-# Data Model: A Game Master Generates an Image
+# Data Model: Generating Images on Your Own GPU
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
 
-## `image_worker_keys` (new)
+## `local_ai_keys` (new)
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | `uuid` PK | |
 | `user_id` | `uuid` NOT NULL, FK `users` ON DELETE CASCADE | The owner; account deletion revokes by deleting. |
-| `name` | `text` NOT NULL, 1-60 chars | "desktop". Unique per user among unrevoked keys. |
-| `token_hash` | `bytea` NOT NULL UNIQUE | SHA-256 of the 32 random bytes; the key (`tfw_…`) is shown once. |
+| `name` | `text` NOT NULL, 1-60 chars | "desktop". Unique per user among unrevoked keys. Shown in Profile → Local AI suite as a connected generator. |
+| `token_hash` | `bytea` NOT NULL UNIQUE | SHA-256 of the 32 random bytes; the key (`tfai_…`) is shown once. |
 | `reported_model_label` | `text` NULL | From the latest `hello`. |
 | `reported_workflow_fingerprint` | `text` NULL | From the latest `hello`. |
-| `reported_version` | `text` NULL | Worker version, for the settings list. |
+| `reported_version` | `text` NULL | Worker version, for the profile list. |
+| `reported_capabilities` | `text[]` NOT NULL DEFAULT '{}' | From `hello`; today only `image_generation` is acted on. |
 | `capacity` | `smallint` NOT NULL DEFAULT 1 | From `hello`, capped at 4. |
 | `last_seen_at` | `timestamptz` NULL | Every hello, claim and beat. "Connected" = within 45 s. |
 | `revoked_at` | `timestamptz` NULL | |
 | `created_at`, `updated_at` | `timestamptz` NOT NULL | |
 | `created_by`, `updated_by` | `uuid` NULL | Constitution III. |
 
-At most 5 unrevoked keys per user. *If QW1 = B or C*: a `scope` column
-(`personal` | `instance`) and `user_id` meaning "created by".
+At most 5 unrevoked keys per user. Any signed-in person may hold keys; a
+key's worker takes only its owner's jobs.
 
 ## `image_generation_jobs` (new)
 
@@ -44,7 +45,7 @@ while it waits, the image's provenance once accepted. Refusals write nothing.
 | `width`, `height` | `integer` NOT NULL | 1024², 832×1216, 1216×832, 1344×768. |
 | `seed_requested` | `bigint` NULL | |
 | `seed_used` | `bigint` NULL | Reported by the worker with the upload. |
-| `worker_key_id` | `uuid` NULL, FK `image_worker_keys` ON DELETE SET NULL | Set at claim. |
+| `local_ai_key_id` | `uuid` NULL, FK `local_ai_keys` ON DELETE SET NULL | Set at claim. |
 | `worker_name` | `text` NULL | Key name at claim (provenance). |
 | `model_label` | `text` NULL | Reported by the worker, copied at claim. |
 | `workflow_fingerprint` | `text` NULL | Reported by the worker, copied at claim. |
@@ -67,7 +68,7 @@ while it waits, the image's provenance once accepted. Refusals write nothing.
 
 **Indexes**: (`requested_by`, `created_at`); (`created_at`); partial
 (`requested_by`, `state`) WHERE `state IN ('waiting','running')` for
-claims, in-flight counts and the sweep; (`worker_key_id`) WHERE `state =
+claims, in-flight counts and the sweep; (`local_ai_key_id`) WHERE `state =
 'running'`; unique partial (`asset_kind`, `asset_id`).
 
 ### States
@@ -128,7 +129,7 @@ worker.
 | Variable / flag | Default | Meaning |
 |---|---|---|
 | `THUNDERFORGE_URL` / `--server` | required | The instance's public URL. |
-| `THUNDERFORGE_WORKER_KEY` (`_FILE`) / `--key` | required | The worker key. |
+| `THUNDERFORGE_LOCAL_AI_KEY` (`_FILE`) / `--key` | required | The worker key. |
 | `COMFYUI_URL` / `--comfyui` | `http://127.0.0.1:8188` (`http://comfyui:8188` in compose) | Local ComfyUI. |
 | `IMAGEGEN_WORKFLOW` / `--workflow` | `workflows/flux1-schnell-fp8.api.json` | Workflow file. |
 | `IMAGEGEN_MODEL_LABEL` / `--model-label` | `FLUX.1 [schnell] fp8` | Reported for provenance. |
@@ -138,6 +139,7 @@ worker.
 ## Existing entities touched
 
 - Image GraphQL types (lore, actor, world, canvas): `generated`, `generation`.
-- `mcp/scopes.rs`: `images:generate` ("generate pictures for your worlds on
-  your own image worker; you choose whether to use each"), Game Master
-  connections only.
+- `mcp/scopes.rs`: `images:generate` ("generate pictures on your own image
+  worker for things you may already change; you choose whether to use
+  each"), offered to any connection; a character connection reaches only
+  its own character's images.

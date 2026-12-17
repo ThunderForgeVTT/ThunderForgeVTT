@@ -1,4 +1,4 @@
-# Feature Specification: A Game Master Generates an Image
+# Feature Specification: Generating Images on Your Own GPU
 
 **Feature Branch**: `112-image-generation`
 
@@ -14,29 +14,43 @@ world, or a scene, then attach it as they would an upload." Immediate use:
 portraits and covers for the five primordial deities of the owner's world.
 Revised the same day: "my system that runs thunderforge doesnt have a gpu
 could we run image gen locally instead build it into the repo of
-thunderforge pick something that fits my gpu".
+thunderforge pick something that fits my gpu", and then: "anyone can use the
+image generator for any reason but its a diy approach no one runs on my
+machine haha".
 
 ## Overview
 
 Spec 108 gave lore entries covers and lead images; spec 044 gave characters
 portraits and token art; worlds have an icon, header, background and map;
 scenes have backgrounds. Every one of those pictures arrives today as an
-upload, and specs 110 and 111 let an assistant upload them too. A Game
-Master who has no picture to upload has to leave ThunderForge, find or make
-one, and come back.
+upload, and specs 110 and 111 let an assistant upload them too. Someone
+who has no picture to upload has to leave ThunderForge, find or make one,
+and come back.
 
-This feature lets ThunderForge make the picture **on the Game Master's own
-graphics card**. The server that runs ThunderForge needs no GPU (the owner's
-does not have one). Instead, the ThunderForge repository ships an **image
-worker**: a small program the Game Master runs on their own machine beside a
-packaged image generator (ComfyUI) and a pinned, freely licensed model sized
-for a 24 GB consumer card. The worker connects out to the ThunderForge
-server, as a browser does, so it needs no tunnel and works behind a home
-router. It picks up the pictures its owner asked for, makes them locally,
-and sends each back.
+This feature lets ThunderForge make the picture **on the person's own
+graphics card**. It is a do-it-yourself feature: the server that runs
+ThunderForge needs no GPU (the owner's does not have one), and nobody's
+pictures are made on anybody else's machine. The ThunderForge repository
+ships **ThunderForge's local AI suite**: a bundle anyone can run on their own
+machine, made of a small program (the suite's worker) beside a packaged
+image generator (ComfyUI) and a pinned, freely licensed model sized for a
+24 GB consumer card. Under their own profile, the person connects the suite
+to their account. The worker then connects out to the ThunderForge server,
+as a browser does, so it needs no tunnel and works behind a home router. It
+picks up the pictures its owner asked for, makes them locally, and sends
+each back. Prompts and pictures travel only between the person's machine
+and the server.
 
-A Game Master then picks **Generate** beside **Upload** wherever an image is
-chosen, describes the picture, waits a few seconds to a minute, looks at the
+Image generation is the suite's first capability. The suite is shaped so
+that later local capabilities can join it without changing how it is run or
+connected; none is promised here, and any that comes later holds the stance
+below.
+
+Anyone signed in with a worker of their own connected then picks
+**Generate** beside **Upload** wherever they may already choose an image (a
+Game Master for their world's lore, characters, world and scenes; a player
+for their own character's portrait, where the world lets players set their
+art), describes the picture, waits a few seconds to a minute, looks at the
 result and uses it, tries again, or throws it away. Their assistant can do
 the same through the MCP. When no worker is connected, Generate says so at
 once; nothing waits for one. A picture that is used becomes an ordinary
@@ -44,24 +58,26 @@ image of its target: seen by exactly who sees the target, served, copied,
 taken down and removed like any upload. It also carries a record of how it
 was made.
 
-**The stance this feature holds**: AI may assist a human Game Master; it
-never replaces one. Generation is something a Game Master asks for, one
-picture at a time, for something they may already change, and they decide
-whether each picture is used. Nothing generates on its own, on a schedule,
-in reaction to play, or for a player.
+**The stance this feature holds**: AI may assist the people at the table,
+and never replaces the human Game Master. Generation is a tool a person
+picks up, one picture at a time, for something they may already change, on
+their own hardware, and they decide whether each picture is used. Nothing
+generates on its own, on a schedule or in reaction to play, and nobody can
+generate into something they could not already change: a Game Master's
+content stays the Game Master's.
 
 **Out of scope**: generating maps with walls and lights, image editing
 (inpainting, upscaling, variations of an uploaded image), generating text,
-players generating anything, a generator run inside the server or the
-cluster, and any hosted generator the project runs for operators.
+a generator run inside the server or the cluster, a worker shared between
+people, and any hosted generator the project runs for operators.
 
 ## Clarifications
 
 ### Session 2026-12-17
 
 - Q: Does a finished generation change its target straight away, or wait
-  for the Game Master to accept it? → A: **Candidate, then accept.**
-  Nothing on the target changes until the Game Master has seen the picture
+  for the person who asked to accept it? → A: **Candidate, then accept.**
+  Nothing on the target changes until whoever asked has seen the picture
   and chosen to use it (FR-011).
 - Q: Do players see that an image was generated? → A: **A mark, not the
   record.** Everyone who may see the image sees that it was generated; the
@@ -70,16 +86,31 @@ cluster, and any hosted generator the project runs for operators.
 - Q: Which model does the default use? → A: The owner asked for generation
   to run locally, built into the repository, on a model that fits their
   GPU (RTX 3090 Ti, 24 GB), because the server has none. So: a worker in
-  the repository, run on the Game Master's machine, with **FLUX.1
+  the repository, run on the person's own machine, with **FLUX.1
   [schnell]** (Apache 2.0) at fp8 as the pinned default and Qwen-Image
   (Apache 2.0, fp8) documented as the higher-quality swap for 24 GB cards
   (FR-024).
-
-### Open
-
-- **QW1** (FR-005): who may connect a worker, and whose pictures does it
-  make?
-- **QW2** (FR-027): does the worker send telemetry of its own?
+- Q: Who may connect a worker, and whose pictures does it make? → A: "anyone
+  can use the image generator for any reason but its a diy approach no one
+  runs on my machine haha". **Any signed-in person** may create a worker key
+  and connect their own worker; a worker makes only its owner's requests
+  (and their assistant's). There is no shared or administrator worker. Who
+  may generate for a target is whoever may already write that target's
+  image, checked again at accept (FR-001, FR-005).
+- Q: How is what runs on the person's machine presented? → A: "anyone
+  should be able to run our local AI suite and under their user profile
+  connect an image generator to use the MCP image generation tools." It is
+  **ThunderForge's local AI suite**, image generation its first capability;
+  a person connects it under their profile, and the image tools (in the app
+  and through the MCP) use the caller's own connected generator, refusing
+  with how to connect one when there is none (FR-007, FR-009). Later local
+  capabilities may join the suite; none is promised.
+- Q: Does the worker send telemetry of its own? → A: **None of its own.**
+  It reports each job's outcome and a bounded failure code to the server,
+  which counts them; the worker sends nothing anywhere else. The ADR
+  records the reasoning; because Principle VII says every build ships with
+  telemetry on, the worker ships only after a constitution amendment the
+  owner approves (FR-027).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -127,6 +158,13 @@ absent and the server refuses the call.
 6. **Given** the flag is off, **Then** no Generate choice appears anywhere,
    and a direct call is refused with a sentence saying an administrator can
    switch it on.
+7. **Given** a player whose world lets players set their character's art,
+   with their own worker connected, **When** they generate their
+   character's portrait and accept it, **Then** it is their character's
+   portrait, made on their machine.
+8. **Given** a player, **When** they try to generate for a lore entry they
+   may not edit, or for their character in a world that withholds players'
+   art, **Then** it is refused as their upload would be.
 
 ---
 
@@ -189,23 +227,24 @@ record names the assistant's connection.
 2. **Given** a finished job, **When** the assistant accepts it, **Then** it
    gets back the new image's id and whether it is already in place; if not,
    the answer names the tool that attaches it.
-3. **Given** a connection without the permission, or a player's or
-   character connection, **Then** the generate tool is not offered and a
-   direct call is refused.
+3. **Given** a connection without the permission, **Then** the generate
+   tool is not offered; **given** a connection with it whose person may not
+   write the target (a player's assistant asked for a lore cover), **Then**
+   the call is refused as the upload would be.
 4. **Given** the worker is already making a picture, **When** the assistant
    asks for another, **Then** it is refused at once with the number of
    seconds after which trying again is reasonable, and nothing is queued.
 
 ---
 
-### User Story 4 - A Game Master sets up a worker on their own machine (Priority: P1)
+### User Story 4 - Anyone runs the local AI suite and connects it to their profile (Priority: P1)
 
-The owner opens their account's settings, creates a worker key named
-"desktop", and copies it (it is shown once). On their desktop, from a
-checkout of the repository, they run the model download, which fetches the
-pinned FLUX.1 [schnell] files and checks them, then start the packaged
-generator and the worker with the key and their instance's address. The
-settings page shows "desktop: connected" and the model it reported. They
+The owner opens their profile's **Local AI suite** section, chooses
+**Connect a generator**, names it "desktop", and copies the key (it is shown
+once). On their desktop, from a checkout of the repository, they run the
+model download, which fetches the pinned FLUX.1 [schnell] files and checks
+them, then start the local AI suite with the key and their instance's
+address. The section shows "desktop: connected" and the model it reported. They
 generate a picture. When they shut the desktop down, the page shows the
 worker as last seen at that time, and Generate says no image generator is
 connected.
@@ -219,7 +258,7 @@ refused on its next contact and shown as disconnected.
 
 **Acceptance Scenarios**:
 
-1. **Given** the flag is on, **When** a Game Master creates a worker key,
+1. **Given** the flag is on, **When** any signed-in person creates a worker key,
    **Then** it is shown once, stored only in a form that cannot be read
    back, and listed by name with when it was last used.
 2. **Given** a running worker with a valid key, **Then** the settings page
@@ -298,7 +337,7 @@ operation is refused; flag on: the admin list shows a test generation.
 - **The worker never picks the job up** (it was connected at admission but
   stopped just after): after 30 seconds unclaimed the job ends as
   interrupted, not counted.
-- **The generator on the Game Master's machine fails** (out of memory,
+- **The generator on the person's machine fails** (out of memory,
   workflow error): the worker reports it; the job ends as failed with that
   reason, not counted.
 - **Slower than the timeout** (default 180 seconds): the job ends as timed
@@ -308,8 +347,14 @@ operation is refused; flag on: the admin list shows a test generation.
   be accepted only once the pause ends (or it expires).
 - **Rights lost mid-job**: accepting re-checks rights at that moment and is
   refused; the candidate expires.
-- **A player's own character**: a Game Master may generate its portrait; the
-  player cannot generate, even where players may upload their own art.
+- **A player's own character**: the player may generate its portrait and
+  token art on their own worker where the world lets players set their
+  character's art; where the Game Master has withdrawn that, the player is
+  refused as their upload would be. The Game Master may generate for it on
+  their own worker.
+- **Someone else's worker**: nobody's request ever reaches another person's
+  worker; a player whose own worker is off is told so, even if the Game
+  Master's is running.
 - **Two tabs**: the second request is refused while the person's in-flight
   limit is reached; both tabs show the running job.
 - **Server restart mid-job**: the worker's next contact finds the job; if
@@ -334,13 +379,14 @@ operation is refused; flag on: the admin list shows a test generation.
 
 **Who may generate**
 
-- **FR-001**: Only a person who is a Game Master of the target's world, and
-  who may write the target's image (as its upload checks), MAY generate an
-  image for it. Players MUST NOT be able to generate, for any target.
+- **FR-001**: Any signed-in person MAY generate an image for a target whose
+  image they may already write, exactly as that target's upload checks
+  (including a world's choice to withhold players' art); nobody else MAY.
+  Accepting MUST re-check the same.
 - **FR-002**: Generation MUST be refused for a target whose world's play is
   paused, exactly as an upload to that target is refused.
 - **FR-003**: Generation MUST only ever start from an explicit request by a
-  Game Master or their assistant for one named target. Nothing in the
+  person or their assistant for one named target. Nothing in the
   product MAY start a generation on its own.
 
 **Switching it on**
@@ -359,28 +405,17 @@ operation is refused; flag on: the admin list shows a test generation.
   NOT run or call a generator itself. A key MUST be created in the app,
   shown once, stored only as a hash, named, listed with when it was last
   used and which model its worker reported, and revocable.
-  [NEEDS CLARIFICATION QW1: who may connect a worker, and whose pictures
-  does it make?
-  (A) **Any Game Master, for their own requests only**: a Game Master's
-  worker makes only the pictures that Game Master (or their assistant)
-  asked for. Descriptions never reach anyone else's machine; each Game
-  Master brings their own GPU; a Game Master without one cannot generate.
-  (B) **The instance administrator, for everyone**: one worker (or a few)
-  serves every Game Master on the instance. Suits a future GPU node in the
-  cluster; every Game Master's descriptions reach the administrator's
-  machine, and the administrator's GPU carries everyone's load.
-  (C) **Both**: a Game Master's own worker takes their requests first; an
-  administrator's shared worker takes the rest. Most flexible; two kinds of
-  key, a routing rule and two privacy stories to explain.
-  Recommendation: **A** for this feature. It is the owner's case exactly
-  (owner, Game Master and GPU in one person), keeps every description on
-  the requester's own machine, and leaves B as an addition when a GPU node
-  exists.]
+  Any signed-in person MAY create keys (while the flag is on) and connect
+  their own worker. A worker MUST take only jobs its owner (or their
+  assistant) requested; there MUST be no shared or administrator worker.
 - **FR-006**: The worker MUST connect outward to the server (no inbound
-  connection to the Game Master's machine, no tunnel), so it works behind a
+  connection to the person's machine, no tunnel), so it works behind a
   home router, and MUST learn of new jobs within a second of their
   admission and of a cancellation within 5 seconds.
-- **FR-007**: The repository MUST ship, for a Game Master's machine with an
+- **FR-007**: The repository MUST ship ThunderForge's local AI suite, run
+  with a few commands and documented in a guide for users (what it is, GPU
+  requirements, setup, connecting it to a profile, and what stays private),
+  for a person's machine with an
   NVIDIA GPU: the worker; a packaged generator (ComfyUI) started with one
   command, kept to the machine itself, never restarting on its own unless
   the person asks; the default workflow; and a download step that fetches
@@ -390,8 +425,11 @@ operation is refused; flag on: the admin list shows a test generation.
 
 **The job**
 
-- **FR-009**: Asking to generate MUST answer at once with a job, or a
-  refusal; it MUST be refused at once with "no image generator is
+- **FR-009**: Asking to generate (in the app or through an assistant's
+  tool) MUST use the requester's own connected generator. It MUST answer at
+  once with a job, or a refusal; with none connected it MUST be refused at
+  once, saying how to connect one (run the local AI suite and connect it in
+  their profile), as "no image generator is
   connected" when no worker that may take it is connected, and nothing MAY
   be stored or queued for a later worker.
 - **FR-010**: A job MUST move through *waiting for the worker*, *running*,
@@ -419,7 +457,7 @@ operation is refused; flag on: the admin list shows a test generation.
 - **FR-014**: The description MUST be 1 to 2 000 characters; an optional
   "leave out" description up to 1 000. The operator MAY list refused terms;
   a description containing one MUST be refused before any worker sees it.
-- **FR-015**: The Game Master MUST be able to choose the picture's shape from
+- **FR-015**: The person MUST be able to choose the picture's shape from
   a small set (square, portrait, landscape, wide), defaulted by the target,
   and MAY give a seed to repeat a result.
 - **FR-016**: The picture a worker sends MUST go through the same checks and
@@ -448,15 +486,17 @@ operation is refused; flag on: the admin list shows a test generation.
   the GraphQL schema: generate (returns the job), read a job (with a bounded
   wait), cancel, accept (returns the image) and discard. Lore and scene
   images not already in place are then attached with the existing tools.
-- **FR-022**: Generation MUST be its own assistant permission, offered only
-  to Game Master connections. Each tool's description MUST give the whole
+- **FR-022**: Generation MUST be its own assistant permission, offered to
+  any connection; a call through it MUST be refused for a target the
+  connection's person (or, for a character connection, that character) may
+  not write. Each tool's description MUST give the whole
   flow, including waiting on a busy answer rather than retrying at once.
   Worker keys are not assistant connections and MUST NOT reach any tool.
 
 **Model and moderation**
 
 - **FR-023**: The model MUST be configuration, not code: the worker runs a
-  workflow file the Game Master may swap. The project MUST NOT redistribute
+  workflow file its owner may swap. The project MUST NOT redistribute
   model weights in the repository; the download step fetches them from
   their publisher's release.
 - **FR-024**: The pinned default MUST be FLUX.1 [schnell] at fp8 (Apache
@@ -477,22 +517,11 @@ operation is refused; flag on: the admin list shows a test generation.
   durations, jobs in flight and workers connected through the instance's
   telemetry, and MUST NOT send any description, seed, key, address or id to
   the project's collector.
-- **FR-027**: The worker's own telemetry MUST follow the answer to QW2.
-  [NEEDS CLARIFICATION QW2: does the worker send telemetry of its own?
-  Principle VII says every ThunderForge build ships with telemetry on.
-  (A) **None of its own**: the worker reports each job's outcome and a
-  bounded failure code to the server, which already counts them (FR-026);
-  the worker sends nothing anywhere else. Recorded as a narrow, justified
-  exception to Principle VII in the ADR.
-  (B) **Principle VII in full**: on by default to the project's collector
-  under its own service name, anonymous allow-list, the two switches, a
-  startup disclosure; the telemetry gateway learns a new service.
-  (C) **Off by default, redirectable**: the operator may point it at their
-  own collector; nothing reaches the project's.
-  Recommendation: **A**. Everything the project needs to see (which jobs
-  fail, how, how long they take) already reaches it through the server, and
-  a program on a Game Master's desktop phoning home on its own is the
-  hardest default to justify to that Game Master.]
+- **FR-027**: The worker MUST send no telemetry of its own: it reports each
+  job's outcome and a failure code from a fixed list to the server, which
+  counts them (FR-026), and logs only locally. This departs from Principle
+  VII as written, so it needs a constitution amendment approved by the
+  owner before the worker ships; the feature's ADR records the reasoning.
 
 ### Key Entities
 
@@ -505,9 +534,10 @@ operation is refused; flag on: the admin list shows a test generation.
   image's provenance record.
 - **Generated-image candidate**: the picture a finished job produced,
   visible only to its requester, held for 24 hours.
-- **Image worker key**: a named credential a person creates for one worker;
+- **Local AI key** (also called the worker key; shown in the profile as a
+  connected generator): a named credential a person creates for one worker;
   its last contact, the model label it reported, revoked or not.
-- **Image worker**: the program on the Game Master's machine, with the
+- **Local AI suite / image worker**: the bundle on its owner's machine: the worker, with the
   packaged generator, the workflow and the pinned model files.
 
 ## Success Criteria *(mandatory)*
@@ -516,7 +546,7 @@ operation is refused; flag on: the admin list shows a test generation.
   Generate to a picture on their character's sheet in under two minutes on
   a 24 GB consumer GPU, of which their own effort is one description and
   two clicks.
-- **SC-002**: A Game Master with a 24 GB NVIDIA GPU goes from a checkout of
+- **SC-002**: A person with a 24 GB NVIDIA GPU goes from a checkout of
   the repository to a connected worker in under 30 minutes, most of it the
   model download, following the guide alone.
 - **SC-003**: An assistant gives five characters a portrait and five lore
@@ -526,13 +556,14 @@ operation is refused; flag on: the admin list shows a test generation.
   refused within a second and leave nothing stored.
 - **SC-005**: Every generated image on the instance has a provenance record,
   and no uploaded image has one.
-- **SC-006**: No player, no connection without the permission, and no worker
-  key can start a generation or reach anything beyond its owner's jobs
+- **SC-006**: Nobody (person, connection or worker key) can start a
+  generation for a target whose image they may not write, and no worker
+  key can start one or reach anything beyond its owner's jobs
   (proved by tests for each target kind and for the key).
 
 ## Assumptions
 
-- The Game Master's machine has an NVIDIA GPU with 24 GB (the owner's RTX
+- The person's machine has an NVIDIA GPU with 24 GB (the owner's RTX
   3090 Ti) and can run containers with GPU access (Linux with the NVIDIA
   container toolkit, or Windows with WSL 2). Smaller cards are not a goal of
   this feature; the guide says what to try.
@@ -555,6 +586,6 @@ operation is refused; flag on: the admin list shows a test generation.
   candidate; accepting into scene targets uses its `setSceneBackground`
   path.
 - Spec 108 (lore images), spec 044 (actor imagery rights), spec 107 (MCP
-  from GraphQL, Game Master connections, `aiAssisted`), spec 110 (tickets),
+  from GraphQL, connections and character connections, `aiAssisted`), spec 110 (tickets),
   specs 015/052 (notice-and-takedown), spec 086 (telemetry policy), spec 051
   (play pause).

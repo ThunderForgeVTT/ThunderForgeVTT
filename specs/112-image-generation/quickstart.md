@@ -1,4 +1,4 @@
-# Quickstart: A Game Master Generates an Image
+# Quickstart: Generating Images on Your Own GPU
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md) | **Worker**: [contracts/worker-protocol.md](contracts/worker-protocol.md)
 
@@ -22,8 +22,8 @@ By hand against a local dev server:
 
 ```sh
 THUNDERFORGE_FEATURE_IMAGE_GENERATION=true        # server
-cargo run -p thunderforge-imagegen -- run --generator mem \
-  --server http://localhost:42080 --key "$KEY"    # key from Account settings → Image workers
+cargo run -p thunderforge-local-ai -- run --generator mem \
+  --server http://localhost:42080 --key "$KEY"    # key from Profile → Local AI suite
 ```
 
 ## On the owner's workstation (RTX 3090 Ti, 24 GB) against vtt-dev
@@ -34,33 +34,33 @@ cargo run -p thunderforge-imagegen -- run --generator mem \
 2. Fetch the pinned model (prints its licence first, resumes, verifies):
 
    ```sh
-   scripts/imagegen-fetch-models.sh flux1-schnell-fp8
+   scripts/local-ai-fetch-models.sh flux1-schnell-fp8
    ```
 
-3. In vtt-dev, **Account settings → Image workers → New key**, name it
+3. In vtt-dev (any signed-in account), **Profile → Local AI suite → New key**, name it
    "desktop", copy the key (shown once).
-4. Beside `compose.imagegen.yml`, a `.env` (never committed):
+4. Beside `compose.local-ai.yml`, a `.env` (never committed):
 
    ```sh
    THUNDERFORGE_URL=https://<vtt-dev host>
-   THUNDERFORGE_WORKER_KEY=tfw_…
+   THUNDERFORGE_LOCAL_AI_KEY=tfai_…
    ```
 
 5. Start it:
 
    ```sh
-   docker compose -f compose.imagegen.yml up -d --build
-   docker compose -f compose.imagegen.yml logs worker   # "connected as desktop (FLUX.1 [schnell] fp8)"
+   docker compose -f compose.local-ai.yml up -d --build
+   docker compose -f compose.local-ai.yml logs worker   # "connected as desktop (FLUX.1 [schnell] fp8)"
    ```
 
    It does not restart on its own after a reboot unless `RESTART_POLICY`
    is set in `.env`. ComfyUI's own page is at http://127.0.0.1:8188 for this
    machine only.
 6. As administrator, **Admin → Instance settings → Features → Image
-   generation**: on. The Image workers card shows "desktop: connected".
+   generation**: on. The Local AI suite section shows "desktop: connected".
 7. Open a deity's sheet, portrait → **Generate**, describe, **Use this**.
 
-To try Qwen-Image instead: `scripts/imagegen-fetch-models.sh qwen-image-fp8`,
+To try Qwen-Image instead: `scripts/local-ai-fetch-models.sh qwen-image-fp8`,
 then set `IMAGEGEN_WORKFLOW=workflows/qwen-image-fp8.api.json` and
 `IMAGEGEN_MODEL_LABEL="Qwen-Image fp8"` in `.env` and restart the worker.
 It is slower and close to the 24 GB limit.
@@ -83,6 +83,9 @@ It is slower and close to the 24 GB limit.
 | Lore cover from the cover slot | Cover set in one accept (US2-1) |
 | Scene in play | Accept as background → `SCENE_IN_PLAY`, candidate kept (US2-4) |
 | Paused world | Generate and accept → `WORLD_PLAY_PAUSED` |
-| A player; a worker key on any GraphQL route | No Generate, direct call `FORBIDDEN`; key refused everywhere but worker routes (SC-006) |
+| A player with their own worker, world allows player art | Generates and accepts their character's portrait (US1-7) |
+| A player: a lore entry they can't edit, or player art withheld | No Generate there; direct call `FORBIDDEN` (US1-8, SC-006) |
+| A player whose own worker is off while the GM's runs | `NO_GENERATOR_CONNECTED`: never routed to the GM's worker |
+| A worker key on any GraphQL route | Refused everywhere but the worker routes (FR-017, SC-006) |
 | Player views a generated cover | "Generated" mark, no description (US5-2) |
 | Assistant, five deities | generate → job (wait 25) → accept → `setLoreEntryImagery` for covers; ≤ 4 calls per picture (SC-003) |

@@ -4,7 +4,7 @@
 
 ## 1. Worker routes (server side)
 
-All under `/api/image-workers/`, JSON, `Authorization: Bearer tfw_…` (a
+All under `/api/local-ai/`, JSON, `Authorization: Bearer tfai_…` (a
 worker key), mounted outside the signed-in layer and outside GraphQL. Any
 other route refuses a worker key. Traces record the route template only.
 While `feature.image_generation` is off every route answers `503
@@ -16,13 +16,17 @@ Common refusals: `401 KEY_UNKNOWN` (unknown or revoked: the worker stops),
 ### `POST /hello`
 
 ```json
-{ "version": "0.1.0", "modelLabel": "FLUX.1 [schnell] fp8",
+{ "version": "0.1.0", "capabilities": ["image_generation"],
+  "modelLabel": "FLUX.1 [schnell] fp8",
   "workflowFingerprint": "sha256:…", "capacity": 1 }
 ```
 
 `200 { "heartbeatSeconds": 3, "claimWaitSeconds": 25, "keyName": "desktop" }`.
 Records the reported fields on the key and `last_seen_at`. Sent at start and
-whenever the workflow changes.
+whenever the workflow changes. `capabilities` keeps the suite open to later
+local capabilities; today the server knows only `image_generation` and
+ignores names it does not know. A claim's job carries `"kind":
+"image_generation"` for the same reason.
 
 ### `POST /claim`
 
@@ -30,7 +34,7 @@ Body `{}`. Waits up to 25 s. `204` when nothing arrived. Otherwise:
 
 ```json
 { "job": {
-    "id": "…", "prompt": "…", "negativePrompt": "", "width": 832, "height": 1216,
+    "kind": "image_generation", "id": "…", "prompt": "…", "negativePrompt": "", "width": 832, "height": 1216,
     "seed": null, "deadline": "2026-12-17T20:03:00Z",
     "upload": { "url": "https://…/api/image-uploads/<ticket>", "expiresAt": "…" } } }
 ```
@@ -108,24 +112,24 @@ Whole JSON string values, replaced by typed values in the parsed tree:
 refusals: not JSON / not API format, no `$prompt`, zero or several
 `SaveImage` nodes without `--output-node`. Fingerprint: SHA-256 of the file.
 
-## 4. Worker CLI (`apps/thunderforge-imagegen`)
+## 4. Worker CLI (`apps/thunderforge-local-ai`)
 
-- `thunderforge-imagegen run`: the loop (configuration in data-model.md).
+- `thunderforge-local-ai run`: the loop (configuration in data-model.md).
   Logs to stdout: connected, each job's id and outcome (never the prompt
   unless `--log-prompts`), retries once per failure streak.
-- `thunderforge-imagegen check`: ComfyUI health, workflow load, a `hello`
+- `thunderforge-local-ai check`: ComfyUI health, workflow load, a `hello`
   with the key; exit 0 or non-zero with the reason.
 
 ## 5. GPU-side packaging
 
-- `compose.imagegen.yml`: `comfyui` (GPU via the NVIDIA device reservation,
+- `compose.local-ai.yml`: `comfyui` (GPU via the NVIDIA device reservation,
   `127.0.0.1:8188:8188`, `./models` bind mount, healthcheck on
   `/system_stats`) and `worker` (`depends_on: comfyui: condition:
   service_healthy`). Both `restart: ${RESTART_POLICY:-no}`. No other port
   published.
-- `apps/thunderforge-imagegen/models/<model>.lock`, one line per file:
+- `apps/thunderforge-local-ai/models/<model>.lock`, one line per file:
   `<folder> <file name> <bytes> <sha256> <url>`.
-- `scripts/imagegen-fetch-models.sh <model>`: prints the model's licence
+- `scripts/local-ai-fetch-models.sh <model>`: prints the model's licence
   and URL, downloads with resume into `models/<folder>/`, verifies size and
   SHA-256, deletes and reports a mismatching file, exits non-zero unless
   every file verifies.

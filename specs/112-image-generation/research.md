@@ -1,18 +1,19 @@
-# Research: A Game Master Generates an Image
+# Research: Generating Images on Your Own GPU
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
 
-Revised 2026-12-17 after the owner's answers: generation runs on the Game
-Master's own GPU through a worker shipped in this repository; the server
-never calls a generator. Each section records a decision, why, and what was
-rejected. Sections are written for the recommended answers to QW1 (a Game
-Master's worker makes only their own pictures) and QW2 (the worker sends no
-telemetry of its own); where another answer changes a section, it says so.
+Revised 2026-12-17 after the owner's answers: generation runs on the
+person's own GPU through a worker shipped in this repository, and the server
+never calls a generator. Any signed-in person may connect their own worker,
+which makes only their own requests ("a diy approach no one runs on my
+machine"), for targets they may already write. The worker sends no telemetry
+of its own. Each section records a decision, why, and what was rejected.
 
-## R1. Where generation runs: a worker on the Game Master's machine
+## R1. Where generation runs: a worker on the person's own machine
 
-**Decision**: a worker program (`apps/thunderforge-imagegen`) runs on the
-Game Master's machine beside a packaged ComfyUI, connects **out** to the
+**Decision**: **ThunderForge's local AI suite**, a bundle anyone may run:
+its worker program (`apps/thunderforge-local-ai`) runs on the
+person's machine beside a packaged ComfyUI, connects **out** to the
 ThunderForge server over HTTPS, takes jobs, drives the local ComfyUI, and
 sends each picture back through a one-time upload ticket. The server keeps
 the jobs, limits, provenance, accept flow, flag, MCP tools and web UI.
@@ -20,25 +21,28 @@ the jobs, limits, provenance, accept flow, flag, MCP tools and web UI.
 **Why**: the server's cluster has no GPU; the owner's workstation has a 24 GB
 card behind a home connection. An outbound connection needs no tunnel, no
 open port, no DNS and no certificate on the workstation, and it works the
-same for any Game Master behind NAT. The server stays free of a generator
+same for anyone behind NAT. The server stays free of a generator
 dependency, so an instance with no workers is exactly today's instance.
 
 **Rejected**:
 - *Server calls ComfyUI through a tunnel* (the previous design): an inbound
   path to a desktop that must stay up, be authenticated by a proxy, and be
-  re-plumbed per Game Master; ComfyUI's API can run any installed node, so
+  re-plumbed per person; ComfyUI's API can run any installed node, so
   exposing it is a liability.
 - *Generation in the cluster*: no GPU there.
 - *A browser-side generator (WebGPU)*: models of this size do not fit a tab.
 
 ## R2. Worker authentication: a worker key, not an assistant connection
 
-**Decision**: a **worker key** the person creates in their account settings
-(card "Image workers"): 32 random bytes shown once as `tfw_<base64url>`,
+**Decision**: a **worker key** the person creates in their profile
+(section "Local AI suite"): 32 random bytes shown once as `tfai_<base64url>`,
 stored as SHA-256 (as spec 110's tickets), with a name, created/last-used
 times, the model label the worker last reported, and revoked-at. The worker
 sends it as `Authorization: Bearer`. It authorizes only the worker routes
-(R3) and only for jobs its owner requested (QW1 A).
+(R3) and only for jobs its owner requested. There is no shared or
+administrator worker (owner's decision): nobody's description ever reaches
+another person's machine, and each person's GPU carries only their own
+load.
 
 **Why**: a worker is a machine acting for one person on one narrow surface.
 A key is what a headless daemon on a desktop can hold (a file or an
@@ -52,23 +56,18 @@ person's assistant calling tools; a worker calls no tools, and adding an
 page. A device-code flow could replace key copying later without changing
 the routes.
 
-*If QW1 = B or C*: administrators also create **instance** keys (admin
-portal), and jobs gain a routing rule (own worker first, then instance
-workers). The key table gains `scope: personal | instance`; nothing else in
-the protocol changes.
-
 ## R3. The worker protocol: long-poll over plain HTTP routes
 
-**Decision**: JSON routes under `/api/image-workers/`, authenticated by the
+**Decision**: JSON routes under `/api/local-ai/`, authenticated by the
 worker key, mounted beside spec 111's ticket route and outside the
 signed-in layer:
 
 | Route | Purpose |
 |---|---|
-| `POST /api/image-workers/hello` | Report version, model label, workflow fingerprint, capacity (1). Returns heartbeat interval. Marks the key "connected". |
-| `POST /api/image-workers/claim` | Long-poll up to 25 s. Returns `204` or one job with its candidate upload ticket. Each call is also a presence beat. |
-| `POST /api/image-workers/jobs/{id}/progress` | Beat while running (every 3 s): stage, optional percent; answer says `cancel: true` when the requester cancelled or the job ended. |
-| `POST /api/image-workers/jobs/{id}/fail` | Bounded failure code and a short message. |
+| `POST /api/local-ai/hello` | Report version, model label, workflow fingerprint, capacity (1). Returns heartbeat interval. Marks the key "connected". |
+| `POST /api/local-ai/claim` | Long-poll up to 25 s. Returns `204` or one job with its candidate upload ticket. Each call is also a presence beat. |
+| `POST /api/local-ai/jobs/{id}/progress` | Beat while running (every 3 s): stage, optional percent; answer says `cancel: true` when the requester cancelled or the job ended. |
+| `POST /api/local-ai/jobs/{id}/fail` | Bounded failure code and a short message. |
 | `PUT /api/image-uploads/{ticket}` | Spec 111's route: the picture, stored as the job's candidate (R4). |
 
 A waiting claim returns as soon as its key has a job: at once through an
@@ -107,10 +106,10 @@ another key, makes the upload `410` (nothing stored).
 **Why**: the owner asked to build on spec 111's tickets, and they already
 give one-time, hashed, short-lived, size-capped upload with the right
 refusals (`413`, `415`, `422`). Validating at upload with the target's rules
-means a candidate the Game Master sees is one that will accept cleanly.
+means a candidate the requester sees is one that will accept cleanly.
 
 **Rejected**: the worker uploading straight to the target's ticket kind
-(would attach before the Game Master accepted, against Q1's answer); bytes
+(would attach before the requester accepted, against Q1's answer); bytes
 inside a JSON route (base64 bloat, no streaming cap).
 
 **Dependency**: spec 111 must land first (it is finished on
@@ -149,10 +148,10 @@ pub trait ImageGenerator: Send + Sync {
 
 with adapters `comfyui` (default), `mem` (fixed PNG; slow, failing and
 unreachable switches) and later `openai` (an OpenAI-compatible images
-endpoint, for a Game Master who prefers LocalAI or similar). Beside it, the
+endpoint, for someone who prefers LocalAI or similar). Beside it, the
 crate holds the **worker loop** (`worker::run(server, key, generator)`):
 hello, claim, run with beats and cancellation, upload or fail. The binary
-`apps/thunderforge-imagegen` only parses configuration and calls it.
+`apps/thunderforge-local-ai` only parses configuration and calls it.
 
 **Why**: agnostic core plus adapters, per the owner's architecture rule. The
 worker loop over `mem` is also the server's test worker: server tests start
@@ -170,7 +169,7 @@ default, or `http://comfyui:8188` inside the compose project):
    the output node has `images`; `status_str == "error"` → `Refused`.
 4. `GET /view?filename=&subfolder=&type=output`, capped while streaming.
 5. Cancel: `POST /queue {"delete": [prompt_id]}` if queued; `POST /interrupt`
-   only if `GET /queue` shows that prompt running, so the Game Master's own
+   only if `GET /queue` shows that prompt running, so the person's own
    other work in the same ComfyUI is never interrupted.
 
 **Workflow placeholders** are whole JSON string values replaced by typed
@@ -180,35 +179,35 @@ workflow's structure. Load-time refusals: not API format, no `$prompt`, zero
 or several `SaveImage` nodes without an explicit output node. Fingerprint:
 SHA-256 of the file.
 
-## R8. What ships for the Game Master's machine
+## R8. What ships in the local AI suite
 
-- **`compose.imagegen.yml`** (repository root, beside the other compose
+- **`compose.local-ai.yml`** (repository root, beside the other compose
   files), a project of its own run on the GPU machine:
-  - `comfyui`: built from `apps/thunderforge-imagegen/comfyui/Dockerfile`, a
+  - `comfyui`: built from `apps/thunderforge-local-ai/comfyui/Dockerfile`, a
     multi-stage build pinned to a ComfyUI release tag on an NVIDIA CUDA
     runtime base, no custom nodes. GPU through `deploy.resources.reservations
     .devices: [{driver: nvidia, count: all, capabilities: [gpu]}]` (the NVIDIA
     container toolkit). Port published on `127.0.0.1:8188` only, for the
-    Game Master's own browser; models from a bind-mounted `models/`
+    person's own browser; models from a bind-mounted `models/`
     directory. `restart: ${RESTART_POLICY:-no}`.
-  - `worker`: built from `apps/thunderforge-imagegen/Dockerfile` (cargo-chef
+  - `worker`: built from `apps/thunderforge-local-ai/Dockerfile` (cargo-chef
     planner → cook → builder → slim runtime), reaching ComfyUI at
-    `http://comfyui:8188`, key from `.env` (`THUNDERFORGE_WORKER_KEY`) or a
+    `http://comfyui:8188`, key from `.env` (`THUNDERFORGE_LOCAL_AI_KEY`) or a
     file. `restart: ${RESTART_POLICY:-no}`; `depends_on` ComfyUI healthy.
-- **`apps/thunderforge-imagegen/workflows/flux1-schnell-fp8.api.json`**: the
+- **`apps/thunderforge-local-ai/workflows/flux1-schnell-fp8.api.json`**: the
   default workflow (checkpoint loader for the all-in-one fp8 file, 4 steps,
   `euler`/`simple`, CFG 1.0, `$` placeholders).
-- **`apps/thunderforge-imagegen/models/*.lock`**: per model, each file's
+- **`apps/thunderforge-local-ai/models/*.lock`**: per model, each file's
   publisher URL, byte size, SHA-256 and target folder.
-- **`scripts/imagegen-fetch-models.sh <model>`**: downloads the files in a
+- **`scripts/local-ai-fetch-models.sh <model>`**: downloads the files in a
   lock to `models/` with resume (`curl -C -`), verifies each SHA-256, refuses
   to finish on a mismatch, and prints the licence and its URL before the
   download starts. Bash, curl and `sha256sum` only. SHA-256 values are
   recorded at implementation time from the publisher's files.
 - The worker binary can also run natively (`cargo run -p
-  thunderforge-imagegen -- run`) against a ComfyUI the Game Master already
+  thunderforge-imagegen -- run`) against a ComfyUI the person already
   has.
-- `thunderforge-imagegen check` verifies ComfyUI, the workflow and the key
+- `thunderforge-local-ai check` verifies ComfyUI, the workflow and the key
   and exits non-zero with the reason (FR-008).
 
 ## R9. Models (owner: FLUX.1 [schnell] fp8 pinned; Qwen-Image fp8 the swap)
@@ -230,8 +229,10 @@ script fetches them from the publisher's repository.
 
 ## R10. Admission, limits and load shedding
 
-Order, all before anything is stored: flag; target authorized (Game Master
-of the world **and** the target's own upload check) and not paused; prompt
+Order, all before anything is stored: flag; target authorized by exactly
+the target's own upload check (so a player may generate their own
+character's art where the world allows it, and nothing they could not
+upload) and not paused; prompt
 rules and refused terms; **a worker that may take it is connected** (else
 `NO_GENERATOR_CONNECTED`); limits; insert as `waiting`; wake the key's
 claim.
@@ -287,7 +288,7 @@ world images as far as world-level moderation covers them today). The admin
 portal lists generations and lets an administrator read a record when
 answering a notice. `imagegen.refused_terms` (empty by default) refuses
 descriptions before any worker sees them. A workflow's own safety nodes are
-the Game Master's choice on their own machine.
+the worker owner's choice on their own machine.
 
 ## R13. Telemetry
 
@@ -306,16 +307,15 @@ Adding these to `crates/thunderforge-telemetry-policy` `INSTRUMENTS` is a
 Principle VII change, reviewed as one, with Appendix A of spec 086 updated
 and the gateway shipped first (R27).
 
-Worker (QW2 = A): sends nothing of its own. It reports a job's failure as a
+Worker (owner's decision): sends nothing of its own. It reports a job's failure as a
 code from a fixed list (`generator_unreachable`, `workflow_refused`,
 `out_of_memory`, `bad_output`, `cancelled`, `timeout`, `other`) through the
 fail route, which the server counts. It logs locally to stdout. The ADR
-records this as a narrow exception to Principle VII's "every build": the
-worker is not a service the project or an operator runs, and what the
-project needs from it already arrives through the server. *If QW2 = B*, the
-worker gains the server's OTel install with service name
-`thunderforge-imagegen-worker`, the gateway's service list grows, and the
-startup log and guide disclose it. *If C*, the same install, default off.
+records the reasoning: the worker is not a service the project or an
+operator runs, and what the project needs from it already arrives through
+the server. Principle VII says every build ships with telemetry on, and an
+ADR cannot waive a constitutional MUST, so the worker ships only after a
+constitution amendment the owner approves (tasks T004).
 
 ## R14. Shared crates (contribute back)
 

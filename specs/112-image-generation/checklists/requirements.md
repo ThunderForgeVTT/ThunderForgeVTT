@@ -1,4 +1,4 @@
-# Specification Quality Checklist: A Game Master Generates an Image
+# Specification Quality Checklist: Generating Images on Your Own GPU
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-17
@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,15 +31,12 @@
 
 ## Notes
 
-- Revised 2026-12-17 after the owner's answers: Q1 (candidate, then accept)
-  and Q3 (a mark, not the record) are recorded in the spec's Clarifications;
-  Q2 became "run generation locally on the Game Master's GPU, built into the
-  repository", with FLUX.1 [schnell] fp8 pinned.
-- Two [NEEDS CLARIFICATION] markers remain on purpose, for the owner: QW1
-  (FR-005, who may connect a worker and whose pictures it makes) and QW2
-  (FR-027, the worker's own telemetry against Principle VII). Each has
-  options and a recommendation; the plan is written for the recommendations.
-- The spec names ComfyUI, FLUX.1 [schnell], Qwen-Image, the existing GraphQL
+- All owner decisions are recorded in the spec's Clarifications (session
+  2026-12-17): candidate then accept; a mark, not the record; local
+  generation on the person's own GPU with FLUX.1 [schnell] fp8 pinned; any
+  signed-in person may connect their own worker for targets they may write;
+  the worker sends no telemetry of its own. No [NEEDS CLARIFICATION] marker
+  remains.
+- The spec names ComfyUI, FLUX.1 [schnell], Qwen-Image, existing GraphQL
   tool names and spec 111's ticket route because they are the owner's
-  stated constraints or existing product vocabulary. Everything else
-  technical is in plan.md and research.md.
+  stated constraints or existing product vocabulary.
