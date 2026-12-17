@@ -338,39 +338,41 @@ Using PostgreSQL's native NOTIFY/LISTEN eliminates external dependencies and lev
 
 ##### What runs today
 
-The server holds **no** `LISTEN` connection yet. `spawn_listen_task` in
-`crates/thunderforge-server/src/network/listener.rs` polls `world_events`
-every 100 ms with a cursor (the last id it delivered) and hands each new row
-to the per-world router (`thunderforge-pg-sockets`), which fans it out to the
-sessions watching that world. `src/pubsub.rs` is unused scaffolding.
-Notifications are still sent, by the `world_events_notify_trigger` and by
-`record_world_event_inner_pg` in `src/world_events.rs`, with the event id
-as the payload; nothing reads them yet.
+`spawn_listen_task` in `crates/thunderforge-server/src/network/listener.rs`
+polls `world_events` every 100 ms with a cursor (the last id it delivered)
+and hands each new row to the per-world router (`thunderforge-pg-sockets`),
+which fans it out to the sessions watching that world. `src/pubsub.rs` is
+unused scaffolding. Notifications are sent by the
+`world_events_notify_trigger` and by `record_world_event_inner_pg` in
+`src/world_events.rs`, with the event id as the payload.
 
-Waking the poll on `NOTIFY` is spec 109's US5 (tasks T047–T049). Until it
-lands, keep using the poll; do not add a second listener beside it.
+##### 1. One LISTEN Connection Wakes the Poll (spec 109 US5)
 
-##### 1. Multiplex Single LISTEN Connection (US5, not yet built)
-
-When the wake lands, it is one `sqlx::postgres::PgListener` per server
-process, and the poll stays as the net behind it:
+One `sqlx::postgres::PgListener` per server process listens on
+`world_events_channel`. A notification only wakes the poll loop early
+(`thunderforge_pg::run_delivery_woken`); the poll still reads the rows, so
+the 100 ms timer stays as the net:
 
 ```rust
-// One connection, one channel, per process.
-let mut listener = sqlx::postgres::PgListener::connect_with(&pool).await?;
+// In its own pool of one, never the request pool.
+let mut listener = PgListener::connect_with(&wake_pool).await?;
 listener.listen("world_events_channel").await?;
+wake.notify_one(); // a (re)connect polls once: notifications sent meanwhile are gone
 
 loop {
-    // The payload is the event id; the row itself is read by the poll.
-    let _event_id: i64 = listener.recv().await?.payload().parse()?;
-    wake_poll.notify_one(); // wake the existing loop early; it reads the rows
+    match listener.try_recv().await {
+        Ok(Some(_)) => wake.notify_one(), // the payload (the id) is not read
+        Ok(None) => wake.notify_one(),    // reconnected: poll once
+        Err(_) => break,                  // log once, retry with backoff
+    }
 }
 ```
 
 **Why single connection?** PG connections are expensive. Multiplex in process
 instead. A notification only reaches a listener connected at that instant, so
 it is a wake, never a delivery guarantee: the cursor poll is what makes every
-event arrive.
+event arrive. A listener that cannot connect logs once and the server keeps
+delivering on the timer. Do not add a second listener beside it.
 
 ##### 2. Respect 8KB Payload Limit
 

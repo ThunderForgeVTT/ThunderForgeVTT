@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_events\n             (world_id, event_code, schema_version, created_at, updated_at,\n              created_by, updated_by)\n             VALUES ($1, $2, 1, now(), now(), $3, $3)\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8bae756955f265d83ef72fd0720029c9910bc148bf25d28e7cdf66aa2bcb46b2"
+}

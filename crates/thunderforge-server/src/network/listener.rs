@@ -4,35 +4,49 @@
 //! and hands each new row to the per-world router, which fans it out to the
 //! sessions watching that world.
 //!
-//! # There is no `LISTEN` connection here any more
+//! # Woken by `NOTIFY`, delivered by the poll (spec 109 US5)
 //!
-//! There used to be one, and it did nothing. The task opened a dedicated
-//! `tokio-postgres` connection, issued `LISTEN world_events_channel`, logged
-//! "waiting for notifications…" — and then never read the notification
-//! stream. Every notification it asked for was decoded and dropped. The
-//! actual delivery mechanism was, and is, the 100ms poll below.
+//! Delivery is the cursor poll, every 100 ms, and nothing else. What the
+//! `LISTEN` connection adds is a wake: the `world_events` insert trigger sends
+//! `pg_notify('world_events_channel', id)`, and on each notification the poll
+//! loop stops waiting out its timer and polls at once. The id in the payload
+//! is not read; the poll finds the row by its cursor like any other.
 //!
-//! So it cost a permanent Postgres backend and bought nothing, while the log
-//! line and the module name asserted a design that was not running. Naming
-//! the mechanism honestly matters more here than usual, because the thing
-//! being described is invisible when it breaks: events stay durable, HTTP
-//! keeps answering, and only the live nudges stop.
+//! That split is the point. A notification only reaches a listener that is
+//! connected at that instant, so a wake can be lost: on a dropped connection,
+//! a reconnect, a listener that never connected. None of those lose an
+//! event. The timer still polls every 100 ms, and a reconnect forces one poll
+//! straight away so whatever committed meanwhile does not wait out the timer.
 //!
-//! Waking on `NOTIFY` instead of a timer is still worth doing — it would take
-//! delivery latency from a 100ms floor to commit time — and the crate docs in
-//! `thunderforge-pg-sockets` argue for it. It is a wake, not a delivery
-//! guarantee: a notification only reaches sessions listening at that instant,
-//! so the poll has to stay as the reconciliation net behind it either way.
-//! What is gone is the pretence that it was already wired up.
+//! One listening connection serves the whole process (FR-020). It lives in a
+//! pool of its own, of one connection, so it never takes a slot from the pool
+//! requests use. If it cannot connect, the server says so once and delivers
+//! on the timer alone, as it did before the wake existed.
+//!
+//! An earlier version of this module opened a `LISTEN` connection and never
+//! read it, while its log line claimed it was waiting for notifications. The
+//! wake is counted (`wakes` in the metrics line) so that cannot happen
+//! quietly again.
 
 use crate::models::WorldEvent;
+use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
-use thunderforge_pg::{DeliveryConfig, DeliveryMetrics, EventSink, EventSource, run_delivery};
+use thunderforge_pg::{
+    DeliveryConfig, DeliveryMetrics, EventSink, EventSource, run_delivery_woken,
+};
 use thunderforge_pg_sockets::SharedWorldRouter;
-use tokio::sync::broadcast;
+use tokio::sync::{Notify, broadcast, watch};
+use tokio::task::JoinHandle;
 use tokio::time::sleep;
+
+/// The channel the `world_events` insert trigger notifies, with the new
+/// row's id as the payload (`contracts/operations.md` §5).
+pub(crate) const WAKE_CHANNEL: &str = "world_events_channel";
+
+/// How the wake listener's connection names itself in `pg_stat_activity`.
+const WAKE_APPLICATION_NAME: &str = "thunderforge-wake";
 
 /// What the relay needs from a row: an id and a commit time.
 ///
@@ -130,16 +144,64 @@ impl EventSink for RouterSink {
 }
 
 /// Spawns the background task that reads world events and wakes the sessions
-/// watching them.
+/// watching them, and the listener that wakes it on commit.
 ///
 /// The loop itself lives in `thunderforge_pg::delivery`, where its failure
 /// modes — a poll that panics, hangs, or errors — are ordinary test cases
 /// rather than things you can only witness by running the whole stack under
 /// load. What stays here is the part that genuinely needs Postgres and the
-/// router: the two adapters above, and the reporting below.
+/// router: the two adapters above, the wake listener, and the reporting below.
 pub fn spawn_listen_task(pool: sqlx::PgPool, router: SharedWorldRouter<WorldEvent>) {
     // The process's one set, so the OpenTelemetry instruments read it.
     let metrics = crate::telemetry::instruments::delivery();
+    spawn_metrics_reporter(metrics.clone());
+    spawn_channel_reaper(router.clone());
+
+    let wake = Some(wake_options(&pool));
+    eprintln!("[Server] 🚀 Starting world-event delivery loop");
+    let delivery = start_delivery(pool, router, metrics, DeliveryConfig::default(), wake);
+    // Never stopped in the server: delivery and its listener run for the life
+    // of the process, and dropping the stop sender would end them, so it is
+    // kept by a task that lives exactly as long.
+    tokio::spawn(async move {
+        let _delivery = delivery;
+        std::future::pending::<()>().await;
+    });
+}
+
+/// The wake listener's connection: the request pool's server, database and
+/// credentials, named so it can be found in `pg_stat_activity`.
+fn wake_options(pool: &sqlx::PgPool) -> PgConnectOptions {
+    (*pool.connect_options())
+        .clone()
+        .application_name(WAKE_APPLICATION_NAME)
+}
+
+/// A running delivery loop and its wake listener.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the server only holds it; tests stop and join through the fields"
+    )
+)]
+pub(crate) struct Delivery {
+    /// Send `true` to stop both. Dropping it stops them too.
+    pub(crate) stop: watch::Sender<bool>,
+    pub(crate) task: JoinHandle<()>,
+    pub(crate) listener: Option<JoinHandle<()>>,
+}
+
+/// Start the delivery loop over `pool`, publishing into `router`, and, given
+/// `wake`, the listener that wakes it on commit. Without `wake` the loop
+/// polls on its timer alone.
+pub(crate) fn start_delivery(
+    pool: sqlx::PgPool,
+    router: SharedWorldRouter<WorldEvent>,
+    metrics: Arc<DeliveryMetrics>,
+    cfg: DeliveryConfig,
+    wake: Option<PgConnectOptions>,
+) -> Delivery {
     let source = Arc::new(PoolEventSource {
         pool,
         handle: tokio::runtime::Handle::current(),
@@ -148,22 +210,118 @@ pub fn spawn_listen_task(pool: sqlx::PgPool, router: SharedWorldRouter<WorldEven
         router,
         last_log: std::sync::Mutex::new(Instant::now()),
     });
+    let (stop, stop_rx) = watch::channel(false);
+    let notify = Arc::new(Notify::new());
 
-    spawn_metrics_reporter(metrics.clone());
-    spawn_channel_reaper(sink.router.clone());
+    let listener = wake
+        .map(|options| tokio::spawn(run_wake_listener(options, notify.clone(), stop_rx.clone())));
+    let task = tokio::spawn(run_delivery_woken(
+        source, sink, metrics, cfg, stop_rx, notify,
+    ));
 
-    // Never signalled in the server; the loop runs for the life of the
-    // process. The channel exists so tests can stop it.
-    let (stop_tx, stop_rx) = tokio::sync::watch::channel(false);
+    Delivery {
+        stop,
+        task,
+        listener,
+    }
+}
 
-    eprintln!("[Server] 🚀 Starting world-event delivery loop");
-    tokio::spawn(async move {
-        // The sender is moved in rather than leaked: dropping it would
-        // resolve the watch and stop delivery, so it has to outlive the
-        // loop, and the loop's own task is exactly that lifetime.
-        let _stop_tx = stop_tx;
-        run_delivery(source, sink, metrics, DeliveryConfig::default(), stop_rx).await;
-    });
+/// Hold one `LISTEN world_events_channel` connection and turn each
+/// notification into a wake of the delivery loop, until `stop`.
+///
+/// Never fails and never ends early. A connection that cannot be made, or is
+/// lost, is retried with a backoff; the first failure is logged, and so is
+/// the recovery, and nothing in between, so an unreachable listener is one
+/// line in the log rather than one a second. Every (re)connect wakes the loop
+/// once, because notifications sent while the connection was down are gone.
+async fn run_wake_listener(
+    options: PgConnectOptions,
+    wake: Arc<Notify>,
+    mut stop: watch::Receiver<bool>,
+) {
+    // Its own pool of one: `PgListener` keeps its connection checked out for
+    // as long as it listens, and that must never be a request's connection.
+    // No lifetime or idle limit: the connection is meant to stay.
+    let pool = PgPoolOptions::new()
+        .max_connections(1)
+        .min_connections(0)
+        .max_lifetime(None)
+        .idle_timeout(None)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_lazy_with(options);
+
+    const FIRST_RETRY: Duration = Duration::from_secs(1);
+    const LAST_RETRY: Duration = Duration::from_secs(30);
+    let mut retry = FIRST_RETRY;
+    let mut failing = false;
+
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+
+        let connected = async {
+            let mut listener = PgListener::connect_with(&pool).await?;
+            listener.listen(WAKE_CHANNEL).await?;
+            Ok::<_, sqlx::Error>(listener)
+        }
+        .await;
+
+        let mut listener = match connected {
+            Ok(listener) => listener,
+            Err(err) => {
+                if !failing {
+                    eprintln!(
+                        "[PubSub] ⚠️  The wake listener could not connect ({err}). Events \
+                         still arrive on the 100ms poll; retrying quietly."
+                    );
+                    failing = true;
+                }
+                tokio::select! {
+                    _ = sleep(retry) => {}
+                    _ = stop.changed() => return,
+                }
+                retry = (retry * 2).min(LAST_RETRY);
+                continue;
+            }
+        };
+
+        if failing {
+            eprintln!("[PubSub] 👂 The wake listener is connected again");
+            failing = false;
+        } else {
+            eprintln!("[PubSub] 👂 Waking delivery on {WAKE_CHANNEL} notifications");
+        }
+        retry = FIRST_RETRY;
+        // Anything committed before LISTEN took effect sent its notification
+        // to nobody: poll once now rather than at the timer.
+        wake.notify_one();
+
+        loop {
+            tokio::select! {
+                _ = stop.changed() => return,
+                received = listener.try_recv() => match received {
+                    // The payload is the event id; the poll finds the row by
+                    // its cursor, so only the arrival matters.
+                    Ok(Some(_notification)) => wake.notify_one(),
+                    // The connection dropped and `PgListener` has already
+                    // reconnected and re-issued LISTEN. Notifications sent in
+                    // between are lost, so poll once.
+                    Ok(None) => wake.notify_one(),
+                    Err(err) => {
+                        if !failing {
+                            eprintln!(
+                                "[PubSub] ⚠️  The wake listener lost its connection ({err}). \
+                                 Events still arrive on the 100ms poll; reconnecting."
+                            );
+                            failing = true;
+                        }
+                        break;
+                    }
+                },
+            }
+        }
+    }
 }
 
 /// Drop world channels nobody is listening to, on their own schedule.
@@ -202,6 +360,7 @@ fn spawn_metrics_reporter(metrics: Arc<DeliveryMetrics>) {
             let errors = metrics.errors.load(Ordering::Relaxed);
             let panics = metrics.panics.load(Ordering::Relaxed);
             let timeouts = metrics.timeouts.load(Ordering::Relaxed);
+            let wakes = metrics.wakes.load(Ordering::Relaxed);
 
             let poll_delta = polls.saturating_sub(last_polls);
 
@@ -218,7 +377,7 @@ fn spawn_metrics_reporter(metrics: Arc<DeliveryMetrics>) {
 
             eprintln!(
                 "[PubSub] 📊 Metrics [{}s]: sent={} (+{}), dropped={} (+{}), polls={} (+{}), \
-                 cursor={}, errors={}, panics={}, timeouts={}, sockets={}, subs_open={}, \
+                 cursor={}, errors={}, panics={}, timeouts={}, wakes={}, sockets={}, subs_open={}, \
                  subs_opened={}, subs_refused={}, subs_delivered={}, subs_lagged={}",
                 METRICS_LOG_INTERVAL_SECS,
                 sent,
@@ -231,6 +390,7 @@ fn spawn_metrics_reporter(metrics: Arc<DeliveryMetrics>) {
                 errors,
                 panics,
                 timeouts,
+                wakes,
                 sockets,
                 subs_open,
                 subs_opened,
@@ -334,6 +494,10 @@ pub fn spawn_presence_listener_task(_broadcast_tx: broadcast::Sender<serde_json:
         }
     });
 }
+
+#[cfg(test)]
+#[path = "listener_tests.rs"]
+mod wake_tests;
 
 #[cfg(test)]
 mod tests {

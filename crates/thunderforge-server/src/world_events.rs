@@ -457,12 +457,10 @@ async fn record_world_event_inner_pg(
     .await
     .map_err(|e| Error::new(format!("Failed to record event: {}", e)))?;
 
-    // Vestigial, and kept deliberately: `listener.rs` issues `LISTEN
-    // world_events_channel` and then never reads a notification — delivery is
-    // entirely the 100ms poll. This stays because an `AFTER INSERT` trigger
-    // sends the same notification anyway, and because a future listener that
-    // does consume it should not have to rediscover that the publish side was
-    // removed. It is not what makes an event arrive today.
+    // Redundant with the `AFTER INSERT` trigger, which sends the same
+    // notification. Either one wakes the delivery loop early (spec 109 US5,
+    // `network/listener.rs`); neither delivers the event, which the cursor
+    // poll does.
     sqlx::query!(
         "SELECT pg_notify('world_events_channel', $1)",
         event_id.to_string()
