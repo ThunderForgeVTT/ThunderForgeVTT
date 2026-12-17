@@ -95,20 +95,20 @@ names no diesel. Areas run as parallel agents in their own worktrees off
 the branch, merged back one at a time; after each merge, merge main
 (T034).
 
-- [ ] T021 [P] [US1] Area A, Identity (81 files): prove with the `accounts` and `instance` slices and the OAuth/MCP app tests
-- [ ] T022 [P] [US1] Area B1, Scenes and play (86 files, incl. `world_events`, `network/listener` with its 100 ms poll unchanged): prove with `worlds`, `scenes`, `tokens`, `lighting`, `play-pause`, `rolls`, `world-cache`, `interactive`
-- [ ] T023 [P] [US1] Area B2, Actors and items (29 files): prove with `actors`, `hero-builder`, `companion`
-- [ ] T024 [P] [US1] Area C, Lore (52 files): prove with `lore` and `world-views`
-- [ ] T025 [P] [US1] Area D, Combat and objectives (54 files): prove with `combat` and `objectives`
-- [ ] T026 [P] [US1] Area E, Content (85 files): prove with `collections`, `compendium`, `sheet-import`, `book-import`
-- [ ] T027 [P] [US1] Area F, Operator (37 files): prove with `instance`, `moderation`, `feedback`, `telemetry`
-- [ ] T028 [P] [US1] Area G, Assistants (20 files): prove with `assistants`, the MCP app tests, the surface and reach tests
-- [ ] T029 [P] [US1] Area H, Game systems: `packs/systems/genie/server` (12 files, its own `table!`s become checked queries) and `packs/systems/roll_for_shoes/server` (9): prove with each pack's tests and the `game-systems` and `genie` slices
-- [ ] T030 [US1] Area I and stragglers: the 2 remaining test files, `A/` (4 files), and anything `make sqlx-areas` still lists after T021–T029
-- [ ] T031 [US1] Shared helpers: once every caller uses the twin, delete each Diesel version from T019
+- [x] T021 [P] [US1] Area A, Identity (81 files): prove with the `accounts` and `instance` slices and the OAuth/MCP app tests
+- [x] T022 [P] [US1] Area B1, Scenes and play (86 files, incl. `world_events`, `network/listener` with its 100 ms poll unchanged): prove with `worlds`, `scenes`, `tokens`, `lighting`, `play-pause`, `rolls`, `world-cache`, `interactive`
+- [x] T023 [P] [US1] Area B2, Actors and items (29 files): prove with `actors`, `hero-builder`, `companion`
+- [x] T024 [P] [US1] Area C, Lore (52 files): prove with `lore` and `world-views`
+- [x] T025 [P] [US1] Area D, Combat and objectives (54 files): prove with `combat` and `objectives`
+- [x] T026 [P] [US1] Area E, Content (85 files): prove with `collections`, `compendium`, `sheet-import`, `book-import`
+- [x] T027 [P] [US1] Area F, Operator (37 files): prove with `instance`, `moderation`, `feedback`, `telemetry`
+- [x] T028 [P] [US1] Area G, Assistants (20 files): prove with `assistants`, the MCP app tests, the surface and reach tests
+- [x] T029 [P] [US1] Area H, Game systems: `packs/systems/genie/server` (12 files, its own `table!`s become checked queries) and `packs/systems/roll_for_shoes/server` (9): prove with each pack's tests and the `game-systems` and `genie` slices
+- [x] T030 [US1] Area I and stragglers: the 2 remaining test files, `A/` (4 files), and anything `make sqlx-areas` still lists after T021–T029
+- [x] T031 [US1] Shared helpers: once every caller uses the twin, delete each Diesel version from T019
 - [x] T032 [US1] Transactions audit: list all 80 by file and confirm each is one `pool.begin()` with the same statements inside, the `build_transaction` one keeping its isolation level (R7); record in `specs/109-sqlx-cutover/transactions.md`
 - [x] T033 [P] [US1] Dynamic queries: each of the 39 `QueryBuilder` queries has a test running every filter branch once (R3). Three stayed dynamic (`reveals_of`, `playPauses`, `playPauseRequests`); the rest became checked macros. Every branch is covered: see the T033 table in `contributor-proof.md`
-- [ ] T034 [US1] Merge main after each area (R13): run `scripts/sqlx-rename-migrations.mjs` on any migration main added, convert any query main added, rerun the area's slices
+- [x] T034 [US1] Merge main after each area (R13): run `scripts/sqlx-rename-migrations.mjs` on any migration main added, convert any query main added, rerun the area's slices
 
 **Checkpoint**: `make sqlx-areas` lists no diesel outside Foundation; full
 Rust suite green; T003–T004 green unchanged.
@@ -117,8 +117,8 @@ Rust suite green; T003–T004 green unchanged.
 
 ## Phase 5: Remove Diesel (US3: no generated file; US1 cont.)
 
-- [ ] T035 [US3] Delete `S/schema.rs`, the Diesel derives on every model in `S/models.rs` and elsewhere, `DbEnum` derives, the r2d2 pool in `AppState`, the `blocking` helpers (9) — then `diesel`, `diesel_migrations`, `diesel-derive-enum`, `r2d2` from every `Cargo.toml`
-- [ ] T036 [P] [US3] `scripts/check-file-length.sh`: drop the `schema.rs` exemption; `scripts/sdk-bindings.mjs`: reword its `schema.rs` comparison
+- [x] T035 [US3] Delete `S/schema.rs`, the Diesel derives on every model in `S/models.rs` and elsewhere, `DbEnum` derives, the r2d2 pool in `AppState`, the `blocking` helpers (9) — then `diesel`, `diesel_migrations`, `diesel-derive-enum`, `r2d2` from every `Cargo.toml`
+- [x] T036 [P] [US3] `scripts/check-file-length.sh`: drop the `schema.rs` exemption; `scripts/sdk-bindings.mjs`: reword its `schema.rs` comparison
 - [x] T037 [P] [US2] `Dockerfile`: no `diesel_cli`/`DIESEL_CLI_VERSION`, `.sqlx/` copied into the cargo-chef stages, `SQLX_OFFLINE=true`, no `migrate/` directory in the runtime stage; `scripts/container-entrypoint.sh`: no `diesel migration run` (contracts §4)
 - [x] T038 [P] Docs: ADR `docs/adrs/20261215-122-sqlx_cutover.md` (decision, why one cutover, the baseline, T002 and T041 numbers); constitution 1.5.1 → 1.6.0 in `.specify/memory/constitution.md` with its Sync Impact Report (plan.md, Technology constraints); `AGENTS.md` examples and checklist from Diesel to sqlx; `CONTRIBUTING.md` schema-change steps (migration, `make sqlx-prepare`); `docs/adrs/README.md` index
 - [ ] T039 [US3] SC-005: `git grep -il diesel` outside ADRs, specs and `M/` returns nothing
@@ -129,8 +129,8 @@ Rust suite green; T003–T004 green unchanged.
 ## Phase 6: Land (US1, US2, US4)
 
 - [x] T041 [US4] Re-measure T002 on the branch; record in `measurements.md` and the ADR; a higher peak RSS blocks landing (SC-006), a build-time regression over 10% is explained or fixed
-- [ ] T042 [US1] Final merge of main (FR-016) via T034's steps
-- [ ] T043 [US1] Full gate on the merged branch: GraphQL contract byte-identical (SC-002); full Rust suite; full e2e suite with skips no more than main's last full run (SC-001); `make lint`; `make ci`
+- [x] T042 [US1] Final merge of main (FR-016) via T034's steps
+- [x] T043 [US1] Full gate on the merged branch: GraphQL contract byte-identical (SC-002); full Rust suite; full e2e suite with skips no more than main's last full run (SC-001); `make lint`; `make ci`
 - [ ] T044 [US2] Rehearse on a restored copy of vtt-dev's database (quickstart §2, FR-018): `thunderforge migrate` logs `baselined <n> from Diesel` then `up to date`, the dumps differ only by `_sqlx_migrations`; a second run writes nothing; record the log lines in the ADR
 - [ ] T045 Owner go-ahead, then fast-forward main; the owner pushes; deploy through Fluxified's SHA bump; confirm the first start's `migrations: baselined …` line on vtt-dev (SC-007)
 - [ ] T046 Clean up: the area worktrees and branches, their e2e stacks' containers (volumes kept), `make gc`
