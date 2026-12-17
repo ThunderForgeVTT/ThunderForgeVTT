@@ -101,9 +101,9 @@ export function loreView(state: DemoState, entry: Row): Row {
     // Spec 108 (US3): the demo's entries have no kind.
     kind: entry.kind ?? null,
     infobox: null,
-    // Spec 108 (US5): undated and off the map.
-    dateStart: null,
-    dateEnd: null,
+    // Spec 108 (US5): dated as seeded; off the map.
+    dateStart: entry.dateStart ?? null,
+    dateEnd: entry.dateEnd ?? null,
     mapPin: null,
     lastCameUpIn: null,
     moderated: false,
@@ -330,8 +330,22 @@ export const loreQueries: Record<string, Handler> = {
     eras: [],
   }),
   worldLorePins: () => [],
-  // Spec 108 (US5): no recaps written in the demo.
-  worldSessionRecaps: () => [],
+  // Spec 108 (US5): the seeded recaps, the latest first, each rendered for
+  // this reader as an entry's text is.
+  worldSessionRecaps: () => {
+    const state = demoState();
+    const gm = viewerIsGm(state);
+    return [...(state.recaps ?? [])]
+      .sort((a, b) => Number(b.number) - Number(a.number))
+      .map((recap) => ({
+        id: recap.id,
+        number: recap.number,
+        title: recap.title,
+        playedOn: recap.playedOn ?? null,
+        body: contentForReader(String(recap.body ?? ""), gm),
+        bodyHtml: renderLore(state, String(recap.body ?? ""), gm),
+      }));
+  },
   worldLoreEntries: () => {
     const state = demoState();
     return [...visibleLore(state)]

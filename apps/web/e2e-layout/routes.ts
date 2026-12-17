@@ -160,9 +160,25 @@ export const ROUTES: RouteEntry[] = [
   world("/world/:id/actor/:actorId/view", `${W}/actor/${HERO}/view`, true),
   world("/world/:id/actor/:actorId/edit", `${W}/actor/${HERO}/edit`),
   world("/world/:id/actor/:actorId/import", `${W}/actor/${HERO}/import`),
-  // Spec 105 US2: the lore's own page, for the Game Master and a player.
-  world("/world/:id/lore", `${W}/lore`, true),
-  world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
+  // Spec 105 US2: the lore's own page, for the Game Master and a player
+  // (spec 108 T016: both roles, the book look and the wiki panels).
+  ...[
+    world("/world/:id/lore", `${W}/lore`, true),
+    world("/world/:id/lore/:slug/view", `${W}/lore/${LORE}/view`, true),
+    // Spec 108 US5: the world's history in order, and each session's recap.
+    // Each says so when it has nothing, so the empty world is measured too.
+    {
+      ...world("/world/:id/lore/timeline", `${W}/lore/timeline`, true),
+      contents: ["ordinary", "stress", "empty"] as CoveredRoute["contents"],
+    },
+    {
+      ...world("/world/:id/lore/recaps", `${W}/lore/recaps`, true),
+      contents: ["ordinary", "stress", "empty"] as CoveredRoute["contents"],
+    },
+  ].map((route) => ({
+    ...route,
+    roles: ["gm", "player"] as CoveredRoute["roles"],
+  })),
   world("/world/:id/lore/:slug/edit", `${W}/lore/${LORE}/edit`),
   world("/world/:id/lore/:slug/history", `${W}/lore/${LORE}/history`),
   // Spec 105 US6: the compendium's kinds, each with its own page.

@@ -8,11 +8,21 @@
  */
 import type { Row } from "../backend/state";
 
+/** Spec 108 (US5): a date on the world's plain calendar. */
+interface SeedDate {
+  year: number;
+  month: number | null;
+  day: number | null;
+}
+
 interface SeedEntry {
   title: string;
   slug: string;
   tags: string[];
   content: string;
+  /** Spec 108 (US5): when it happened, so the timeline has a history. */
+  dateStart?: SeedDate;
+  dateEnd?: SeedDate;
 }
 
 const ENTRIES: SeedEntry[] = [
@@ -20,6 +30,8 @@ const ENTRIES: SeedEntry[] = [
     title: "The Grassy Path",
     slug: "the-grassy-path",
     tags: ["places"],
+    dateStart: { year: 1012, month: null, day: null },
+    dateEnd: { year: 1015, month: null, day: null },
     content: [
       "A cart road worn into the downs, two ruts and a ridge of grass between them.",
       "",
@@ -44,6 +56,7 @@ const ENTRIES: SeedEntry[] = [
     title: "The Ambush",
     slug: "the-ambush",
     tags: ["adventure", "secrets"],
+    dateStart: { year: 1042, month: 3, day: 14 },
     content: [
       "Goblins wait in the brush above [[The Grassy Path]], a hobgoblin keeps them",
       "in line, and a wolf lies behind the rocks for whoever runs.",
@@ -57,6 +70,7 @@ const ENTRIES: SeedEntry[] = [
     title: "The Stoneward Oath",
     slug: "the-stoneward-oath",
     tags: ["characters"],
+    dateStart: { year: 1031, month: 7, day: null },
     content: [
       "[[Brannoc Stoneward]] swore to see every traveller on the road home, and",
       "keeps the oath on a cord at his neck: a pebble from each road he has walked.",
@@ -90,6 +104,8 @@ export function seedLore(
       createdAt: at,
       updatedAt: at,
       parentId: null,
+      dateStart: entry.dateStart ?? null,
+      dateEnd: entry.dateEnd ?? null,
       tags: [...entry.tags].sort(),
       permissions: [],
       revisions: [
@@ -104,4 +120,45 @@ export function seedLore(
       ],
     };
   });
+}
+
+/**
+ * Spec 108 (US5): the sessions played so far, as the Game Master wrote them
+ * up. Numbered in the order played; the recaps page shows the latest first.
+ */
+const RECAPS: { title: string; playedOn: string; body: string }[] = [
+  {
+    title: "On the road",
+    playedOn: "2026-11-28",
+    body: [
+      "The party set out along [[The Grassy Path]] at first light, and",
+      "[[Brannoc Stoneward]] added a pebble to the cord at his neck.",
+    ].join("\n"),
+  },
+  {
+    title: "Brush on the bank",
+    playedOn: "2026-12-05",
+    body: [
+      "Where the road dips between the rocks, the brush moved against the wind.",
+      "",
+      "[[The Ambush]] was sprung before anyone could water the horses.",
+    ].join("\n"),
+  },
+];
+
+export function seedRecaps(
+  worldId: string,
+  at: string,
+  id: (kind: number, index: number) => string,
+): Row[] {
+  return RECAPS.map((recap, index) => ({
+    id: id(22, index + 1),
+    worldId,
+    number: index + 1,
+    title: recap.title,
+    playedOn: recap.playedOn,
+    body: recap.body,
+    createdAt: at,
+    updatedAt: at,
+  }));
 }

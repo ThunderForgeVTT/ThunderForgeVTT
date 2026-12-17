@@ -7,8 +7,9 @@
  * - ordinary: the seed as the demo ships it.
  * - stress: every name and title 80+ characters (every third one a single
  *   unbroken word), descriptions and lore bodies with a 200-character token,
- *   and 50 actors and 50 lore pages.
- * - empty: no actors, tokens, lore or chat. The scenes stay: a world always
+ *   and 50 actors and 50 lore pages (every one dated, as its original is);
+ *   recaps' titles and bodies likewise, padded to 20.
+ * - empty: no actors, tokens, lore, recaps or chat. The scenes stay: a world always
  *   has the scene it was created with.
  *
  * Run by `layout-worlds.mjs`, through this app's own Vite config; the web
@@ -64,12 +65,20 @@ export function layoutWorld(maps: MapListing[], content: Content): DemoState {
     state.lore.forEach((l, i) =>
       stressRow(l, `lore.${i}`, ["title"], ["content"]),
     );
+    state.recaps = pad(state.recaps ?? [], 20, 92).map((r, i) => ({
+      ...r,
+      number: i + 1,
+    }));
+    state.recaps.forEach((r, i) =>
+      stressRow(r, `recap.${i}`, ["title"], ["body"]),
+    );
   }
   if (content === "empty") {
     state.actors = [];
     state.tokens = [];
     state.systemData = [];
     state.lore = [];
+    state.recaps = [];
     state.chat = [];
     state.claimedActorId = null;
   }

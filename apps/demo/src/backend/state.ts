@@ -76,6 +76,11 @@ export interface DemoState {
   reveals?: Row[];
   /** Spec 106: the Game Master's objectives (`handlers/objectives.ts`). */
   objectives?: Row[];
+  /**
+   * Spec 108 (US5): the session recaps (`handlers/lore.ts`). Optional, so a
+   * world saved before there were recaps still loads.
+   */
+  recaps?: Row[];
 }
 
 /** Spec 079 FR-006: everything a fight is, kept so a reload keeps it. */
