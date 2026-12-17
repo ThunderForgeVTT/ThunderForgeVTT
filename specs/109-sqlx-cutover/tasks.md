@@ -131,7 +131,7 @@ Rust suite green; T003–T004 green unchanged.
 - [x] T041 [US4] Re-measure T002 on the branch; record in `measurements.md` and the ADR; a higher peak RSS blocks landing (SC-006), a build-time regression over 10% is explained or fixed
 - [x] T042 [US1] Final merge of main (FR-016) via T034's steps
 - [x] T043 [US1] Full gate on the merged branch: GraphQL contract byte-identical (SC-002); full Rust suite; full e2e suite with skips no more than main's last full run (SC-001); `make lint`; `make ci`
-- [ ] T044 [US2] Rehearse on a restored copy of vtt-dev's database (quickstart §2, FR-018): `thunderforge migrate` logs `baselined <n> from Diesel` then `up to date`, the dumps differ only by `_sqlx_migrations`; a second run writes nothing; record the log lines in the ADR
+- [x] T044 [US2] Rehearse on a restored copy of vtt-dev's database (quickstart §2, FR-018): `thunderforge migrate` logs `baselined <n> from Diesel` then `up to date`, the dumps differ only by `_sqlx_migrations`; a second run writes nothing; record the log lines in the ADR
 - [ ] T045 Owner go-ahead, then fast-forward main; the owner pushes; deploy through Fluxified's SHA bump; confirm the first start's `migrations: baselined …` line on vtt-dev (SC-007)
 - [ ] T046 Clean up: the area worktrees and branches, their e2e stacks' containers (volumes kept), `make gc`
 
