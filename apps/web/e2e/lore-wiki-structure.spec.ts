@@ -142,7 +142,7 @@ test.describe("Spec 108 US2: lore as a wiki", () => {
       await expect(az.locator("#lore-letter-C")).toContainText(
         "The Cracked Cauldron",
       );
-      await az.getByTestId("lore-random").click();
+      await page.getByTestId("lore-random").click();
       await expect(page).toHaveURL(/\/lore\/[^/]+\/view$/);
     });
 

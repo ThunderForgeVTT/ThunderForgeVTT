@@ -326,15 +326,18 @@ export default function LoreEntryDetailPage({
           <StatusBadge variant="info">{copyStatus}</StatusBadge>
         ) : null}
 
+        {/* The contents and infobox take a column in the page's right margin
+            only from 90rem; narrower, there is no margin to take, and they sit
+            above the text as on a phone. */}
         <div
           className={
             mode === "edit"
               ? "grid min-w-0"
-              : "grid min-w-0 gap-6 lg:-mr-60 lg:grid-cols-[minmax(0,1fr)_13rem]"
+              : "grid min-w-0 gap-6 min-[90rem]:-mr-60 min-[90rem]:grid-cols-[minmax(0,1fr)_13rem]"
           }
         >
           {mode === "edit" ? null : (
-            <div className="grid content-start gap-4 lg:order-last">
+            <div className="grid content-start gap-4 min-[90rem]:order-last">
               {entry.infobox ? <LoreInfobox infobox={entry.infobox} /> : null}
               <LoreContents html={entry.renderedHtml} />
             </div>

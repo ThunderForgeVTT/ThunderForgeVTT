@@ -94,14 +94,14 @@ export function LoreContents({ html }: { html: string }) {
   );
   return (
     <nav aria-label="Contents" data-testid="lore-contents">
-      {/* Collapsed on a phone, open beside the text on a wide page. */}
-      <details className="rounded-lg border p-3 lg:hidden">
+      {/* Collapsed above the text, open beside it on a wide page. */}
+      <details className="rounded-lg border p-3 min-[90rem]:hidden">
         <summary className="cursor-pointer text-sm font-semibold">
           Contents
         </summary>
         <div className="pt-2">{list}</div>
       </details>
-      <div className="hidden lg:sticky lg:top-4 lg:block">
+      <div className="hidden min-[90rem]:sticky min-[90rem]:top-4 min-[90rem]:block">
         <h2 className="mb-2 text-sm font-semibold">Contents</h2>
         {list}
       </div>

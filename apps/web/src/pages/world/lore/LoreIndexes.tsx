@@ -51,59 +51,63 @@ export function LoreAtoZ({
   if (entries.length === 0) return null;
   const href = (id: string) => `/world/${worldId}/lore/${id}/view`;
   return (
-    <details className="group rounded-xl border p-4" data-testid="lore-a-z">
-      <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold">A–Z index</span>
-        <Button
-          size="sm"
-          variant="secondary"
-          data-testid="lore-random"
-          onClick={(event) => {
-            event.preventDefault();
-            const pick = entries[Math.floor(Math.random() * entries.length)];
-            if (pick) navigate(href(pick.id));
-          }}
-        >
-          Random entry
-        </Button>
-      </summary>
-      <nav aria-label="Letters" className="mt-3 flex flex-wrap gap-1">
-        {groups.map(([letter]) => (
-          <a
-            key={letter}
-            href={`#lore-letter-${letter}`}
-            className="min-w-7 rounded px-1.5 py-0.5 text-center text-sm text-primary hover:bg-muted"
-          >
-            {letter}
-          </a>
-        ))}
-      </nav>
-      <div className="mt-3 columns-1 gap-6 sm:columns-2 lg:columns-3">
-        {groups.map(([letter, list]) => (
-          <section
-            key={letter}
-            id={`lore-letter-${letter}`}
-            className="mb-3 break-inside-avoid"
-          >
-            <h3 className="text-sm font-semibold text-muted-foreground">
+    // The random pick sits beside the summary, not in it: a summary is a
+    // control of its own, and may not hold another.
+    <div className="relative">
+      <details className="group rounded-xl border p-4" data-testid="lore-a-z">
+        <summary className="w-fit cursor-pointer py-1 font-semibold">
+          A–Z index
+        </summary>
+        <nav aria-label="Letters" className="mt-3 flex flex-wrap gap-1">
+          {groups.map(([letter]) => (
+            <a
+              key={letter}
+              href={`#lore-letter-${letter}`}
+              className="min-w-7 rounded px-1.5 py-0.5 text-center text-sm text-primary hover:bg-muted"
+            >
               {letter}
-            </h3>
-            <ul className="grid gap-0.5 text-sm">
-              {list.map((entry) => (
-                <li key={entry.id}>
-                  <Link
-                    to={href(entry.id)}
-                    className="text-primary hover:underline"
-                  >
-                    {entry.title}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
-      </div>
-    </details>
+            </a>
+          ))}
+        </nav>
+        <div className="mt-3 columns-1 gap-6 sm:columns-2 lg:columns-3">
+          {groups.map(([letter, list]) => (
+            <section
+              key={letter}
+              id={`lore-letter-${letter}`}
+              className="mb-3 break-inside-avoid"
+            >
+              <h3 className="text-sm font-semibold text-muted-foreground">
+                {letter}
+              </h3>
+              <ul className="grid gap-0.5 text-sm">
+                {list.map((entry) => (
+                  <li key={entry.id}>
+                    <Link
+                      to={href(entry.id)}
+                      className="text-primary hover:underline"
+                    >
+                      {entry.title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </details>
+      <Button
+        size="sm"
+        variant="secondary"
+        className="absolute top-4 right-4"
+        data-testid="lore-random"
+        onClick={() => {
+          const pick = entries[Math.floor(Math.random() * entries.length)];
+          if (pick) navigate(href(pick.id));
+        }}
+      >
+        Random entry
+      </Button>
+    </div>
   );
 }
 
