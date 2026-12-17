@@ -6,8 +6,10 @@
 //! `write_object` path unchanged (ADR-039) and the extended
 //! `transcode_to_lore_renditions` (spec 012, research.md §5).
 
-use async_graphql::{Context, Error, ErrorExtensions, Result as GraphQLResult, Upload};
-use chrono::Utc;
+use async_graphql::{
+    Context, Error, ErrorExtensions, Result as GraphQLResult, SimpleObject, Upload,
+};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::assets_serve::lore::{full_key, thumb_key};
@@ -48,23 +50,17 @@ fn to_graphql_error(e: UploadLoreImageError) -> Error {
     }
 }
 
-/// FR-008/009/010. Ordering is deliberate and load-bearing, mirroring
-/// `upload_canvas_image_impl`: authorize (Editor-or-Owner, same edit
-/// gate as `updateLoreEntry`) → transcode both renditions (reject
-/// oversized/undecodable before any write) → write both objects via the
-/// existing per-object STS-scoped `write_object` path → persist the row
-/// only after both writes succeed, so the entry's content is never left
-/// referencing a missing asset.
-pub async fn upload_lore_image_impl(
+/// May `user_id` upload an image to `lore_entry_id` right now: Editor or
+/// above (the same edit gate as `updateLoreEntry`), and the entry's world
+/// not paused. Shared by the upload itself and by the upload ticket (spec
+/// 110), so the two refuse alike. Takes and drops its own connections; call
+/// it holding none.
+pub async fn authorize_lore_image_upload(
     state: &AppState,
     user_id: Uuid,
     is_admin: bool,
     lore_entry_id: Uuid,
-    original_filename: Option<String>,
-    content_type: String,
-    file_bytes: Vec<u8>,
-) -> Result<LoreImageAsset, UploadLoreImageError> {
-    // 1. Authorize BEFORE any transcode/storage/DB work.
+) -> Result<(), UploadLoreImageError> {
     require_lore_permission(
         state,
         user_id,
@@ -88,8 +84,27 @@ pub async fn upload_lore_image_impl(
     .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
     refuse_if_paused_pg(&mut gate_conn, world_id)
         .await
-        .map_err(UploadLoreImageError::Paused)?;
-    drop(gate_conn);
+        .map_err(UploadLoreImageError::Paused)
+}
+
+/// FR-008/009/010. Ordering is deliberate and load-bearing, mirroring
+/// `upload_canvas_image_impl`: authorize (Editor-or-Owner, same edit
+/// gate as `updateLoreEntry`) → transcode both renditions (reject
+/// oversized/undecodable before any write) → write both objects via the
+/// existing per-object STS-scoped `write_object` path → persist the row
+/// only after both writes succeed, so the entry's content is never left
+/// referencing a missing asset.
+pub async fn upload_lore_image_impl(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    lore_entry_id: Uuid,
+    original_filename: Option<String>,
+    content_type: String,
+    file_bytes: Vec<u8>,
+) -> Result<LoreImageAsset, UploadLoreImageError> {
+    // 1. Authorize BEFORE any transcode/storage/DB work.
+    authorize_lore_image_upload(state, user_id, is_admin, lore_entry_id).await?;
 
     // 2. Decode + produce both WebP renditions, enforcing
     //    MAX_LORE_IMAGE_UPLOAD_BYTES (FR-010).
@@ -152,6 +167,55 @@ pub async fn upload_lore_image_impl(
     .map_err(|e| UploadLoreImageError::Database(e.to_string()))
 }
 
+/// Spec 110: a one-time URL to upload one image to one lore entry.
+#[derive(SimpleObject, Debug, Clone)]
+pub struct LoreImageUploadTicket {
+    /// The ticket's own id (not its secret).
+    pub id: Uuid,
+    pub lore_entry_id: Uuid,
+    /// `PUT` the image's raw bytes here, with its `Content-Type`. The URL is
+    /// the whole credential: send no other.
+    pub url: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Spec 110 FR-001: refuses exactly as [`upload_lore_image_impl`] would,
+/// then issues the ticket. `origin` makes the URL whole; without one it is
+/// root-relative.
+pub async fn request_lore_image_upload_impl(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    connection_id: Option<Uuid>,
+    origin: Option<&str>,
+    lore_entry_id: Uuid,
+) -> Result<LoreImageUploadTicket, UploadLoreImageError> {
+    authorize_lore_image_upload(state, user_id, is_admin, lore_entry_id).await?;
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
+    let issued = crate::lore_upload_tickets::issue(
+        &mut conn,
+        user_id,
+        lore_entry_id,
+        is_admin,
+        connection_id,
+        Utc::now(),
+    )
+    .await
+    .map_err(|e| UploadLoreImageError::Database(e.to_string()))?;
+    let origin = origin.unwrap_or_default().trim_end_matches('/');
+    Ok(LoreImageUploadTicket {
+        id: issued.id,
+        lore_entry_id,
+        url: format!(
+            "{origin}{}",
+            crate::lore_upload_tickets::upload_path(&issued.token)
+        ),
+        expires_at: issued.expires_at,
+    })
+}
+
 #[derive(Default)]
 pub struct LoreImageMutation;
 
@@ -188,6 +252,47 @@ impl LoreImageMutation {
         .await
         .map_err(to_graphql_error)?;
         Ok(asset.into())
+    }
+
+    /// Put an image file on a lore entry without sending its bytes through
+    /// this conversation. Three steps:
+    ///
+    /// 1. Call this with the entry's id. It answers with a `url`, good for
+    ///    one upload within 10 minutes.
+    /// 2. Upload the file's raw bytes to that URL with its content type,
+    ///    for example `curl -X PUT --data-binary @tavern.webp -H
+    ///    'Content-Type: image/webp' '<url>'`. The URL is the only
+    ///    credential needed. The answer is JSON with the new image's `id`
+    ///    (and its `url` and `thumbnailUrl`); a refusal says why in
+    ///    `message` (expired or used URL: ask for a new one).
+    /// 3. Call `setLoreEntryImagery` with that `id` as `coverAssetId` or
+    ///    `leadAssetId`.
+    ///
+    /// Images up to 25 MB, in any common format; they are stored as WebP.
+    #[graphql(directive = crate::mcp::directive::mcp::apply("lore:write".to_owned(), None))]
+    async fn request_lore_image_upload(
+        &self,
+        ctx: &Context<'_>,
+        lore_entry_id: Uuid,
+    ) -> GraphQLResult<LoreImageUploadTicket> {
+        let state = app_state(ctx)?;
+        let auth_user = authenticated_user(ctx)?;
+        let connection_id = ctx
+            .data_opt::<crate::mcp::grant::McpCall>()
+            .map(|call| call.connection_id);
+        let origin = ctx
+            .data_opt::<crate::graphql::assistants::PublicOrigin>()
+            .map(|o| o.0.as_str());
+        request_lore_image_upload_impl(
+            state,
+            auth_user.user_id,
+            auth_user.is_admin,
+            connection_id,
+            origin,
+            lore_entry_id,
+        )
+        .await
+        .map_err(to_graphql_error)
     }
 }
 

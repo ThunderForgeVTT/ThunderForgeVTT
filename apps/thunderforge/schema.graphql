@@ -773,6 +773,24 @@ type AppMutationRoot {
 	removeLorePermission(loreEntryId: UUID!, userId: UUID!): Boolean!
 	uploadLoreImage(loreEntryId: UUID!, file: Upload!): GraphQLLoreImageAsset!
 	"""
+	Put an image file on a lore entry without sending its bytes through
+	this conversation. Three steps:
+	
+	1. Call this with the entry's id. It answers with a `url`, good for
+	one upload within 10 minutes.
+	2. Upload the file's raw bytes to that URL with its content type,
+	for example `curl -X PUT --data-binary @tavern.webp -H
+	'Content-Type: image/webp' '<url>'`. The URL is the only
+	credential needed. The answer is JSON with the new image's `id`
+	(and its `url` and `thumbnailUrl`); a refusal says why in
+	`message` (expired or used URL: ask for a new one).
+	3. Call `setLoreEntryImagery` with that `id` as `coverAssetId` or
+	`leadAssetId`.
+	
+	Images up to 25 MB, in any common format; they are stored as WebP.
+	"""
+	requestLoreImageUpload(loreEntryId: UUID!): LoreImageUploadTicket! @mcp(scope: "lore:write")
+	"""
 	Spec 105 (FR-030): set one of the world's images, replacing any it had.
 	"""
 	uploadWorldImage(worldId: UUID!, role: WorldImageRole!, file: Upload!): WorldImage!
@@ -6843,6 +6861,23 @@ type LoreImage {
 	The focal point, 0 (top) to 1 (bottom).
 	"""
 	focalY: Float!
+}
+
+"""
+Spec 110: a one-time URL to upload one image to one lore entry.
+"""
+type LoreImageUploadTicket {
+	"""
+	The ticket's own id (not its secret).
+	"""
+	id: UUID!
+	loreEntryId: UUID!
+	"""
+	`PUT` the image's raw bytes here, with its `Content-Type`. The URL is
+	the whole credential: send no other.
+	"""
+	url: String!
+	expiresAt: DateTime!
 }
 
 """

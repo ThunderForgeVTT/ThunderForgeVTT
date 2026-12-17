@@ -750,6 +750,7 @@
         "crates/thunderforge-server/src/graphql/queries/{lore,lore_sync}.rs",
         "crates/thunderforge-server/src/graphql/types_lore.rs",
         "crates/thunderforge-server/src/lore_kinds.rs",
+        "crates/thunderforge-server/src/{lore_upload_tickets,lore_upload_tickets_tests}.rs",
         "crates/thunderforge-server/src/lore_sync/**",
         "crates/thunderforge-server/src/markdown/**",
         "crates/thunderforge-server/src/repo_host/**",

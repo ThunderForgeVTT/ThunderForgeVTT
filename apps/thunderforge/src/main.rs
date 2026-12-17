@@ -752,7 +752,11 @@ async fn run() {
         .merge(sheet_file_router)
         .merge(scene_assets_router)
         .merge(world_assets_router)
-        .merge(base_maps_router);
+        .merge(base_maps_router)
+        // Spec 110: an upload ticket's URL. No signed-in layer: the ticket
+        // in the path is the credential, and the route re-checks the rights
+        // of the person it was issued to.
+        .merge(thunderforge_server::lore_upload_tickets::router());
     // Spec 107: assistants through MCP.
     let api_router = mcp_mount::with_debug_mint(api_router, &app_state);
     let mcp = mcp_mount::assistants(&app_state, &schema, cli.port);

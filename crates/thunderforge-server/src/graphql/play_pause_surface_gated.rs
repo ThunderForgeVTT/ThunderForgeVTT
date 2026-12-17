@@ -585,6 +585,11 @@ pub const GATED: &[(&str, &str)] = &[
         r#"mutation { removeLoreTag(input: { loreEntryId: "{lore}", tag: "x" }) }"#,
     ),
     // --- spec 108: the lore wiki --------------------------------------------
+    // Spec 110: refuses as `uploadLoreImage` does.
+    (
+        "requestLoreImageUpload",
+        r#"mutation { requestLoreImageUpload(loreEntryId: "{lore}") { __typename } }"#,
+    ),
     (
         "setLoreEntryImagery",
         r#"mutation { setLoreEntryImagery(input: { loreEntryId: "{lore}" }) { __typename } }"#,

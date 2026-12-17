@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE lore_image_upload_tickets SET used_at = NULL\n         WHERE id = $1 AND asset_id IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "591cbf7aae8a0cb27b2dbeb3d5187ce8daba60483120a14cee9ced0be37dccbd"
+}

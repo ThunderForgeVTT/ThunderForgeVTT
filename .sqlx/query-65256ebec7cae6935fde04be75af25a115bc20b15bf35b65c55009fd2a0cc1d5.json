@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO lore_image_upload_tickets\n           (id, token_hash, user_id, lore_entry_id, as_admin, connection_id, expires_at,\n            created_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "65256ebec7cae6935fde04be75af25a115bc20b15bf35b65c55009fd2a0cc1d5"
+}
