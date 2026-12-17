@@ -50,7 +50,7 @@
 - [X] T013 [US1] Thumbnails in `LoreBrowser.tsx`, `LoreSearch.tsx`, `LorePreview.tsx`.
 - [X] T014 [US1] Editor help: the `:::letter`/`:::notice`/`:::handout` snippets in `LoreMarkdownEditor.tsx`'s toolbar or completions.
 - [X] T015 [US1] Demo: `D/handlers/lore.ts` answers `cover`, `lead`, `dropCap`; the `the-grassy-path` fixture gains a cover, a lead image with caption, a drop cap and a notice.
-- [ ] T016 [US1] Layout: run the full grid for `/world/:id/lore` and `/world/:id/lore/:slug/view` (both roles) and fix what it finds.
+- [X] T016 [US1] Layout: run the full grid for `/world/:id/lore` and `/world/:id/lore/:slug/view` (both roles) and fix what it finds.
 
 ---
 
@@ -75,7 +75,7 @@
 - [X] T026 [US2] A–Z index and random entry in `W/pages/world/lore/LoreIndexes.tsx` (`LoreAtoZ`), on the lore page under the browser; per-tag indexes are the browser's existing `?tag=` view. (Built as a panel, not a separate route: one page holds every index.)
 - [X] T027 [US2] Upkeep for the Game Master in `LoreIndexes.tsx` (`LoreUpkeepPanel`) on the lore page: wanted, unconnected, stale drafts, duplicate titles; each list shown only when it has something.
 - [X] T028 [US2] Aliases and unlinked mentions on the edit page (`LoreOrganisationPanel.tsx` or a new `LoreAliasesPanel.tsx`).
-- [ ] T029 [US2] Demo handlers and routes in `apps/web/e2e-layout/routes.ts`; layout grid for the new pages.
+- [X] T029 [US2] Demo handlers and routes in `apps/web/e2e-layout/routes.ts`; layout grid for the new pages.
 
 ---
 
@@ -93,7 +93,7 @@
 - [x] T034 [P] [US3] `W/pages/world/lore/LoreInfobox.tsx` (side panel; above the text when narrow, with the contents) and its editor on the edit page.
 - [x] T035 [P] [US3] `LoreKindsEditor` in `W/pages/world/lore/LoreKinds.tsx`, on the lore page for the Game Master, for custom kinds.
 - [x] T036 [US3] Kind index with a field filter (`LoreKindIndex` in `LoreKinds.tsx`, on the lore page).
-- [ ] T037 [US3] Demo and layout. (Demo done; layout rides with T016/T029.)
+- [x] T037 [US3] Demo and layout. (Demo done; layout rides with T016/T029.)
 
 ---
 
@@ -112,7 +112,7 @@
 - [x] T043 [US4] `S/graphql/lore_secrets.rs`: `secrets` (Game Master), `myNote`, `setMyLoreNote` (MCP tag).
 - [x] T044 [P] [US4] `W/pages/world/lore/LoreSecretsPanel.tsx`: each secret's excerpt, reveal to all or to characters, withdraw, the log; secret blocks visibly marked for the Game Master in the entry.
 - [x] T045 [P] [US4] `LoreNote` in `W/pages/world/lore/LoreSecretsPanel.tsx`: a player's private note.
-- [ ] T046 [US4] Editor: a `:::secret` snippet; demo and layout. (Snippet from US1 and demo done; layout rides with T016/T029.)
+- [x] T046 [US4] Editor: a `:::secret` snippet; demo and layout. (Snippet from US1 and demo done; layout rides with T016/T029.)
 
 ---
 
@@ -131,7 +131,7 @@
 - [x] T052 [P] [US5] `W/pages/world/lore/LoreTimelinePage.tsx` at `/world/:id/lore/timeline`.
 - [x] T053 [P] [US5] Pins on `WorldMapViewer.tsx` (markers in the full-size map, a list of places under the preview, open the entry; place a pin from an entry's edit page).
 - [x] T054 [P] [US5] `W/pages/world/lore/LoreRecapsPage.tsx` at `/world/:id/lore/recaps`, and "Last came up" on the entry.
-- [ ] T055 [US5] Demo and layout. (Demo done; layout rides with T016/T029.)
+- [x] T055 [US5] Demo and layout. (Demo done; layout rides with T016/T029.)
 
 ---
 
