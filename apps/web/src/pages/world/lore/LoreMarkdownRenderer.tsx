@@ -77,6 +77,7 @@ export function LoreMarkdownRenderer({
     null,
   );
   const proseRef = useRef<HTMLDivElement>(null);
+  const preview = useLinkPreview(worldId);
   // Documents are reachable and opened by keyboard as by pointer.
   useEffect(() => {
     proseRef.current?.querySelectorAll("aside.lore-doc").forEach((aside) => {
@@ -141,7 +142,6 @@ export function LoreMarkdownRenderer({
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-  const preview = useLinkPreview(worldId);
   const documentView = (
     <LoreDocumentView
       html={shown?.html ?? null}

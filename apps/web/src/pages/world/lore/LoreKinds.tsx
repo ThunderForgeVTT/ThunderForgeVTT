@@ -15,6 +15,7 @@ import type {
   LoreKindFieldRecord,
   LoreKindRecord,
 } from "@/types/lore";
+import { useResetOnChange } from "@/hooks/useResetOnChange";
 
 type IndexRow = Pick<LoreEntryRecord, "id" | "title" | "kind" | "infobox">;
 
@@ -252,7 +253,8 @@ function KindCard({
 }) {
   const [fields, setFields] = useState(kind.fields);
   const [label, setLabel] = useState("");
-  useEffect(() => setFields(kind.fields), [kind.fields]);
+  // A saved kind comes back with new fields; show those, not the draft.
+  useResetOnChange(kind.fields, () => setFields(kind.fields));
   return (
     <Card className="grid gap-2 p-3" data-testid={`lore-kind-${kind.name}`}>
       <div className="flex items-center gap-2">

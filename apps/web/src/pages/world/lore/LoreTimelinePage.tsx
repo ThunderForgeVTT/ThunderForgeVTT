@@ -6,6 +6,7 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { getWorldLoreEntries, setWorldCalendar } from "@/api/lore";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
+import { useResetOnChange } from "@/hooks/useResetOnChange";
 import type { LoreCalendarRecord, LoreEntryRecord } from "@/types/lore";
 import { formatLoreSpan, timelineOf } from "./loreCalendar";
 import { useWorldCalendar } from "./LoreTimeAndPlace";
@@ -18,11 +19,12 @@ export default function LoreTimelinePage() {
   const { world, isGm } = useWorldFrame();
   const worldId = world.id;
   const loaded = useWorldCalendar(worldId);
-  const [calendar, setCalendar] = useState<LoreCalendarRecord | null>(null);
+  // The loaded calendar, until the Game Master saves a new one here.
+  const [calendar, setCalendar] = useState<LoreCalendarRecord | null>(loaded);
   const [entries, setEntries] = useState<LoreEntryRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => setCalendar(loaded), [loaded]);
+  useResetOnChange(loaded, () => setCalendar(loaded));
   useEffect(() => {
     let live = true;
     getWorldLoreEntries(worldId)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   addLoreAlias,
@@ -33,16 +33,19 @@ export function headingsIn(root: ParentNode | null): Heading[] {
  * fewer than two headings to choose between.
  */
 export function LoreContents({ html }: { html: string }) {
-  const [headings, setHeadings] = useState<Heading[]>([]);
+  // The headings come from the same HTML the renderer sets, so they are
+  // derived from it here rather than read back out of the page.
+  const headings = useMemo(
+    () =>
+      typeof DOMParser === "undefined"
+        ? []
+        : headingsIn(new DOMParser().parseFromString(html, "text/html")),
+    [html],
+  );
   const [active, setActive] = useState<string | null>(null);
 
   useEffect(() => {
-    const root = document.querySelector(
-      '[data-testid="lore-markdown-rendered"]',
-    );
-    const found = headingsIn(root);
-    setHeadings(found);
-    if (found.length < 2 || typeof IntersectionObserver === "undefined") {
+    if (headings.length < 2 || typeof IntersectionObserver === "undefined") {
       return;
     }
     const observer = new IntersectionObserver(
@@ -56,12 +59,12 @@ export function LoreContents({ html }: { html: string }) {
       },
       { rootMargin: "0px 0px -70% 0px" },
     );
-    found.forEach((h) => {
+    headings.forEach((h) => {
       const el = document.getElementById(h.id);
       if (el) observer.observe(el);
     });
     return () => observer.disconnect();
-  }, [html]);
+  }, [headings]);
 
   if (headings.length < 2) return null;
   const list = (
