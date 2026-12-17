@@ -42,5 +42,7 @@
 pub mod delivery;
 pub mod pool;
 
-pub use delivery::{DeliveryConfig, DeliveryMetrics, EventSink, EventSource, run_delivery};
+pub use delivery::{
+    DeliveryConfig, DeliveryMetrics, EventSink, EventSource, run_delivery, run_delivery_woken,
+};
 pub use pool::{PoolSizing, pool_sizing_from_env};

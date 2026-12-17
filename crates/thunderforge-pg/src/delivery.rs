@@ -62,6 +62,8 @@ pub struct DeliveryMetrics {
     pub timeouts: AtomicU64,
     /// Where the cursor has settled.
     pub cursor: AtomicI64,
+    /// Polls started early by a wake rather than by the timer.
+    pub wakes: AtomicU64,
 }
 
 /// Timings for the loop.
@@ -78,6 +80,13 @@ pub struct DeliveryConfig {
     /// stuck query is on — a trade worth making, because a leaked thread is
     /// visible and recoverable and a silently dead backplane is neither.
     pub poll_timeout: Duration,
+    /// The least time between two polls, however often the loop is woken.
+    ///
+    /// A wake ([`run_delivery_woken`]) skips the rest of `poll_interval`, so
+    /// without a floor a storm of commits would turn into back-to-back polls,
+    /// each holding a pooled connection. Wakes that land inside the gap
+    /// coalesce into the one poll that follows it.
+    pub wake_gap: Duration,
 }
 
 impl Default for DeliveryConfig {
@@ -85,6 +94,7 @@ impl Default for DeliveryConfig {
         Self {
             poll_interval: Duration::from_millis(100),
             poll_timeout: Duration::from_secs(15),
+            wake_gap: Duration::from_millis(10),
         }
     }
 }
@@ -107,7 +117,7 @@ async fn wait_for_high_water<S: EventSource>(source: &Arc<S>, cfg: &DeliveryConf
     }
 }
 
-/// Run the delivery loop until the task is dropped.
+/// Run the delivery loop until the task is dropped, polling on the timer only.
 ///
 /// Returns only if `stop` is signalled, which exists for tests; in the server
 /// this never returns.
@@ -116,7 +126,31 @@ pub async fn run_delivery<S, K>(
     sink: Arc<K>,
     metrics: Arc<DeliveryMetrics>,
     cfg: DeliveryConfig,
+    stop: tokio::sync::watch::Receiver<bool>,
+) where
+    S: EventSource,
+    K: EventSink<Row = S::Row>,
+{
+    // Nobody holds this, so nothing ever wakes the loop: the timer alone.
+    let never = Arc::new(tokio::sync::Notify::new());
+    run_delivery_woken(source, sink, metrics, cfg, stop, never).await;
+}
+
+/// Run the delivery loop, polling on the timer and whenever `wake` is
+/// notified (spec 109 US5).
+///
+/// A wake only shortens the wait before the next poll. What is delivered, in
+/// what order and from which cursor is exactly what the timer would have
+/// delivered, so a wake that never comes costs latency and nothing else.
+/// `Notify` keeps one permit, so a wake that lands while a poll is running is
+/// not lost: the next wait returns at once (after [`DeliveryConfig::wake_gap`]).
+pub async fn run_delivery_woken<S, K>(
+    source: Arc<S>,
+    sink: Arc<K>,
+    metrics: Arc<DeliveryMetrics>,
+    cfg: DeliveryConfig,
     mut stop: tokio::sync::watch::Receiver<bool>,
+    wake: Arc<tokio::sync::Notify>,
 ) where
     S: EventSource,
     K: EventSink<Row = S::Row>,
@@ -179,7 +213,17 @@ pub async fn run_delivery<S, K>(
             }
         }
 
-        tokio::time::sleep(cfg.poll_interval).await;
+        // The gap first, then whichever comes sooner: the rest of the
+        // interval, or a wake. The timer stays the net: with no wakes at all
+        // the loop polls every `poll_interval`, exactly as before.
+        let gap = cfg.wake_gap.min(cfg.poll_interval);
+        tokio::time::sleep(gap).await;
+        tokio::select! {
+            _ = tokio::time::sleep(cfg.poll_interval - gap) => {}
+            _ = wake.notified() => {
+                metrics.wakes.fetch_add(1, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -288,6 +332,7 @@ mod tests {
         let cfg = DeliveryConfig {
             poll_interval: Duration::from_millis(10),
             poll_timeout: Duration::from_millis(50),
+            wake_gap: Duration::from_millis(1),
         };
 
         let task = tokio::spawn(run_delivery(source, sink, metrics.clone(), cfg, rx));
@@ -406,6 +451,71 @@ mod tests {
         assert!(metrics.polls.load(Ordering::Relaxed) >= 6);
         assert_eq!(metrics.sent.load(Ordering::Relaxed), 0);
         assert!(sink.seen.lock().unwrap().is_empty());
+    }
+
+    /// A wake starts the next poll without waiting out the interval, and a
+    /// wake sent while nothing is waiting is kept for the next wait.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_wake_polls_before_the_timer_would() {
+        let source = Scripted::new(vec![
+            Behaviour::Rows(Vec::new()),
+            Behaviour::Rows(vec![settled(1)]),
+        ]);
+        let sink = Arc::new(Collecting::default());
+        let metrics = Arc::new(DeliveryMetrics::default());
+        let wake = Arc::new(tokio::sync::Notify::new());
+        let (tx, rx) = tokio::sync::watch::channel(false);
+        let cfg = DeliveryConfig {
+            // Far longer than the test may take: only a wake can deliver.
+            poll_interval: Duration::from_secs(30),
+            poll_timeout: Duration::from_secs(5),
+            wake_gap: Duration::from_millis(1),
+        };
+        let task = tokio::spawn(run_delivery_woken(
+            source,
+            sink.clone(),
+            metrics.clone(),
+            cfg,
+            rx,
+            wake.clone(),
+        ));
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while metrics.polls.load(Ordering::Relaxed) < 1 {
+            assert!(std::time::Instant::now() < deadline, "no first poll");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        wake.notify_one();
+        while sink.seen.lock().unwrap().is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the wake did not start a poll; the row waits for the 30s timer"
+            );
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+
+        assert_eq!(*sink.seen.lock().unwrap(), vec![1]);
+        assert_eq!(metrics.wakes.load(Ordering::Relaxed), 1);
+        assert_eq!(metrics.polls.load(Ordering::Relaxed), 2);
+        let _ = tx.send(true);
+        wake.notify_one();
+        let _ = tokio::time::timeout(Duration::from_secs(2), task).await;
+    }
+
+    /// With no wakes the timer alone keeps delivering, and nothing counts as
+    /// woken.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn without_wakes_the_timer_still_delivers() {
+        let source = Scripted::new(vec![
+            Behaviour::Rows(Vec::new()),
+            Behaviour::Rows(vec![settled(1), settled(2)]),
+        ]);
+        let sink = Arc::new(Collecting::default());
+
+        let metrics = run_for(source, sink.clone(), 4).await;
+
+        assert_eq!(*sink.seen.lock().unwrap(), vec![1, 2]);
+        assert_eq!(metrics.wakes.load(Ordering::Relaxed), 0);
     }
 
     /// A backlog deeper than one batch has to drain across passes.
