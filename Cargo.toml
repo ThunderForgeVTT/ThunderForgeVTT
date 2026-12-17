@@ -30,6 +30,8 @@ members = [
     "apps/telemetry-gateway",
     "crates/thunderforge-sheet-import",
     "crates/thunderforge-mcp",
+    "crates/thunderforge-imagegen",
+    "apps/thunderforge-local-ai",
     "packs/systems/dnd5e/server",
     "packs/systems/dnd5e/sheet",
     "packs/systems/genie/server",

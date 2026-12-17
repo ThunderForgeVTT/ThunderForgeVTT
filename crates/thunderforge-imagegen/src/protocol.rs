@@ -1,0 +1,194 @@
+//! The worker routes' wire types (contracts/worker-protocol.md §1), shared by
+//! the server and the worker so the two cannot drift.
+
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// Where the routes live, under the server's origin.
+pub const ROUTE_PREFIX: &str = "/api/local-ai";
+pub const HELLO: &str = "/api/local-ai/hello";
+pub const CLAIM: &str = "/api/local-ai/claim";
+
+/// `/api/local-ai/jobs/{id}/progress`.
+pub fn progress_path(job_id: Uuid) -> String {
+    format!("{ROUTE_PREFIX}/jobs/{job_id}/progress")
+}
+
+/// `/api/local-ai/jobs/{id}/fail`.
+pub fn fail_path(job_id: Uuid) -> String {
+    format!("{ROUTE_PREFIX}/jobs/{job_id}/fail")
+}
+
+/// The one capability the server acts on today.
+pub const CAPABILITY_IMAGE_GENERATION: &str = "image_generation";
+/// A claimed job's kind.
+pub const KIND_IMAGE_GENERATION: &str = "image_generation";
+
+/// The header the worker reports the seed it used in, on the upload.
+pub const SEED_USED_HEADER: &str = "x-seed-used";
+
+/// The prefix every worker key starts with.
+pub const KEY_PREFIX: &str = "tfai_";
+
+/// What a worker's progress beat may say it is doing.
+pub const STAGES: &[&str] = &["queued_locally", "sampling", "uploading"];
+
+/// Codes the fail route takes; anything else is stored as `other`.
+pub const FAIL_CODES: &[&str] = &[
+    "generator_unreachable",
+    "workflow_refused",
+    "out_of_memory",
+    "bad_output",
+    "cancelled",
+    "timeout",
+    "other",
+];
+
+/// The longest fail message kept.
+pub const FAIL_MESSAGE_MAX_CHARS: usize = 200;
+
+/// Most jobs at once one key may run.
+pub const MAX_CAPACITY: u8 = 4;
+
+/// `POST /hello`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hello {
+    pub version: String,
+    #[serde(default)]
+    pub capabilities: Vec<String>,
+    pub model_label: String,
+    #[serde(default)]
+    pub workflow_fingerprint: Option<String>,
+    #[serde(default = "one")]
+    pub capacity: u8,
+}
+
+fn one() -> u8 {
+    1
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelloAnswer {
+    pub heartbeat_seconds: u64,
+    pub claim_wait_seconds: u64,
+    pub key_name: String,
+}
+
+/// `POST /claim`'s answer when a job arrived.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimAnswer {
+    pub job: ClaimedJob,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimedJob {
+    pub kind: String,
+    pub id: Uuid,
+    pub prompt: String,
+    #[serde(default)]
+    pub negative_prompt: String,
+    pub width: u32,
+    pub height: u32,
+    #[serde(default)]
+    pub seed: Option<u64>,
+    pub deadline: DateTime<Utc>,
+    pub upload: UploadTicket,
+}
+
+/// Where the picture goes: spec 111's ticket route. `url` is absolute or
+/// relative to the server's origin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadTicket {
+    pub url: String,
+    pub expires_at: DateTime<Utc>,
+    /// The most bytes the upload may be.
+    pub max_bytes: u64,
+}
+
+/// `POST /jobs/{id}/progress`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Progress {
+    pub stage: String,
+    #[serde(default)]
+    pub percent: Option<u8>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProgressAnswer {
+    pub cancel: bool,
+}
+
+/// `POST /jobs/{id}/fail`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fail {
+    pub code: String,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Every refusal's body.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub code: String,
+    #[serde(default)]
+    pub message: String,
+}
+
+/// Refusal codes.
+pub const FEATURE_OFF: &str = "FEATURE_OFF";
+pub const KEY_UNKNOWN: &str = "KEY_UNKNOWN";
+pub const TOO_MANY_CLAIMS: &str = "TOO_MANY_CLAIMS";
+pub const JOB_UNKNOWN: &str = "JOB_UNKNOWN";
+pub const JOB_ENDED: &str = "JOB_ENDED";
+
+/// A fail code as the server stores it.
+pub fn bounded_fail_code(code: &str) -> &'static str {
+    FAIL_CODES
+        .iter()
+        .find(|c| **c == code)
+        .copied()
+        .unwrap_or("other")
+}
+
+/// A fail message cut to [`FAIL_MESSAGE_MAX_CHARS`].
+pub fn bounded_fail_message(message: &str) -> String {
+    message.chars().take(FAIL_MESSAGE_MAX_CHARS).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hello_reads_camel_case_and_defaults_capacity() {
+        let hello: Hello = serde_json::from_str(
+            r#"{"version":"0.1.0","modelLabel":"FLUX.1 [schnell] fp8","capabilities":["image_generation","later"]}"#,
+        )
+        .unwrap();
+        assert_eq!(hello.capacity, 1);
+        assert_eq!(hello.workflow_fingerprint, None);
+        assert_eq!(hello.capabilities.len(), 2);
+    }
+
+    #[test]
+    fn an_unknown_fail_code_is_other_and_long_messages_are_cut() {
+        assert_eq!(bounded_fail_code("out_of_memory"), "out_of_memory");
+        assert_eq!(bounded_fail_code("rm -rf"), "other");
+        assert_eq!(bounded_fail_message(&"x".repeat(500)).len(), 200);
+    }
+
+    #[test]
+    fn job_paths() {
+        let id = Uuid::nil();
+        assert_eq!(
+            progress_path(id),
+            "/api/local-ai/jobs/00000000-0000-0000-0000-000000000000/progress"
+        );
+        assert!(fail_path(id).ends_with("/fail"));
+    }
+}

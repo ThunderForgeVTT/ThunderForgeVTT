@@ -28,12 +28,12 @@ test-first on core logic. Server tests write first and fail first.
 
 **Purpose**: Gate on spec 111, record the decision, scaffold the crate and app, register the slice.
 
-- [ ] T001 Confirm spec 111 is on main (`git log main --oneline | grep "Spec 111"`, `image_upload_tickets` migration present in `S/../migrations/`); rebase `112-image-generation` onto main. Stop here if it is not.
-- [ ] T002 Propose the generic half of `IG` (port, ComfyUI and `mem` adapters, workflow loader) upstream as `mbr-imagegen`: `SendMessage` to a running `mbround18-crates` session if `ListAgents` shows one, else write `~/development/mbround18-crates/specs/inbox/2026-12-17-mbr-imagegen.md` (problem, API, consuming call site, acceptance criteria, not blocking); tell the owner what was sent (research R14)
-- [ ] T003 [P] Write `docs/adrs/20261217-123-image_generation_local_worker.md` (renumber if 123 is taken on main): local AI suite with an outbound worker, worker keys, no shared worker, candidate-then-accept, and the worker's no-telemetry exception to Principle VII (research R1-R4, R13)
+- [X] T001 Confirm spec 111 is on main (`git log main --oneline | grep "Spec 111"`, `image_upload_tickets` migration present in `S/../migrations/`); rebase `112-image-generation` onto main. Stop here if it is not.
+- [X] T002 Propose the generic half of `IG` (port, ComfyUI and `mem` adapters, workflow loader) upstream as `mbr-imagegen`: `SendMessage` to a running `mbround18-crates` session if `ListAgents` shows one, else write `~/development/mbround18-crates/specs/inbox/2026-12-17-mbr-imagegen.md` (problem, API, consuming call site, acceptance criteria, not blocking); tell the owner what was sent (research R14)
+- [X] T003 [P] Write `docs/adrs/20261217-123-image_generation_local_worker.md` (renumber if 123 is taken on main): local AI suite with an outbound worker, worker keys, no shared worker, candidate-then-accept, and the worker's no-telemetry exception to Principle VII (research R1-R4, R13)
 - [x] T004 (approved 2026-12-17: constitution 1.7.0 scopes Principle VII; this branch) Ask the owner to approve a constitution amendment through `/speckit-constitution` (PATCH or MINOR): Principle VII's "every build" scoped to what the project or an operator runs, so a program a person runs on their own machine that sends nothing of its own, and whose outcomes the server already counts, complies; until it is approved and merged, the local AI suite's worker does not ship (analyze C1)
-- [ ] T005 [P] Create library crate `IG/` (`Cargo.toml` with features `comfyui` (default) and `mem`; `src/lib.rs` re-exports) and add it to the workspace `Cargo.toml` members
-- [ ] T006 [P] Create binary crate `LA/` (`Cargo.toml`, `src/main.rs` with clap `run`/`check` stubs) and add it to the workspace; run `node scripts/check-layout.mjs`
+- [X] T005 [P] Create library crate `IG/` (`Cargo.toml` with features `comfyui` (default) and `mem`; `src/lib.rs` re-exports) and add it to the workspace `Cargo.toml` members
+- [X] T006 [P] Create binary crate `LA/` (`Cargo.toml`, `src/main.rs` with clap `run`/`check` stubs) and add it to the workspace; run `node scripts/check-layout.mjs`
 - [ ] T007 [P] Add slice `image-generation` to `scripts/e2e/slices.json` (own prefix `image-generation-`; neighbours `actor-art.spec.ts`, `lore-book.spec.ts`, `scene-levels.spec.ts`, `instance-feature-flags.spec.ts`, `play-pause.spec.ts`, `assistants-write.spec.ts`, `assistants-connect.spec.ts` with their seams from plan.md; `paths` from plan.md's Slice paragraph) and `e2e:image-generation` / `e2e:image-generation:integration` to the root `package.json`; `pnpm verify`'s e2e-slices check must pass
 
 ---
@@ -46,11 +46,11 @@ test-first on core logic. Server tests write first and fail first.
 
 ### The port and the worker loop (`IG`)
 
-- [ ] T008 [P] Port types and trait in `IG/src/lib.rs`: `ImageGenerator`, `GenerateRequest`, `GeneratedImage`, `GeneratorInfo`, `GenerateError` with `code()` mapping to the fail route's codes (contracts/worker-protocol.md §2)
-- [ ] T009 [P] Write failing tests then implement `IG/src/workflow.rs`: parse API-format workflow, locate whole-value `$prompt`/`$negative_prompt`/`$seed`/`$width`/`$height`, substitute typed values in the parsed tree, SHA-256 fingerprint, load-time refusals (no `$prompt`, not API format, zero or several `SaveImage` without an output node); a prompt containing `"`, `}` and `$seed` must not change the tree's shape
-- [ ] T010 [P] Implement `IG/src/mem.rs` `MemGenerator` (fixed PNG; slow, failing, out-of-memory and unreachable switches; honours cancellation)
-- [ ] T011 [P] Worker route request/response types in `IG/src/protocol.rs` (`Hello` with `capabilities`, `ClaimedJob` with `kind`, `Progress`, `ProgressAnswer { cancel }`, `Fail { code, message }`) per contracts/worker-protocol.md §1
-- [ ] T012 Write failing tests (against a fake server router) then implement `IG/src/worker.rs` `run(server, key, generator)`: hello → claim long-poll → generate with 3 s beats and cancellation → `PUT` with `X-Seed-Used` or `fail` → claim again; stop on `401`; back off 1 s→30 s on network errors and log once per streak; never log the prompt unless asked
+- [X] T008 [P] Port types and trait in `IG/src/lib.rs`: `ImageGenerator`, `GenerateRequest`, `GeneratedImage`, `GeneratorInfo`, `GenerateError` with `code()` mapping to the fail route's codes (contracts/worker-protocol.md §2)
+- [X] T009 [P] Write failing tests then implement `IG/src/workflow.rs`: parse API-format workflow, locate whole-value `$prompt`/`$negative_prompt`/`$seed`/`$width`/`$height`, substitute typed values in the parsed tree, SHA-256 fingerprint, load-time refusals (no `$prompt`, not API format, zero or several `SaveImage` without an output node); a prompt containing `"`, `}` and `$seed` must not change the tree's shape
+- [X] T010 [P] Implement `IG/src/mem.rs` `MemGenerator` (fixed PNG; slow, failing, out-of-memory and unreachable switches; honours cancellation)
+- [X] T011 [P] Worker route request/response types in `IG/src/protocol.rs` (`Hello` with `capabilities`, `ClaimedJob` with `kind`, `Progress`, `ProgressAnswer { cancel }`, `Fail { code, message }`) per contracts/worker-protocol.md §1
+- [X] T012 Write failing tests (against a fake server router) then implement `IG/src/worker.rs` `run(server, key, generator)`: hello → claim long-poll → generate with 3 s beats and cancellation → `PUT` with `X-Seed-Used` or `fail` → claim again; stop on `401`; back off 1 s→30 s on network errors and log once per streak; never log the prompt unless asked
 
 ### The server's store and settings
 
@@ -138,8 +138,8 @@ test-first on core logic. Server tests write first and fail first.
 
 **Independent Test**: create a key, start the worker with the test generator, see it connected; revoke the key, the worker is refused and shown disconnected (spec US4).
 
-- [ ] T045 [P] [US4] Write failing tests (against a fake ComfyUI axum router: queue, history, view, node errors, error status, OOM message, slow, dead) then implement `IG/src/comfyui.rs` (contracts/worker-protocol.md §3), including cancel that interrupts only its own running prompt
-- [ ] T046 [US4] `LA/src/main.rs`: clap/env configuration (data-model.md, Worker configuration), `run` over `IG::worker::run` with the ComfyUI adapter, `--generator mem` only under `cfg(debug_assertions)` or `THUNDERFORGE_TEST_STACK=1`, `check` (ComfyUI health, workflow load, a `hello`) exiting non-zero with the reason; no telemetry install
+- [X] T045 [P] [US4] Write failing tests (against a fake ComfyUI axum router: queue, history, view, node errors, error status, OOM message, slow, dead) then implement `IG/src/comfyui.rs` (contracts/worker-protocol.md §3), including cancel that interrupts only its own running prompt
+- [X] T046 [US4] `LA/src/main.rs`: clap/env configuration (data-model.md, Worker configuration), `run` over `IG::worker::run` with the ComfyUI adapter, `--generator mem` only under `cfg(debug_assertions)` or `THUNDERFORGE_TEST_STACK=1`, `check` (ComfyUI health, workflow load, a `hello`) exiting non-zero with the reason; no telemetry install
 - [ ] T047 [P] [US4] `LA/Dockerfile`: cargo-chef planner → cook → builder → slim runtime with the binary and `workflows/`
 - [ ] T048 [P] [US4] `LA/comfyui/Dockerfile`: pinned ComfyUI release on an NVIDIA CUDA runtime base, multi-stage, no custom nodes, healthcheck on `/system_stats`
 - [ ] T049 [P] [US4] `LA/workflows/flux1-schnell-fp8.api.json` (checkpoint loader for `flux1-schnell-fp8.safetensors`, 4 steps, euler/simple, CFG 1.0, `$` placeholders) and `LA/workflows/qwen-image-fp8.api.json`; export each from a real ComfyUI in API format and check both load with T009's loader

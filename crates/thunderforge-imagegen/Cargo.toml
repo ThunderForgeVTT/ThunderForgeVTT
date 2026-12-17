@@ -1,0 +1,51 @@
+[lints]
+workspace = true
+
+[package]
+name = "thunderforge-imagegen"
+version = "0.1.0"
+edition = "2024"
+repository = "git@github.com:ThunderForgeVTT/ThunderForgeVTT.git"
+license.workspace = true
+
+# Spec 112: generating pictures on a person's own GPU.
+#
+# The port (`ImageGenerator`), its adapters (ComfyUI, and an in-memory one for
+# tests), the API-format workflow loader, the worker routes' wire types, and
+# the worker loop that connects a person's machine to their ThunderForge
+# server. The server uses only the wire types (and, in its tests, the loop
+# over the in-memory adapter); the worker binary in
+# `apps/thunderforge-local-ai` uses the rest.
+#
+# TODO(shared): mbr-imagegen. The port, both adapters and the workflow loader
+# are generic and proposed upstream (specs/inbox/2026-12-17-mbr-imagegen.md
+# in mbround18-shared); the protocol and the worker loop stay here.
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["comfyui"]
+comfyui = []
+mem = ["dep:image"]
+
+[dependencies]
+async-trait = "0.1"
+bytes = "1.12.1"
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std", "serde"] }
+image = { version = "0.25.10", default-features = false, features = ["png"], optional = true }
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+sha2 = "0.11.0"
+thiserror = "2.0.20"
+tokio = { version = "1.53.1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7.19"
+tracing = "0.1.44"
+url = "2.5.8"
+uuid = { version = "1.26.0", features = ["serde", "v4"] }
+
+[dev-dependencies]
+axum = "0.8.9"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+tokio = { version = "1.53.1", features = ["full", "test-util"] }

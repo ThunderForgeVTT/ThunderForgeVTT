@@ -9311,6 +9311,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "thunderforge-imagegen"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "bytes",
+ "chrono",
+ "image",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "thiserror 2.0.20",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+]
+
+[[package]]
+name = "thunderforge-local-ai"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "thunderforge-imagegen",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
 name = "thunderforge-mapforge"
 version = "0.1.0"
 dependencies = [
