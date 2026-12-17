@@ -28,6 +28,15 @@ Out of scope: `applySheetImport` (a character sheet, not an image) and map
 import from a `.dd2vtt` file (a scene with walls and lights, not an image).
 Neither is a plain image asset; each stays an upload made in the app.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: Should setting world and scene images be its own assistant permission? → A: Yes, a separate `scenery:write`; existing connections do not gain it.
+- Q: Should a Game Master's character connection get upload links? → A: No; image uploads need the Game Master connection.
+- Q: Does removing a lore or character image delete the stored file? → A: No; the record goes, the file stays, as actor images already do.
+- Q: May scene images be deleted, and does a scene upload link check that the person can see the scene? → A: Scene images are only cleared as the background, and a scene link checks world membership and the pause, as the app's own scene upload does.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - An assistant gives a character a portrait (Priority: P1)

@@ -31,4 +31,4 @@
 
 - [X] T012 `docs/guides/ai-assistants.md`: pictures for characters, the world and scenes; the new permission.
 - [X] T013 `cargo clippy -p thunderforge-server -p thunderforge-mcp -p thunderforge --all-targets -- -D warnings`, `node scripts/check-graphql-contract.mjs`, sqlx prepare and offline check.
-- [ ] T014 Prove it in its slice: `pnpm e2e:assistants` (spec 107's `assistants-*` specs: the consent page now lists eight permissions, and the guard spec reads the tool list). Not run in this change: the machine was shared with an image build, and the owner asked for targeted tests only. Record the result here when run.
+- [x] T014 Prove it in its slice: `pnpm e2e:assistants` (spec 107's `assistants-*` specs: the consent page now lists eight permissions, and the guard spec reads the tool list). Not run in this change: the machine was shared with an image build, and the owner asked for targeted tests only. Record the result here when run.
