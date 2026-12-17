@@ -2,320 +2,329 @@
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
 
-Each section records a decision, why, and what was rejected.
+Revised 2026-12-17 after the owner's answers: generation runs on the Game
+Master's own GPU through a worker shipped in this repository; the server
+never calls a generator. Each section records a decision, why, and what was
+rejected. Sections are written for the recommended answers to QW1 (a Game
+Master's worker makes only their own pictures) and QW2 (the worker sends no
+telemetry of its own); where another answer changes a section, it says so.
 
-## R1. Job, not a synchronous mutation
+## R1. Where generation runs: a worker on the Game Master's machine
 
-**Decision**: `generateImage` returns at once with a job; the job runs in the
-server process that accepted it, and the client follows it (the web app by
-subscription, an assistant by polling with a bounded wait).
+**Decision**: a worker program (`apps/thunderforge-imagegen`) runs on the
+Game Master's machine beside a packaged ComfyUI, connects **out** to the
+ThunderForge server over HTTPS, takes jobs, drives the local ComfyUI, and
+sends each picture back through a one-time upload ticket. The server keeps
+the jobs, limits, provenance, accept flow, flag, MCP tools and web UI.
 
-**Why**: a generation takes seconds to a minute on a 3090 Ti and longer on a
-busy or remote card. A mutation held open that long would outlive the
-request timeouts AGENTS.md recommends (30 s in its `ServiceBuilder`
-example), hold a connection and a request open per image, and an
-assistant's tool call would time out in its client. A job also gives the
-Game Master a place to see "still working" and to cancel.
+**Why**: the server's cluster has no GPU; the owner's workstation has a 24 GB
+card behind a home connection. An outbound connection needs no tunnel, no
+open port, no DNS and no certificate on the workstation, and it works the
+same for any Game Master behind NAT. The server stays free of a generator
+dependency, so an instance with no workers is exactly today's instance.
 
-The job runner is a `tokio::spawn`ed task per admitted job, and a
-`background::spawn_periodic` sweep (as mail, feedback and lore sync use)
-expires candidates and fails jobs orphaned by a restart.
+**Rejected**:
+- *Server calls ComfyUI through a tunnel* (the previous design): an inbound
+  path to a desktop that must stay up, be authenticated by a proxy, and be
+  re-plumbed per Game Master; ComfyUI's API can run any installed node, so
+  exposing it is a liability.
+- *Generation in the cluster*: no GPU there.
+- *A browser-side generator (WebGPU)*: models of this size do not fit a tab.
 
-**Rejected**: a synchronous mutation (timeouts above); a durable queue
-(NATS/JetStream, or a `mail_outbox`-style table workers drain). AGENTS.md says drop under
-overload rather than queue, and one GPU makes a queue a promise the instance
-cannot keep. A job that is not admitted is refused, never parked.
+## R2. Worker authentication: a worker key, not an assistant connection
 
-## R2. Following a job: subscription for the app, bounded wait for assistants
+**Decision**: a **worker key** the person creates in their account settings
+(card "Image workers"): 32 random bytes shown once as `tfw_<base64url>`,
+stored as SHA-256 (as spec 110's tickets), with a name, created/last-used
+times, the model label the worker last reported, and revoked-at. The worker
+sends it as `Authorization: Bearer`. It authorizes only the worker routes
+(R3) and only for jobs its owner requested (QW1 A).
+
+**Why**: a worker is a machine acting for one person on one narrow surface.
+A key is what a headless daemon on a desktop can hold (a file or an
+environment variable), is revoked in one click, and is invisible to every
+other route because those routes do not accept it.
+
+**Rejected**: an OAuth connection with a dedicated scope (spec 107's
+machinery). Its consent page, refresh tokens and MCP surface are built for a
+person's assistant calling tools; a worker calls no tools, and adding an
+`images:work` scope would put a worker permission on the assistant consent
+page. A device-code flow could replace key copying later without changing
+the routes.
+
+*If QW1 = B or C*: administrators also create **instance** keys (admin
+portal), and jobs gain a routing rule (own worker first, then instance
+workers). The key table gains `scope: personal | instance`; nothing else in
+the protocol changes.
+
+## R3. The worker protocol: long-poll over plain HTTP routes
+
+**Decision**: JSON routes under `/api/image-workers/`, authenticated by the
+worker key, mounted beside spec 111's ticket route and outside the
+signed-in layer:
+
+| Route | Purpose |
+|---|---|
+| `POST /api/image-workers/hello` | Report version, model label, workflow fingerprint, capacity (1). Returns heartbeat interval. Marks the key "connected". |
+| `POST /api/image-workers/claim` | Long-poll up to 25 s. Returns `204` or one job with its candidate upload ticket. Each call is also a presence beat. |
+| `POST /api/image-workers/jobs/{id}/progress` | Beat while running (every 3 s): stage, optional percent; answer says `cancel: true` when the requester cancelled or the job ended. |
+| `POST /api/image-workers/jobs/{id}/fail` | Bounded failure code and a short message. |
+| `PUT /api/image-uploads/{ticket}` | Spec 111's route: the picture, stored as the job's candidate (R4). |
+
+A waiting claim returns as soon as its key has a job: at once through an
+in-process `tokio::sync::Notify` per key when admission happened on the same
+replica, and otherwise at the claim's next look at the jobs table, which it
+makes once a second while it waits (one indexed read per connected worker
+per second). So a job reaches its worker within a second (FR-006).
+Presence is "a claim or beat from this key in the last 45 s".
+
+**Why**: long-poll needs only outbound HTTPS, passes every proxy and Cloudflare
+in front of vtt-dev, and is trivial to reason about under restarts. Plain
+routes keep the worker key away from the GraphQL schema, whose context and
+MCP surface are built around a person; the precedent is spec 110/111's
+`PUT` ticket route.
+
+**Rejected**: a GraphQL subscription (needs a WebSocket client in the worker
+and a person-shaped auth context for a machine); GraphQL mutations over HTTP
+with a worker identity (every resolver's context would have to learn a third
+kind of caller, and the generated MCP surface would have to exclude it
+forever); NATS/JetStream (a new dependency for one queue of length ~1).
+
+## R4. Returning the picture: a spec 111 ticket of a new kind
+
+**Decision**: spec 111's `image_upload_tickets` gains `target_kind =
+'generation'` (the CHECK widened), `target_id` = the job id. A claim issues
+one such ticket for the job, its expiry the job's deadline plus a minute,
+bound to the job's requester (`user_id`) as every ticket is. `PUT
+/api/image-uploads/{ticket}` for a generation ticket runs **the target
+kind's own validation and transcoding without storing to the target**:
+`transcode_to_renditions_within` with the target's limit for lore, actor and
+world; the canvas path's decode and size checks for scenes. It writes the
+result under `generated/<job id>` in RustFS, sets the job `finished`, and
+answers `201 { kind: "generation", jobId }`. A job not `running`, or held by
+another key, makes the upload `410` (nothing stored).
+
+**Why**: the owner asked to build on spec 111's tickets, and they already
+give one-time, hashed, short-lived, size-capped upload with the right
+refusals (`413`, `415`, `422`). Validating at upload with the target's rules
+means a candidate the Game Master sees is one that will accept cleanly.
+
+**Rejected**: the worker uploading straight to the target's ticket kind
+(would attach before the Game Master accepted, against Q1's answer); bytes
+inside a JSON route (base64 bloat, no streaming cap).
+
+**Dependency**: spec 111 must land first (it is finished on
+`111-assistant-image-assets`).
+
+## R5. Following a job: subscription for the app, bounded wait for assistants
 
 **Decision**: `imageGenerationJobUpdated(jobId)` (subscription) for the web
-app; `imageGenerationJob(id, waitSeconds)` (query) for everyone, where
-`waitSeconds` (0-25) holds the answer until the job changes state or the wait
-ends. Both are fed the same way: the process running the job publishes each
-state change on an in-process `tokio::sync::watch` per job (instant for a
-client on that replica), and the stream also re-reads the job row once a
-second (so a client on another replica, or one that reconnects, catches up
-within a second). A job lives a minute or two and only its requester
-watches it, so a per-job one-second read is cheap.
+app; `imageGenerationJob(id, waitSeconds)` (query, 0-25) for everyone. Both
+read a per-job in-process `watch` channel when the change happened on this
+replica, and re-read the job row once a second otherwise.
 
-**Why**: an MCP tool call cannot subscribe; a bounded wait turns "poll every
-two seconds" into two or three calls per image. The jobs are not world
-events: a candidate is the requester's alone until accepted (FR-010), and a
-world event (`worldEventsCreated`) would fan it out to every member's socket
-and land in the world's audit trail. When a candidate is accepted, the target's own upload path
-records whatever world event an upload already records.
+**Why**: tools cannot subscribe; a bounded wait makes the assistant's loop
+two or three calls. The jobs are not world events: a candidate is its
+requester's alone until accepted, and a world event would fan it out to
+every member and into the audit trail. Accepting records whatever world
+event the target's upload already records.
 
-**Rejected**: a `world_events` event code for job progress (leaks candidates
-to the table, bloats the audit trail); a second LISTEN channel on the wake
-listener in `network/listener.rs`. That listener is a pure wake for world
-event delivery and ignores payloads, so routing a second channel through it
-would change it for every world event to save a one-second read on a
-handful of jobs. AGENTS.md also forbids a second listener.
+**Rejected**: a `world_events` code for job progress; a second LISTEN channel
+on the wake listener in `network/listener.rs` (a pure wake for world-event
+delivery that ignores payloads; AGENTS.md forbids a second listener).
 
-## R3. The port is one call with a deadline
+## R6. The port stays: it now lives in the worker
 
-**Decision**:
+**Decision**: `crates/thunderforge-imagegen` keeps the agnostic port:
 
 ```rust
 #[async_trait]
 pub trait ImageGenerator: Send + Sync {
-    /// What this generator is, for provenance: adapter name and the
-    /// operator's label for the model/workflow ("FLUX.1 schnell").
-    fn describe(&self) -> GeneratorInfo;
-    /// Is the generator reachable now? Cheap; used before admitting a job
-    /// and by the admin settings' status line.
+    fn describe(&self) -> GeneratorInfo;              // model label, workflow fingerprint
     async fn health(&self) -> Result<(), GenerateError>;
-    /// Run one generation to completion or failure. The adapter owns its
-    /// protocol (queue + poll, or one blocking request); the caller owns the
-    /// deadline and cancellation.
-    async fn generate(
-        &self,
-        request: GenerateRequest,
-        cancel: CancellationToken,
-    ) -> Result<GeneratedImage, GenerateError>;
+    async fn generate(&self, req: GenerateRequest, cancel: CancellationToken)
+        -> Result<GeneratedImage, GenerateError>;
 }
 ```
 
-`GenerateRequest { prompt, negative_prompt, width, height, seed }`,
-`GeneratedImage { bytes, content_type, seed_used }`, and
-`GenerateError::{Unreachable, Busy, Refused(reason), Timeout, Cancelled,
-BadOutput, Protocol}`, each with a stable code. An in-memory adapter
-(`MemGenerator`) returns a fixed PNG, can be told to be slow, unreachable,
-busy or to fail, and is what tests and e2e stacks use.
+with adapters `comfyui` (default), `mem` (fixed PNG; slow, failing and
+unreachable switches) and later `openai` (an OpenAI-compatible images
+endpoint, for a Game Master who prefers LocalAI or similar). Beside it, the
+crate holds the **worker loop** (`worker::run(server, key, generator)`):
+hello, claim, run with beats and cancellation, upload or fail. The binary
+`apps/thunderforge-imagegen` only parses configuration and calls it.
 
-The server holds the generator the way it holds mail: a seam on `AppState`
-(as `mail::MailSeam`), empty in production so the adapter is built from the
-resolved settings on use (and cached until a setting changes), and filled
-with `MemGenerator` by tests. `Unconfigured` is an adapter too, whose
-`health` names the missing settings, as `mail::MailTransport`'s
-`availability()` does.
+**Why**: agnostic core plus adapters, per the owner's architecture rule. The
+worker loop over `mem` is also the server's test worker: server tests start
+an in-process worker against the test router, so the e2e stack needs no GPU.
 
-**Why**: ComfyUI is queue-then-poll; an OpenAI-compatible images endpoint is
-one blocking request returning base64. A single `generate` hides that
-difference from every caller, so adding an adapter touches the adapter and
-the config switch only. The job runner owns time and cancellation in one
-place.
+## R7. The ComfyUI adapter
 
-**Rejected**: a submit/poll/fetch trait (forces the blocking adapters to fake
-a queue, and makes restart recovery look possible when the in-memory
-OpenAI-compatible call cannot be resumed anyway).
+Speaks ComfyUI's HTTP API on the same machine (`http://127.0.0.1:8188` by
+default, or `http://comfyui:8188` inside the compose project):
 
-## R4. The ComfyUI adapter
+1. `GET /system_stats` for health (2 s).
+2. `POST /prompt {prompt: <workflow>, client_id: <job id>}` → `prompt_id`;
+   `node_errors` → `Refused`.
+3. Poll `GET /history/{prompt_id}` every second (backing off to 3 s) until
+   the output node has `images`; `status_str == "error"` → `Refused`.
+4. `GET /view?filename=&subfolder=&type=output`, capped while streaming.
+5. Cancel: `POST /queue {"delete": [prompt_id]}` if queued; `POST /interrupt`
+   only if `GET /queue` shows that prompt running, so the Game Master's own
+   other work in the same ComfyUI is never interrupted.
 
-**Decision**: the adapter speaks ComfyUI's HTTP API:
+**Workflow placeholders** are whole JSON string values replaced by typed
+values in the parsed tree (`"$prompt"` required; `"$negative_prompt"`,
+`"$seed"`, `"$width"`, `"$height"`), so a description can never alter the
+workflow's structure. Load-time refusals: not API format, no `$prompt`, zero
+or several `SaveImage` nodes without an explicit output node. Fingerprint:
+SHA-256 of the file.
 
-1. `GET /system_stats` for `health` (2-second timeout).
-2. `POST /prompt` with `{ "prompt": <workflow>, "client_id": <job id> }`;
-   the answer's `prompt_id` names the run. A non-empty `node_errors` is
-   `Refused` with the node's message, which reaches the Game Master as "the
-   generator refused the workflow" and the operator's log in full.
-3. Poll `GET /history/{prompt_id}` every second (backing off to 3 s) until it
-   holds the output node's `images`, or the deadline. (ComfyUI's `/ws`
-   progress socket is a later refinement; polling keeps the adapter one
-   `reqwest` client and survives proxies that do not pass WebSockets, which
-   matters through a tunnel.)
-4. `GET /view?filename=&subfolder=&type=output` for the bytes, capped at the
-   instance's generated-image size limit while streaming.
-5. On cancellation: `POST /queue {"delete": [prompt_id]}` if still queued,
-   `POST /interrupt` if it is the one running (only when `GET /queue` shows
-   that prompt running, so another user's run on a shared ComfyUI is never
-   interrupted).
+## R8. What ships for the Game Master's machine
 
-**The workflow**: the operator exports their workflow from ComfyUI in API
-format and names it in settings. The server does not ship model weights or
-pick a model. Placeholders are whole JSON string values, not substrings:
-`"$prompt"`, `"$negative_prompt"`, `"$seed"`, `"$width"`, `"$height"`. The
-adapter parses the workflow once at start (and on settings change), records
-where each placeholder is, and on each request replaces those values with
-typed JSON values (a string for the prompts, integers for the rest). Because
-it replaces values in a parsed tree, a prompt can never break out into the
-workflow's structure. A workflow without `$prompt`, or with more than one
-`SaveImage`-class output, is refused at load with a message the admin settings
-show. The output node is the one `SaveImage` (or the node named by the
-optional `imagegen.comfyui.output_node` setting).
+- **`compose.imagegen.yml`** (repository root, beside the other compose
+  files), a project of its own run on the GPU machine:
+  - `comfyui`: built from `apps/thunderforge-imagegen/comfyui/Dockerfile`, a
+    multi-stage build pinned to a ComfyUI release tag on an NVIDIA CUDA
+    runtime base, no custom nodes. GPU through `deploy.resources.reservations
+    .devices: [{driver: nvidia, count: all, capabilities: [gpu]}]` (the NVIDIA
+    container toolkit). Port published on `127.0.0.1:8188` only, for the
+    Game Master's own browser; models from a bind-mounted `models/`
+    directory. `restart: ${RESTART_POLICY:-no}`.
+  - `worker`: built from `apps/thunderforge-imagegen/Dockerfile` (cargo-chef
+    planner → cook → builder → slim runtime), reaching ComfyUI at
+    `http://comfyui:8188`, key from `.env` (`THUNDERFORGE_WORKER_KEY`) or a
+    file. `restart: ${RESTART_POLICY:-no}`; `depends_on` ComfyUI healthy.
+- **`apps/thunderforge-imagegen/workflows/flux1-schnell-fp8.api.json`**: the
+  default workflow (checkpoint loader for the all-in-one fp8 file, 4 steps,
+  `euler`/`simple`, CFG 1.0, `$` placeholders).
+- **`apps/thunderforge-imagegen/models/*.lock`**: per model, each file's
+  publisher URL, byte size, SHA-256 and target folder.
+- **`scripts/imagegen-fetch-models.sh <model>`**: downloads the files in a
+  lock to `models/` with resume (`curl -C -`), verifies each SHA-256, refuses
+  to finish on a mismatch, and prints the licence and its URL before the
+  download starts. Bash, curl and `sha256sum` only. SHA-256 values are
+  recorded at implementation time from the publisher's files.
+- The worker binary can also run natively (`cargo run -p
+  thunderforge-imagegen -- run`) against a ComfyUI the Game Master already
+  has.
+- `thunderforge-imagegen check` verifies ComfyUI, the workflow and the key
+  and exits non-zero with the reason (FR-008).
 
-**Auth through a tunnel**: ComfyUI has no authentication of its own. The
-adapter sends an optional `Authorization: Bearer` from the secret setting
-`imagegen.token` (`THUNDERFORGE_IMAGEGEN_TOKEN`; a registry secret, encrypted
-at rest and shown only as set or not set), meant for an authenticating proxy
-or tunnel in front of ComfyUI.
+## R9. Models (owner: FLUX.1 [schnell] fp8 pinned; Qwen-Image fp8 the swap)
 
-**The HTTP client** follows `mcp/oauth/client_metadata.rs`: `reqwest` with
-`redirect::Policy::none()`, a connect timeout of 3 s and per-request
-timeouts, and body caps. Unlike that client it must allow `http://` and
-private addresses, because the generator is the operator's own (a LAN or
-tunnel address is the normal case); the address comes only from an
-administrator's setting, never from a user. The quickstart says plainly that ComfyUI must
-never be exposed to the internet bare: its API can run any installed node.
+Licences as on each card on Hugging Face, 2026-12-17. The default lock
+points at Comfy-Org's repackaging, whose card also lists Apache 2.0.
 
-## R5. The OpenAI-compatible adapter (later, shaped now)
-
-`POST {endpoint}/v1/images/generations` with `{ model, prompt, size: "WxH",
-n: 1, response_format: "b64_json" }` and the bearer secret. `health` is
-`GET {endpoint}/v1/models`. Negative prompt and seed are dropped when the
-endpoint does not take them, and provenance records `seed: null`. This fits
-LocalAI, a self-hosted vLLM-style images server, or a hosted provider an
-operator chooses. It is not built in this feature; R3's trait is checked
-against it so it can be added without touching callers.
-
-## R6. Candidate, then accept
-
-See spec Q1. The plan is written for the recommended answer (every
-generation lands as a candidate; nothing changes on the target until the Game
-Master accepts it). Accepting runs the target's own upload implementation
-(`upload_lore_image_impl`, `upload_actor_image_impl`, the world image upload,
-`upload_canvas_image_impl`, the same functions spec 111's tickets call) as
-the person who accepts, so rights, the pause, size limits and transcoding are
-exactly an upload's. A candidate's bytes live under a `generated/` key prefix
-in the existing bucket until accepted or expired (24 h).
-
-If the owner chooses "as an upload does" instead, the job's completion calls
-the same implementation directly, `acceptGeneratedImage` disappears, and the
-candidate storage and its sweep go away. Nothing else in the plan changes.
-
-## R7. Limits and load shedding
-
-**Decision**: four counters, all refusing at once (never queuing):
-
-The settings registry has no integer kind today (`settings/registry.rs`:
-Text, Email, Url, Port, Bool, Enum, Prose), which is why spec 107 kept its MCP
-limits as constants. This feature adds `Kind::Int { min, max }` with a range
-validator, a small change the next numeric setting would need anyway.
-(Rejected: constants, which an operator with a faster card could not raise;
-enum presets, which name numbers badly.)
-
-| Limit | Setting | Default | Refusal |
-|---|---|---|---|
-| Jobs in flight, instance | `imagegen.max_in_flight` | 1 | `GENERATOR_BUSY` with `retryAfterSeconds` |
-| Jobs in flight, per person | `imagegen.max_in_flight_per_user` | 1 | `ALREADY_GENERATING` |
-| Generations per person per day | `imagegen.daily_per_user` | 40 | `DAILY_LIMIT` |
-| Generations per instance per day | `imagegen.daily_per_instance` | 300 | `DAILY_LIMIT` |
-
-In-flight is a process-local semaphore plus a count of `RUNNING` rows (so two
-replicas cannot both admit the instance's last slot: admission is one
-conditional `INSERT ... SELECT ... WHERE (SELECT count(*) ... ) < $max`).
-Daily counts read the jobs table over the last 24 hours, counting jobs that
-reached the generator (`RUNNING` or later), not refusals. A job that fails
-because the generator failed does not count against the person.
-
-Default of 1 in flight because the reference hardware is one consumer GPU
-shared with its owner's other work.
-
-## R8. Provenance lives on the job, linked from the asset
-
-**Decision**: the jobs table is the provenance record. On accept it records
-the asset kind and id, and each image type in GraphQL gains
-`generation: ImageGeneration` (null for uploads), resolved by `(asset_kind,
-asset_id)` from the jobs table. Fields: prompt, negative prompt, adapter,
-model label, workflow fingerprint (SHA-256 of the workflow as loaded), seed,
-size, who asked (and through which assistant connection, when one did), when.
-
-**Why**: one table for all four targets, no column added to four image
-tables, and the record already exists the moment the job is admitted.
-
-**Not `aiAssisted`**: spec 107's `content_ai_provenance` is keyed by content
-kind, and its `kind` check allows lore entries, actors, items, abilities,
-collection entries and objectives, not images. Image generation is a
-different fact (the instance made the picture) from "an assistant wrote
-this text", and is recorded whether a person or an assistant asked. So the
-accept tool carries no `@mcp(writes:)`: accepting a portrait through an
-assistant does not tag the actor's text as AI-assisted. The job records the
-assistant connection instead. The web shows the mark with the same
-`@thunderforge/ui` tag family (a sibling of `AiAssistedTag`).
-
-**Copying**: when a world is copied (template or collection copy), a
-generated image's provenance travels with it as a copy of the job row's
-provenance fields, `created_by` kept as the original requester's display
-name, not an account link.
-
-## R9. Default models for a self-hosted instance (input to spec Q2)
-
-The model is configuration, not code: the operator's ComfyUI workflow file
-names it, and the project ships a default workflow file the operator swaps.
-Licences below were checked on each model's Hugging Face card on 2026-12-17;
-an operator must still read the current licence before adopting one.
-"Commercial" means an instance that charges, or one a company runs.
-
-| Model | Licence (as on the card) | Commercial use | On one 24 GB card | Role |
+| Model | Files (ComfyUI) | Licence | 24 GB | Role |
 |---|---|---|---|---|
-| FLUX.1 [schnell] (Black Forest Labs, 12B) | `apache-2.0` | Yes | Yes at fp8 | **Shipped default.** 1-4 steps, fast, good prompt following; weaker on painterly styles. |
-| Qwen-Image (Alibaba, 20B) | `apache-2.0` | Yes | Tight: fp8 or a quantised build | Higher-quality permissive option; strong prompt adherence and text in images (signs, labels). Slower. |
-| HiDream-I1 (HiDream.ai, 17B) | Transformer MIT; VAE from FLUX.1 [schnell] (Apache 2.0); text encoders T5-v1.1-XXL (Apache 2.0) and Llama-3.1-8B-Instruct (Llama 3.1 Community License) | Yes, but the Llama encoder brings its licence's terms (acceptable-use policy, attribution, the large-service threshold) | Tight: quantised | Higher-quality permissive option, with a licence chain to read. |
-| SDXL 1.0 base (Stability AI) | `openrail++` (CreativeML Open RAIL++-M) | Yes, with use-based restrictions the operator must pass on to users | Yes, easily | The light option; the largest ecosystem of fantasy-art fine-tunes and LoRAs, each under its **own** licence. |
-| FLUX.1 [dev] / FLUX.2 [dev] | FLUX [dev] Non-Commercial License (FLUX.2's card points commercial users to separate terms) | No (weights) | Yes at fp8 | **Excluded as a default.** Listed so operators know why. |
-| Stable Diffusion 3.5 Large / Medium | Stability AI Community License | Free only under USD 1M annual revenue; enterprise licence above | Yes | **Excluded as a default** (revenue-capped). |
+| FLUX.1 [schnell] fp8 | `Comfy-Org/flux1-schnell` → `flux1-schnell-fp8.safetensors` (17.2 GB, checkpoint with encoders and VAE) | Apache 2.0 | Yes | **Pinned default.** 1-4 steps; seconds per 1024² image on a 3090 Ti. |
+| Qwen-Image fp8 | `Comfy-Org/Qwen-Image_ComfyUI` → `qwen_image_fp8_e4m3fn.safetensors` (20.4 GB) + its fp8 Qwen2.5-VL text encoder + VAE | Apache 2.0 | Tight (ComfyUI offloads the encoder) | **Documented swap** for quality, prompt adherence and lettering; slower. Second lock + workflow file. |
+| HiDream-I1 | — | MIT transformer; Llama 3.1 encoder under its own licence | Quantised only | Mentioned, not shipped. |
+| SDXL 1.0 + fine-tunes | — | CreativeML Open RAIL++-M; fine-tunes vary | Yes | Mentioned: each fine-tune's licence governs. |
+| FLUX.1 / FLUX.2 [dev] | — | FLUX Non-Commercial License | — | Not a default: non-commercial. |
+| SD 3.5 | — | Stability Community License (free under USD 1M revenue) | — | Not a default: revenue-capped. |
 
-**Recommendation** for the shipped default workflow: **FLUX.1 [schnell]**:
-Apache 2.0 with no field-of-use limits or revenue threshold, fast on the
-reference card. The operator guide documents Qwen-Image and HiDream-I1 as
-higher-quality permissive swaps (noting HiDream's Llama encoder terms), SDXL
-as the light option with the fine-tune caveat, and says why the [dev] models
-and SD 3.5 are not defaults. The project ships a workflow file only, never
-weights.
+Weights are never committed or redistributed by the project (FR-023); the
+script fetches them from the publisher's repository.
 
-## R10. Moderation
+## R10. Admission, limits and load shedding
 
-Generation adds no new channel by which content leaves a world: a generated
-image is an ordinary world asset once accepted, seen by exactly who sees the
-target. The existing notice-and-takedown program (spec 015) and reports
-(spec 052 / moderation slice) apply to it unchanged; its provenance helps an
-administrator answer a report. The constitution's DMCA checkpoint is not
-re-engaged, because nothing here publishes beyond a world.
+Order, all before anything is stored: flag; target authorized (Game Master
+of the world **and** the target's own upload check) and not paused; prompt
+rules and refused terms; **a worker that may take it is connected** (else
+`NO_GENERATOR_CONNECTED`); limits; insert as `waiting`; wake the key's
+claim.
 
-Concretely: there is no in-app "report this image" today. A notice
+| Limit | Where set | Default | Refusal |
+|---|---|---|---|
+| Jobs in flight per worker key | the worker's `hello` (capacity), capped by the server at 4 | 1 | `GENERATOR_BUSY` + `retryAfterSeconds` |
+| Jobs in flight per person | setting `imagegen.max_in_flight_per_user` | 1 | `ALREADY_GENERATING` + `retryAfterSeconds` |
+| Per person per day | `imagegen.daily_per_user` | 40 | `DAILY_LIMIT` |
+| Per instance per day | `imagegen.daily_per_instance` | 300 | `DAILY_LIMIT` |
+| Job timeout | `imagegen.timeout_seconds` (10-600) | 180 | job `timed_out` |
+
+"In flight" is `waiting` + `running`. Admission is one conditional `INSERT
+... SELECT ... WHERE` over those counts, so two replicas cannot both take
+the last slot. Nothing is ever queued past capacity: `waiting` exists only
+for the moment between admission and the worker's claim (30 s at most,
+then `interrupted`). Daily counts include only jobs that reached a worker
+and did not end by worker failure, interruption or timeout.
+
+The settings registry has no integer kind today (`settings/registry.rs`);
+this feature adds `Kind::Int { min, max }` with a range validator.
+(Rejected: constants, as spec 107 kept; an operator could not change them.)
+
+Worker routes: the long-poll holds one request per connected key; keys per
+person are capped at 5, and the claim route refuses a second concurrent
+claim from the same key (`409`), so a misbehaving worker cannot pile up
+held requests.
+
+## R11. Provenance
+
+The job row is the record (FR-018). On accept it records `asset_kind` /
+`asset_id`; each image type gains `generated: Boolean!` (everyone who sees
+the image, Q3 = A) and `generation: ImageGeneration` (null unless the reader
+may edit the target, or is an administrator answering a notice). Model label
+and workflow fingerprint are what the worker reported at `hello` for the job
+it took, stored on the job when claimed; the guide says plainly that the
+server records what the worker reports.
+
+Not `aiAssisted`: spec 107's `content_ai_provenance` covers written content
+kinds, not images, and generation is recorded whether a person or an
+assistant asked. The accept tool carries no `@mcp(writes:)`.
+
+World copy: accepted rows of copied images are copied with the new ids and
+`copied_from`, requester kept by name.
+
+## R12. Moderation
+
+Nothing is published beyond a world, so the constitution's DMCA checkpoint
+is not re-engaged. There is no in-app "report this image" today; a notice
 (`submitTakedownNotice`) names a `ModerationEntityType`, and a generated
-image is part of its target: a lore entry's images go with
-`WorldLoreEntry`, an actor's with `WorldActor`, a scene's with `Scene`
-(asset serving already checks takedowns). World images are covered only as
-far as world-level moderation covers them today; this feature does not
-widen that.
+image is part of its target (`WorldLoreEntry`, `WorldActor`, `Scene`;
+world images as far as world-level moderation covers them today). The admin
+portal lists generations and lets an administrator read a record when
+answering a notice. `imagegen.refused_terms` (empty by default) refuses
+descriptions before any worker sees them. A workflow's own safety nodes are
+the Game Master's choice on their own machine.
 
-What generation does add is that the instance itself produced the image on a
-user's instruction. So:
+## R13. Telemetry
 
-- The administrator can see generation activity (who, when, which world,
-  outcome; the prompt on request) in the admin portal, and can switch the
-  feature off instance-wide at once (the flag).
-- An optional instance setting, `imagegen.refused_terms`, lists words or
-  phrases a prompt may not contain (case-insensitive, whole words), refused
-  with `PROMPT_REFUSED` before anything reaches the generator. Empty by
-  default: the operator's moderation stance is theirs.
-- The workflow's own safety (a safety-checker node, a negative prompt baked
-  into the workflow) is the operator's choice and documented as such.
+Server: spans `image_generation.admit`, `.claim`, `.upload`, `.accept`
+(attributes `outcome`, `target_kind`, `shape`; never the description, seed,
+key or ids). Metrics (bounded labels):
 
-## R11. Telemetry
-
-Spans: `image_generation.admit`, `image_generation.run` (child spans from the
-adapter: `comfyui.submit`, `comfyui.poll`, `comfyui.fetch`), `image_generation.accept`.
-Attributes: `adapter`, `outcome`, `target_kind`, `size_preset`. Never the
-prompt, the endpoint's host, a seed, or any id (Principle VII).
-
-Metrics (all bounded labels: `adapter` in {comfyui, openai, mem}, `outcome`
-in the job's terminal states, `reason` in the refusal codes):
-
-- `thunderforge.image_generation.jobs` (counter; `adapter`, `outcome`)
+- `thunderforge.image_generation.jobs` (counter; `outcome`, `reason` from the
+  bounded worker failure codes)
 - `thunderforge.image_generation.refusals` (counter; `reason`)
-- `thunderforge.image_generation.duration` (histogram, seconds; `adapter`, `outcome`)
+- `thunderforge.image_generation.duration` (histogram, s; `outcome`)
 - `thunderforge.image_generation.in_flight` (gauge)
+- `thunderforge.image_generation.workers_connected` (gauge)
 
 Adding these to `crates/thunderforge-telemetry-policy` `INSTRUMENTS` is a
-Principle VII change: reviewed as one, Appendix A of spec 086 updated, and
-the telemetry gateway shipped before the server release that emits them
-(R27 shipping order).
+Principle VII change, reviewed as one, with Appendix A of spec 086 updated
+and the gateway shipped first (R27).
 
-## R12. Shared crates
+Worker (QW2 = A): sends nothing of its own. It reports a job's failure as a
+code from a fixed list (`generator_unreachable`, `workflow_refused`,
+`out_of_memory`, `bad_output`, `cancelled`, `timeout`, `other`) through the
+fail route, which the server counts. It logs locally to stdout. The ADR
+records this as a narrow exception to Principle VII's "every build": the
+worker is not a service the project or an operator runs, and what the
+project needs from it already arrives through the server. *If QW2 = B*, the
+worker gains the server's OTel install with service name
+`thunderforge-imagegen-worker`, the gateway's service list grows, and the
+startup log and guide disclose it. *If C*, the same install, default off.
 
-`mbround18-shared` (latest tag v0.2.0) has no image-generation crate.
-`mbr-flags` exists upstream, but this repo's flags are its own settings
-registry and nothing here depends on `mbr-flags`; this feature keeps the
-repo's mechanism (preserving conventions). Blob storage stays on the server's
-`storage/rustfs.rs`; transcoding on `storage/transcode.rs`.
+## R14. Shared crates (contribute back)
 
-The port, the ComfyUI adapter, the OpenAI-compatible adapter and the
-in-memory adapter are not ThunderForge-specific: any mbround18 service that
-wants images would need the same thing. Per the owner's contribute-back rule
-this belongs upstream as a proposed `mbr-imagegen` crate (core trait + `mem`,
-`comfyui`, `openai` features). The plan builds it in-repo as
-`crates/thunderforge-imagegen` with no ThunderForge types in it, marked
-`// TODO(shared): imagegen`, and sends the proposal upstream when
-implementation starts, so the crate can move without touching callers.
+`mbround18-shared` (latest tag v0.2.0) has no image-generation crate, and
+this repo does not use `mbr-flags` (its flags are its own settings
+registry). `thunderforge-imagegen`'s port, ComfyUI and `mem` adapters and the
+workflow placeholder loader are generic; the worker loop and protocol are
+ThunderForge's. Per the owner's rule, the generic half is proposed upstream
+as `mbr-imagegen` when implementation starts (message to a running
+`mbround18-crates` session, or a proposal in that repo's `specs/inbox/`),
+and kept in-repo meanwhile behind a module boundary marked
+`// TODO(shared): imagegen`. Not blocking.

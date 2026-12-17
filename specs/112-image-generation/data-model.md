@@ -2,127 +2,142 @@
 
 **Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
 
-## `image_generation_jobs` (new)
-
-One row per admitted generation. It is the job while it runs, the candidate's
-record while it waits, and the image's provenance once accepted. Refused
-requests write no row.
+## `image_worker_keys` (new)
 
 | Column | Type | Notes |
 |---|---|---|
-| `id` | `uuid` PK | Also ComfyUI's `client_id`. |
-| `world_id` | `uuid` NOT NULL, FK `worlds` ON DELETE CASCADE | The target's world; scopes admin listing and cascade. |
-| `target_kind` | `text` NOT NULL, CHECK in (`lore_entry`, `actor`, `world`, `scene`) | |
+| `id` | `uuid` PK | |
+| `user_id` | `uuid` NOT NULL, FK `users` ON DELETE CASCADE | The owner; account deletion revokes by deleting. |
+| `name` | `text` NOT NULL, 1-60 chars | "desktop". Unique per user among unrevoked keys. |
+| `token_hash` | `bytea` NOT NULL UNIQUE | SHA-256 of the 32 random bytes; the key (`tfw_…`) is shown once. |
+| `reported_model_label` | `text` NULL | From the latest `hello`. |
+| `reported_workflow_fingerprint` | `text` NULL | From the latest `hello`. |
+| `reported_version` | `text` NULL | Worker version, for the settings list. |
+| `capacity` | `smallint` NOT NULL DEFAULT 1 | From `hello`, capped at 4. |
+| `last_seen_at` | `timestamptz` NULL | Every hello, claim and beat. "Connected" = within 45 s. |
+| `revoked_at` | `timestamptz` NULL | |
+| `created_at`, `updated_at` | `timestamptz` NOT NULL | |
+| `created_by`, `updated_by` | `uuid` NULL | Constitution III. |
+
+At most 5 unrevoked keys per user. *If QW1 = B or C*: a `scope` column
+(`personal` | `instance`) and `user_id` meaning "created by".
+
+## `image_generation_jobs` (new)
+
+One row per admitted request: the job while it runs, the candidate's record
+while it waits, the image's provenance once accepted. Refusals write nothing.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | `uuid` PK | ComfyUI `client_id`; the generation ticket's `target_id`. |
+| `world_id` | `uuid` NOT NULL, FK `worlds` ON DELETE CASCADE | |
+| `target_kind` | `text` NOT NULL, CHECK (`lore_entry`, `actor`, `world`, `scene`) | |
 | `target_id` | `uuid` NOT NULL | No FK (four tables), as spec 111's tickets; re-checked at accept. |
-| `target_role` | `text` NULL | Actor: `portrait`/`token`. World: `icon`/`header`/`background`/`map`. Lore: `cover`/`lead`/NULL. Scene: `background`. CHECK per kind. |
-| `requested_by` | `uuid` NULL, FK `users` ON DELETE SET NULL | NULL once the account is gone. |
-| `requested_by_name` | `text` NOT NULL | Display name at request time, kept for provenance after deletion or a world copy. |
-| `connection_id` | `uuid` NULL | The assistant connection that asked, when one did. |
-| `assistant_client` | `text` NULL | The client's own name, as spec 107 records it. |
-| `prompt` | `text` NOT NULL, 1-2 000 chars | |
-| `negative_prompt` | `text` NOT NULL DEFAULT '', ≤ 1 000 chars | |
-| `shape` | `text` NOT NULL, CHECK in (`square`, `portrait`, `landscape`, `wide`) | |
-| `width`, `height` | `integer` NOT NULL | From the shape (1024², 832×1216, 1216×832, 1344×768). |
+| `target_role` | `text` NULL | Actor `portrait`/`token`; world `icon`/`header`/`background`/`map`; lore `cover`/`lead`/NULL; scene `background`/NULL. CHECK per kind. |
+| `requested_by` | `uuid` NULL, FK `users` ON DELETE SET NULL | |
+| `requested_by_name` | `text` NOT NULL | Kept for provenance after deletion or copy. |
+| `connection_id` | `uuid` NULL | Assistant connection, when one asked. |
+| `assistant_client` | `text` NULL | |
+| `prompt` | `text` NOT NULL, 1-2 000 | |
+| `negative_prompt` | `text` NOT NULL DEFAULT '', ≤ 1 000 | |
+| `shape` | `text` NOT NULL, CHECK (`square`, `portrait`, `landscape`, `wide`) | |
+| `width`, `height` | `integer` NOT NULL | 1024², 832×1216, 1216×832, 1344×768. |
 | `seed_requested` | `bigint` NULL | |
-| `seed_used` | `bigint` NULL | Set by the runner; NULL for adapters that do not report one. |
-| `generator` | `text` NOT NULL | Adapter name: `comfyui` (later `openai`; `mem` in tests). |
-| `model_label` | `text` NOT NULL | The operator's label at request time. |
-| `workflow_fingerprint` | `text` NULL | SHA-256 hex of the workflow as loaded (ComfyUI). |
+| `seed_used` | `bigint` NULL | Reported by the worker with the upload. |
+| `worker_key_id` | `uuid` NULL, FK `image_worker_keys` ON DELETE SET NULL | Set at claim. |
+| `worker_name` | `text` NULL | Key name at claim (provenance). |
+| `model_label` | `text` NULL | Reported by the worker, copied at claim. |
+| `workflow_fingerprint` | `text` NULL | Reported by the worker, copied at claim. |
 | `state` | `text` NOT NULL, CHECK (below) | |
-| `reason_code` | `text` NULL | Stable code for a failed/timed-out/interrupted job. |
-| `reason_message` | `text` NULL | Person-readable; never a stack or an address. |
-| `remote_run_id` | `text` NULL | ComfyUI `prompt_id`, for cancel and interrupt. |
-| `runner_process` | `uuid` NOT NULL | The admitting process's random id (diagnostics). |
-| `heartbeat_at` | `timestamptz` NOT NULL | The runner touches it every 15 s; the sweep sets `running` rows older than 60 s to `interrupted` (a restart or a lost replica). |
-| `counts_against_limit` | `boolean` NOT NULL DEFAULT true | False for generator-side failures, timeouts, interruptions. |
+| `stage` | `text` NULL | Worker's latest progress stage (`queued_locally`, `sampling`, `uploading`), display only. |
+| `cancel_requested` | `boolean` NOT NULL DEFAULT false | Returned to the worker's next beat. |
+| `reason_code` | `text` NULL | Bounded: `generator_unreachable`, `workflow_refused`, `out_of_memory`, `bad_output`, `unusable_picture`, `timeout`, `worker_silent`, `not_claimed`, `cancelled`, `other`. |
+| `reason_message` | `text` NULL | Short, person-readable; never an address. |
+| `heartbeat_at` | `timestamptz` NULL | Claim and beats. |
+| `deadline_at` | `timestamptz` NOT NULL | Admission + `imagegen.timeout_seconds` + 30 s claim allowance. |
+| `counts_against_limit` | `boolean` NOT NULL DEFAULT true | False for worker failures, `interrupted`, `timed_out`. |
 | `candidate_key` | `text` NULL | `generated/<id>`; NULL once accepted, discarded or expired. |
 | `candidate_content_type`, `candidate_byte_size` | `text` NULL, `integer` NULL | |
 | `candidate_expires_at` | `timestamptz` NULL | `finished_at + 24 h`. |
-| `asset_kind` | `text` NULL, CHECK in (`lore_image`, `actor_image`, `world_image`, `canvas_image`) | Set on accept. |
-| `asset_id` | `uuid` NULL | The image it became. UNIQUE (`asset_kind`, `asset_id`) WHERE `asset_id` IS NOT NULL. |
-| `copied_from` | `uuid` NULL | Set on rows copied with a world (provenance travels). |
-| `created_at`, `updated_at` | `timestamptz` NOT NULL | |
-| `started_at`, `finished_at`, `accepted_at` | `timestamptz` NULL | |
-| `created_by`, `updated_by` | `uuid` NULL | Constitution III provenance, as other tables. |
+| `asset_kind` | `text` NULL, CHECK (`lore_image`, `actor_image`, `world_image`, `canvas_image`) | Set on accept. |
+| `asset_id` | `uuid` NULL | UNIQUE (`asset_kind`, `asset_id`) WHERE NOT NULL. |
+| `copied_from` | `uuid` NULL | Rows copied with a world. |
+| `created_at`, `updated_at`, `claimed_at`, `finished_at`, `accepted_at` | `timestamptz` | |
+| `created_by`, `updated_by` | `uuid` NULL | |
 
-**Indexes**: (`requested_by`, `created_at`) for the per-person daily count;
-(`created_at`) for the instance's daily count and the admin list;
-partial (`state`) WHERE `state = 'running'` for in-flight counts and the
-sweep; (`asset_kind`, `asset_id`) unique partial for the image's
-`generation` field.
+**Indexes**: (`requested_by`, `created_at`); (`created_at`); partial
+(`requested_by`, `state`) WHERE `state IN ('waiting','running')` for
+claims, in-flight counts and the sweep; (`worker_key_id`) WHERE `state =
+'running'`; unique partial (`asset_kind`, `asset_id`).
 
 ### States
 
 ```text
-            ┌──────────── cancel ───────────► cancelled
-            │
-admit ─► running ─► finished ─► accepted
-            │          ├── discard ──────────► discarded
-            │          └── 24 h ─────────────► expired
-            ├── generator error ─────────────► failed
-            ├── deadline ────────────────────► timed_out
-            └── process gone (restart) ──────► interrupted
+admit ─► waiting ─claim─► running ─upload─► finished ─accept─► accepted
+           │                 │                  ├─ discard ─► discarded
+           │                 │                  └─ 24 h ────► expired
+           │                 ├─ worker fail ───────────────► failed
+           │                 ├─ deadline ──────────────────► timed_out
+           │                 └─ silent 30 s / key revoked ─► interrupted
+           ├─ not claimed in 30 s ─────────────────────────► interrupted
+           └─ cancel (also from running) ──────────────────► cancelled
 ```
 
-`running` covers "queued at the generator" and "running": ComfyUI's own
-queue position is shown as a progress detail, not a state. Terminal states
-other than `accepted` hold no candidate. `counts_against_limit` is false for
-`failed` (generator-side), `timed_out` and `interrupted`; `cancelled`,
-`discarded` and `expired` count (the GPU did the work, or would have).
+Only `finished` holds a candidate. `counts_against_limit` is false for
+`failed`, `timed_out` and `interrupted`; true for `cancelled` (once
+claimed), `discarded`, `expired`, `accepted`. A `waiting` job cancelled
+before any claim does not count.
 
 ### Retention
 
-- `accepted` rows live as long as their image (deleting the image or its
-  target deletes the row through the target's delete path; world deletion
-  cascades).
-- Other terminal rows are purged 30 days after `finished_at` by the sweep.
-- Account deletion: `requested_by` set NULL (FK), `requested_by_name` kept;
-  the deletion flow also deletes that account's candidate objects and
-  their rows.
+`accepted` rows live as long as their image (target delete paths delete
+them; world deletion cascades). Other terminal rows are purged 30 days after
+`finished_at` (or `updated_at`). Account deletion: keys cascade, candidates
+and their rows of that requester are deleted, accepted rows keep
+`requested_by_name`.
 
-### World copy
+## `image_upload_tickets` (spec 111; widened)
 
-Copying a world (templates, collections) copies the accepted rows of the
-images it copies, with the new `world_id`, `target_id`, `asset_id`, and
-`copied_from`; `requested_by` NULL, `requested_by_name` kept.
+CHECK on `target_kind` gains `'generation'`; for it `target_id` is the job
+id and `role` is NULL. Issued by `claim` (one per job), expiring at the
+job's deadline + 60 s, `user_id` the requester, `connection_id` NULL,
+`as_admin` false. The `PUT` dispatches to the candidate path (research R4).
+The down migration deletes generation tickets before restoring the CHECK.
 
-## Settings (settings registry)
+## Settings (registry)
 
-Features group:
+Features group: `feature.image_generation` /
+`THUNDERFORGE_FEATURE_IMAGE_GENERATION`, Bool, default `false`, `public:
+false`.
 
-| Key | Env | Kind | Default |
-|---|---|---|---|
-| `feature.image_generation` | `THUNDERFORGE_FEATURE_IMAGE_GENERATION` | Bool | `false` (`public: false`) |
-
-New group "Image generation":
+Group "Image generation" (needs the new `Kind::Int { min, max }`):
 
 | Key | Env | Kind | Default |
 |---|---|---|---|
-| `imagegen.generator` | `THUNDERFORGE_IMAGEGEN_GENERATOR` | Enum `none`, `comfyui` | `none` |
-| `imagegen.endpoint` | `THUNDERFORGE_IMAGEGEN_ENDPOINT` | Url (http or https) | unset |
-| `imagegen.token` | `THUNDERFORGE_IMAGEGEN_TOKEN` | Text, `secret: true` | unset |
-| `imagegen.workflow_path` | `THUNDERFORGE_IMAGEGEN_WORKFLOW` | Text (a path on the server) | the shipped `imagegen/flux1-schnell.api.json` |
-| `imagegen.comfyui.output_node` | `THUNDERFORGE_IMAGEGEN_COMFYUI_OUTPUT_NODE` | Text | unset (the one `SaveImage`) |
-| `imagegen.model_label` | `THUNDERFORGE_IMAGEGEN_MODEL_LABEL` | Text | `FLUX.1 [schnell]` |
-| `imagegen.timeout_seconds` | `THUNDERFORGE_IMAGEGEN_TIMEOUT_SECONDS` | Int 10-900 | 180 |
-| `imagegen.max_in_flight` | `THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT` | Int 1-32 | 1 |
-| `imagegen.max_in_flight_per_user` | `THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT_PER_USER` | Int 1-8 | 1 |
+| `imagegen.timeout_seconds` | `THUNDERFORGE_IMAGEGEN_TIMEOUT_SECONDS` | Int 10-600 | 180 |
+| `imagegen.max_in_flight_per_user` | `THUNDERFORGE_IMAGEGEN_MAX_IN_FLIGHT_PER_USER` | Int 1-4 | 1 |
 | `imagegen.daily_per_user` | `THUNDERFORGE_IMAGEGEN_DAILY_PER_USER` | Int 0-10 000 | 40 |
 | `imagegen.daily_per_instance` | `THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE` | Int 0-100 000 | 300 |
-| `imagegen.refused_terms` | `THUNDERFORGE_IMAGEGEN_REFUSED_TERMS` | Prose (one per line) | empty |
+| `imagegen.refused_terms` | `THUNDERFORGE_IMAGEGEN_REFUSED_TERMS` | Prose, one per line | empty |
 
-`mem` is accepted for `imagegen.generator` only from the environment of a
-test stack (plan, Slice); the settings UI never offers it.
+No generator address or credential on the server: those belong to the
+worker.
 
-A readiness `Capability` "Image generation" reports `off`, `unconfigured`,
-`unreachable` (soft: never fails readiness) or `ready`, with the workflow
-load error when there is one.
+## Worker configuration (the GPU machine; not the server)
+
+| Variable / flag | Default | Meaning |
+|---|---|---|
+| `THUNDERFORGE_URL` / `--server` | required | The instance's public URL. |
+| `THUNDERFORGE_WORKER_KEY` (`_FILE`) / `--key` | required | The worker key. |
+| `COMFYUI_URL` / `--comfyui` | `http://127.0.0.1:8188` (`http://comfyui:8188` in compose) | Local ComfyUI. |
+| `IMAGEGEN_WORKFLOW` / `--workflow` | `workflows/flux1-schnell-fp8.api.json` | Workflow file. |
+| `IMAGEGEN_MODEL_LABEL` / `--model-label` | `FLUX.1 [schnell] fp8` | Reported for provenance. |
+| `IMAGEGEN_CAPACITY` | 1 | Jobs at once (server caps at 4). |
+| `--generator` | `comfyui` | `mem` only in debug/test builds. |
 
 ## Existing entities touched
 
-- **Lore image, actor image, world image, canvas image** (GraphQL types):
-  gain `generated: Boolean!` and `generation: ImageGeneration` (research R8).
-  No column added to their tables.
-- **MCP scopes** (`mcp/scopes.rs`): `images:generate`, "generate images for
-  your worlds with this instance's generator (one at a time; you choose
-  whether to use each)". Offered only to Game Master connections.
+- Image GraphQL types (lore, actor, world, canvas): `generated`, `generation`.
+- `mcp/scopes.rs`: `images:generate` ("generate pictures for your worlds on
+  your own image worker; you choose whether to use each"), Game Master
+  connections only.

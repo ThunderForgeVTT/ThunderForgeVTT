@@ -1,69 +1,70 @@
 # Implementation Plan: A Game Master Generates an Image
 
-**Branch**: `112-image-generation` | **Date**: 2026-12-17 | **Spec**: [spec.md](spec.md)
+**Branch**: `112-image-generation` | **Date**: 2026-12-17 (revised) | **Spec**: [spec.md](spec.md)
 
 **Input**: Feature specification from `/specs/112-image-generation/spec.md`
 
-**Note**: Written for the recommended answers to the spec's three open
-questions (Q1 candidate-then-accept, Q2 FLUX.1 [schnell] default workflow,
-Q3 players see a mark, not the record). Where another answer changes the
-plan, research.md says how much.
+**Note**: Revised after the owner's answers (Q1 candidate then accept; Q3 a
+mark, not the record; generation runs locally on the Game Master's GPU,
+built into the repository, FLUX.1 [schnell] fp8 pinned). Written for the
+recommended answers to the two open questions, QW1 (a Game Master's worker
+makes only their own pictures) and QW2 (the worker sends no telemetry of its
+own); [research.md](research.md) says what changes under the other answers.
 
 ## Summary
 
-A Game Master, or their assistant through the MCP, asks the instance to
-generate one picture for one target (a lore entry, an actor's portrait or
-token art, a world image role, a scene's background). The server admits or
-refuses at once (flag, rights, pause, limits, generator reachable), starts
-a job in-process, and the job calls an **image-generation port** whose first
-adapter speaks **ComfyUI**'s HTTP API with an operator-supplied workflow.
-The finished picture is checked and transcoded like an upload and held as a
-**candidate** only its requester sees. Accepting it runs the target's own
-upload implementation, so it becomes an ordinary image of the target, and
-the job row stays as its **provenance**. The web app follows a job by
-subscription; an assistant reads it with a bounded wait. Everything sits
-behind a runtime flag that defaults off, configured in the instance settings
-registry. See [research.md](research.md) for each decision.
+The server never runs or calls a generator. A Game Master runs an **image
+worker** from this repository on their own machine, beside a packaged
+**ComfyUI** with the pinned **FLUX.1 [schnell] fp8** model. The worker
+authenticates with a **worker key** made in the app, connects **out** to the
+server, long-polls for its owner's jobs, drives the local ComfyUI through
+the **image-generation port**, and returns each picture through a **spec 111
+upload ticket** of a new `generation` kind, which validates and transcodes it
+with the target's rules and stores it as a **candidate**. The Game Master (or
+their assistant through the MCP) accepts it, which runs the target's own
+upload implementation. With no worker connected, a request is refused at
+once. Jobs, limits, provenance, the flag, MCP tools and web UI are the
+server's. See [research.md](research.md) R1-R14.
 
 ## Technical Context
 
-**Language/Version**: Rust 1.100 (edition 2024) server and new library crate; TypeScript 5 / React 19 web
+**Language/Version**: Rust 1.100 (edition 2024) for the server, the new library crate and the worker binary; TypeScript 5 / React 19 web
 
-**Primary Dependencies**: Axum, async-graphql, sqlx (PostgreSQL), `reqwest` 0.13 (already a server dependency), `tokio-util` `CancellationToken`, the server's `storage/rustfs.rs` and `storage/transcode.rs`, the settings registry (spec 040), the MCP surface from `@mcp` directives (spec 107); React, `@thunderforge/ui`
+**Primary Dependencies**: server: Axum, async-graphql, sqlx (PostgreSQL), `storage/rustfs.rs`, `storage/transcode.rs`, the settings registry (spec 040), spec 111's `image_upload_tickets`, the `@mcp` surface (spec 107). Worker: `reqwest` 0.13 (rustls), `tokio`, `tokio-util` (`CancellationToken`), `clap`, `serde_json`, `sha2`. ComfyUI (pinned release, in a container on the GPU machine). Web: React, `@thunderforge/ui`
 
-**Storage**: PostgreSQL: one new table, `image_generation_jobs` ([data-model.md](data-model.md)); RustFS: candidates under a `generated/` key prefix until accepted or expired, then the target's usual keys
+**Storage**: PostgreSQL: new `image_generation_jobs` and `image_worker_keys`; `image_upload_tickets` CHECK widened with `generation`. RustFS: candidates under `generated/` until accepted or expired. GPU machine: model files in a bind-mounted `models/` directory (never in the repository)
 
-**Testing**: `cargo test -p thunderforge-imagegen` (adapter against a fake ComfyUI built on an in-process Axum router: queue, history, view, refusals, slow, dead); `cargo test -p thunderforge-server image_generation` with `MemGenerator` (admission, limits, pause, rights per target, accept per target, cancel, interrupt, sweep, provenance, players' view, MCP executor flow); Vitest for the hook; Playwright slice `image-generation` with the in-memory generator
+**Testing**: `cargo test -p thunderforge-imagegen` (workflow placeholders; ComfyUI adapter against a fake ComfyUI router; the worker loop against a fake server); `cargo test -p thunderforge-server image_generation` (admission, presence, limits, rights per target, claim/beat/fail/upload routes, key isolation, accept per target, cancel, interruption sweep, provenance and players' view, MCP executor flow) with an in-process worker over the `mem` adapter; Vitest for the hook; Playwright slice `image-generation` with a `mem` worker started by the e2e stack
 
-**Target Platform**: Linux server container (k3s, thunderforge-dev via Flux); generator on a separate GPU host (owner's workstation via a tunnel until a GPU node exists)
+**Target Platform**: server: Linux container in k3s (no GPU). Worker and ComfyUI: the Game Master's machine with an NVIDIA GPU (reference: RTX 3090 Ti, 24 GB), Linux + NVIDIA container toolkit or Windows + WSL 2
 
-**Project Type**: Web application (Rust server + React web)
+**Project Type**: Web application (Rust server + React web) plus a desktop-side worker (Rust binary + compose project)
 
-**Performance Goals**: admission answers in under 1 s with a reachable generator and within 5 s with an unreachable one (SC-003); job state reaches the requester's dialog within 1 s of changing; generation time is the GPU's (FLUX.1 [schnell] at 1024 px: seconds on a 3090 Ti)
+**Performance Goals**: refusal with no worker connected in under 1 s (SC-004); a job reaches its worker within 1 s of admission; cancellation reaches the worker within 5 s; state changes reach the requester within 1 s; generation itself is the GPU's (seconds for FLUX.1 [schnell] at 1024² on a 3090 Ti)
 
-**Constraints**: drop, don't queue (AGENTS.md); no prompt, seed, address or id in the project's telemetry (Principle VII); no second pool connection held while holding one (spec 109); ComfyUI never exposed bare; generator credential is a write-only secret setting
+**Constraints**: drop, don't queue (AGENTS.md); outbound-only from the GPU machine; ComfyUI bound to the machine (127.0.0.1 / compose network); worker key reaches nothing but the worker routes; no prompt, seed, key or id in the project's telemetry; no second pool connection held while holding one (spec 109), and no pool connection held across a long-poll wait; compose `restart: ${RESTART_POLICY:-no}`; model weights never committed
 
-**Scale/Scope**: one generator per instance; default 1 job in flight on the instance; ~6 GraphQL operations plus one subscription; 4 image pickers gain a Generate choice; 1 migration; 1 new crate
+**Scale/Scope**: workers per instance: a handful (one per Game Master with a GPU); one job in flight per worker by default; ~8 GraphQL operations + 1 subscription; 5 worker HTTP routes (4 new + spec 111's PUT); 4 image pickers gain Generate; 1 account settings card; 1 admin panel; 2 migrations; 1 library crate; 1 binary; 1 compose file; 2 Dockerfiles; 1 script
 
 ## Constitution Check
 
 | Principle | How this plan holds it |
 |---|---|
-| I. ECS owns simulation, React owns chrome | No canvas state: the dialog and marks are React chrome. A scene background set by accepting reaches the engine through the level update it already reads. |
+| I. ECS owns simulation, React owns chrome | No canvas state: dialogs, marks and settings are React chrome. An accepted scene background reaches the engine through the level update it already reads. |
 | II. Plugin-modular engine | No engine change. |
-| III. Ownership and authorization at the data boundary | Generation re-uses each target's own check (`authorize_lore_image_upload`, `require_actor_imagery`, `require_gm_unpaused`, `is_dm_of_scene_pg` + `refuse_scene_if_paused_pg`) **plus** a Game Master check for every kind (FR-001: players never generate, even where `uploadCanvasImage` admits any member). Accept re-runs the target's upload implementation as the accepter. Jobs carry `created_by`/`updated_by`. Tests per target kind. |
-| IV. Specs and ADRs before divergent implementation | This spec and plan; **ADR-123 "Image generation through a port, ComfyUI first"** lands with the first code change (new subsystem, new outbound dependency, new crate). |
-| V. Verify before claiming done | `cargo clippy` on the server and the new crate, `node scripts/check-graphql-contract.mjs`, sqlx prepare + offline check, `tsc`, the slice. |
-| VI. Every feature is proven by its own slice | New slice **`image-generation`** (`pnpm e2e:image-generation`), own prefix `image-generation-`. Neighbours and seams: `actor-art.spec.ts` (an accepted portrait is the actor's portrait), `lore-book.spec.ts` (an accepted cover is the entry's cover), `scene-levels.spec.ts` (an accepted background is the level's), `instance-feature-flags.spec.ts` (the flag hides and refuses), `instance-settings.spec.ts` (generator settings and status), `play-pause.spec.ts` (pause refuses generate and accept), `assistants-write.spec.ts` (an assistant's generate-accept-attach). No standalone half: every story needs the server; the dialog's states are proved in a `packages/ui` layout case for the mark only. Touches `apps/thunderforge/schema.graphql`, which `slices.json` lists as cross-cutting: the batch-end full suite runs once before landing, as for every schema change. |
-| VII. Telemetry is on, anonymous, the operator's to redirect | Four new instruments with bounded labels (research R11). Adding them to `crates/thunderforge-telemetry-policy` `INSTRUMENTS` (and the browser list if any browser event is added; none is planned) is a Principle VII change: reviewed as one, spec 086 Appendix A updated, gateway shipped first. Spans carry no prompt, seed, endpoint host or id. Tests run with `TELEMETRY=false` and the in-memory generator. |
-| DMCA / moderation guardrail | Not re-engaged: nothing is published beyond a world (research R10). Generated images fall under existing takedowns of their target. |
+| III. Ownership and authorization at the data boundary | Every target kind: Game Master of the world **and** the target's own upload check (`authorize_lore_image_upload`, `require_actor_imagery`, `require_gm_unpaused`, `is_dm_of_scene_pg` + `refuse_scene_if_paused_pg`); players never generate, even where `uploadCanvasImage` admits any member. Accept re-runs the target's upload implementation as the accepter. Worker keys authorize only the worker routes, only for jobs their owner requested; tests prove a key reaches nothing else. New tables carry `created_by`/`updated_by`. |
+| IV. Specs and ADRs first | This spec and plan; **ADR-123 "Image generation on the Game Master's GPU through an outbound worker"** (the next free number on main; check against the spec 109 and 111 branches) lands with the first code change. |
+| V. Verify before claiming done | `cargo clippy` for the server, `thunderforge-imagegen` and the worker binary; `node scripts/check-graphql-contract.mjs`; sqlx prepare + offline check; `tsc`; `docker compose -f compose.imagegen.yml config`; the slice. A manual GPU run on the owner's machine before the flag is switched on for vtt-dev. |
+| VI. Every feature is proven by its own slice | New slice **`image-generation`** (`pnpm e2e:image-generation`, prefix `image-generation-`). Neighbours and seams: `actor-art.spec.ts` (accepted portrait is the actor's), `lore-book.spec.ts` (accepted cover is the entry's), `scene-levels.spec.ts` (accepted background is the level's), `instance-feature-flags.spec.ts` (flag hides and refuses), `play-pause.spec.ts` (pause refuses generate and accept), `assistants-write.spec.ts` (an assistant's generate-accept-attach). No standalone half: every story needs the server. The schema is cross-cutting (`slices.json`), so the batch-end full suite runs once before landing. |
+| VII. Telemetry | Server: five instruments with bounded labels (R13), a Principle VII review in the same change, gateway first. **Worker (QW2 = A): sends nothing of its own**, which departs from "every build ships with telemetry on"; justified in Complexity Tracking and recorded in ADR-123. Tests and e2e run with `TELEMETRY=false` and the `mem` adapter. |
+| DMCA / moderation guardrail | Not re-engaged: nothing is published beyond a world (R12). |
 
-**Gate**: passes. One item to watch rather than a violation: the instrument
-additions need their own Principle VII review in the same change.
+**Gate**: passes, with one recorded exception (the worker's telemetry,
+pending QW2) in Complexity Tracking.
 
-**Re-check after design**: unchanged. The data model adds one table with
-provenance columns; the contracts add no route outside GraphQL (candidates
-are served through an authenticated asset route like other images).
+**Re-check after design**: unchanged. The worker routes are outside the
+GraphQL schema and the MCP surface by construction; the data model adds two
+tables and widens one CHECK.
 
 ## Project Structure
 
@@ -72,189 +73,200 @@ are served through an authenticated asset route like other images).
 ```text
 specs/112-image-generation/
 ├── spec.md
-├── plan.md              # this file
-├── research.md          # R1-R12: job model, port, ComfyUI, limits, provenance, models, moderation, telemetry, upstream
-├── data-model.md        # image_generation_jobs, settings, state machine
-├── quickstart.md        # running it locally and on vtt-dev; validation scenarios
+├── plan.md                    # this file
+├── research.md                # R1-R14
+├── data-model.md              # jobs, worker keys, ticket kind, settings, states
+├── quickstart.md              # without a GPU; on the owner's workstation; validation
 ├── contracts/
-│   ├── graphql.md       # operations, types, refusal codes, @mcp scopes, tool flow
-│   └── generator-port.md# the trait, the ComfyUI adapter's protocol and workflow placeholders
+│   ├── graphql.md             # GM/assistant/admin operations, refusal codes, MCP flow
+│   └── worker-protocol.md     # worker routes, the port, the ComfyUI adapter, workflow placeholders
 ├── checklists/requirements.md
-└── tasks.md             # /speckit-tasks (not created here)
+└── tasks.md                   # /speckit-tasks (not created here)
 ```
 
 ### Source Code (repository root)
 
 ```text
-crates/thunderforge-imagegen/            # NEW library: no ThunderForge types; TODO(shared): imagegen
-├── Cargo.toml                           # features: comfyui (default), mem; openai later
+crates/thunderforge-imagegen/                 # NEW library (generic half: TODO(shared): imagegen)
 └── src/
-    ├── lib.rs                           # ImageGenerator trait, GenerateRequest, GeneratedImage, GenerateError, GeneratorInfo
-    ├── workflow.rs                      # parse API-format workflow, locate $placeholders, substitute typed values, fingerprint
-    ├── comfyui.rs                       # /system_stats, /prompt, /history, /view, /queue, /interrupt
-    ├── mem.rs                           # MemGenerator: fixed PNG, slow/unreachable/busy/fail switches
-    └── unconfigured.rs                  # names what is missing
+    ├── lib.rs                                # ImageGenerator, GenerateRequest, GeneratedImage, GenerateError, GeneratorInfo
+    ├── workflow.rs                           # API-format workflow: $placeholders, typed substitution, fingerprint
+    ├── comfyui.rs                            # /system_stats, /prompt, /history, /view, /queue, /interrupt
+    ├── mem.rs                                # fixed PNG; slow / failing / unreachable switches
+    ├── protocol.rs                           # worker route request/response types (shared with the server)
+    └── worker.rs                             # hello → claim → run with beats/cancel → upload or fail
+
+apps/thunderforge-imagegen/                   # NEW thin binary: `run`, `check`
+├── src/main.rs                               # clap config → worker::run
+├── Dockerfile                                # cargo-chef planner → cook → builder → slim runtime
+├── comfyui/Dockerfile                        # pinned ComfyUI release on a CUDA runtime base, multi-stage
+├── workflows/flux1-schnell-fp8.api.json      # pinned default (FR-024)
+├── workflows/qwen-image-fp8.api.json         # documented swap
+└── models/{flux1-schnell-fp8,qwen-image-fp8}.lock   # URL, size, SHA-256, folder per file
+compose.imagegen.yml                          # comfyui (GPU, 127.0.0.1:8188) + worker; restart: ${RESTART_POLICY:-no}
+scripts/imagegen-fetch-models.sh              # resumable download + SHA-256 check + licence notice
 
 crates/thunderforge-server/
-├── migrations/2026121710000100_image_generation_jobs.{up,down}.sql
+├── migrations/2026121710000200_image_generation.{up,down}.sql   # jobs, worker keys, ticket kind CHECK
 └── src/
     ├── image_generation/
-    │   ├── mod.rs                       # GeneratorSeam on AppState (as mail::MailSeam), built from settings
-    │   ├── settings.rs                  # resolve generator settings, load workflow, health for admin
-    │   ├── targets.rs                   # per-kind authorize (GM + target's own check + pause), default shape
-    │   ├── admission.rs                 # flag, prompt rules, refused terms, limits (one conditional INSERT)
-    │   ├── runner.rs                    # spawned job: deadline, cancel, validate + transcode, store candidate, watch channel
-    │   ├── accept.rs                    # run the target's *_impl as the accepter; record asset; delete candidate
-    │   ├── sweep.rs                     # spawn_periodic: expire candidates, fail orphaned RUNNING rows, purge old rows
-    │   ├── provenance.rs                # ImageGeneration loader by (asset_kind, asset_id); players' view (mark only)
-    │   ├── graphql.rs                   # mutations, queries, subscription, admin list
-    │   └── tests.rs
-    ├── settings/registry.rs             # Kind::Int { min, max } + Validator::IntRange
-    ├── settings/registry/declarations.rs# feature.image_generation + "Image generation" group
-    ├── settings/features.rs             # FEATURES entry (public: false)
-    ├── mcp/scopes.rs                    # images:generate
-    ├── graphql/types_lore.rs, mutations_actor_images.rs, mutations_world_images.rs, types_scene.rs (or canvas asset type)
-    │                                    # `generation` / `generated` fields on each image type
-    ├── play_pause_surface_gated.rs      # GATED: generateImage, acceptGeneratedImage
-    ├── telemetry/instruments.rs         # four instruments
-    └── state.rs                         # the seam
-crates/thunderforge-telemetry-policy/src/lists.rs   # INSTRUMENTS entries (Principle VII review)
-
-apps/thunderforge/
-├── imagegen/flux1-schnell.api.json      # shipped default workflow (Q2), copied into the image
-├── schema.graphql                       # regenerated
-└── Dockerfile                           # copy imagegen/ into the runtime stage
+    │   ├── mod.rs                            # module wiring, presence (Notify per key)
+    │   ├── targets.rs                        # per-kind authorize (GM + target's check + pause), default shape, limits per kind
+    │   ├── admission.rs                      # flag, prompt rules, refused terms, presence, limits (one conditional INSERT)
+    │   ├── worker_keys.rs                    # create (shown once), hash, list, revoke; bearer extractor for worker routes
+    │   ├── worker_routes.rs                  # /api/image-workers/{hello,claim,jobs/{id}/progress,jobs/{id}/fail}
+    │   ├── candidate.rs                      # generation ticket upload: target's validation/transcode → generated/<id>
+    │   ├── accept.rs                         # target's *_impl as the accepter; record asset; delete candidate
+    │   ├── sweep.rs                          # spawn_periodic: unclaimed/silent → interrupted, deadlines → timed_out, expire candidates, purge
+    │   ├── provenance.rs                     # `generated` / `generation` fields; admin read
+    │   ├── graphql.rs                        # mutations, queries, subscription, admin list, worker key operations
+    │   └── tests.rs                          # with an in-process mem worker
+    ├── image_upload_tickets.rs               # (spec 111) + `generation` kind dispatching to candidate.rs
+    ├── settings/registry.rs                  # Kind::Int { min, max }
+    ├── settings/registry/declarations.rs     # feature.image_generation + "Image generation" group
+    ├── settings/features.rs                  # FEATURES entry
+    ├── mcp/scopes.rs                         # images:generate (Game Master connections only)
+    ├── graphql/ (image types)                # `generated`, `generation` on lore, actor, world and canvas image types
+    ├── play_pause_surface_gated.rs           # GATED: generateImage, acceptGeneratedImage
+    └── telemetry/instruments.rs              # five instruments
+crates/thunderforge-telemetry-policy/src/lists.rs   # INSTRUMENTS (Principle VII review)
+apps/thunderforge/src/main.rs                 # mount worker routes outside the signed-in layer
+apps/thunderforge/schema.graphql              # regenerated
 
 apps/web/src/
-├── api/imageGeneration.ts               # documents and fetchers (the only place the client is touched)
-├── api/featureFlags.ts                  # FEATURE_IMAGE_GENERATION
-├── hooks/useImageGeneration.ts          # start, follow (subscription), cancel, accept, discard; refetch()
-├── components/images/GenerateImageDialog.tsx   # prompt, leave-out, shape, seed; working; candidate; Use / Try again / Discard
-├── components/images/GenerateImageButton.tsx   # "Generate" beside "Upload"; hidden when the flag or status says no
-├── pages/world/lore/LoreImageryEditor.tsx       # + Generate (cover, lead)
-├── pages/world/actor/ActorImageryPanel.tsx      # + Generate (portrait, token)
-├── pages/world/settings/WorldLookCard.tsx       # + Generate (icon, header, background, map)
-├── components/world/LevelTabs/LevelTabs.tsx     # + Generate (background)
-└── pages/admin/components/ImageGenerationPanel.tsx + adminSections.ts   # recent generations, generator status
-packages/ui/src/generated-image-mark.tsx          # sibling of ai-assisted-tag; provenance popover for editors
+├── api/imageGeneration.ts                    # documents + fetchers (only place the client is touched)
+├── api/featureFlags.ts                       # FEATURE_IMAGE_GENERATION
+├── hooks/useImageGeneration.ts               # status, start, follow (subscription), cancel, accept, discard
+├── hooks/useImageWorkerKeys.ts               # list, create, revoke; refetch()
+├── components/images/GenerateImageButton.tsx # "Generate" beside "Upload"; disabled with a reason when no worker
+├── components/images/GenerateImageDialog.tsx # description, leave-out, shape, seed → working → candidate → Use / Try again / Discard
+├── pages/settings/ImageWorkersCard.tsx       # account settings: keys, connected state, model label, setup link
+├── pages/world/lore/LoreImageryEditor.tsx    # + Generate (cover, lead)
+├── pages/world/actor/ActorImageryPanel.tsx   # + Generate (portrait, token)
+├── pages/world/settings/WorldLookCard.tsx    # + Generate (icon, header, background, map)
+├── components/world/LevelTabs/LevelTabs.tsx  # + Generate (background)
+└── pages/admin/components/ImageGenerationPanel.tsx + adminSections.ts   # generations, connected workers
+packages/ui/src/generated-image-mark.tsx      # sibling of ai-assisted-tag; record popover for editors
 
-apps/web/e2e/image-generation-*.spec.ts   # one per story
-scripts/e2e/slices.json                   # "image-generation" slice
-package.json                              # e2e:image-generation, e2e:image-generation:integration
-docs/adrs/20261217-123-image_generation_port_comfyui_first.md
-docs/guides/image-generation.md           # GM how-to + operator setup, models and licences, tunnel safety
-docs/guides/ai-assistants.md              # the tool flow, one paragraph
-docs/guides/running-your-own-instance.md  # pointer to the new guide
-.env.example                              # THUNDERFORGE_FEATURE_IMAGE_GENERATION, THUNDERFORGE_IMAGEGEN_*
+apps/web/e2e/image-generation-*.spec.ts       # one per story
+scripts/e2e/slices.json, package.json         # slice + e2e:image-generation(:integration)
+docs/adrs/20261217-123-image_generation_local_worker.md
+docs/guides/image-generation.md               # GM: set up a worker, generate; models and licences; safety
+docs/guides/ai-assistants.md                  # the tool flow
+docs/guides/running-your-own-instance.md      # the flag and limits
+.env.example                                  # THUNDERFORGE_FEATURE_IMAGE_GENERATION, THUNDERFORGE_IMAGEGEN_*
 ```
 
-**Structure Decision**: one new library crate in `crates/` for the port and
-adapters (reusable, no server types, ready to move upstream), one server
-module that composes it with settings, storage, permissions and GraphQL, and
-web changes confined to one API file, one hook and two components plus the
-four existing pickers.
+**Structure Decision**: the port, adapters, protocol types and worker loop in
+one library crate in `crates/`; the worker's entry point in `apps/` as a
+thin binary (the owner's apps/crates rule); the server composes jobs,
+tickets, permissions and GraphQL in one module; the GPU-side packaging
+(compose, Dockerfiles, workflows, locks, script) beside the worker app.
 
-**Slice**: `scripts/e2e/slices.json` gains `image-generation` (own prefix
-`image-generation-`, the neighbours in the Constitution Check with their
-seams, `paths` covering `specs/112-image-generation/**`,
-`crates/thunderforge-imagegen/**`,
+**Slice**: `scripts/e2e/slices.json` gains `image-generation` (prefix
+`image-generation-`, the neighbours above with their seams, `paths` covering
+`specs/112-image-generation/**`, `crates/thunderforge-imagegen/**`,
+`apps/thunderforge-imagegen/**`,
 `crates/thunderforge-server/src/image_generation/**`,
-`apps/web/src/{api/imageGeneration.ts,hooks/useImageGeneration.ts,components/images/**}`),
-and the root `package.json` gains `e2e:image-generation` and
-`e2e:image-generation:integration`. The e2e stack configures the `mem`
-generator through an environment variable the test stack sets
-(`THUNDERFORGE_IMAGEGEN_GENERATOR=mem`, accepted only in debug builds or
-when `THUNDERFORGE_TEST_STACK=1`, never offered in the settings UI).
+`apps/web/src/{api/imageGeneration.ts,hooks/useImageGeneration.ts,hooks/useImageWorkerKeys.ts,components/images/**,pages/settings/ImageWorkersCard.tsx}`).
+The e2e stack starts a `mem` worker (the worker binary with
+`--generator mem`, a debug/test-only adapter choice) with a key the fixture
+creates through GraphQL; the GPU path is proved by hand (quickstart).
 
 ## Design
 
-### Admission (`generateImage`), in order, all before anything is stored
+### Admission (`generateImage`)
 
-1. Flag on (`settings::flag_on(state, features::IMAGE_GENERATION)`), else
-   `FEATURE_OFF`.
-2. Generator configured and workflow loaded, else `GENERATOR_UNCONFIGURED`.
-3. Target authorized: Game Master of the target's world **and** the
-   target's own upload check, and not paused (`FORBIDDEN`,
-   `WORLD_PLAY_PAUSED`). An assistant call additionally needs
+1. Flag on, else `FEATURE_OFF`.
+2. Target authorized (Game Master + target's own check), not paused:
+   `FORBIDDEN`, `WORLD_PLAY_PAUSED`. Assistant calls also need
    `images:generate` on a Game Master connection.
-4. Prompt rules: lengths, refused terms (`PROMPT_INVALID`,
-   `PROMPT_REFUSED`).
-5. `health()` with a 2 s budget (`GENERATOR_UNREACHABLE`; total under 5 s).
-6. Limits and insert in one statement (`GENERATOR_BUSY` with
-   `retryAfterSeconds` from the oldest running job's age and the timeout,
-   `ALREADY_GENERATING`, `DAILY_LIMIT`). The row is inserted as `RUNNING`.
-7. Spawn the runner; return the job.
+3. Prompt rules, refused terms: `PROMPT_INVALID`, `PROMPT_REFUSED`.
+4. A connected key owned by the requester (QW1 A): else
+   `NO_GENERATOR_CONNECTED`.
+5. Limits and insert as `waiting` in one statement: `GENERATOR_BUSY`,
+   `ALREADY_GENERATING` (each with `retryAfterSeconds`), `DAILY_LIMIT`.
+6. Notify the key's waiting claim; return the job.
 
-Each refusal increments `thunderforge.image_generation.refusals{reason}`.
+### The worker's loop
 
-### The runner
+`hello` (model label, workflow fingerprint, capacity, version) → `claim`
+(long-poll 25 s; on `204` claim again) → on a job: `generate` with the job's
+values under a `CancellationToken`, beating `progress` every 3 s and
+cancelling when the answer says so → `PUT` the picture to the job's ticket,
+or `fail` with a bounded code → claim again. On `401` (key revoked) it stops
+and says so. On network errors it backs off (1 s doubling to 30 s) and says
+once that it is retrying.
 
-Holds no pool connection while it waits on the generator (spec 109). Calls
-`generate` under `tokio::time::timeout(imagegen.timeout_seconds)` and the
-job's `CancellationToken`. On success: size cap, decode and transcode with
-the target kind's rules (`transcode_to_renditions_within` for lore, actor
-and world; the canvas path for scenes), write the candidate under
-`generated/<job id>`, and set `FINISHED` with `candidate_expires_at = now +
-24 h`. Any error sets the terminal state, reason and `counts_against_limit
-= false` for generator-side failures. Every transition publishes on the
-job's watch channel.
+### The server's side of a job
+
+`claim` atomically moves one `waiting` job of the key's owner to `running`
+(`FOR UPDATE SKIP LOCKED`), records the key, model label and fingerprint,
+issues the generation ticket and returns it. No pool connection is held
+while a claim waits. `progress` updates `heartbeat_at` and returns `cancel`.
+The ticket upload validates/transcodes per target kind, stores the
+candidate, sets `finished` (24 h expiry). The sweep (every 5 s) ends
+`waiting` > 30 s and `running` with `heartbeat_at` > 30 s as `interrupted`,
+`running` past the deadline as `timed_out`, expires candidates, and purges
+old rows. Each transition publishes on the job's watch channel.
 
 ### Accept
 
-Loads the job (requester only, `FINISHED`, not expired), reads the candidate
-bytes, and calls the target's implementation as the accepter:
-`upload_lore_image_impl` (then, if the job's role is `COVER`/`LEAD`, the
-`setLoreEntryImagery` internals), `upload_actor_image_impl` (role),
-the world image upload (role), `upload_canvas_image_impl` (kind
-`Background`; then the entry level's background through spec 111's
-`setSceneBackground` path, refused for a scene in play). Records
-`asset_kind`/`asset_id`, deletes the candidate object, sets `ACCEPTED`.
-Whatever world event the upload already records is recorded; no new event
-code.
+Requester only, `finished`, unexpired: run the target's implementation as
+the accepter (`upload_lore_image_impl` then the imagery setter when the role
+is `cover`/`lead`; `upload_actor_image_impl`; the world image upload;
+`upload_canvas_image_impl` then spec 111's `setSceneBackground` path when
+the role is `background`, refused for a scene in play). Record the asset,
+delete the candidate object, set `accepted`.
 
-### Players' view (Q3, recommended A)
+### Players' view (Q3 = A)
 
-Each image type gains `generated: Boolean!` (everyone who sees the image)
-and `generation: ImageGeneration` (null unless the reader may edit the
-target). The web shows `GeneratedImageMark` on images where `generated`;
-the popover with the record only where `generation` is present.
+`generated: Boolean!` on every image type for whoever sees the image;
+`generation` only for those who may edit the target (and administrators).
+The web shows `GeneratedImageMark` where `generated`, the record popover
+only where `generation` is present.
 
-### MCP flow (the tool descriptions say this)
+### MCP flow (in the tool descriptions)
 
-1. `generateImage({ target, prompt, shape? })` → job `{ id, state }`.
-   On `GENERATOR_BUSY`, wait `retryAfterSeconds`, then try again.
-2. `imageGenerationJob(id, waitSeconds: 25)` until `state` is terminal.
-3. `acceptGeneratedImage(jobId)` → `{ assetKind, assetId, url }`.
-4. Lore: `setLoreEntryImagery` with `coverAssetId`/`leadAssetId` (unless
-   the job's role already set it). Scene: `setSceneBackground` (spec 111)
-   unless the job's role already set it. Actor and world: done.
+`generateImage` → `imageGenerationJob(id, waitSeconds: 25)` until terminal →
+`acceptGeneratedImage` → if `attached` is false: `setLoreEntryImagery` or
+`setSceneBackground`. On `GENERATOR_BUSY`/`ALREADY_GENERATING`, wait
+`retryAfterSeconds`; on `NO_GENERATOR_CONNECTED`, tell the person their
+image worker is not running.
+
+### Web UI
+
+"Generate" sits beside "Upload" in the four pickers, shown when the flag is
+on and the person is the world's Game Master; when no worker of theirs is
+connected it is disabled with "Start your image worker" and a link to the
+setup guide. The dialog: description, "leave out" (collapsed), shape
+(defaulted by the slot), seed (collapsed); then elapsed time and stage
+(waiting for your worker / generating); then the candidate with Use this,
+Try again, Discard. Account settings gain "Image workers": create (key shown
+once with the compose command to paste), list with connected/last seen and
+model label, revoke. The admin portal gains "Image generation": recent
+generations and connected workers.
+
+### Rollout for the owner
+
+1. Spec 111 lands; then this feature lands with the flag off.
+2. On the workstation: `scripts/imagegen-fetch-models.sh flux1-schnell-fp8`,
+   create a key in vtt-dev's account settings, put it and the instance URL
+   in `.env`, `docker compose -f compose.imagegen.yml up -d --build`.
+3. Switch the flag on from the admin settings; generate the five deities.
 
 ### Upstream (contribute back)
 
-`crates/thunderforge-imagegen` is a generic port plus adapters that another
-mbround18 service could use. Per the owner's rule it is proposed upstream as
-`mbr-imagegen` when implementation starts (a `SendMessage` to a running
-`mbround18-crates` session, or a spec proposal in
-`~/development/mbround18-crates/specs/inbox/`), and kept here meanwhile,
-marked `// TODO(shared): imagegen`. It is not blocking: nothing in the
-server depends on where the crate lives. The proposal has not been written
-yet; it is the first implementation task.
-
-### Rollout on vtt-dev
-
-1. Land with the flag off (default). 2. Run ComfyUI on the workstation
-bound to localhost, with the FLUX.1 [schnell] weights. 3. Expose it to the
-cluster only through an authenticated tunnel (quickstart lists options).
-4. Set `THUNDERFORGE_IMAGEGEN_*` in fluxified's thunderforge overlay (the
-token as a SOPS secret), then switch the flag on from the admin settings.
-5. Generate the five deities.
+The generic half of `thunderforge-imagegen` (port, ComfyUI and `mem`
+adapters, workflow loader) is proposed upstream as `mbr-imagegen` as the
+first implementation task, kept in-repo meanwhile behind a module boundary
+marked `// TODO(shared): imagegen` (R14). Not blocking.
 
 ## Complexity Tracking
 
-No constitution violations. Two additions beyond the minimum, recorded so
-they can be challenged:
-
-| Addition | Why needed | Simpler alternative rejected because |
+| Addition / exception | Why needed | Simpler alternative rejected because |
 |---|---|---|
-| New crate `thunderforge-imagegen` | Port + adapters with no server types, as the agnostic-core rule asks, and movable upstream | A module inside the server would tie adapters to server types and make the upstream move a rewrite |
-| `Kind::Int` in the settings registry | Limits and timeout must be operator-settable without a deploy | Constants (spec 107's choice) cannot be raised for a faster card; enum presets name numbers badly |
+| A worker binary and GPU-side compose project in this repo | The owner's server has no GPU; the owner asked for local generation built into the repo | Server-side calls through a tunnel need an inbound path to a desktop and expose ComfyUI's API |
+| Worker routes outside GraphQL | A machine credential must not enter the person-shaped GraphQL context or the generated MCP surface | GraphQL with a third caller kind would touch every resolver's context and need a permanent MCP exclusion |
+| `Kind::Int` in the settings registry | Limits and timeout settable without a deploy | Constants cannot be changed by an operator |
+| Worker sends no telemetry (pending QW2) | A program on a Game Master's desktop phoning home on its own is hard to justify, and the server already counts every outcome and failure code | Full Principle VII in the worker adds a gateway service and a disclosure for data the project already has |

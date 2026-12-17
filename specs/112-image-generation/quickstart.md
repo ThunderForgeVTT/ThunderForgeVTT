@@ -1,76 +1,88 @@
 # Quickstart: A Game Master Generates an Image
 
-**Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md)
+**Feature**: [spec.md](spec.md) | **Plan**: [plan.md](plan.md) | **Worker**: [contracts/worker-protocol.md](contracts/worker-protocol.md)
+
+Prerequisite: spec 111 has landed (the worker returns pictures through its
+image upload tickets).
 
 ## Without a GPU (tests, e2e, everyday development)
 
-The `mem` generator returns a fixed PNG and can be told to be slow,
-unreachable, busy or failing. The e2e stack sets it from the environment:
+The `mem` adapter returns a fixed PNG and can be told to be slow, fail or be
+unreachable. Server tests run the worker loop in process; the e2e stack
+starts the worker binary with `--generator mem` and a key its fixture
+creates.
 
 ```sh
-THUNDERFORGE_FEATURE_IMAGE_GENERATION=true
-THUNDERFORGE_IMAGEGEN_GENERATOR=mem      # test stacks only; never offered in the UI
+cargo test -p thunderforge-imagegen               # placeholders, ComfyUI adapter vs a fake ComfyUI, worker loop vs a fake server
+cargo test -p thunderforge-server image_generation
+pnpm e2e:image-generation                         # the slice
 ```
 
-Proofs, smallest first:
+By hand against a local dev server:
 
 ```sh
-cargo test -p thunderforge-imagegen                       # workflow placeholders, ComfyUI adapter vs fake server, mem
-cargo test -p thunderforge-server image_generation        # admission, limits, rights per target, accept per target, sweep, MCP flow
-pnpm e2e:image-generation                                 # the slice (see plan.md, Constitution Check VI)
+THUNDERFORGE_FEATURE_IMAGE_GENERATION=true        # server
+cargo run -p thunderforge-imagegen -- run --generator mem \
+  --server http://localhost:42080 --key "$KEY"    # key from Account settings → Image workers
 ```
 
-## With ComfyUI on the workstation (owner's 3090 Ti)
+## On the owner's workstation (RTX 3090 Ti, 24 GB) against vtt-dev
 
-1. Install ComfyUI and put the FLUX.1 [schnell] fp8 checkpoint where the
-   shipped workflow expects it (the guide names the file).
-2. Run it bound to localhost only: `python main.py --listen 127.0.0.1
-   --port 8188`. ComfyUI has no authentication and its API can run any
-   installed node: never expose it bare.
-3. Load `apps/thunderforge/imagegen/flux1-schnell.api.json` in ComfyUI once
-   and queue it, to check the model loads.
-4. Point a local ThunderForge at it:
+1. Prerequisites: NVIDIA driver and the NVIDIA container toolkit (Linux), or
+   Docker Desktop with WSL 2 GPU support (Windows); a checkout of the
+   repository; ~20 GB free for the model.
+2. Fetch the pinned model (prints its licence first, resumes, verifies):
 
    ```sh
-   THUNDERFORGE_FEATURE_IMAGE_GENERATION=true
-   THUNDERFORGE_IMAGEGEN_GENERATOR=comfyui
-   THUNDERFORGE_IMAGEGEN_ENDPOINT=http://127.0.0.1:8188
+   scripts/imagegen-fetch-models.sh flux1-schnell-fp8
    ```
 
-5. Open a world as its Game Master, pick an actor's portrait, choose
-   **Generate**, describe the picture, and **Use this**.
+3. In vtt-dev, **Account settings → Image workers → New key**, name it
+   "desktop", copy the key (shown once).
+4. Beside `compose.imagegen.yml`, a `.env` (never committed):
 
-## vtt-dev (cluster without a GPU)
+   ```sh
+   THUNDERFORGE_URL=https://<vtt-dev host>
+   THUNDERFORGE_WORKER_KEY=tfw_…
+   ```
 
-The cluster reaches the workstation only through an authenticated tunnel.
-Options, in the order recommended for a self-hosted setup:
+5. Start it:
 
-1. **WireGuard / Tailscale** between the workstation and the node, ComfyUI
-   behind a small reverse proxy on the workstation that requires the bearer
-   token. Endpoint is the workstation's tunnel address.
-2. **`cloudflared` / an SSH reverse tunnel** into the cluster network, same
-   proxy and token.
+   ```sh
+   docker compose -f compose.imagegen.yml up -d --build
+   docker compose -f compose.imagegen.yml logs worker   # "connected as desktop (FLUX.1 [schnell] fp8)"
+   ```
 
-Then in fluxified's thunderforge overlay: `THUNDERFORGE_IMAGEGEN_GENERATOR`,
-`_ENDPOINT`, `_MODEL_LABEL`, and `THUNDERFORGE_IMAGEGEN_TOKEN` as a SOPS
-secret. Leave the flag off in the environment and switch it on from
-**Admin → Instance settings → Features**, so it can be turned off without a
-deploy when the workstation is busy or off.
+   It does not restart on its own after a reboot unless `RESTART_POLICY`
+   is set in `.env`. ComfyUI's own page is at http://127.0.0.1:8188 for this
+   machine only.
+6. As administrator, **Admin → Instance settings → Features → Image
+   generation**: on. The Image workers card shows "desktop: connected".
+7. Open a deity's sheet, portrait → **Generate**, describe, **Use this**.
 
-## Validation scenarios (map to the spec)
+To try Qwen-Image instead: `scripts/imagegen-fetch-models.sh qwen-image-fp8`,
+then set `IMAGEGEN_WORKFLOW=workflows/qwen-image-fp8.api.json` and
+`IMAGEGEN_MODEL_LABEL="Qwen-Image fp8"` in `.env` and restart the worker.
+It is slower and close to the 24 GB limit.
 
-| Scenario | Expect |
+## Validation scenarios
+
+| Scenario | Expect (spec) |
 |---|---|
-| Flag off | No Generate anywhere; `generateImage` → `FEATURE_OFF` (US1-6) |
-| Generator stopped | Refusal "not reachable right now" in < 5 s; no job row, no object (US5-2, SC-003) |
-| Generate a portrait, accept | Actor's portrait is the picture; `generation` names you, the model label, the seed (US1, US4) |
-| Generate, discard / wait 24 h | Actor unchanged; candidate object gone (US1-4) |
-| Two requests at once with `max_in_flight = 1` | Second refused `GENERATOR_BUSY` with `retryAfterSeconds`; nothing queued (SC-004) |
-| Kill ComfyUI mid-job | Job `FAILED`, nothing stored, not counted (US5-3) |
-| Restart the server mid-job | Job `INTERRUPTED` within a minute, not counted |
-| Lore cover from the cover slot | Entry's cover is the picture in one accept (US2-1) |
-| Scene in play, accept as background | `SCENE_IN_PLAY`, candidate kept (US2-4) |
-| Pause the world, generate / accept | `WORLD_PLAY_PAUSED` both (Edge cases) |
-| A player | No Generate; direct call `FORBIDDEN`, for each target kind (SC-006) |
-| Assistant: five deities | generate → job (wait 25) → accept → `setLoreEntryImagery` for covers; ≤ 4 calls per picture (SC-002) |
-| Player views a generated cover | Sees the "Generated" mark, not the prompt (Q3 = A) |
+| Flag off | No Generate; `generateImage` → `FEATURE_OFF`; worker routes `503` and the worker idles (US1-6, US6-1) |
+| No worker running | Generate disabled with "Start your image worker"; direct call `NO_GENERATOR_CONNECTED` in < 1 s; nothing stored (FR-009, SC-004) |
+| Worker started | Settings shows it connected within 5 s with the model label (US4-2) |
+| Generate a portrait, accept | Portrait is the picture; record shows description, model, seed, worker name, requester (US1, US5) |
+| Discard / 24 h | Target unchanged, candidate gone (US1-4) |
+| Cancel while generating | Worker stops within 5 s; ComfyUI's other queued work untouched; nothing stored (US1-5) |
+| Second request while one runs | `ALREADY_GENERATING` / `GENERATOR_BUSY` with `retryAfterSeconds`; nothing queued (FR-012) |
+| Stop the worker mid-job | Job `INTERRUPTED` within ~30 s, not counted; late upload `410` (Edge cases) |
+| Unload the model / force an OOM | Job `FAILED` (`out_of_memory`), not counted (Edge cases) |
+| Revoke the key | Worker stops with "key revoked"; its running job interrupted (US4-3) |
+| Corrupt a model file, re-run fetch | Mismatch reported, file re-fetched, script exits non-zero until it verifies (US4-5) |
+| Lore cover from the cover slot | Cover set in one accept (US2-1) |
+| Scene in play | Accept as background → `SCENE_IN_PLAY`, candidate kept (US2-4) |
+| Paused world | Generate and accept → `WORLD_PLAY_PAUSED` |
+| A player; a worker key on any GraphQL route | No Generate, direct call `FORBIDDEN`; key refused everywhere but worker routes (SC-006) |
+| Player views a generated cover | "Generated" mark, no description (US5-2) |
+| Assistant, five deities | generate → job (wait 25) → accept → `setLoreEntryImagery` for covers; ≤ 4 calls per picture (SC-003) |

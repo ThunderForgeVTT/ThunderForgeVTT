@@ -31,13 +31,15 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain on purpose (Q1 FR-010
-  candidate vs. immediate; Q2 FR-022 default model; Q3 FR-018 what players
-  see). They are the owner's decisions, each with options and a
-  recommendation; the spec and plan are written for the recommended answers.
-  Not resolved by `/speckit-clarify` at the owner's instruction.
-- The spec names ComfyUI, the existing GraphQL tool names
-  (`setLoreEntryImagery`, `setSceneBackground`) and spec numbers, as specs
-  110 and 111 do: they are the owner's stated constraints and the product's
-  vocabulary, not design choices made here. Everything else technical is in
-  plan.md and research.md.
+- Revised 2026-12-17 after the owner's answers: Q1 (candidate, then accept)
+  and Q3 (a mark, not the record) are recorded in the spec's Clarifications;
+  Q2 became "run generation locally on the Game Master's GPU, built into the
+  repository", with FLUX.1 [schnell] fp8 pinned.
+- Two [NEEDS CLARIFICATION] markers remain on purpose, for the owner: QW1
+  (FR-005, who may connect a worker and whose pictures it makes) and QW2
+  (FR-027, the worker's own telemetry against Principle VII). Each has
+  options and a recommendation; the plan is written for the recommendations.
+- The spec names ComfyUI, FLUX.1 [schnell], Qwen-Image, the existing GraphQL
+  tool names and spec 111's ticket route because they are the owner's
+  stated constraints or existing product vocabulary. Everything else
+  technical is in plan.md and research.md.
