@@ -165,7 +165,7 @@ pub(crate) async fn replace_recovery_codes(
     )
     .execute(&mut *conn)
     .await?;
-    // One statement for the whole set, as the Diesel multi-row insert was.
+    // One statement for the whole set: a multi-row insert.
     let ids: Vec<uuid::Uuid> = rows.iter().map(|r| r.id).collect();
     let user_ids: Vec<uuid::Uuid> = rows.iter().map(|r| r.user_id).collect();
     let hashes: Vec<String> = rows.iter().map(|r| r.code_hash.clone()).collect();

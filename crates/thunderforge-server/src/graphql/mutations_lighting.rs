@@ -113,7 +113,7 @@ async fn update_light_source_sync(
         update_data.bright_radius = Some(bright.clamp(0.0, radius.max(0.0)));
     }
 
-    // A field left out keeps its value, as the Diesel changeset skipped `None`.
+    // A field left out keeps its value.
     let u = update_data;
     let light = sqlx::query_as!(
         LightSource,

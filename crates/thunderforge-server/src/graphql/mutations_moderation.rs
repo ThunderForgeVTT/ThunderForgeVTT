@@ -144,7 +144,7 @@ async fn last_case_event(
     .await
 }
 
-/// One moderation event, as the Diesel `insert_into(…).values(New…)` wrote it.
+/// One moderation event, one row.
 async fn insert_event(
     conn: &mut PgConnection,
     event: NewContentModerationAction,

@@ -180,7 +180,7 @@ impl ShapeMutation {
             }
             refuse_scene_if_paused_pg(conn, scene_id).await?;
 
-            // A field left out keeps its value, as the Diesel changeset skipped `None`.
+            // A field left out keeps its value.
             let u = update_data;
             let shape = sqlx::query_as!(
                 Shape,

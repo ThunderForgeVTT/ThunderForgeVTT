@@ -25,12 +25,11 @@
 //!
 //! # Why a macro rather than a trait
 //!
-//! Diesel gives every table its own generated type. A function generic over
-//! "any permissions table" needs bounds on `Table`, `Column`,
-//! `SelectableExpression`, `QueryFragment`, `AppearsOnTable` and the query DSL
-//! types for each `filter`/`select` in the body — a bound list longer than the
-//! four bodies it would replace, failing with errors that name Diesel
-//! internals rather than anything here. See ADR-050, which also records why
+//! The checked query macros take their SQL as a literal, so a table name
+//! cannot be a parameter: a function generic over "any permissions table"
+//! would have to build its SQL at runtime and give up the compile-time check
+//! on every query here. A macro writes the four literal bodies instead, each
+//! one checked against the schema. See ADR-050, which also records why
 //! collapsing the four tables into one polymorphic table was rejected: each
 //! declares `ON DELETE CASCADE` to its content, and a polymorphic table cannot
 //! carry that FK.

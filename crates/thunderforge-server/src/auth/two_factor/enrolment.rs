@@ -229,8 +229,7 @@ pub(crate) async fn two_factor_setup_confirm(
                     && consume_enrolment_ticket(&mut tx, ticket, now).await? == 0
                 {
                     // Dropping `tx` uncommitted is the rollback; the error
-                    // only carries the refusal out, as Diesel's
-                    // `RollbackTransaction` did.
+                    // only carries the refusal out.
                     return Err(sqlx::Error::RowNotFound);
                 }
 

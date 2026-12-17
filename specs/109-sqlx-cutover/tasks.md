@@ -121,7 +121,7 @@ Rust suite green; T003–T004 green unchanged.
 - [x] T036 [P] [US3] `scripts/check-file-length.sh`: drop the `schema.rs` exemption; `scripts/sdk-bindings.mjs`: reword its `schema.rs` comparison
 - [x] T037 [P] [US2] `Dockerfile`: no `diesel_cli`/`DIESEL_CLI_VERSION`, `.sqlx/` copied into the cargo-chef stages, `SQLX_OFFLINE=true`, no `migrate/` directory in the runtime stage; `scripts/container-entrypoint.sh`: no `diesel migration run` (contracts §4)
 - [x] T038 [P] Docs: ADR `docs/adrs/20261215-122-sqlx_cutover.md` (decision, why one cutover, the baseline, T002 and T041 numbers); constitution 1.5.1 → 1.6.0 in `.specify/memory/constitution.md` with its Sync Impact Report (plan.md, Technology constraints); `AGENTS.md` examples and checklist from Diesel to sqlx; `CONTRIBUTING.md` schema-change steps (migration, `make sqlx-prepare`); `docs/adrs/README.md` index
-- [ ] T039 [US3] SC-005: `git grep -il diesel` outside ADRs, specs and `M/` returns nothing
+- [x] T039 [US3] SC-005: `git grep -il diesel` outside ADRs, specs and `M/` returns only the baseline that reads Diesel's `__diesel_schema_migrations` (owner, 2026-12-16): `db/baseline*.rs`, `apps/thunderforge/src/migrate.rs`, the `Makefile`/`Dockerfile`/entrypoint comments on it, and the two `scripts/sqlx-*.mjs` migration tools
 - [x] T040 [P] [US3] Contributor proof (US3 scenarios 1–5): on a scratch branch, a misspelt column fails the build naming it; a nullable column read as non-null fails; `make check-sqlx` passes with no database; an edited query with stale metadata fails `make check-sqlx`; an e2e run leaves `git status` clean. Results in `contributor-proof.md`
 
 ---

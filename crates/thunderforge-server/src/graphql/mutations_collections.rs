@@ -169,8 +169,7 @@ pub async fn update_collection_impl(
         .map_err(|_| Error::new("Failed to get DB connection"))?;
     refuse_if_paused_pg(&mut conn, world_id).await?;
 
-    // A field left out keeps its value: COALESCE per optional field, as the
-    // Diesel changeset skipped a `None`.
+    // A field left out keeps its value: COALESCE per optional field.
     sqlx::query_as!(
         Collection,
         "UPDATE world_collections

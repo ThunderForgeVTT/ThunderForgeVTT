@@ -1,10 +1,9 @@
 //! Spec 109 (R9): what a failed query was, in the terms call sites branch on.
 //!
-//! Call sites written for Diesel matched `Error::NotFound` and
-//! `DatabaseError(UniqueViolation | ForeignKeyViolation | CheckViolation, info)`;
-//! sqlx reports the same facts as `RowNotFound` and a SQLSTATE. This is the
-//! one place that translation lives, so every converted call site keeps the
-//! message it produces today (FR-001; `specs/109-sqlx-cutover/error-sites.md`).
+//! Call sites branch on "no row", and on a unique, foreign-key or check
+//! violation with the constraint's name; sqlx reports those as `RowNotFound`
+//! and a SQLSTATE. This is the one place that translation lives, so every
+//! call site keeps the message it has always produced (FR-001; `specs/109-sqlx-cutover/error-sites.md`).
 
 /// A query's failure, classified.
 #[derive(Debug, Clone, PartialEq, Eq)]

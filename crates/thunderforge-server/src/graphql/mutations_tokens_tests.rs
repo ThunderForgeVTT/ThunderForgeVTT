@@ -279,7 +279,7 @@ async fn move_own_token_filter_rejects_non_owner() {
         eprintln!("skipping move_own_token_filter_rejects_non_owner: no test database reachable");
         return;
     };
-    // Rolled back when dropped, as Diesel's `test_transaction` was.
+    // Rolled back when dropped.
     let mut tx = conn.begin().await.unwrap();
 
     let scene_owner_id = uuid::Uuid::now_v7();

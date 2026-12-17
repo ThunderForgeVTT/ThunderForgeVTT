@@ -643,8 +643,8 @@ impl SceneMutation {
 ///
 /// Through `markdown::links::save_links_pg`, which resolves titles against
 /// the writer's whole view of the world (reveals, secrets, held characters).
-/// On the request's own connection, in autocommit, before the scene's update,
-/// as it was on Diesel: it was never inside a transaction with that update.
+/// On the request's own connection, in autocommit, before the scene's update:
+/// it has never been inside a transaction with that update.
 async fn save_scene_links(
     conn: &mut sqlx::PgConnection,
     world_id: uuid::Uuid,

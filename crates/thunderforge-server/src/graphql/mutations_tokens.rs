@@ -928,8 +928,8 @@ async fn select_token(
 }
 
 /// `UPDATE tokens SET <the fields given>`: each `None` leaves its column as
-/// it is, as the Diesel changeset did, and `photo_url: Some(None)` clears
-/// the art. A changeset with nothing in it is refused, as Diesel refused it.
+/// it is, and `photo_url: Some(None)` clears the art. An update with
+/// nothing in it is refused.
 async fn update_token_row(
     conn: &mut sqlx::PgConnection,
     token_id: uuid::Uuid,

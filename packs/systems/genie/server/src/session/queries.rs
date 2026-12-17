@@ -122,8 +122,8 @@ pub async fn genie_resource_holdings_impl(
     let world_id = world_of_session(&mut conn, session_id).await?;
     require_member(&mut conn, user_id, world_id).await?;
 
-    // `$2 IS NULL` stands in for the filter Diesel added only when an
-    // actor was given.
+    // `$2 IS NULL` makes the actor filter apply only when an actor was
+    // given.
     let holdings = sqlx::query_as!(
         GenieResourceHolding,
         "SELECT id, session_id, actor_id, resource_type, quantity, created_at, updated_at

@@ -195,8 +195,7 @@ impl WallMutation {
                 refuse_scene_if_paused_pg(conn, scene_id).await?;
             }
 
-            // A field left out of the input keeps its value (the changeset
-            // the Diesel version used skipped `None`s the same way).
+            // A field left out of the input keeps its value.
             let u = update_data;
             let wall = sqlx::query_as!(
                 Wall,
