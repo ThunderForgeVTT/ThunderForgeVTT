@@ -124,6 +124,13 @@ earlier revision), characters and NPCs and what they know and carry, items
 and abilities with their effects, attacks and prices, and objectives with
 their steps and planned rewards, in the order you want.
 
+It can also put a picture from your computer on a lore entry, as its cover
+or the image beside its opening: ask it to use the file by name. The
+assistant gets a one-time upload link for that entry (it works once, within
+10 minutes, and only while you may still edit the entry), sends the file
+straight to ThunderForge, and sets the picture. The image never passes
+through the conversation itself.
+
 Some things stay yours, whatever you allow:
 
 - **It deletes only with your say-so.** Without the delete permission it
