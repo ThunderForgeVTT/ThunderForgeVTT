@@ -23,4 +23,4 @@
 ## Phase 4: Polish
 
 - [X] T008 `docs/guides/ai-assistants.md`: a line on attaching images through an assistant.
-- [ ] T009 `cargo clippy -p thunderforge-server -p thunderforge-mcp --all-targets -- -D warnings`, `node scripts/check-graphql-contract.mjs`, sqlx prepare and offline check.
+- [x] T009 `cargo clippy -p thunderforge-server -p thunderforge-mcp --all-targets -- -D warnings`, `node scripts/check-graphql-contract.mjs`, sqlx prepare and offline check.
