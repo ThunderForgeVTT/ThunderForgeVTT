@@ -134,6 +134,12 @@ pub enum Kind {
     Port,
     Bool,
     Enum(&'static [&'static str]),
+    /// A whole number in an inclusive range (spec 112's limits). Its
+    /// declaration carries the matching [`Validator::IntRange`].
+    Int {
+        min: i64,
+        max: i64,
+    },
     /// Free prose an operator supplies for a legal document. Long, multi-line,
     /// and the one kind with no sensible environment form.
     Prose,
@@ -156,6 +162,11 @@ pub enum Validator {
     PortRange,
     BoolLike,
     OneOf(&'static [&'static str]),
+    /// A whole number from `min` to `max`, both included.
+    IntRange {
+        min: i64,
+        max: i64,
+    },
 }
 
 /// What first-run setup does with a declaration.
@@ -375,6 +386,40 @@ mod tests {
         for d in declarations() {
             assert!(!d.key.starts_with(RESERVED_PREFIX), "`{}`", d.key);
         }
+    }
+
+    /// An `Int` declaration validates its own range, and its default is in
+    /// it: otherwise the form's number field and the server would disagree.
+    #[test]
+    fn an_int_declares_its_range_and_its_default_is_in_it() {
+        for d in declarations() {
+            let Kind::Int { min, max } = d.kind else {
+                continue;
+            };
+            assert!(
+                d.validators.contains(&Validator::IntRange { min, max }),
+                "`{}` does not validate its range",
+                d.key
+            );
+            if let Some(default) = d.default {
+                assert!(
+                    crate::settings::validate::validate(d, default).is_ok(),
+                    "`{}`'s default is out of range",
+                    d.key
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn int_range_refuses_outside_and_non_numbers() {
+        let d = declaration("imagegen.timeout_seconds").expect("declared");
+        let check = |v: &str| crate::settings::validate::validate(d, v);
+        assert_eq!(check(" 180 ").as_deref(), Ok("180"));
+        assert!(check("9").is_err());
+        assert!(check("601").is_err());
+        assert!(check("ten").is_err());
+        assert!(check("1.5").is_err());
     }
 
     /// A secret with a shipped default would be a shipped credential.

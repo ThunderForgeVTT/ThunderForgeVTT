@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET heartbeat_at = now(),\n             stage = CASE WHEN state = 'running' THEN $3 ELSE stage END,\n             updated_at = CASE WHEN state = 'running' AND stage IS DISTINCT FROM $3\n                               THEN now() ELSE updated_at END\n         WHERE id = $1 AND local_ai_key_id = $2\n         RETURNING state, cancel_requested",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cancel_requested",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "cancel_requested"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "97a01e9d941f3e85c82b4fc8eb570d3aae9106bd8a41920fe44ec3b73686aad6"
+}

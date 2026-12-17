@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs SET created_at = now() - interval '31 seconds'\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5ad99e9dc91db3d80a781c2c882b55292b52030d4cff3f3feaaa8cfaea59dae"
+}

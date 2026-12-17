@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'interrupted', counts_against_limit = false,\n             reason_code = CASE WHEN state = 'waiting' THEN 'not_claimed' ELSE 'worker_silent' END,\n             reason_message = CASE WHEN state = 'waiting'\n               THEN 'Your local AI suite did not pick this up. Check it is running.'\n               ELSE 'Your local AI suite stopped answering.' END,\n             finished_at = now(), updated_at = now()\n         WHERE (state = 'waiting' AND created_at < now() - make_interval(secs => $1))\n            OR (state = 'running' AND COALESCE(heartbeat_at, claimed_at, created_at)\n                  < now() - make_interval(secs => $1))\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "65ba6da8a96c7debcce64118cdc37b0525f331bdaadcfc5914828d60c7c24b41"
+}

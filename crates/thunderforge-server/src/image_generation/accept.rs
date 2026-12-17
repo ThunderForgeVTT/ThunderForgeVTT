@@ -1,0 +1,306 @@
+//! Using a finished picture: the requester only, re-checked now, through the
+//! target's own upload as the accepter (plan.md, Design). Until this runs
+//! nothing on the target changes.
+
+use async_graphql::{Error, Result as GraphQLResult};
+use uuid::Uuid;
+
+use super::admission::refusal;
+use super::candidate;
+use super::jobs::{self, JobRow};
+use super::targets::{self, Target, TargetKind};
+use crate::graphql::mutations_assets::GraphQLCanvasImageAssetKind;
+use crate::graphql::mutations_world_images::{GraphQLWorldImage, WorldImageRole};
+use crate::graphql::types::{GraphQLActorImage, GraphQLLoreImageAsset};
+use crate::state::AppState;
+
+/// What accepting made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Accepted {
+    pub job_id: Uuid,
+    pub asset_kind: &'static str,
+    pub asset_id: Uuid,
+    pub url: String,
+    pub thumbnail_url: Option<String>,
+    pub attached: bool,
+}
+
+fn db(_: sqlx::Error) -> Error {
+    Error::new("Failed to reach the database")
+}
+
+/// The requester's job, or `JOB_UNKNOWN` (someone else's job reads the same).
+pub async fn own_job(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    jobs::load(&mut conn, job_id)
+        .await
+        .map_err(db)?
+        .filter(|j| j.requested_by == Some(user_id))
+        .ok_or_else(|| refusal("JOB_UNKNOWN", "No such picture"))
+}
+
+fn finished_and_fresh(job: &JobRow) -> GraphQLResult<()> {
+    if job.state != jobs::FINISHED {
+        return Err(refusal(
+            if job.state == jobs::EXPIRED {
+                "CANDIDATE_EXPIRED"
+            } else {
+                "JOB_NOT_FINISHED"
+            },
+            "This picture is not ready to use",
+        ));
+    }
+    if job
+        .candidate_expires_at
+        .is_none_or(|t| t <= chrono::Utc::now())
+    {
+        return Err(refusal(
+            "CANDIDATE_EXPIRED",
+            "This picture was not used within a day and is gone",
+        ));
+    }
+    Ok(())
+}
+
+/// Puts the picture where it was asked for.
+pub async fn accept(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    connection_id: Option<Uuid>,
+    job_id: Uuid,
+) -> GraphQLResult<Accepted> {
+    let job = own_job(state, user_id, job_id).await?;
+    finished_and_fresh(&job)?;
+    let target = candidate::target_of(&job).ok_or_else(|| Error::new("Unknown target"))?;
+    // The person's standing now, not when they asked.
+    targets::authorize(state, user_id, is_admin, &target, job.world_id).await?;
+    super::admission::character_bound(state, connection_id, &target, job.world_id).await?;
+    if target.kind == TargetKind::Scene && target.role.as_deref() == Some("background") {
+        // Refuse before anything is stored: the candidate stays usable.
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        crate::graphql::image_assets::refuse_if_in_play(&mut conn, target.id).await?;
+    }
+    let (bytes, content_type) = candidate::read(state, &job)
+        .await
+        .map_err(|_| refusal("CANDIDATE_EXPIRED", "This picture is gone"))?;
+
+    let accepted = store(state, user_id, is_admin, &job, &target, content_type, bytes).await?;
+
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let moved = sqlx::query!(
+        "UPDATE image_generation_jobs
+         SET state = 'accepted', asset_kind = $2, asset_id = $3, accepted_at = now(),
+             candidate_key = NULL, updated_at = now(), updated_by = $4
+         WHERE id = $1 AND state = 'finished'",
+        job_id,
+        accepted.asset_kind,
+        accepted.asset_id,
+        user_id,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    drop(conn);
+    if moved == 1 {
+        candidate::delete(state, job.candidate_key.as_deref()).await;
+    }
+    state.image_generation.changed(job_id);
+    Ok(accepted)
+}
+
+async fn store(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    job: &JobRow,
+    target: &Target,
+    content_type: String,
+    bytes: Vec<u8>,
+) -> GraphQLResult<Accepted> {
+    match target.kind {
+        TargetKind::Actor => {
+            let role = target.role.clone().unwrap_or_default();
+            let image: GraphQLActorImage =
+                crate::graphql::mutations_actor_images::upload_actor_image_impl(
+                    state, user_id, is_admin, target.id, role, bytes, None,
+                )
+                .await
+                .map_err(crate::graphql::mutations_actor_images::to_graphql_error)?
+                .into();
+            Ok(Accepted {
+                job_id: job.id,
+                asset_kind: "actor_image",
+                asset_id: image.asset_id,
+                url: image.url,
+                thumbnail_url: Some(image.thumbnail_url),
+                attached: true,
+            })
+        }
+        TargetKind::World => {
+            let role = target
+                .role
+                .as_deref()
+                .and_then(WorldImageRole::parse)
+                .ok_or_else(|| Error::new("Unknown world image role"))?;
+            let image: GraphQLWorldImage =
+                crate::graphql::mutations_world_images::store_world_image(
+                    state,
+                    user_id,
+                    is_admin,
+                    target.id,
+                    role,
+                    content_type,
+                    bytes,
+                )
+                .await
+                .map_err(crate::graphql::mutations_world_images::world_image_error)?
+                .into();
+            Ok(Accepted {
+                job_id: job.id,
+                asset_kind: "world_image",
+                asset_id: image.id,
+                url: image.url,
+                thumbnail_url: Some(image.thumb_url),
+                attached: true,
+            })
+        }
+        TargetKind::LoreEntry => {
+            let asset: GraphQLLoreImageAsset =
+                crate::graphql::mutations_lore_images::upload_lore_image_impl(
+                    state,
+                    user_id,
+                    is_admin,
+                    target.id,
+                    Some(format!("generated-{}.png", job.id)),
+                    content_type,
+                    bytes,
+                )
+                .await
+                .map_err(crate::graphql::mutations_lore_images::to_graphql_error)?
+                .into();
+            let attached = match target.role.as_deref() {
+                Some(role) => {
+                    set_lore_role(state, user_id, is_admin, target.id, role, asset.id).await?;
+                    true
+                }
+                None => false,
+            };
+            Ok(Accepted {
+                job_id: job.id,
+                asset_kind: "lore_image",
+                asset_id: asset.id,
+                url: asset.url,
+                thumbnail_url: Some(asset.thumbnail_url),
+                attached,
+            })
+        }
+        TargetKind::Scene => {
+            let background = target.role.as_deref() == Some("background");
+            let kind = if background {
+                GraphQLCanvasImageAssetKind::Background
+            } else {
+                GraphQLCanvasImageAssetKind::Pasted
+            };
+            let asset = crate::graphql::mutations_assets::upload_canvas_image_impl(
+                state,
+                user_id,
+                job.world_id,
+                target.id,
+                kind,
+                bytes,
+            )
+            .await
+            .map_err(crate::graphql::mutations_assets::to_graphql_error)?;
+            if background {
+                crate::graphql::image_assets::set_scene_background_impl(
+                    state,
+                    user_id,
+                    is_admin,
+                    target.id,
+                    asset.asset_id,
+                    false,
+                )
+                .await?;
+            }
+            Ok(Accepted {
+                job_id: job.id,
+                asset_kind: "canvas_image",
+                asset_id: asset.asset_id,
+                url: format!("/api/canvas-assets/{}.webp", asset.asset_id),
+                thumbnail_url: None,
+                attached: background,
+            })
+        }
+    }
+}
+
+async fn set_lore_role(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    entry: Uuid,
+    role: &str,
+    asset: Uuid,
+) -> GraphQLResult<()> {
+    use crate::graphql::lore_imagery::{LoreEntryImageryInput, set_lore_entry_imagery_impl};
+    use async_graphql::MaybeUndefined;
+    let mut input = LoreEntryImageryInput {
+        lore_entry_id: entry,
+        cover_asset_id: MaybeUndefined::Undefined,
+        cover_focal_x: None,
+        cover_focal_y: None,
+        lead_asset_id: MaybeUndefined::Undefined,
+        lead_caption: MaybeUndefined::Undefined,
+        drop_cap: None,
+    };
+    match role {
+        "cover" => input.cover_asset_id = MaybeUndefined::Value(asset),
+        _ => input.lead_asset_id = MaybeUndefined::Value(asset),
+    }
+    set_lore_entry_imagery_impl(state, user_id, is_admin, input)
+        .await
+        .map(|_| ())
+        .map_err(crate::graphql::lore_imagery::to_graphql_error)
+}
+
+/// Throws a finished picture away.
+pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
+    let job = own_job(state, user_id, job_id).await?;
+    if job.state != jobs::FINISHED {
+        return Err(refusal(
+            "JOB_NOT_FINISHED",
+            "Only a finished picture can be discarded",
+        ));
+    }
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let moved = sqlx::query!(
+        "UPDATE image_generation_jobs
+         SET state = 'discarded', candidate_key = NULL, updated_at = now()
+         WHERE id = $1 AND state = 'finished'",
+        job_id
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?
+    .rows_affected();
+    let row = jobs::load(&mut conn, job_id).await.map_err(db)?;
+    drop(conn);
+    if moved == 1 {
+        candidate::delete(state, job.candidate_key.as_deref()).await;
+    }
+    state.image_generation.changed(job_id);
+    row.ok_or_else(|| refusal("JOB_UNKNOWN", "No such picture"))
+}
+
+/// Stops a waiting or running job.
+pub async fn cancel(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
+    own_job(state, user_id, job_id).await?;
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    jobs::cancel(&mut conn, job_id).await.map_err(db)?;
+    let row = jobs::load(&mut conn, job_id).await.map_err(db)?;
+    drop(conn);
+    state.image_generation.changed(job_id);
+    row.ok_or_else(|| refusal("JOB_UNKNOWN", "No such picture"))
+}

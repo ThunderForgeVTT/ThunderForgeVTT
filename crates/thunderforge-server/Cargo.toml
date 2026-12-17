@@ -197,6 +197,9 @@ rmcp = { version = ">=3.12.1, <4", default-features = false, features = [
 ] }
 mbr-mcp-core = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0", default-features = false }
 mbr-mcp-http = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.2.0" }
+# Spec 112: the worker protocol's types, shared with the local AI suite. No
+# adapter: the server never calls a generator.
+thunderforge-imagegen = { path = "../thunderforge-imagegen", default-features = false }
 
 [dependencies.thunderforge-core]
 path = "../thunderforge-core"
@@ -216,6 +219,15 @@ path = "../../crates/thunderforge-crucible"
 
 
 
+
+# Spec 112: an in-process worker over the `mem` generator, in tests.
+[dev-dependencies.thunderforge-imagegen]
+path = "../thunderforge-imagegen"
+default-features = false
+features = ["mem"]
+
+[dev-dependencies.tokio-util]
+version = "0.7.19"
 
 [dev-dependencies.mbr-mcp-testkit]
 git = "https://github.com/mbround18/mbround18-shared"

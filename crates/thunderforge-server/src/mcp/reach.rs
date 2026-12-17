@@ -45,6 +45,12 @@ pub enum IdKind {
     InventoryEntry,
     /// An ability attached to an actor.
     ActorAbility,
+    /// Spec 112: a picture job.
+    ImageJob,
+    /// Spec 112: `generateImage`'s target, a lore entry, actor, world or
+    /// scene by its id. Reach finds its world; the resolver checks it is the
+    /// kind named.
+    ImageTarget,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -72,6 +78,8 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("objectiveId", IdKind::Objective),
     ("taskId", IdKind::Task),
     ("inventoryEntryId", IdKind::InventoryEntry),
+    // Spec 112: a picture job.
+    ("jobId", IdKind::ImageJob),
     ("collectionId", IdKind::AccountScoped),
     ("compendiumId", IdKind::AccountScoped),
 ];
@@ -90,6 +98,7 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("updateSessionRecap", IdKind::SessionRecap),
     ("deleteLoreKind", IdKind::LoreKind),
     ("deleteSessionRecap", IdKind::SessionRecap),
+    ("imageGenerationJob", IdKind::ImageJob),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -114,6 +123,8 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("removeItemEffect", "effectId", IdKind::ItemEffect),
     ("removeAbilityEffect", "effectId", IdKind::AbilityEffect),
     ("detachAbilityFromActor", "entryId", IdKind::ActorAbility),
+    // Spec 112: `input.target.id`.
+    ("generateImage", "id", IdKind::ImageTarget),
 ];
 
 /// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.
@@ -409,6 +420,24 @@ pub async fn world_of(
                 .fetch_optional(&mut *conn)
                 .await?
         }
+        IdKind::ImageJob => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM image_generation_jobs WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::ImageTarget => sqlx::query_scalar!(
+            r#"SELECT COALESCE(
+                 (SELECT world_id FROM world_actors WHERE id = $1),
+                 (SELECT world_id FROM world_lore_entries WHERE id = $1),
+                 (SELECT world_id FROM scenes WHERE scene_id = $1),
+                 (SELECT id FROM worlds WHERE id = $1)) AS "world""#,
+            id
+        )
+        .fetch_one(&mut *conn)
+        .await?,
         IdKind::LoreImage => {
             sqlx::query_scalar!("SELECT e.world_id FROM world_lore_image_assets i JOIN world_lore_entries e ON e.id = i.lore_entry_id WHERE i.id = $1", id)
                 .fetch_optional(&mut *conn)

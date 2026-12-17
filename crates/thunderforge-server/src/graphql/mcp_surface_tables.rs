@@ -23,7 +23,20 @@ const R8: &str =
 const R9: &str = "A content write: US2/US5 decide whether it is tagged.";
 const R10: &str = "A read not offered in version 1: tag it when an assistant needs it.";
 
+/// Spec 112: the local AI suite's worker keys. An assistant never mints or
+/// sees one; only the person, in the app.
+const R11: &str = "A local AI suite's worker key, or the person's own list of jobs: made and read by the person in the app, never an assistant.";
+
 pub const NOT_EXPOSED: &[(&str, &str)] = &[
+    // Spec 112: worker keys; the person's own job list (an assistant has
+    // the id `generateImage` gave it); the administrator's views.
+    ("createLocalAiKey", R11),
+    ("revokeLocalAiKey", R11),
+    ("myLocalAiKeys", R11),
+    ("myImageGenerationJobs", R11),
+    ("imageGenerations", R4),
+    ("imageGenerationRecord", R4),
+    ("connectedLocalAiSuites", R4),
     // Answers a Game Master's character connection what only the Game
     // Master sees (found by `player_leak_tests`, T089).
     ("actorKnowledge", R10),

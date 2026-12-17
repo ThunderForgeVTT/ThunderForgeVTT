@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT COALESCE(\n                 (SELECT world_id FROM world_actors WHERE id = $1),\n                 (SELECT world_id FROM world_lore_entries WHERE id = $1),\n                 (SELECT world_id FROM scenes WHERE scene_id = $1),\n                 (SELECT id FROM worlds WHERE id = $1)) AS \"world\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "world",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4edf9d5f768ea0c803f53c0a6ce9792b487b16118cfc84bdfc83a506679d48d1"
+}

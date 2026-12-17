@@ -117,7 +117,7 @@ impl From<sqlx::Error> for ImageryError {
     }
 }
 
-fn to_graphql_error(e: ImageryError) -> Error {
+pub(crate) fn to_graphql_error(e: ImageryError) -> Error {
     let msg = e.to_string();
     match e {
         ImageryError::Paused(refused) => refused.into(),

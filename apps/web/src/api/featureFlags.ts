@@ -37,6 +37,12 @@ export const FEATURE_DOWNLOAD_IN_PARTS = "feature.download_in_parts";
 /** Guards bringing a character in from a sheet PDF (spec 048). */
 export const FEATURE_SHEET_IMPORT = "feature.sheet_import";
 
+/**
+ * Guards generating pictures on a person's own local AI suite (spec 112):
+ * the Generate buttons and Profile → Local AI suite's Connect.
+ */
+export const FEATURE_IMAGE_GENERATION = "feature.image_generation";
+
 /** The settings group a flag is declared in, as the server names it. */
 export const FEATURES_GROUP = "Features";
 

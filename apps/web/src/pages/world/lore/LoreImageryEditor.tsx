@@ -17,6 +17,7 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { Switch } from "@thunderforge/ui/switch.tsx";
 import { focalPosition } from "@/pages/world/lore/LoreCover";
+import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 import type { LoreEntryRecord } from "@/types/lore";
 
 /** How far an arrow key moves the focal point. */
@@ -155,6 +156,14 @@ export function LoreImageryEditor({
               </Button>
             ) : null}
           </div>
+          <GenerateImageButton
+            worldId={entry.worldId}
+            target={{ kind: "LORE_ENTRY", id: entry.id, role: "cover" }}
+            slotLabel="cover"
+            defaultShape="WIDE"
+            // Accepting set the cover; saving it again returns the entry.
+            onAccepted={(asset) => void save({ coverAssetId: asset.assetId })}
+          />
           <input
             ref={coverInput}
             type="file"
@@ -241,6 +250,13 @@ export function LoreImageryEditor({
               </Button>
             ) : null}
           </div>
+          <GenerateImageButton
+            worldId={entry.worldId}
+            target={{ kind: "LORE_ENTRY", id: entry.id, role: "lead" }}
+            slotLabel="lead image"
+            defaultShape="SQUARE"
+            onAccepted={(asset) => void save({ leadAssetId: asset.assetId })}
+          />
           <input
             ref={leadInput}
             type="file"

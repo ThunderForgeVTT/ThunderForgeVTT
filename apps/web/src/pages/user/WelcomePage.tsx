@@ -238,6 +238,18 @@ export default function WelcomePage() {
                 </Button>
               </Card>
               <Card surface="stone" className="grid gap-3 p-6">
+                <h3 className="text-lg font-semibold">Local AI suite</h3>
+                <p className="text-muted-foreground">
+                  Make pictures for your characters, lore and scenes on your own
+                  graphics card.
+                </p>
+                <Button asChild variant="secondary">
+                  <Link to="/settings/local-ai" data-testid="welcome-local-ai">
+                    Local AI suite
+                  </Link>
+                </Button>
+              </Card>
+              <Card surface="stone" className="grid gap-3 p-6">
                 <h3 className="text-lg font-semibold">Your data</h3>
                 <p className="text-muted-foreground">
                   Download everything this account holds, or delete the account.

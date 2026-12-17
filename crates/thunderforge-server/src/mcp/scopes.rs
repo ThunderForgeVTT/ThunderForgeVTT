@@ -18,6 +18,9 @@ pub const SOURCE_WRITE: &str = "source:write";
 /// other reached a world's or a scene's setup, so folding it into one would
 /// hand it to connections whose people never ticked it.
 pub const SCENERY_WRITE: &str = "scenery:write";
+/// Spec 112: pictures made on the person's own local AI suite, for targets
+/// they may upload images to. Its own scope: it uses their own hardware.
+pub const IMAGES_GENERATE: &str = "images:generate";
 /// Removing content the other write scopes reach. Its own scope, asked for
 /// and shown on its own, so no connection made before it gains it.
 pub const CONTENT_DELETE: &str = "content:delete";
@@ -42,6 +45,10 @@ pub const SCOPES: &[(&str, &str)] = &[
     (
         SCENERY_WRITE,
         "set your worlds' own images, and add art and backgrounds to scenes (never a scene in play)",
+    ),
+    (
+        IMAGES_GENERATE,
+        "generate pictures on your own local AI suite for lore, characters, worlds and scenes you may add images to, and use the ones you keep",
     ),
     (
         CONTENT_DELETE,

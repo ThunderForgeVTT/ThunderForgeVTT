@@ -17,6 +17,7 @@ const loaders = {
   storageSettings: () => import("@/pages/user/StorageSettingsPage"),
   connectAssistant: () => import("@/pages/user/ConnectAssistantPage"),
   assistantsSettings: () => import("@/pages/user/AssistantsSettingsPage"),
+  localAiSuiteSettings: () => import("@/pages/user/LocalAiSuiteSettingsPage"),
   securitySettings: () => import("@/pages/user/SecuritySettingsPage"),
   standing: () => import("@/pages/user/StandingPage"),
   accountSettings: () => import("@/pages/user/AccountSettingsPage"),

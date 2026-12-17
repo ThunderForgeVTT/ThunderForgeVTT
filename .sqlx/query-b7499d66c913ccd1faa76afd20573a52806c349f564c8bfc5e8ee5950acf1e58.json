@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT counts_against_limit FROM image_generation_jobs WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "counts_against_limit",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "counts_against_limit"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b7499d66c913ccd1faa76afd20573a52806c349f564c8bfc5e8ee5950acf1e58"
+}

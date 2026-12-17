@@ -10,6 +10,7 @@ import {
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { imageForRole } from "@/pages/world/actor/actorImagery";
+import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 import { LazyHeroBuilderDialog } from "@/pages/world/actor/heroBuilderLazy";
 
 /**
@@ -130,6 +131,26 @@ export function ActorImageryPanel({
     }
   };
 
+  // Spec 112: an accepted picture went through the same upload, so the
+  // reply is the whole change too.
+  const handleGenerated = (
+    role: string,
+    asset: { assetId: string; url: string; thumbnailUrl: string | null },
+  ) => {
+    setImages((current) => [
+      ...current.filter((image) => image.role !== role),
+      {
+        id: asset.assetId,
+        actorId,
+        role,
+        assetId: asset.assetId,
+        url: asset.url,
+        thumbnailUrl: asset.thumbnailUrl ?? asset.url,
+      },
+    ]);
+    setStatus(`${role === ACTOR_IMAGE_TOKEN ? "Token" : "Portrait"} saved.`);
+  };
+
   // The builder's replies are the whole of the change, as an upload's is.
   const handleBuilt = (saved: ActorImageRecord[]) => {
     setImages((current) => [
@@ -219,6 +240,16 @@ export function ActorImageryPanel({
                         void handleUpload(slot.role, file);
                       }
                     }}
+                  />
+                  <GenerateImageButton
+                    worldId={worldId}
+                    target={{ kind: "ACTOR", id: actorId, role: slot.role }}
+                    slotLabel={slot.label.toLowerCase()}
+                    defaultShape={
+                      slot.role === ACTOR_IMAGE_PORTRAIT ? "PORTRAIT" : "SQUARE"
+                    }
+                    ofWhat={ofActor}
+                    onAccepted={(asset) => handleGenerated(slot.role, asset)}
                   />
                   {image ? (
                     <Button

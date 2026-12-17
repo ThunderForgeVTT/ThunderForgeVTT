@@ -105,6 +105,17 @@ fn check(rule: Validator, declaration: &SettingDeclaration, value: &str) -> Resu
                 return Err(format!("`{}` must be true or false.", declaration.key));
             }
         }
+        Validator::IntRange { min, max } => {
+            let n = value
+                .parse::<i64>()
+                .map_err(|_| format!("`{}` must be a whole number.", declaration.key))?;
+            if !(min..=max).contains(&n) {
+                return Err(format!(
+                    "`{}` must be a whole number from {min} to {max}.",
+                    declaration.key
+                ));
+            }
+        }
         Validator::OneOf(allowed) => {
             if !allowed.contains(&value.to_ascii_lowercase().as_str()) {
                 return Err(format!(

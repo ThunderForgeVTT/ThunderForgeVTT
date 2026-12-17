@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM image_generation_jobs\n                WHERE requested_by = $1 AND state IN ('waiting', 'running')) AS \"in_flight!\",\n             (SELECT count(*) FROM image_generation_jobs\n                WHERE requested_by = $1 AND counts_against_limit\n                  AND created_at > now() - interval '1 day') AS \"today!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in_flight!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "today!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "4b14a4f5adae843d8cbaa36a76a4805c97cdad2fb4c0a85f8e470549cf2dc997"
+}

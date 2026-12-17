@@ -32,7 +32,9 @@ export type SettingKind =
   | "PORT"
   | "BOOL"
   | "ENUM"
-  | "PROSE";
+  | "PROSE"
+  /** A whole number in a range the server checks (spec 112's limits). */
+  | "INT";
 
 export interface ResolvedSetting {
   key: string;

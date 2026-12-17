@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM local_ai_keys\n             WHERE user_id = $1 AND revoked_at IS NULL\n               AND last_seen_at > now() - make_interval(secs => $2)) AS \"any!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "any!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9ae805edec5fec1e67f6a09ef5427babf3bfb61d0764d7a105fc9c8a0b96c02c"
+}

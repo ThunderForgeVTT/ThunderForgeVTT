@@ -57,6 +57,9 @@ pub struct AppState {
     /// Spec 088 (US2): the maps a new world can open on, read once at
     /// start-up from `--base-maps-dir`. Empty when none is configured.
     pub base_maps: std::sync::Arc<crate::base_maps::BaseMaps>,
+    /// Spec 112: who waits for a picture job, and who follows one, in this
+    /// process (`image_generation::Hub`).
+    pub image_generation: std::sync::Arc<crate::image_generation::Hub>,
 }
 
 impl FromRef<AppState> for Key {

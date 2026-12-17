@@ -442,6 +442,8 @@ mod tests {
             Kind::Enum(allowed) => allowed[0],
             Kind::Url => "https://realdomain.org",
             Kind::Text | Kind::Prose => "A value the operator supplied",
+            // Every `Int` declaration's default is in its range (registry test).
+            Kind::Int { .. } => d.default.unwrap_or("1"),
         }
     }
 

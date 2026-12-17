@@ -470,6 +470,36 @@ impl SubscriptionRoot {
         }
     }
 
+    /// Spec 112: one picture job of the signed-in person's, on each change;
+    /// ends after it reaches a final state.
+    async fn image_generation_job_updated(
+        &self,
+        ctx: &Context<'_>,
+        job_id: uuid::Uuid,
+    ) -> impl Stream<Item = GraphQLResult<crate::image_generation::graphql::ImageGenerationJob>>
+    {
+        use std::pin::Pin;
+        type Boxed = Pin<
+            Box<
+                dyn Stream<
+                        Item = GraphQLResult<crate::image_generation::graphql::ImageGenerationJob>,
+                    > + Send,
+            >,
+        >;
+        let opened = async {
+            let state = ctx.data::<AppState>()?.clone();
+            let user = authenticated_user(ctx)?;
+            crate::image_generation::accept::own_job(&state, user.user_id, job_id).await?;
+            GraphQLResult::Ok((state, user.user_id))
+        };
+        match opened.await {
+            Ok((state, user_id)) => Box::pin(crate::image_generation::graphql::job_updates(
+                state, user_id, job_id,
+            )) as Boxed,
+            Err(refusal) => Box::pin(tokio_stream::iter(vec![Err(refusal)])) as Boxed,
+        }
+    }
+
     /// Subscribe to actor system data changes (D&D 5e, Pathfinder, CoC, etc.)
     ///
     /// PHASE D.2 STUB: This subscription will stream actor system data updates

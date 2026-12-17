@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE local_ai_keys\n         SET reported_model_label = $2, reported_workflow_fingerprint = $3,\n             reported_version = $4, reported_capabilities = $5, capacity = $6,\n             last_seen_at = now(), updated_at = now()\n         WHERE id = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "Int2"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "fa22e80852f46bd36bcbf58e07c4579b6b3b46dab7ce644ef74bfc4d6c3b5c4d"
+}

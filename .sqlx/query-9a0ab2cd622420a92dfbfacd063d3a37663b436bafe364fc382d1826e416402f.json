@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM image_generation_jobs\n                WHERE requested_by = $1 AND state IN ('waiting', 'running')) AS \"in_flight!\",\n             (SELECT COALESCE(sum(capacity), 0)::bigint FROM local_ai_keys\n                WHERE user_id = $1 AND revoked_at IS NULL\n                  AND last_seen_at > now() - interval '45 seconds') AS \"capacity!\",\n             (SELECT count(*) FROM image_generation_jobs\n                WHERE requested_by = $1 AND counts_against_limit\n                  AND created_at > now() - interval '1 day') AS \"today_me!\",\n             (SELECT count(*) FROM image_generation_jobs\n                WHERE counts_against_limit AND created_at > now() - interval '1 day') AS \"today_all!\",\n             (SELECT EXTRACT(EPOCH FROM (min(created_at) + interval '1 day' - now()))::bigint\n                FROM image_generation_jobs\n                WHERE requested_by = $1 AND counts_against_limit\n                  AND created_at > now() - interval '1 day') AS \"oldest_me\",\n             (SELECT EXTRACT(EPOCH FROM (min(created_at) + interval '1 day' - now()))::bigint\n                FROM image_generation_jobs\n                WHERE counts_against_limit AND created_at > now() - interval '1 day') AS \"oldest_all\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "in_flight!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "capacity!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "today_me!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "today_all!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "oldest_me",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "oldest_all",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "9a0ab2cd622420a92dfbfacd063d3a37663b436bafe364fc382d1826e416402f"
+}

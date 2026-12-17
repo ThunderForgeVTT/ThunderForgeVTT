@@ -445,6 +445,7 @@ async fn run() {
             )
             .with_default(cli.base_maps_default.as_deref()),
         ),
+        image_generation: std::sync::Arc::default(),
     };
 
     // Materialize any OAUTH_*-env-var-configured provider instances (ADR-041)
@@ -557,6 +558,8 @@ async fn run() {
     thunderforge_server::session::spawn_session_cleanup_task(app_state.pg.clone());
     // Spec 107: idle assistant connections end; old call records go.
     thunderforge_server::mcp::ending::spawn_sweeper(app_state.pg.clone());
+    // Spec 112: picture jobs nobody is making end; unused pictures expire.
+    thunderforge_server::image_generation::spawn_background(app_state.clone());
 
     // Spec 028 T125: fill in `content_hash` for assets written before the
     // column existed. Paced deliberately and allowed to take as long as it
@@ -756,7 +759,19 @@ async fn run() {
         // Spec 110/111: an upload ticket's URL. No signed-in layer: the
         // ticket in the path is the credential, and the route re-checks the
         // rights of the person it was issued to.
-        .merge(thunderforge_server::image_upload_tickets::router());
+        .merge(thunderforge_server::image_upload_tickets::router())
+        // Spec 112: the local AI suite's worker. No signed-in layer: the
+        // worker key is the credential, and only these routes read one.
+        .merge(thunderforge_server::image_generation::worker_routes::router())
+        // Spec 112: a generated picture, to the person who asked for it.
+        .merge(
+            thunderforge_server::image_generation::candidate::router().route_layer(
+                from_fn_with_state(
+                    app_state.clone(),
+                    thunderforge_server::auth_middleware::require_authenticated_user,
+                ),
+            ),
+        );
     // Spec 107: assistants through MCP.
     let api_router = mcp_mount::with_debug_mint(api_router, &app_state);
     let mcp = mcp_mount::assistants(&app_state, &schema, cli.port);

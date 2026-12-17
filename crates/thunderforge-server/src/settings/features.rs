@@ -50,6 +50,11 @@ pub const SHEET_IMPORT: &str = "feature.sheet_import";
 /// `mcp::access::may_connect`, the one gate.
 pub const AI_ASSISTANTS: &str = "feature.ai_assistants";
 
+/// Generating pictures on each person's own GPU through their local AI suite
+/// (spec 112). Asked by `image_generation`: generating and connecting a
+/// generator are refused while it is off; using a picture already made is not.
+pub const IMAGE_GENERATION: &str = "feature.image_generation";
+
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
 pub struct Feature {
@@ -78,6 +83,10 @@ pub const FEATURES: &[Feature] = &[
     Feature {
         key: DOWNLOAD_IN_PARTS,
         public: true,
+    },
+    Feature {
+        key: IMAGE_GENERATION,
+        public: false,
     },
     Feature {
         key: SHEET_IMPORT,

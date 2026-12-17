@@ -79,6 +79,11 @@ const AssistantsUsagePanel = lazyNamed(
   () => import("./components/AssistantsUsagePanel"),
   "AssistantsUsagePanel",
 );
+// Spec 112: generations and connected local AI suites.
+const ImageGenerationPanel = lazyNamed(
+  () => import("./components/ImageGenerationPanel"),
+  "ImageGenerationPanel",
+);
 const TelemetryPanel = lazyNamed(
   () => import("./TelemetryPanel"),
   "TelemetryPanel",
@@ -338,6 +343,8 @@ export default function SettingsPage() {
             />
             {/* Spec 107 T083 (SC-010): assistants' writing, per account. */}
             <AssistantsUsagePanel />
+            {/* Spec 112: what people generated, beside what assistants wrote. */}
+            <ImageGenerationPanel />
           </Card>
         )),
       security: () =>

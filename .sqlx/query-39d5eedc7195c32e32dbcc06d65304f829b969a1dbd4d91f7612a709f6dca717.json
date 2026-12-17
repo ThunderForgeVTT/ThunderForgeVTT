@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'timed_out', reason_code = 'timeout',\n             reason_message = 'The picture took longer than this instance allows.',\n             finished_at = now(), updated_at = now()\n         WHERE state = 'running' AND deadline_at < now()\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39d5eedc7195c32e32dbcc06d65304f829b969a1dbd4d91f7612a709f6dca717"
+}

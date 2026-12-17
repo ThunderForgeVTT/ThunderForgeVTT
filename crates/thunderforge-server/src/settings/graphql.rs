@@ -83,6 +83,8 @@ pub enum GraphQLSettingKind {
     Bool,
     Enum,
     Prose,
+    /// A whole number; `intMin` and `intMax` give its range.
+    Int,
 }
 
 impl From<Kind> for GraphQLSettingKind {
@@ -95,6 +97,7 @@ impl From<Kind> for GraphQLSettingKind {
             Kind::Bool => GraphQLSettingKind::Bool,
             Kind::Enum(_) => GraphQLSettingKind::Enum,
             Kind::Prose => GraphQLSettingKind::Prose,
+            Kind::Int { .. } => GraphQLSettingKind::Int,
         }
     }
 }
@@ -107,6 +110,9 @@ pub struct GraphQLResolvedSetting {
     pub kind: GraphQLSettingKind,
     /// The permitted values, for `ENUM`. Empty for every other kind.
     pub enum_options: Vec<String>,
+    /// The smallest and largest value, for `INT`. Null for every other kind.
+    pub int_min: Option<i64>,
+    pub int_max: Option<i64>,
     /// Absent for a secret. Present and literal for everything else.
     pub value: Option<String>,
     /// Set / not set, for a secret. Null for everything else.
@@ -155,6 +161,14 @@ impl From<&Resolved> for GraphQLResolvedSetting {
             enum_options: match d.kind {
                 Kind::Enum(options) => options.iter().map(|o| (*o).to_string()).collect(),
                 _ => Vec::new(),
+            },
+            int_min: match d.kind {
+                Kind::Int { min, .. } => Some(min),
+                _ => None,
+            },
+            int_max: match d.kind {
+                Kind::Int { max, .. } => Some(max),
+                _ => None,
             },
             value,
             secret_state,

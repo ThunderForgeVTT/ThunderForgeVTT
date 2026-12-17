@@ -92,6 +92,8 @@ export const ROUTE_TEMPLATES = [
   "/settings/standing",
   // Spec 107: connected assistants, and the consent page.
   "/settings/assistants",
+  // Spec 112: the local AI suite's keys.
+  "/settings/local-ai",
   "/connect/assistant",
   "/world/:id/settings/system",
   "/world/:id/play",

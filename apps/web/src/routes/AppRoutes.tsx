@@ -75,6 +75,7 @@ const WorldCollectionsPage = lazy(pageLoaders.worldCollections);
 const StorageSettingsPage = lazy(pageLoaders.storageSettings);
 const ConnectAssistantPage = lazy(pageLoaders.connectAssistant);
 const AssistantsSettingsPage = lazy(pageLoaders.assistantsSettings);
+const LocalAiSuiteSettingsPage = lazy(pageLoaders.localAiSuiteSettings);
 const FeedbackSettingsPage = lazy(
   retryImport(() => import("@/pages/user/FeedbackSettingsPage")),
 );
@@ -847,6 +848,17 @@ export default function AppRoutes({
               {renderLazyPage(
                 <AssistantsSettingsPage />,
                 "Loading connected assistants",
+              )}
+            </RequireAuthenticated>
+          }
+        />
+        <Route
+          path="/settings/local-ai"
+          element={
+            <RequireAuthenticated>
+              {renderLazyPage(
+                <LocalAiSuiteSettingsPage />,
+                "Loading the local AI suite",
               )}
             </RequireAuthenticated>
           }

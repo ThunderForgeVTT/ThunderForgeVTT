@@ -1,8 +1,8 @@
 use super::*;
 
 #[test]
-fn eight_scopes_each_with_words() {
-    assert_eq!(SCOPES.len(), 8);
+fn nine_scopes_each_with_words() {
+    assert_eq!(SCOPES.len(), 9);
     for (name, words) in SCOPES {
         assert!(!words.trim().is_empty(), "`{name}` has no words");
     }

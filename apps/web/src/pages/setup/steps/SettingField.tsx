@@ -116,7 +116,7 @@ export function SettingField({
             ? "password"
             : setting.kind === "EMAIL"
               ? "email"
-              : setting.kind === "PORT"
+              : setting.kind === "PORT" || setting.kind === "INT"
                 ? "number"
                 : "text"
         }

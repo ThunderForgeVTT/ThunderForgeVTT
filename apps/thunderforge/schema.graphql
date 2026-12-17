@@ -894,6 +894,43 @@ type AppMutationRoot {
 	"""
 	removeLoreImage(loreImageId: UUID!): Boolean! @mcp(scope: "content:delete")
 	"""
+	Start generating one picture for a lore entry, character, world or
+	scene you may upload images to. It is made on the signed-in person's
+	own local AI suite, and returns a job at once. Then call
+	`imageGenerationJob` with `waitSeconds: 25` until it is FINISHED, and
+	`acceptGeneratedImage` to use it (nothing changes until you accept).
+	If refused GENERATOR_BUSY or ALREADY_GENERATING, wait
+	`retryAfterSeconds` before trying again; do not start several at
+	once. If refused NO_GENERATOR_CONNECTED, pass on its message (how to
+	connect their local AI suite); do not retry.
+	"""
+	generateImage(input: GenerateImageInput!): ImageGenerationJob! @mcp(scope: "images:generate")
+	"""
+	Stop a picture in the making. Its generator is told at its next beat
+	and stops only that picture.
+	"""
+	cancelImageGeneration(jobId: UUID!): ImageGenerationJob! @mcp(scope: "images:generate")
+	"""
+	Use a finished picture. For a character or world role, and for a lore
+	or scene target asked for with a role, it is in place
+	(`attached: true`). Otherwise attach it: lore with
+	`setLoreEntryImagery`, a scene with `setSceneBackground`.
+	"""
+	acceptGeneratedImage(jobId: UUID!): GeneratedImageAsset! @mcp(scope: "images:generate")
+	"""
+	Throw a finished picture away. Nothing on its target changes.
+	"""
+	discardGeneratedImage(jobId: UUID!): ImageGenerationJob! @mcp(scope: "images:generate")
+	"""
+	Connect a generator: a worker key for the signed-in person's own
+	local AI suite, shown once.
+	"""
+	createLocalAiKey(name: String!): CreatedLocalAiKey!
+	"""
+	Disconnect a generator. Pictures it was making end as interrupted.
+	"""
+	revokeLocalAiKey(id: UUID!): Boolean!
+	"""
 	Spec 105 (FR-018): what the Game Master tells the players about last
 	time. Every member reads it; an empty recap clears it.
 	"""
@@ -1879,6 +1916,43 @@ type AppQueryRoot {
 	`setSceneBackground`; upload another with `requestSceneImageUpload`.
 	"""
 	sceneImages(sceneId: UUID!): [SceneImage!]! @mcp(scope: "world:read")
+	"""
+	Whether the signed-in person can generate pictures in this world now:
+	image generation is switched on and one of their own local AI suites
+	is connected. When not, `reason` and `message` say why; pass the
+	message on. Never generates anything.
+	"""
+	imageGenerationStatus(worldId: UUID!): ImageGenerationStatus! @mcp(scope: "images:generate")
+	"""
+	One picture job you started with `generateImage`. Pass
+	`waitSeconds: 25` to wait for it to change (it returns at once when
+	it does). Poll until `state` is FINISHED, then `acceptGeneratedImage`
+	to use it; FAILED, TIMED_OUT, CANCELLED and INTERRUPTED are final,
+	with `reasonMessage` saying why.
+	"""
+	imageGenerationJob(id: UUID!, waitSeconds: Int! = 0): ImageGenerationJob! @mcp(scope: "images:generate")
+	"""
+	The signed-in person's pictures in the making, or finished and not
+	yet used, in one world.
+	"""
+	myImageGenerationJobs(worldId: UUID!): [ImageGenerationJob!]!
+	"""
+	The signed-in person's connected generators (worker keys).
+	"""
+	myLocalAiKeys: [LocalAiKey!]!
+	"""
+	Administrators: recent generations on this instance, newest first.
+	"""
+	imageGenerations(worldId: UUID, first: Int! = 50): [ImageGenerationSummary!]!
+	"""
+	Administrators: one generation's full record, for answering a notice.
+	"""
+	imageGenerationRecord(id: UUID!): ImageGeneration
+	"""
+	Administrators: every connected generator, with its owner's name.
+	Never a secret.
+	"""
+	connectedLocalAiSuites: [LocalAiKey!]!
 	"""
 	All actors (NPCs and player characters, distinguished by `isNpc`)
 	belonging to a world, across every scene. World-scoped (not
@@ -3318,6 +3392,14 @@ input CreateLoreEntryInput {
 	hidden: Boolean
 }
 
+type CreatedLocalAiKey {
+	key: LocalAiKey!
+	"""
+	Shown once.
+	"""
+	secret: String!
+}
+
 """
 Implement the DateTime<Utc> scalar
 
@@ -3520,6 +3602,24 @@ enum FieldCertainty {
 	CORRECTED
 }
 
+input GenerateImageInput {
+	target: ImageGenerationTargetInput!
+	"""
+	What to draw, 1-2000 characters.
+	"""
+	prompt: String!
+	"""
+	What to leave out, up to 1000 characters.
+	"""
+	negativePrompt: String
+	"""
+	Defaults by target: portrait→PORTRAIT, token→SQUARE,
+	cover/header→WIDE, scene background→LANDSCAPE, otherwise SQUARE.
+	"""
+	shape: ImageShape
+	seed: Int
+}
+
 input GenerateInviteCodeInput {
 	"""
 	World ID for the campaign
@@ -3535,6 +3635,25 @@ input GenerateInviteCodeInput {
 	seven days from now; `null`, never.
 	"""
 	expiresAt: String
+}
+
+type GeneratedImageAsset {
+	"""
+	The job that made it.
+	"""
+	id: UUID!
+	"""
+	lore_image | actor_image | world_image | canvas_image
+	"""
+	assetKind: String!
+	assetId: UUID!
+	url: String!
+	thumbnailUrl: String
+	"""
+	Whether accepting already put it in the target's role (cover, lead,
+	scene background, actor or world role).
+	"""
+	attached: Boolean!
 }
 
 enum GenieRewardRecipientMode {
@@ -6622,6 +6741,136 @@ enum HitPointChange {
 }
 
 """
+How an image was made. Model label and fingerprint are what the worker
+reported.
+"""
+type ImageGeneration {
+	prompt: String!
+	negativePrompt: String!
+	workerName: String
+	modelLabel: String
+	workflowFingerprint: String
+	seed: Int
+	width: Int!
+	height: Int!
+	requestedByName: String!
+	assistantClient: String
+	createdAt: DateTime!
+	"""
+	Null once the account is gone.
+	"""
+	requestedBy: UserSummary
+}
+
+type ImageGenerationJob {
+	id: UUID!
+	worldId: UUID!
+	target: ImageGenerationTarget!
+	state: ImageGenerationState!
+	"""
+	The worker's latest stage while RUNNING: queued_locally | sampling |
+	uploading.
+	"""
+	stage: String
+	reasonCode: String
+	reasonMessage: String
+	shape: ImageShape!
+	width: Int!
+	height: Int!
+	createdAt: DateTime!
+	finishedAt: DateTime
+	"""
+	For the requester's browser, while FINISHED.
+	"""
+	candidateUrl: String
+	candidateExpiresAt: DateTime
+	"""
+	Once ACCEPTED.
+	"""
+	asset: GeneratedImageAsset
+	generation: ImageGeneration!
+}
+
+enum ImageGenerationState {
+	WAITING
+	RUNNING
+	FINISHED
+	ACCEPTED
+	DISCARDED
+	EXPIRED
+	FAILED
+	TIMED_OUT
+	CANCELLED
+	INTERRUPTED
+}
+
+type ImageGenerationStatus {
+	"""
+	True when the flag is on and one of the caller's generators is
+	connected.
+	"""
+	available: Boolean!
+	"""
+	FEATURE_OFF | NO_GENERATOR_CONNECTED when not available.
+	"""
+	reason: String
+	"""
+	What to tell the person when not available.
+	"""
+	message: String
+	modelLabel: String
+	shapes: [ImageShape!]!
+	remainingToday: Int!
+	inFlight: Int!
+}
+
+"""
+One row of the administrator's list: no prompt (the record has it).
+"""
+type ImageGenerationSummary {
+	id: UUID!
+	worldId: UUID!
+	worldName: String!
+	requestedByName: String!
+	targetKind: ImageGenerationTargetKind!
+	state: ImageGenerationState!
+	workerName: String
+	assistantClient: String
+	createdAt: DateTime!
+}
+
+type ImageGenerationTarget {
+	kind: ImageGenerationTargetKind!
+	id: UUID!
+	role: String
+}
+
+input ImageGenerationTargetInput {
+	kind: ImageGenerationTargetKind!
+	id: UUID!
+	"""
+	Actor: portrait | token. World: icon | header | background | map.
+	Lore: cover | lead (optional: accepting then also sets it). Scene:
+	background (optional: accepting then also sets it).
+	"""
+	role: String
+}
+
+enum ImageGenerationTargetKind {
+	LORE_ENTRY
+	ACTOR
+	WORLD
+	SCENE
+}
+
+enum ImageShape {
+	SQUARE
+	PORTRAIT
+	LANDSCAPE
+	WIDE
+}
+
+"""
 What an upload ticket puts its image on.
 """
 enum ImageUploadTarget {
@@ -6916,6 +7165,20 @@ input LinkLoreMentionInput {
 	targetEntryId: UUID!
 	occurrence: Int!
 	expectedCurrentRevisionId: UUID
+}
+
+type LocalAiKey {
+	id: UUID!
+	name: String!
+	connected: Boolean!
+	lastSeenAt: DateTime
+	reportedModelLabel: String
+	reportedVersion: String
+	createdAt: DateTime!
+	"""
+	Whose generator it is: filled for the administrator's view only.
+	"""
+	ownerName: String
 }
 
 """
@@ -8111,6 +8374,11 @@ type ResolvedSetting {
 	"""
 	enumOptions: [String!]!
 	"""
+	The smallest and largest value, for `INT`. Null for every other kind.
+	"""
+	intMin: Int
+	intMax: Int
+	"""
 	Absent for a secret. Present and literal for everything else.
 	"""
 	value: String
@@ -8570,6 +8838,10 @@ enum SettingKind {
 	BOOL
 	ENUM
 	PROSE
+	"""
+	A whole number; `intMin` and `intMax` give its range.
+	"""
+	INT
 }
 
 enum SettingRequirement {
@@ -9010,6 +9282,11 @@ type SubscriptionRoot {
 	Returns current list of all online players in the world.
 	"""
 	playersOnline(worldId: String!): GraphQLPlayersOnlineList!
+	"""
+	Spec 112: one picture job of the signed-in person's, on each change;
+	ends after it reaches a final state.
+	"""
+	imageGenerationJobUpdated(jobId: UUID!): ImageGenerationJob!
 	"""
 	Subscribe to actor system data changes (D&D 5e, Pathfinder, CoC, etc.)
 	

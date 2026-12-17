@@ -353,6 +353,7 @@ pub fn test_app_state() -> AppState {
         // No maps: a world a test creates starts blank unless the test
         // gives it some (`base_maps::BaseMaps::for_tests`).
         base_maps: std::sync::Arc::default(),
+        image_generation: std::sync::Arc::default(),
     }
 }
 

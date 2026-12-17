@@ -607,6 +607,16 @@ pub const GATED: &[(&str, &str)] = &[
         "setSceneBackground",
         r#"mutation { setSceneBackground(sceneId: "{scene}", assetId: "{scene}") { __typename } }"#,
     ),
+    // Spec 112: asking for a picture runs the target's own upload check,
+    // and using one runs the upload itself.
+    (
+        "generateImage",
+        r#"mutation { generateImage(input: { target: { kind: ACTOR, id: "{actor}", role: "portrait" }, prompt: "a knight" }) { __typename } }"#,
+    ),
+    (
+        "acceptGeneratedImage",
+        r#"mutation { acceptGeneratedImage(jobId: "{imageJob}") { __typename } }"#,
+    ),
     (
         "clearSceneBackground",
         r#"mutation { clearSceneBackground(sceneId: "{scene}") }"#,

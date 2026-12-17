@@ -8,6 +8,7 @@ import {
   uploadWorldImage,
 } from "@/api/worldImages";
 import type { WorldImageRole, WorldImages } from "@/types/world";
+import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 
 /**
  * Spec 105 US7 (FR-030, FR-033, FR-035): how a world looks, and whether a
@@ -181,6 +182,30 @@ export function WorldLookCard({
                     // refusal still fires a change.
                     event.target.value = "";
                     if (file) void upload(slot, file);
+                  }}
+                />
+                <GenerateImageButton
+                  worldId={worldId}
+                  target={{
+                    kind: "WORLD",
+                    id: worldId,
+                    role: slot.role.toLowerCase(),
+                  }}
+                  slotLabel={slot.noun}
+                  defaultShape={slot.role === "HEADER" ? "WIDE" : "SQUARE"}
+                  onAccepted={(asset) => {
+                    // Accepting ran the world's own upload for this role.
+                    onImagesChange({
+                      ...current,
+                      [slot.key]: {
+                        id: asset.assetId,
+                        url: asset.url,
+                        thumbUrl: asset.thumbnailUrl ?? asset.url,
+                        width: 0,
+                        height: 0,
+                      },
+                    });
+                    setStatus(`${slot.label} saved.`);
                   }}
                 />
                 {image ? (

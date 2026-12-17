@@ -57,6 +57,7 @@ pub mod feedback;
 pub mod github_apps;
 pub mod graphql;
 pub mod heroes;
+pub mod image_generation;
 pub mod image_upload_tickets;
 pub mod instance_identity;
 pub mod interaction;

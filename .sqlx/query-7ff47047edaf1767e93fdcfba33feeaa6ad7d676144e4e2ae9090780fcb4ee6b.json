@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = $3, reason_code = $4, reason_message = $5,\n             counts_against_limit = counts_against_limit AND $6,\n             cancel_requested = cancel_requested OR $3 = 'cancelled',\n             finished_at = COALESCE(finished_at, now()), updated_at = now()\n         WHERE id = $1 AND state = ANY($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7ff47047edaf1767e93fdcfba33feeaa6ad7d676144e4e2ae9090780fcb4ee6b"
+}

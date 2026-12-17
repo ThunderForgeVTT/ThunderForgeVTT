@@ -452,6 +452,8 @@ pub struct QueryRoot(
     AssetQuery,
     // Spec 111: each target's images, for an assistant.
     image_assets::ImageAssetQuery,
+    // Spec 112: pictures made on the person's own local AI suite.
+    crate::image_generation::graphql::ImageGenerationQuery,
     ActorQuery,
     ActorPermissionQuery,
     ActorShareQuery,
@@ -619,6 +621,8 @@ pub struct MutationRoot(
     mutations_world_images::WorldImageMutation,
     // Spec 111: upload tickets for actors, worlds and scenes; backgrounds.
     image_assets::ImageAssetMutation,
+    // Spec 112: generate, accept, discard; worker keys.
+    crate::image_generation::graphql::ImageGenerationMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.

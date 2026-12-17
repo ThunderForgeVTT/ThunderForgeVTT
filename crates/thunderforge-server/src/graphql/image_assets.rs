@@ -340,7 +340,10 @@ pub async fn scene_images_impl(
 
 /// Spec 107 FR-033 holds here: the scene on the table while the world is
 /// being played is the table's, and its board is changed in the app.
-async fn refuse_if_in_play(conn: &mut sqlx::PgConnection, scene_id: Uuid) -> GraphQLResult<()> {
+pub(crate) async fn refuse_if_in_play(
+    conn: &mut sqlx::PgConnection,
+    scene_id: Uuid,
+) -> GraphQLResult<()> {
     let row = sqlx::query!(
         r#"SELECT s.world_id, (w.active_scene_id IS NOT DISTINCT FROM s.scene_id) AS "active!"
            FROM scenes s JOIN worlds w ON w.id = s.world_id

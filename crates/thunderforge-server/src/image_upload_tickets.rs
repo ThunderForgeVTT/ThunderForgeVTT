@@ -83,6 +83,9 @@ pub enum Target {
         scene_id: Uuid,
         kind: GraphQLCanvasImageAssetKind,
     },
+    /// Spec 112: a generated picture, returned by the requester's local AI
+    /// suite for one job. Stored as a candidate, never on the target yet.
+    Generation { job_id: Uuid },
 }
 
 fn canvas_kind_str(kind: GraphQLCanvasImageAssetKind) -> &'static str {
@@ -100,6 +103,7 @@ impl Target {
             Self::Actor { .. } => "actor",
             Self::World { .. } => "world",
             Self::Scene { .. } => "scene",
+            Self::Generation { .. } => "generation",
         }
     }
 
@@ -109,6 +113,7 @@ impl Target {
             Self::Actor { actor_id, .. } => *actor_id,
             Self::World { world_id, .. } => *world_id,
             Self::Scene { scene_id, .. } => *scene_id,
+            Self::Generation { job_id } => *job_id,
         }
     }
 
@@ -119,6 +124,7 @@ impl Target {
             Self::Actor { role, .. } => Some(role.clone()),
             Self::World { role, .. } => Some(role.as_str().to_owned()),
             Self::Scene { kind, .. } => Some(canvas_kind_str(*kind).to_owned()),
+            Self::Generation { .. } => None,
         }
     }
 
@@ -126,6 +132,7 @@ impl Target {
     pub fn from_row(kind: &str, id: Uuid, role: Option<&str>) -> Option<Self> {
         Some(match (kind, role) {
             ("lore", _) => Self::Lore { entry_id: id },
+            ("generation", _) => Self::Generation { job_id: id },
             ("actor", Some(role)) => Self::Actor {
                 actor_id: id,
                 role: role.to_owned(),
@@ -149,7 +156,7 @@ impl Target {
     /// The most bytes the target's own upload takes.
     pub fn max_bytes(&self) -> usize {
         match self {
-            Self::Scene { .. } => MAX_UPLOAD_BYTES,
+            Self::Scene { .. } | Self::Generation { .. } => MAX_UPLOAD_BYTES,
             _ => MAX_LORE_IMAGE_UPLOAD_BYTES,
         }
     }
@@ -508,7 +515,7 @@ impl From<UploadCanvasImageError> for Stopped {
 }
 
 /// The `Content-Type`'s media type, if it is an image's.
-fn image_content_type(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn image_content_type(headers: &HeaderMap) -> Option<String> {
     let value = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
     let essence = value.split(';').next()?.trim().to_ascii_lowercase();
     essence
@@ -533,6 +540,9 @@ async fn store(
 ) -> Result<Stored, Stopped> {
     let user_id = claimed.user_id;
     match &claimed.target {
+        Target::Generation { .. } => Err(Stopped::BadRequest(
+            "A generated picture is received by its job, not stored here.".into(),
+        )),
         Target::Lore { entry_id } => {
             let asset: GraphQLLoreImageAsset = upload_lore_image_impl(
                 state,
@@ -711,6 +721,13 @@ async fn upload(
             Err(_) => return server_error(),
         }
     };
+
+    if let Target::Generation { job_id } = claimed.target {
+        return crate::image_generation::candidate::receive(
+            &state, claimed.id, job_id, &headers, body,
+        )
+        .await;
+    }
 
     let outcome = upload_claimed(&state, &claimed, &headers, body).await;
 

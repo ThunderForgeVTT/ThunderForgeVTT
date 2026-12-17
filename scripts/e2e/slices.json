@@ -599,6 +599,52 @@
       "standalone": "pnpm -F @thunderforge/hero-builder-app test:e2e"
     },
     {
+      "name": "image-generation",
+      "summary": "Image generation on a person's own local AI suite: connecting it from the profile, generating, following, cancelling and using a picture, and the admin record (specs/112-image-generation). Needs the server and a debug build of the worker (`cargo build -p thunderforge-local-ai`), which paints test pictures instead of calling ComfyUI.",
+      "own": ["image-generation-"],
+      "neighbours": [
+        {
+          "spec": "actor-art.spec.ts",
+          "seam": "a used picture is an ordinary portrait or token on the actor imagery panel"
+        },
+        {
+          "spec": "lore-book.spec.ts",
+          "seam": "a used cover is the lore entry's cover"
+        },
+        {
+          "spec": "scene-levels.spec.ts",
+          "seam": "a used background is the level's background"
+        },
+        {
+          "spec": "instance-feature-flags.spec.ts",
+          "seam": "image generation is a feature flag the administrator switches"
+        },
+        {
+          "spec": "play-pause.spec.ts",
+          "seam": "a paused world refuses generating and using a picture"
+        },
+        {
+          "spec": "assistants-write.spec.ts",
+          "seam": "an assistant generates, uses and attaches a picture"
+        },
+        {
+          "spec": "assistants-connect.spec.ts",
+          "seam": "the profile's settings gain Local AI suite beside Assistants"
+        }
+      ],
+      "paths": [
+        "apps/thunderforge-local-ai/**",
+        "crates/thunderforge-imagegen/**",
+        "crates/thunderforge-server/src/image_generation/**",
+        "apps/web/src/components/images/**",
+        "apps/web/src/api/imageGeneration.ts",
+        "apps/web/src/hooks/{useImageGeneration,useLocalAiKeys}.ts",
+        "apps/web/src/pages/user/LocalAiSuiteSettingsPage.tsx",
+        "apps/web/src/pages/admin/components/ImageGenerationPanel.tsx",
+        "specs/112-image-generation/**"
+      ]
+    },
+    {
       "name": "instance",
       "summary": "Instance setup, access, mail and GitHub applications (specs/035-instance-access, specs/040-instance-setup, specs/042-admin-portal); the three instance-setup/instance-first-run-* specs each run in the first-run lane on an unseeded stack of their own, and github-apps in the GitHub-apps lane",
       "own": [

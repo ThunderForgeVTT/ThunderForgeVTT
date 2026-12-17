@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reported_model_label FROM local_ai_keys\n         WHERE user_id = $1 AND revoked_at IS NULL\n           AND last_seen_at > now() - make_interval(secs => $2)\n         ORDER BY last_seen_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reported_model_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_model_label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "992c1301cf818c790353961a89618647f5ee5e0f384d3b27b7d7a06742b25e50"
+}

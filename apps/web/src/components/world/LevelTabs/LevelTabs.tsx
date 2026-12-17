@@ -5,6 +5,7 @@ import { Checkbox } from "@thunderforge/ui/checkbox.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { playerSeesLevelName } from "@/engine/world/sync";
+import { GenerateImageButton } from "@/components/images/GenerateImageButton";
 import type { SceneLevelActions } from "@/pages/world/useSceneLevels";
 
 export interface LevelTabsProps {
@@ -16,6 +17,8 @@ export interface LevelTabsProps {
   /** Tokens selected on the board, for "move selected tokens to…". */
   selectedTokenIds: string[];
   actions: SceneLevelActions;
+  /** Spec 112: offers Generate beside "Set map" when given. */
+  worldId?: string;
 }
 
 /**
@@ -42,6 +45,7 @@ export function LevelTabs({
   isGm,
   selectedTokenIds,
   actions,
+  worldId,
 }: LevelTabsProps) {
   const [managing, setManaging] = useState(false);
 
@@ -132,6 +136,7 @@ export function LevelTabs({
           level={level}
           selectedTokenIds={selectedTokenIds}
           actions={actions}
+          worldId={worldId}
         />
       ) : null}
     </div>
@@ -143,11 +148,13 @@ function LevelManager({
   level,
   selectedTokenIds,
   actions,
+  worldId,
 }: {
   levels: SceneLevel[];
   level: SceneLevel;
   selectedTokenIds: string[];
   actions: SceneLevelActions;
+  worldId?: string;
 }) {
   const [name, setName] = useState(level.name);
   const [newName, setNewName] = useState("");
@@ -239,6 +246,23 @@ function LevelManager({
           >
             {level.backgroundUrl ? "Replace map" : "Set map"}
           </Button>
+          {worldId ? (
+            <GenerateImageButton
+              worldId={worldId}
+              // Unattached scene art; it becomes this level's map through the
+              // level's own "Set map", so any level can take it.
+              target={{ kind: "SCENE", id: level.sceneId, role: null }}
+              slotLabel="map"
+              defaultShape="LANDSCAPE"
+              onAccepted={(asset) =>
+                void fetch(asset.url, { credentials: "same-origin" })
+                  .then((r) => r.blob())
+                  .then((blob) =>
+                    actions.setBackground(level.levelId, blob, wallEdges),
+                  )
+              }
+            />
+          ) : null}
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <Checkbox
               checked={wallEdges}

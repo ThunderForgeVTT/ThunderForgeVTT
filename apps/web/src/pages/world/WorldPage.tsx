@@ -676,6 +676,7 @@ export default function WorldPage() {
         isGm={isSceneOwner}
         selectedTokenIds={worldState.selectedTokenIds}
         actions={levelActions}
+        worldId={id}
       />
       {/* How many tokens a stack click picked up; nothing for one. */}
       <SelectionCount selectedTokenIds={worldState.selectedTokenIds} />

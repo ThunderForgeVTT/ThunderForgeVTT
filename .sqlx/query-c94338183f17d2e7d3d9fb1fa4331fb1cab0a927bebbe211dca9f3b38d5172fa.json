@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'finished', stage = NULL, candidate_key = $2,\n             candidate_content_type = $3, candidate_expires_at = $4, seed_used = $5,\n             finished_at = now(), updated_at = now()\n         WHERE id = $1 AND state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c94338183f17d2e7d3d9fb1fa4331fb1cab0a927bebbe211dca9f3b38d5172fa"
+}

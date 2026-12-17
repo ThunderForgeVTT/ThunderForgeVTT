@@ -123,6 +123,7 @@ fn kind_name(kind: Kind) -> &'static str {
         Kind::Bool => "BOOL",
         Kind::Enum(_) => "ENUM",
         Kind::Prose => "PROSE",
+        Kind::Int { .. } => "INT",
     }
 }
 

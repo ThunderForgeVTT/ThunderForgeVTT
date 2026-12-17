@@ -702,6 +702,41 @@ async fn seed(
         .expect("the player is a member");
         ids.insert("playerMember", member.to_string());
     }
+    // Spec 112: image generation on, and a finished picture of the Game
+    // Master's waiting to be used on their actor.
+    {
+        let now = chrono::Utc::now().naive_utc();
+        sqlx::query!(
+            "INSERT INTO instance_settings (key, value, updated_at, created_at)
+             VALUES ($1, 'true', $2, $2)
+             ON CONFLICT (key) DO UPDATE SET value = 'true'",
+            crate::settings::features::IMAGE_GENERATION,
+            now,
+        )
+        .execute(pg)
+        .await
+        .expect("image generation on");
+        let actor: Uuid = ids["actor"].parse().expect("the actor");
+        let job = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO image_generation_jobs
+               (id, world_id, target_kind, target_id, target_role, requested_by,
+                requested_by_name, prompt, shape, width, height, state, deadline_at,
+                candidate_key, candidate_content_type, candidate_expires_at)
+             VALUES ($1, $2, 'actor', $3, 'portrait', $4, 'GM', 'a knight', 'portrait',
+                     832, 1216, 'finished', now(), $5, 'image/png',
+                     now() + interval '1 day')",
+            job,
+            world,
+            actor,
+            owner,
+            format!("generated/{job}"),
+        )
+        .execute(pg)
+        .await
+        .expect("a finished picture");
+        ids.insert("imageJob", job.to_string());
+    }
 
     ids
 }

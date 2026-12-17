@@ -513,8 +513,18 @@ pub const SHEETS_PREFIX: &str = "sheets/";
 /// touching anything else. Duplicated from `assets_serve::world` and pinned.
 pub const WORLD_IMAGES_PREFIX: &str = "world-images/";
 
+/// Generated pictures waiting to be used (spec 112): one job, one object,
+/// never deduplicated, deleted when accepted, discarded or expired.
+/// Duplicated from `image_generation::CANDIDATE_PREFIX` and pinned.
+pub const GENERATED_PREFIX: &str = "generated/";
+
 /// Every prefix `delete_object` will touch, and no other.
-pub const DELETABLE_PREFIXES: &[&str] = &[FEEDBACK_PREFIX, SHEETS_PREFIX, WORLD_IMAGES_PREFIX];
+pub const DELETABLE_PREFIXES: &[&str] = &[
+    FEEDBACK_PREFIX,
+    SHEETS_PREFIX,
+    WORLD_IMAGES_PREFIX,
+    GENERATED_PREFIX,
+];
 
 #[cfg(test)]
 mod tests {
@@ -580,6 +590,11 @@ mod tests {
         assert!(matches!(refused, Err(StorageError::DeleteRefused(_))));
         let refused = delete_object(&cfg, "notfeedback/x.webp").await;
         assert!(matches!(refused, Err(StorageError::DeleteRefused(_))));
+    }
+
+    #[test]
+    fn the_generated_prefix_is_the_one_candidates_are_written_under() {
+        assert_eq!(GENERATED_PREFIX, crate::image_generation::CANDIDATE_PREFIX);
     }
 
     /// The prefix this module enforces and the prefix the feedback module

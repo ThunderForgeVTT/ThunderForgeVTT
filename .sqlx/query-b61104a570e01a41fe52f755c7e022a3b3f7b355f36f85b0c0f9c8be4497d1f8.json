@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE local_ai_keys SET revoked_at = now(), updated_at = now(), updated_by = $2\n         WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b61104a570e01a41fe52f755c7e022a3b3f7b355f36f85b0c0f9c8be4497d1f8"
+}

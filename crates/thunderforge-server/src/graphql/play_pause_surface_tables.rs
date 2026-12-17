@@ -50,6 +50,11 @@ pub const CALLED_AS: &[(&str, &[Who], &str)] = &[
         "a Game Master does not claim characters",
     ),
     (
+        "acceptGeneratedImage",
+        &[Who::GameMaster],
+        "a picture is used by the person who asked for it, and nobody else (spec 112)",
+    ),
+    (
         "renameWorld",
         &[Who::GameMaster],
         "renaming is the Owner's alone, with no site-admin bypass",
@@ -144,6 +149,14 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     // Spec 107: a world's assistant capabilities are its administration,
     // like its membership; a pause does not stop a Game Master deciding.
     "setWorldAssistantCapabilities",
+    // Spec 112: a person's own local AI suite keys, and their own picture
+    // jobs: stopping one, throwing one away, following one. None changes a
+    // world; using a picture is `acceptGeneratedImage`, gated.
+    "createLocalAiKey",
+    "revokeLocalAiKey",
+    "cancelImageGeneration",
+    "discardGeneratedImage",
+    "imageGenerationJobUpdated",
     // A person's own standing, and their route back.
     "fileAppeal",
     "submitCounterNotice",
