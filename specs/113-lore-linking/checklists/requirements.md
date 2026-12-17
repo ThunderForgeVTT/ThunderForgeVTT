@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,11 +31,8 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain, deliberately, for the owner:
-  FR-002 (link every mention or the first per entry), FR-013 (world-defined
-  relationship types or a fixed list) and US4 scenario 6 / FR-027 (what a
-  second import of the same source does). Run `/speckit-clarify` before
-  `/speckit-plan`.
+- The three [NEEDS CLARIFICATION] markers (FR-002, FR-013, FR-027) were
+  resolved by the owner on 2026-12-17; see the spec's Clarifications.
 - Names that appear are the project's own vocabulary, as in spec 108: the
   `[[link]]` syntax, existing tool names (`loreUnlinkedMentions`,
   `linkLoreMention`), the upload ticket of spec 110, the assistants guide and

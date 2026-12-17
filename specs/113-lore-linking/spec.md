@@ -61,6 +61,14 @@ source states, and import what the Game Master asks them to. What they write
 carries the AI-assisted mark, and nothing here writes lore on its own
 initiative outside a save someone made.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: Should a save link every unlinked mention of another entry, or only the first in each entry? → A: Only the first mention of each target in an entry, and none when the entry already links that target.
+- Q: May a Game Master add their own relationship types per world? → A: Yes, per world, each with a wording for both directions and a both-ways flag, modelled on custom entry kinds; the rules for renaming and retiring a type are FR-035 to FR-039.
+- Q: What does importing the same source again do to entries a previous import made? → A: It updates only entries nobody has edited since that import, and reports the rest.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Names become links as the Game Master writes (Priority: P1)
@@ -99,8 +107,10 @@ player.
 
 1. **Given** linking is on and an entry being saved names another entry's
    title or alias in its prose, **When** it is saved, **Then** the saved
-   text links that name to that entry, written with the words the author
-   used, and the target's backlinks list the entry.
+   text links the first mention of that entry, written with the words the
+   author used, later mentions stay plain, and the target's backlinks list
+   the entry; **And** an entry that already links the target anywhere
+   gains no second link to it.
 2. **Given** an auto-made link, **When** an editor undoes it, **Then** the
    words go back to plain text as a new revision, and later saves of that
    entry do not link that name to that target again.
@@ -134,7 +144,7 @@ The Game Master imported forty entries last month, and almost none of them
 link to each other. They open the lore upkeep page and choose **Link the
 whole world**. A list comes back, grouped by entry: *The Tower Quarter* would
 link "Humming Order" in "The Humming Order holds the quarter by fear" to the
-*Humming Order*; *Pell* would link "Mother Hesk" twice. Each proposal shows
+*Humming Order*; *Pell* would link its first "Mother Hesk". Each proposal shows
 the entry, the sentence with the name marked, and the target.
 
 They reject the proposal that links "Order" in "in order to", accept the rest
@@ -246,6 +256,11 @@ writes through the assistant tools.
 10. **Given** a member has an entry or the graph open, **When** a
     relationship they may see is added, changed or removed, **Then** their
     view updates without a reload.
+11. **Given** the Game Master creates a type "sworn to" / "has sworn",
+    **When** they relate entries with it and later rename it, **Then** every
+    relationship of that type reads the new wording; **And** when they
+    retire it, its relationships stay, it leaves the pickers, and they can
+    move its relationships to another type in one action.
 
 ---
 
@@ -302,9 +317,11 @@ import again on a changed export.
    the matching type; **And** a relationship the source does not state is
    never invented.
 6. **Given** a source imported before, **When** it is imported again,
-   **Then** [NEEDS CLARIFICATION: what a second import of the same source
-   does to entries it made before: update them, skip them, or ask per
-   entry?]
+   **Then** entries whose current revision is still the one an import
+   wrote are updated from the source as a new revision; entries anyone has
+   edited since are left as they are and reported, with who edited them
+   last; new pages become entries; and pages gone from the source are
+   reported, never deleted.
 7. **Given** an import, **When** it finishes, **Then** the assistant can
    report what was imported and what was not carried over, and everything
    it wrote carries the AI-assisted mark.
@@ -362,9 +379,9 @@ import again on a changed export.
 - **FR-002**: While the setting is on, every save of an entry's text (by a
   person or an assistant) MUST link the unlinked mentions of other entries'
   titles and aliases in that text, using spec 108's mention rules, written
-  with the words the author used. [NEEDS CLARIFICATION: link every unlinked
-  mention of a target, or only the first in each entry, as wikis usually
-  do?]
+  with the words the author used. Only the first unlinked mention of each
+  target in an entry is linked, and none when the entry already links that
+  target anywhere in its text.
 - **FR-003**: Automatic links MUST NOT be made to the entry itself, to a name
   shared by more than one entry, to names shorter than three letters, or
   inside code, existing links, Markdown links or block fences.
@@ -410,10 +427,10 @@ import again on a changed export.
   of, located in, parent of, child of, rules, worships and serves. Each type
   has a wording for each direction ("member of" / "has member"); ally of and
   enemy of are symmetric; parent of and child of are each other's reverse
-  and the same relationship is never stored both ways.
-  [NEEDS CLARIFICATION: may a Game Master add their own relationship types
-  per world, as they may add their own entry kinds, or is the built-in list
-  fixed for this round?]
+  and the same relationship is never stored both ways. Whoever runs the
+  world MAY add the world's own types, each with a wording for each
+  direction and a both-ways flag, as they add their own entry kinds
+  (FR-035 to FR-039).
 - **FR-014**: The same pair, type and direction MUST NOT exist twice, and an
   entry MUST NOT relate to itself.
 - **FR-015**: Each entry MUST show its relationships in both directions,
@@ -427,8 +444,8 @@ import again on a changed export.
   by relationship type, where opening a point opens its entry, with a list
   view of the same relationships beside it.
 - **FR-018**: Deleting an entry MUST delete its relationships. Retiring a
-  relationship type (if FR-013 allows world types) MUST keep its
-  relationships readable until the Game Master moves or removes them.
+  world's own relationship type MUST keep its relationships readable until
+  the Game Master moves or removes them (FR-038).
 - **FR-019**: Assistants MUST be able to read an entry's and a world's
   relationships as their connection may see them, and, with permission to
   write lore, add, change and remove them, marked as AI-assisted.
@@ -460,11 +477,38 @@ import again on a changed export.
   recordable through FR-019's tools; the guide MUST say an assistant records
   only stated relationships and never infers them from prose.
 - **FR-027**: Importing MUST NOT overwrite an entry the import did not make;
-  a title clash is reported. A re-run follows the answer to US4 scenario 6.
+  a title clash is reported. A re-run updates an entry (or recap) only while
+  its current revision is the one an import wrote; one edited since by
+  anyone, a person, an assistant outside the import, or Story 1 or 2's
+  linking, is left alone and reported. Aliases and tags are added by a
+  re-run, never removed; pages gone from the source are reported, never
+  deleted.
 - **FR-028**: The assistants guide (`docs/guides/ai-assistants.md`) MUST
   describe importing a Wiki.js wiki: what is carried over, what is not, and
   the order of steps (pages, then links, then images, relationships and
   recaps, then Story 2 for mentions the source never linked).
+
+**The world's own relationship types (US3)**
+
+- **FR-035**: Whoever runs the world MUST be able to create a relationship
+  type with a wording for each direction and a both-ways flag; a both-ways
+  type has one wording. Assistants on a Game Master's connection with
+  permission to write lore MAY do the same.
+- **FR-036**: A type's wordings MUST be unique within the world, ignoring
+  case, across the built-in types and the world's own. Built-in types
+  cannot be renamed, retired or deleted.
+- **FR-037**: Renaming a world type MUST change its wording everywhere at
+  once; its relationships belong to the type, not to the words. Its
+  both-ways flag MAY change only while it has no relationships.
+- **FR-038**: Retiring a world type that has relationships MUST keep them
+  readable, editable and removable, and MUST stop new relationships of that
+  type; the type leaves the pickers. The Game Master MUST be able to move a
+  retired type's relationships to another type in one action, where any
+  that would duplicate an existing relationship are left in place and
+  reported. A retired type MAY be restored.
+- **FR-039**: A world type with no relationships, retired or not, MUST be
+  deletable outright. Players see a type's wording only on relationships
+  they may see; the graph's type filter lists only types among those.
 
 **Across all stories**
 
@@ -500,12 +544,14 @@ import again on a changed export.
 - **Link proposal**: derived, never stored: a source entry, the mention's
   place and sentence, a target entry, and the source's revision it was read
   from.
-- **Relationship type**: a name, a wording for each direction, and whether
-  it is symmetric; built-in (and, if FR-013 allows, the world's own).
+- **Relationship type**: a wording for each direction (one, if both-ways),
+  the both-ways flag, built-in or the world's own, and for a world's own
+  type whether it is retired; who made it and when.
 - **Relationship**: a source entry, a target entry, a type, an optional
   note, whether it is the Game Master's alone, who made it and when.
 - **Import source reference**: on an entry or recap, the source page path it
-  came from.
+  came from and the revision the last import wrote, so a re-run can tell
+  whether anyone has edited it since.
 
 ## Success Criteria *(mandatory)*
 
