@@ -18,6 +18,11 @@
 # The image mirrors the Dockerfile's `toolchain` stage (same Rust, Node, pnpm
 # and wasm-pack versions), so a red check here is red in the image build too.
 # Keep the versions below in step with the Dockerfile's ARGs.
+#
+# CI_NATIVE=1 runs the same steps directly, with no paws and no container:
+# the self-hosted runner pod (the Dockerfile's `ci-runner` stage) already is
+# that image, and has no Docker to start Dagger in. The pod's environment
+# points cargo, pnpm, wasm-pack and Playwright at its cache volume.
 set -euo pipefail
 
 RUST_VERSION=1.100
@@ -25,7 +30,8 @@ NODE_VERSION=26.13.0
 PNPM_VERSION=10.33.2
 WASM_PACK_VERSION=0.15.0
 
-if ! command -v paws >/dev/null 2>&1; then
+native=${CI_NATIVE:-0}
+if [ "$native" != 1 ] && ! command -v paws >/dev/null 2>&1; then
   echo "paws is not installed: curl -fsSL https://raw.githubusercontent.com/mbround18/paws/main/scripts/install.sh | sh" >&2
   exit 127
 fi
@@ -50,17 +56,42 @@ else
 fi
 if [ "$ui_touched" = 1 ]; then
   echo "ci: the change touches the UI; the layout quick tier runs"
+  # Natively the system libraries are in the image already, and installing
+  # them would need root: only the browser is fetched (into the cache).
+  if [ "$native" = 1 ]; then deps=; else deps=' --with-deps'; fi
   layout_steps=(
-    --step 'pnpm -F @thunderforge/web exec playwright install --with-deps chromium'
+    "pnpm -F @thunderforge/web exec playwright install${deps} chromium"
     # The world pages run on the demo, and the demo will not start without
     # its map catalog, which is generated and gitignored. Dev profile, as
     # `make base-maps` builds it: the image codecs are optimised in dev.
-    --step 'cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps apps/demo/public/maps'
-    --step 'pnpm e2e:layout'
+    'cargo run -q -p thunderforge --bin thunderforge-demo-maps --features demo-maps -- examples/maps apps/demo/public/maps'
+    'pnpm e2e:layout'
   )
 else
   echo "ci: no UI path changed; the layout quick tier is skipped"
 fi
+
+steps=(
+  'ENGINE_PROFILE=dev node scripts/build.mjs --only-wasm'
+  'pnpm install --frozen-lockfile'
+  'node scripts/verify.mjs'
+  'make lint'
+  'pnpm -F @thunderforge/web run typecheck'
+  'pnpm -F @thunderforge/web run test'
+  "${layout_steps[@]}"
+)
+
+if [ "$native" = 1 ]; then
+  export CARGO_TERM_COLOR=always
+  for step in "${steps[@]}"; do
+    echo "ci: $step"
+    bash -euo pipefail -c "$step"
+  done
+  exit 0
+fi
+
+paws_steps=()
+for step in "${steps[@]}"; do paws_steps+=(--step "$step"); done
 
 # `paws run` leaves `.git` out of the upload. Several checks read
 # `git ls-files`, so the first step indexes what was sent: the tree filtered
@@ -80,10 +111,4 @@ exec paws run \
   --cache tf-ci-pnpm-store=/root/.local/share/pnpm/store \
   --cache tf-ci-wasm-pack=/root/.cache \
   --step 'git init -q && git add -A' \
-  --step 'ENGINE_PROFILE=dev node scripts/build.mjs --only-wasm' \
-  --step 'pnpm install --frozen-lockfile' \
-  --step 'node scripts/verify.mjs' \
-  --step 'make lint' \
-  --step 'pnpm -F @thunderforge/web run typecheck' \
-  --step 'pnpm -F @thunderforge/web run test' \
-  "${layout_steps[@]}"
+  "${paws_steps[@]}"
