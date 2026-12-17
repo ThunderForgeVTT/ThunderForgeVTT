@@ -97,6 +97,22 @@ test("two overlapping controls are both named", async ({ page }) => {
   expect(message).toMatch(/share 70×30px/);
 });
 
+test("what a closed details holds is not measured; opened, it is", async ({
+  page,
+}) => {
+  await openLogin(page, 390);
+  // Chrome reports the hidden content's boxes stacked at the summary.
+  await plant(
+    page,
+    '<div><details data-testid="panel"><summary>Panel</summary><button data-testid="inside" style="width:200px;height:40px">Inside</button></details><button data-testid="after" style="width:200px;height:40px">After</button></div>',
+  );
+  await expectFits(page, { screen, rules: ["overlap", "tap-size"] });
+  await page.getByTestId("panel").evaluate((d) => {
+    (d as HTMLDetailsElement).open = true;
+  });
+  await expectFits(page, { screen, rules: ["overlap", "tap-size"] });
+});
+
 test("text cut by an ellipsis without its full text fails; with a title it passes", async ({
   page,
 }) => {

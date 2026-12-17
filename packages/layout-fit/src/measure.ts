@@ -86,6 +86,12 @@ export function measureInPage(args: MeasureArgs): Measurement {
       return;
     }
     if (style.visibility === "hidden" || Number(style.opacity) === 0) return;
+    // A closed `<details>` shows only its summary. Chrome still reports
+    // boxes for the rest, stacked where the summary is, so measured they
+    // would overlap whatever follows the panel.
+    if (el.parentElement?.tagName === "DETAILS" && el.tagName !== "SUMMARY") {
+      if (!(el.parentElement as HTMLDetailsElement).open) return;
+    }
     const rect = el.getBoundingClientRect();
     // Visually hidden text (`sr-only`) is for screen readers; its 1px box
     // is not a layout.
