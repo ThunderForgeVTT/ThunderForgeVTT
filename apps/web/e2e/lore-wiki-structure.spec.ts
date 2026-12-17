@@ -94,10 +94,12 @@ test.describe("Spec 108 US2: lore as a wiki", () => {
 
     await test.step("contents, the section, and a preview on a link", async () => {
       await page.goto(`/world/${worldId}/lore/${tavern}/view`);
+      // Under 90rem the contents sit collapsed above the text.
       const contents = page.getByTestId("lore-contents");
+      await contents.locator("summary").click();
       await expect(
-        contents.getByRole("link", { name: "The Cellar" }).last(),
-      ).toBeAttached();
+        contents.getByRole("link", { name: "The Cellar" }).first(),
+      ).toBeVisible();
       await expect(page.getByTestId("lore-children")).toContainText(
         "Cellar Door",
       );
