@@ -112,6 +112,7 @@ mod tests {
         // Spec 108 US5: session recaps.
         // Spec 108's removals under `content:delete`: an alias, a kind, a
         // pin and a recap.
-        assert_eq!(tools.len(), 105, "{tools:?}");
+        // Spec 110: the lore image upload ticket.
+        assert_eq!(tools.len(), 106, "{tools:?}");
     }
 }
