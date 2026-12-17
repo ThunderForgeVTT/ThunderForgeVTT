@@ -37,6 +37,10 @@ pub enum IdKind {
     LoreKind,
     /// Spec 108: another name an entry answers to.
     LoreAlias,
+    /// Spec 113: a relationship between two entries.
+    LoreRelationship,
+    /// Spec 113: a world's own relationship type.
+    LoreRelationshipType,
     /// Spec 108: a session's recap.
     SessionRecap,
     ItemEffect,
@@ -69,6 +73,12 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     // Spec 108: `linkLoreMention`'s two entries.
     ("sourceEntryId", IdKind::LoreEntry),
     ("targetEntryId", IdKind::LoreEntry),
+    // Spec 113: proposals accepted or rejected, relationships and types.
+    ("acceptTargetId", IdKind::LoreEntry),
+    ("rejectTargetId", IdKind::LoreEntry),
+    ("relationshipId", IdKind::LoreRelationship),
+    ("typeId", IdKind::LoreRelationshipType),
+    ("fromTypeId", IdKind::LoreRelationshipType),
     ("placeLoreEntryId", IdKind::LoreEntry),
     ("entryId", IdKind::LoreEntry),
     // Spec 111: `removeLoreImage`'s image.
@@ -151,6 +161,8 @@ pub const NOT_REACHING: &[&str] = &[
     // `updateLoreEntry`'s edit-conflict check against the entry's current
     // revision.
     "expectedCurrentRevisionId",
+    // Spec 113: `applyLoreLinkProposals`' same check, per entry.
+    "expectedRevisionId",
     // A game system's name (`dnd5e`), checked against the world's own.
     "gameSystemId",
 ];
@@ -472,6 +484,19 @@ pub async fn world_of(
             sqlx::query_scalar!("SELECT world_id FROM world_lore_kinds WHERE id = $1", id)
                 .fetch_optional(&mut *conn)
                 .await?
+        }
+        IdKind::LoreRelationship => {
+            sqlx::query_scalar!("SELECT world_id FROM world_lore_relationships WHERE id = $1", id)
+                .fetch_optional(&mut *conn)
+                .await?
+        }
+        IdKind::LoreRelationshipType => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_lore_relationship_types WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
         }
         IdKind::ItemEffect => {
             sqlx::query_scalar!("SELECT i.world_id FROM world_item_effects f JOIN world_items i ON i.id = f.item_id WHERE f.id = $1", id)

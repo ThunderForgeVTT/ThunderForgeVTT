@@ -157,7 +157,8 @@ pub(crate) async fn catch_up(
     after_id: i64,
 ) -> Result<(Vec<WorldEvent>, bool, i64), sqlx::Error> {
     use crate::world_events::{
-        EVENT_CODE_ASSISTANT_WROTE, EVENT_CODE_ROLL_MADE, EVENT_CODE_ROLL_REVEALED,
+        EVENT_CODE_ASSISTANT_WROTE, EVENT_CODE_LORE_CHANGED, EVENT_CODE_ROLL_MADE,
+        EVENT_CODE_ROLL_REVEALED,
     };
 
     let withheld = !crate::world::twins::actor_in_world(conn, user_id, is_admin, world_id)
@@ -175,7 +176,8 @@ pub(crate) async fn catch_up(
     // ($3) sees no GM only roll — nor an assistant's write (spec 107): live,
     // one reaches a player who may read what was written; in catch-up it is
     // only a nudge to read again, which reconnecting already does, so a
-    // player catches up on none rather than on a per-event check.
+    // player catches up on none rather than on a per-event check. A GM-only
+    // lore event (spec 113) is the same: a nudge, withheld from catch-up.
     //
     // One more than the limit, so "there is more" is answered by the same
     // query rather than by a second count.
@@ -187,7 +189,8 @@ pub(crate) async fn catch_up(
          WHERE world_id = $1
            AND ($2::timestamp IS NULL OR event_code <> ALL($4) OR created_at > $2)
            AND (NOT $3 OR (NOT (event_code = $5 AND token_event->>'visibility' = 'gm_only')
-                           AND event_code <> $6))
+                           AND event_code <> $6
+                           AND NOT (event_code = $9 AND COALESCE(token_event->>'gmOnly', 'true') <> 'false')))
            AND id > $7
          ORDER BY id ASC
          LIMIT $8",
@@ -199,6 +202,7 @@ pub(crate) async fn catch_up(
         EVENT_CODE_ASSISTANT_WROTE,
         after_id,
         CATCH_UP_LIMIT + 1,
+        EVENT_CODE_LORE_CHANGED,
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -211,13 +215,15 @@ pub(crate) async fn catch_up(
          WHERE world_id = $1
            AND ($2::timestamp IS NULL OR event_code <> ALL($4) OR created_at > $2)
            AND (NOT $3 OR (NOT (event_code = $5 AND token_event->>'visibility' = 'gm_only')
-                           AND event_code <> $6))",
+                           AND event_code <> $6
+                           AND NOT (event_code = $7 AND COALESCE(token_event->>'gmOnly', 'true') <> 'false')))",
         world_id,
         cleared_at,
         withheld,
         &roll_codes[..],
         EVENT_CODE_ROLL_MADE,
         EVENT_CODE_ASSISTANT_WROTE,
+        EVENT_CODE_LORE_CHANGED,
     )
     .fetch_one(&mut *conn)
     .await?

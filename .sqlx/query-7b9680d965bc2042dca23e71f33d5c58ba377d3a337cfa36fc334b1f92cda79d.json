@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH names AS (\n               SELECT e.id, e.hidden, e.title AS name\n               FROM world_lore_entries e WHERE e.world_id = $1\n               UNION ALL\n               SELECT a.lore_entry_id, e.hidden, a.alias\n               FROM world_lore_aliases a\n               JOIN world_lore_entries e ON e.id = a.lore_entry_id\n               WHERE a.world_id = $1\n           ),\n           shared AS (\n               SELECT lower(btrim(name)) AS key FROM names\n               GROUP BY 1 HAVING count(DISTINCT id) > 1\n           )\n           SELECT n.id AS \"id!\", n.name AS \"name!\"\n           FROM names n\n           WHERE n.id <> $2\n             AND NOT n.hidden\n             AND lower(btrim(n.name)) NOT IN (SELECT key FROM shared)\n             AND NOT EXISTS (\n                 SELECT 1 FROM world_lore_link_refusals r\n                 WHERE r.source_lore_entry_id = $2 AND r.target_lore_entry_id = n.id\n             )\n           ORDER BY n.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "name!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "7b9680d965bc2042dca23e71f33d5c58ba377d3a337cfa36fc334b1f92cda79d"
+}

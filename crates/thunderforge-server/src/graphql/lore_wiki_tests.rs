@@ -8,30 +8,6 @@ use crate::test_support::pg::{
 };
 use crate::test_support::test_app_state;
 
-fn names(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-}
-
-#[test]
-fn mentions_are_whole_words_outside_links_and_code() {
-    let text = "Hesk pours. Heskett does not. [[Hesk]] is linked. `Hesk` is code.\n\n```\nHesk\n```\nMother Hesk laughs; hesk!";
-    let found = unlinked_mentions(text, &names(&["Hesk", "Mother Hesk"]));
-    let words: Vec<&str> = found.iter().map(|(s, e)| &text[*s..*e]).collect();
-    assert_eq!(words, vec!["Hesk", "Mother Hesk", "hesk"]);
-}
-
-#[test]
-fn a_mention_becomes_a_link_with_the_authors_words() {
-    let text = "Ask hesk. Then ask Hesk again.";
-    let linked = link_mention(text, &names(&["Hesk"]), 1).expect("second mention");
-    assert_eq!(linked, "Ask hesk. Then ask [[Hesk]] again.");
-    assert!(link_mention(text, &names(&["Hesk"]), 2).is_none());
-    assert_eq!(
-        sentence_around(text, unlinked_mentions(text, &names(&["Hesk"]))[1]),
-        "Then ask Hesk again."
-    );
-}
-
 fn write(db: &mut TestDb, entry: Uuid, title: &str, content: &str, hidden: bool) {
     let (title, content) = (title.to_owned(), content.to_owned());
     db.run(move |c| {

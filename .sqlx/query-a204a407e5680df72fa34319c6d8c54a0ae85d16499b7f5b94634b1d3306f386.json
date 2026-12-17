@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM world_lore_auto_links a\n         WHERE a.lore_entry_id = $1\n           AND NOT EXISTS (\n               SELECT 1 FROM world_lore_links l\n               WHERE l.source_lore_entry_id = $1\n                 AND l.target_lore_entry_id = a.target_lore_entry_id\n           )",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a204a407e5680df72fa34319c6d8c54a0ae85d16499b7f5b94634b1d3306f386"
+}

@@ -308,6 +308,14 @@ pub const EVENT_CODE_OBJECTIVES_CHANGED: i32 = 44;
 /// actor, as for any write; the content itself arrived through its own
 /// event, so this one only says how it came.
 pub const EVENT_CODE_ASSISTANT_WROTE: i32 = 45;
+/// Spec 113 (research R1): something in the world's lore changed. Payload:
+/// `{"scope": "entry", "loreEntryId": <id>, "gmOnly": <bool>}`,
+/// `{"scope": "relationship", "loreEntryIds": [<id>, <id>], "gmOnly": <bool>}`
+/// or `{"scope": "world", "gmOnly": <bool>}`, and nothing else: no title,
+/// alias, note or text. A `gmOnly` event reaches whoever runs the world, and
+/// a player only when they may see every entry it names (`lore_events`).
+/// Each client reads again through the ordinary, filtered reads.
+pub const EVENT_CODE_LORE_CHANGED: i32 = 46;
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

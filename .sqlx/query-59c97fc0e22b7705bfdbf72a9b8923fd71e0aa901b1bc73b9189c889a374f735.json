@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_import_sources\n                 (id, world_id, source, path, session_recap_id, imported_at, created_by, updated_by)\n             SELECT $1, $2, $3, $4, r.id, r.updated_at, $5, $5\n             FROM world_session_recaps r WHERE r.id = $6",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "59c97fc0e22b7705bfdbf72a9b8923fd71e0aa901b1bc73b9189c889a374f735"
+}

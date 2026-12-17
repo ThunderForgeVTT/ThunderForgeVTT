@@ -175,6 +175,11 @@ export const ROUTES: RouteEntry[] = [
       ...world("/world/:id/lore/recaps", `${W}/lore/recaps`, true),
       contents: ["ordinary", "stress", "empty"] as CoveredRoute["contents"],
     },
+    // Spec 113 US3: the relationships graph, and its list.
+    {
+      ...world("/world/:id/lore/graph", `${W}/lore/graph`, true),
+      contents: ["ordinary", "stress", "empty"] as CoveredRoute["contents"],
+    },
   ].map((route) => ({
     ...route,
     roles: ["gm", "player"] as CoveredRoute["roles"],

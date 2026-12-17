@@ -1,0 +1,127 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_relationships\n         SET note = $2, gm_only = $3, updated_by = $4, updated_at = now()\n         WHERE id = $1\n         RETURNING id, world_id, source_lore_entry_id, target_lore_entry_id, builtin_type,\n                   custom_type_id, note, gm_only, via_assistant_write_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "source_lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "source_lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "target_lore_entry_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "target_lore_entry_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "builtin_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "builtin_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "custom_type_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "custom_type_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "gm_only",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "gm_only"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "via_assistant_write_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "world_lore_relationships",
+            "name": "via_assistant_write_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "aa4a533b68872a9f4818e1fcea2cf1d1d842b3ce686c175e96f5f52ed7e7bfba"
+}

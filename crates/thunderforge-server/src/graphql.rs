@@ -171,11 +171,16 @@ pub mod backlinks;
 pub mod image_assets;
 /// Spec 106 US6: where an item came from.
 pub mod inventory_origins;
+pub mod lore_autolink;
 pub mod lore_destination;
 pub mod lore_imagery;
+pub mod lore_import;
 pub mod lore_kinds;
+pub mod lore_link_proposals;
 pub mod lore_reader;
 pub mod lore_recaps;
+pub mod lore_relationship_types;
+pub mod lore_relationships;
 pub mod lore_secrets;
 pub mod lore_time_place;
 pub mod lore_wiki;
@@ -323,8 +328,14 @@ mod admin_surface_tests;
 #[cfg(test)]
 #[path = "graphql/adoption_surface_tests.rs"]
 mod adoption_surface_tests;
+
+// Spec 113 SC-004: nothing about linking names to a player what the Game
+// Master keeps to themselves.
 #[cfg(test)]
 mod disabled_surface_tests;
+#[cfg(test)]
+#[path = "graphql/lore_linking_leak_tests.rs"]
+mod lore_linking_leak_tests;
 
 /// Spec 036 FR-010: a subscription stops when the session behind it does.
 /// Separate from `subscriptions` so the rule can be tested without opening a
@@ -487,6 +498,15 @@ pub struct QueryRoot(
     LoreQuery,
     // Spec 108 US2: previews, upkeep and unlinked mentions.
     lore_wiki::LoreWikiQuery,
+    // Spec 113 US1: linking as you write, and its switch.
+    lore_autolink::LoreAutoLinkQuery,
+    // Spec 113 US2: link the whole world.
+    lore_link_proposals::LoreLinkProposalsQuery,
+    // Spec 113 US3: relationships, the world's types, and the graph.
+    lore_relationships::LoreRelationshipsQuery,
+    lore_relationship_types::LoreRelationshipTypesQuery,
+    // Spec 113 US4: a wiki brought in.
+    lore_import::LoreImportQuery,
     // Spec 108 US3, US4: kinds and infoboxes; secrets and private notes.
     lore_kinds::LoreKindsQuery,
     lore_time_place::LoreTimePlaceQuery,
@@ -633,6 +653,11 @@ pub struct MutationRoot(
     lore_imagery::LoreImageryMutation,
     // Spec 108 US2: aliases, and mentions made links.
     lore_wiki::LoreWikiMutation,
+    lore_autolink::LoreAutoLinkMutation,
+    lore_link_proposals::LoreLinkProposalsMutation,
+    lore_relationships::LoreRelationshipsMutation,
+    lore_relationship_types::LoreRelationshipTypesMutation,
+    lore_import::LoreImportMutation,
     lore_kinds::LoreKindsMutation,
     lore_time_place::LoreTimePlaceMutation,
     lore_recaps::LoreRecapsMutation,

@@ -647,9 +647,9 @@ impl LoreKindsMutation {
                 .await?;
         let viewer = crate::auth::viewer::viewer_for(ctx, world_id).await?;
         let mut conn = connection(state).await?;
-        set_lore_entry_kind_pg(&mut conn, &viewer, input)
-            .await
-            .map(GraphQLLoreEntry::from)
+        let entry = set_lore_entry_kind_pg(&mut conn, &viewer, input).await?;
+        crate::lore_events::announce_entry_pg(&mut conn, entry.id, user.user_id).await;
+        Ok(GraphQLLoreEntry::from(entry))
     }
 }
 

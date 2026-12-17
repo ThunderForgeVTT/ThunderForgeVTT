@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, title, slug, content, current_revision_id, created_by,\n                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,\n                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,\n                date_start_year, date_start_month, date_start_day, date_end_year,\n                date_end_month, date_end_day\n         FROM world_lore_entries WHERE world_id = $1 AND id <> $2\n         ORDER BY title ASC",
+  "query": "SELECT id, world_id, title, slug, content, current_revision_id, created_by,\n                created_at, updated_at, parent_id, hidden, cover_asset_id, cover_focal_x,\n                cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,\n                date_start_year, date_start_month, date_start_day, date_end_year,\n                date_end_month, date_end_day\n         FROM world_lore_entries e WHERE world_id = $1 AND id <> $2\n           -- Spec 113 (FR-005): a link someone undid is not offered again.\n           AND NOT EXISTS (\n               SELECT 1 FROM world_lore_link_refusals r\n               WHERE r.source_lore_entry_id = e.id AND r.target_lore_entry_id = $2\n           )\n         ORDER BY title ASC",
   "describe": {
     "columns": [
       {
@@ -313,5 +313,5 @@
       true
     ]
   },
-  "hash": "329b2ad0f3eccc1232e46ac889781f29c43bd02e5a157cd016bb66b82cbf20c8"
+  "hash": "32245b47854f6cadae9f8a25ecfd1d584934b55535e740db05c611d2aed7dd16"
 }

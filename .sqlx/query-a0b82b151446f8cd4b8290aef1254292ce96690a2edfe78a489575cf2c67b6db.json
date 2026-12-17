@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_import_sources\n                 SET imported_revision_id = $2, updated_by = $3, updated_at = now()\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0b82b151446f8cd4b8290aef1254292ce96690a2edfe78a489575cf2c67b6db"
+}

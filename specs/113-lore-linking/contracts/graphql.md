@@ -15,14 +15,18 @@ type LoreAutoLink {
   madeInCurrentRevision: Boolean!
 }
 
-extend type LoreEntry {
-  "Links a save made in this entry's current text (FR-006). Editors only; empty for others."
-  autoLinks: [LoreAutoLink!]!
+# As built: root queries rather than fields on LoreEntry and World, so the
+# MCP surface offers them as tools (a field on a type is not a tool).
+#   loreAutoLinks(loreEntryId: UUID!): [LoreAutoLink!]!   Editors only; empty for others
+#   loreAutoLink(worldId: UUID!): Boolean!                 any member
+
+type LoreLinkProposal {
+  target: LoreEntry!
+  "The target's id, for an assistant that reads one level deep."
+  targetId: UUID!
+  words: String!
+  sentence: String!
 }
-
-extend type World { loreAutoLink: Boolean! }
-
-type LoreLinkProposal { target: LoreEntry!  words: String!  sentence: String! }
 type LoreLinkProposalGroup {
   sourceEntry: LoreEntry!
   expectedRevisionId: UUID
@@ -35,10 +39,20 @@ input LoreProposalDecision {
   acceptTargetIds: [UUID!]!
   rejectTargetIds: [UUID!]!
 }
-enum LoreProposalOutcome { LINKED  CHANGED_SINCE  NOTHING_TO_DO }
-type LoreProposalResult { sourceEntryId: UUID!  outcome: LoreProposalOutcome!  linked: Int! }
+enum LoreProposalOutcome {
+  LINKED
+  CHANGED_SINCE
+  NOTHING_TO_DO
+}
+type LoreProposalResult {
+  sourceEntryId: UUID!
+  outcome: LoreProposalOutcome!
+  linked: Int!
+}
 
-enum LoreBuiltinRelationshipType { MEMBER_OF ALLY_OF ENEMY_OF LOCATED_IN PARENT_OF RULES WORSHIPS SERVES }
+# As built: no enum. A built-in type is named by its lower-case key
+# (member_of, ally_of, enemy_of, located_in, parent_of, rules, worships,
+# serves) in the same `type: String!` argument a world type's id goes in.
 
 type LoreRelationshipType {
   "A built-in key in lower case, or a world type's id."
@@ -68,7 +82,10 @@ type LoreEntryRelationship {
   other: LoreEntry!
 }
 
-type LoreGraphNode { entry: LoreEntry!  kind: String }
+type LoreGraphNode {
+  entry: LoreEntry!
+  kind: String
+}
 type LoreGraph {
   nodes: [LoreGraphNode!]!
   edges: [LoreRelationship!]!
@@ -76,7 +93,13 @@ type LoreGraph {
   types: [LoreRelationshipType!]!
 }
 
-enum LoreImportOutcome { CREATED UPDATED UNCHANGED SKIPPED_EDITED TITLE_CLASH }
+enum LoreImportOutcome {
+  CREATED
+  UPDATED
+  UNCHANGED
+  SKIPPED_EDITED
+  TITLE_CLASH
+}
 type LoreImportResult {
   outcome: LoreImportOutcome!
   entry: LoreEntry
@@ -86,43 +109,54 @@ type LoreImportResult {
   "Aliases or tags not added, with the reason."
   notes: [String!]!
 }
-type LoreImportLinkReport { entriesChanged: Int!  unresolvedPaths: [String!]! }
+type LoreImportLinkReport {
+  entriesChanged: Int!
+  unresolvedPaths: [String!]!
+}
 ```
 
 ## Queries
 
-| field | scope | who | answer |
-|---|---|---|---|
-| `loreLinkProposals(worldId: UUID!): [LoreLinkProposalGroup!]!` | `world:read` | runs the world | R5; groups with ≥ 1 proposal |
-| `loreEntryRelationships(loreEntryId: UUID!): [LoreEntryRelationship!]!` | `world:read` | may see the entry | both directions, reader-filtered |
-| `worldLoreGraph(worldId: UUID!): LoreGraph!` | `world:read` | member | reader-filtered |
-| `worldLoreRelationshipTypes(worldId: UUID!, includeRetired: Boolean = false): [LoreRelationshipType!]!` | `world:read` | member | built-in then world types |
-| `loreImportSource(worldId: UUID!, source: String!, path: String!): LoreEntry` | `world:read` | runs the world | the entry a path became, or null |
+| field                                                                                                   | scope        | who                 | answer                           |
+| ------------------------------------------------------------------------------------------------------- | ------------ | ------------------- | -------------------------------- |
+| `loreLinkProposals(worldId: UUID!): [LoreLinkProposalGroup!]!`                                          | `world:read` | runs the world      | R5; groups with ≥ 1 proposal     |
+| `loreEntryRelationships(loreEntryId: UUID!): [LoreEntryRelationship!]!`                                 | `world:read` | may see the entry   | both directions, reader-filtered |
+| `worldLoreGraph(worldId: UUID!): LoreGraph!`                                                            | `world:read` | member              | reader-filtered                  |
+| `worldLoreRelationshipTypes(worldId: UUID!, includeRetired: Boolean = false): [LoreRelationshipType!]!` | `world:read` | member              | built-in then world types        |
+| `loreImportSource(worldId: UUID!, source: String!, path: String!): LoreEntry`                           | `world:read` | runs the world      | the entry a path became, or null |
+| `loreAutoLink(worldId: UUID!): Boolean!`                                                                | `world:read` | member              | FR-001's switch                  |
+| `loreAutoLinks(loreEntryId: UUID!): [LoreAutoLink!]!`                                                   | `world:read` | Editor on the entry | FR-005, FR-006; empty for others |
 
 `loreUnlinkedMentions` (spec 108) gains: refused pairs are left out.
 
 ## Mutations
 
-| field | scope | who | notes |
-|---|---|---|---|
-| `setLoreAutoLink(worldId: UUID!, on: Boolean!): Boolean!` | `lore:write` | runs the world | FR-001 |
-| `undoLoreAutoLink(loreEntryId: UUID!, targetEntryId: UUID!, expectedCurrentRevisionId: UUID): LoreEntry!` | `lore:write` | Editor on the entry | FR-005; conflict as spec 012 |
-| `applyLoreLinkProposals(worldId: UUID!, decisions: [LoreProposalDecision!]!): [LoreProposalResult!]!` | `lore:write` | runs the world | FR-009, FR-010 |
-| `addLoreRelationship(input: {sourceEntryId, targetEntryId, type: String!, reversed: Boolean = false, note, gmOnly}): LoreRelationship!` | `lore:write` | Editor on source | `type` is a built-in key or a world type id; `reversed` picks the reverse wording (e.g. "child of") |
-| `updateLoreRelationship(relationshipId: UUID!, note: String, gmOnly: Boolean): LoreRelationship!` | `lore:write` | Editor on source | `gmOnly` only for whoever runs the world |
-| `removeLoreRelationship(relationshipId: UUID!): Boolean!` | `content:delete` | Editor on source | as other lore removals |
-| `createLoreRelationshipType(worldId: UUID!, forward: String!, reverse: String, bothWays: Boolean!): LoreRelationshipType!` | `lore:write` | runs the world | FR-035, FR-036 |
-| `updateLoreRelationshipType(typeId: UUID!, forward: String, reverse: String, bothWays: Boolean): LoreRelationshipType!` | `lore:write` | runs the world | FR-037 |
-| `retireLoreRelationshipType(typeId: UUID!, retired: Boolean!): LoreRelationshipType!` | `lore:write` | runs the world | FR-038 |
-| `moveLoreRelationships(fromTypeId: UUID!, toType: String!): [LoreRelationship!]!` | `lore:write` | runs the world | returns those left in place as duplicates |
-| `deleteLoreRelationshipType(typeId: UUID!): Boolean!` | `content:delete` | runs the world | refused while used |
-| `importLorePage(input: {worldId, source, path, title, content, parentPath, hidden, tags, aliases, kind}): LoreImportResult!` | `lore:write` | runs the world | R9 |
-| `importSessionRecap(input: {worldId, source, path, title, body, playedOn}): LoreImportResult!` | `lore:write` | runs the world | R9 |
-| `resolveImportedLoreLinks(worldId: UUID!, source: String!): LoreImportLinkReport!` | `lore:write` | runs the world | R9 |
+| field                                                                                                                                   | scope            | who                 | notes                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
+| `setLoreAutoLink(worldId: UUID!, on: Boolean!): Boolean!`                                                                               | `lore:write`     | runs the world      | FR-001                                                                                              |
+| `undoLoreAutoLink(loreEntryId: UUID!, targetEntryId: UUID!, expectedCurrentRevisionId: UUID): LoreEntry!`                               | `lore:write`     | Editor on the entry | FR-005; conflict as spec 012                                                                        |
+| `applyLoreLinkProposals(worldId: UUID!, decisions: [LoreProposalDecision!]!): [LoreProposalResult!]!`                                   | `lore:write`     | runs the world      | FR-009, FR-010                                                                                      |
+| `addLoreRelationship(input: {sourceEntryId, targetEntryId, type: String!, reversed: Boolean = false, note, gmOnly}): LoreRelationship!` | `lore:write`     | Editor on source    | `type` is a built-in key or a world type id; `reversed` picks the reverse wording (e.g. "child of") |
+| `updateLoreRelationship(relationshipId: UUID!, note: String, gmOnly: Boolean): LoreRelationship!`                                       | `lore:write`     | Editor on source    | `gmOnly` only for whoever runs the world                                                            |
+| `removeLoreRelationship(relationshipId: UUID!): Boolean!`                                                                               | `content:delete` | Editor on source    | as other lore removals                                                                              |
+| `createLoreRelationshipType(worldId: UUID!, forward: String!, reverse: String, bothWays: Boolean!): LoreRelationshipType!`              | `lore:write`     | runs the world      | FR-035, FR-036                                                                                      |
+| `updateLoreRelationshipType(typeId: UUID!, forward: String, reverse: String, bothWays: Boolean): LoreRelationshipType!`                 | `lore:write`     | runs the world      | FR-037                                                                                              |
+| `retireLoreRelationshipType(typeId: UUID!, retired: Boolean!): LoreRelationshipType!`                                                   | `lore:write`     | runs the world      | FR-038                                                                                              |
+| `moveLoreRelationships(fromTypeId: UUID!, toType: String!): [LoreRelationship!]!`                                                       | `lore:write`     | runs the world      | returns those left in place as duplicates                                                           |
+| `deleteLoreRelationshipType(typeId: UUID!): Boolean!`                                                                                   | `content:delete` | runs the world      | refused while used                                                                                  |
+| `importLorePage(input: {worldId, source, path, title, content, parentPath, hidden, tags, aliases, kind}): LoreImportResult!`            | `lore:write`     | runs the world      | R9                                                                                                  |
+| `importSessionRecap(input: {worldId, source, path, title, body, playedOn}): LoreImportResult!`                                          | `lore:write`     | runs the world      | R9                                                                                                  |
+| `resolveImportedLoreLinks(worldId: UUID!, source: String!): LoreImportLinkReport!`                                                      | `lore:write`     | runs the world      | R9                                                                                                  |
 
 `createLoreEntry` and `updateLoreEntry` keep their shapes; their answers
-gain nothing, and the editor reads `autoLinks` and a count from the saved
-entry (FR-006: the count is `autoLinks` made by this revision).
+gain nothing, and the editor reads `loreAutoLinks` and a count from the
+saved entry (FR-006: the count is links made by this revision). A save too
+large to scan is saved unlinked, without a note.
+
+Writing tools with no content id in their answer (`setLoreAutoLink`, the
+type mutations, `applyLoreLinkProposals`, the import mutations) are listed
+with a reason in `mcp_surface_tables.rs` `WRITES_UNTAGGED`; those that write
+entries tag each entry they changed themselves.
 
 ## Refusal messages (plain words, as lore's others)
 

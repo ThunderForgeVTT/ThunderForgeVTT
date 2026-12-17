@@ -35,8 +35,6 @@ pub const MAX_ALIAS_CHARS: usize = 120;
 pub const STALE_DRAFT_DAYS: i64 = 30;
 /// How much of an entry a link's preview shows, in characters.
 pub const PREVIEW_CHARS: usize = 240;
-/// How much of the sentence around a mention is shown, each side.
-const MENTION_CONTEXT_CHARS: usize = 120;
 
 /// Another name for a lore entry.
 #[derive(SimpleObject, Debug, Clone)]
@@ -106,135 +104,9 @@ fn not_found() -> Error {
     Error::new("lore entry not found").extend_with(|_, ext| ext.set("code", "NOT_FOUND"))
 }
 
-// ---------------------------------------------------------------------------
-// Mentions: pure text work, tested on its own.
-
-/// Byte ranges of `text` that are not prose a mention may be found in:
-/// code (fenced and inline), `[[links]]`, Markdown links and images, and
-/// block fences.
-fn masked_ranges(text: &str) -> Vec<(usize, usize)> {
-    static INLINE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"`[^`\n]*`|\[\[[^\]]*\]\]|!?\[[^\]\n]*\]\([^)\n]*\)")
-            .expect("masked pattern")
-    });
-    let mut ranges: Vec<(usize, usize)> = INLINE
-        .find_iter(text)
-        .map(|m| (m.start(), m.end()))
-        .collect();
-    let mut offset = 0;
-    let mut fence_start: Option<usize> = None;
-    for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        let is_fence = trimmed.starts_with("```") || trimmed.starts_with("~~~");
-        match (fence_start, is_fence) {
-            (None, true) => fence_start = Some(offset),
-            (Some(start), true) => {
-                ranges.push((start, offset + line.len()));
-                fence_start = None;
-            }
-            _ => {}
-        }
-        if fence_start.is_none() && trimmed.starts_with(":::") {
-            ranges.push((offset, offset + line.len()));
-        }
-        offset += line.len();
-    }
-    if let Some(start) = fence_start {
-        ranges.push((start, text.len()));
-    }
-    ranges
-}
-
-fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_'
-}
-
-/// Every unlinked mention of any of `names` in `text`, in order, as byte
-/// ranges: whole words only, case ignored, never inside code or a link.
-pub fn unlinked_mentions(text: &str, names: &[String]) -> Vec<(usize, usize)> {
-    let mut names: Vec<&str> = names
-        .iter()
-        .map(|n| n.trim())
-        .filter(|n| !n.is_empty())
-        .collect();
-    if names.is_empty() {
-        return Vec::new();
-    }
-    // Longest first, so "Mother Hesk" wins over "Hesk" at the same place.
-    names.sort_by_key(|n| std::cmp::Reverse(n.len()));
-    let pattern = format!(
-        "(?i){}",
-        names
-            .iter()
-            .map(|n| regex::escape(n))
-            .collect::<Vec<_>>()
-            .join("|")
-    );
-    let Ok(found) = regex::Regex::new(&pattern) else {
-        return Vec::new();
-    };
-    let masked = masked_ranges(text);
-    found
-        .find_iter(text)
-        .filter(|m| {
-            let before = text[..m.start()].chars().next_back();
-            let after = text[m.end()..].chars().next();
-            !before.is_some_and(is_word_char) && !after.is_some_and(is_word_char)
-        })
-        .filter(|m| !masked.iter().any(|(s, e)| m.start() < *e && m.end() > *s))
-        .map(|m| (m.start(), m.end()))
-        .collect()
-}
-
-/// The sentence around a mention, trimmed to a readable length.
-pub fn sentence_around(text: &str, (start, end): (usize, usize)) -> String {
-    let stops = ['.', '!', '?', '\n'];
-    let from = text[..start]
-        .rfind(stops)
-        .map(|i| i + 1)
-        .unwrap_or(0)
-        .max(floor_char(
-            text,
-            start.saturating_sub(MENTION_CONTEXT_CHARS),
-        ));
-    let to = text[end..]
-        .find(stops)
-        .map(|i| end + i + 1)
-        .unwrap_or(text.len())
-        .min(ceil_char(text, end + MENTION_CONTEXT_CHARS));
-    text[from..to]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn floor_char(text: &str, mut i: usize) -> usize {
-    while i > 0 && !text.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
-}
-
-fn ceil_char(text: &str, mut i: usize) -> usize {
-    i = i.min(text.len());
-    while i < text.len() && !text.is_char_boundary(i) {
-        i += 1;
-    }
-    i
-}
-
-/// `text` with its `occurrence`-th unlinked mention made a link, written
-/// with the words the author used (any of the names resolves to the
-/// entry). `None` when there is no such mention.
-pub fn link_mention(text: &str, names: &[String], occurrence: usize) -> Option<String> {
-    let (start, end) = *unlinked_mentions(text, names).get(occurrence)?;
-    Some(format!(
-        "{}[[{}]]{}",
-        &text[..start],
-        &text[start..end],
-        &text[end..]
-    ))
-}
+// Mentions: the pure text work lives in `markdown::mentions` (spec 113
+// moved it there, to share it with linking on save and across a world).
+pub use crate::markdown::mentions::{link_mention, sentence_around, unlinked_mentions};
 
 // ---------------------------------------------------------------------------
 // Reads.
@@ -481,7 +353,12 @@ pub async fn lore_unlinked_mentions_impl(
                 cover_focal_y, lead_asset_id, lead_caption, drop_cap, kind, field_values,
                 date_start_year, date_start_month, date_start_day, date_end_year,
                 date_end_month, date_end_day
-         FROM world_lore_entries WHERE world_id = $1 AND id <> $2
+         FROM world_lore_entries e WHERE world_id = $1 AND id <> $2
+           -- Spec 113 (FR-005): a link someone undid is not offered again.
+           AND NOT EXISTS (
+               SELECT 1 FROM world_lore_link_refusals r
+               WHERE r.source_lore_entry_id = e.id AND r.target_lore_entry_id = $2
+           )
          ORDER BY title ASC",
         target.world_id,
         target.id
@@ -590,6 +467,7 @@ pub async fn add_lore_alias_impl(
     .await
     .map_err(database)?;
     tx.commit().await.map_err(database)?;
+    crate::lore_events::announce_entry_pg(&mut conn, lore_entry_id, user_id).await;
     Ok(GraphQLLoreAlias { id, alias })
 }
 
@@ -630,6 +508,9 @@ pub async fn remove_lore_alias_impl(
         .await
         .map_err(database)?
         .rows_affected();
+    if gone > 0 {
+        crate::lore_events::announce_entry_pg(&mut conn, owner.0, user_id).await;
+    }
     Ok(gone > 0)
 }
 

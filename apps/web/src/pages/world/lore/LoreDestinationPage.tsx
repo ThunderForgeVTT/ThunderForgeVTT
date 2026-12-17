@@ -18,6 +18,10 @@ import { LoreAtoZ, LoreUpkeepPanel } from "./LoreIndexes";
 import { LoreKindIndex, LoreKindsEditor } from "./LoreKinds";
 import { LoreSearch } from "./LoreSearch";
 import { useAssistantWrites } from "@/pages/world/useAssistantWrites";
+import { useLoreChanged } from "./useLoreChanged";
+import { LoreAutoLinkSwitch } from "./LoreAutoLinks";
+import { LoreLinkProposals } from "./LoreLinkProposals";
+import { LoreRelationshipTypes } from "./LoreRelationshipTypes";
 
 /**
  * Spec 105 US2: `/world/:id/lore`, the lore's own page inside the world's
@@ -59,6 +63,9 @@ export default function LoreDestinationPage() {
 
   // Spec 107: an assistant's new lore arrives without a reload.
   const written = useAssistantWrites(worldId, LORE_KINDS);
+  // Spec 113 (research R1): and anyone's lore change, too.
+  const [changed, setChanged] = useState(0);
+  useLoreChanged(worldId, "any", () => setChanged((n) => n + 1));
   useEffect(() => {
     let active = true;
     getWorldLoreEntries(worldId)
@@ -71,7 +78,7 @@ export default function LoreDestinationPage() {
     return () => {
       active = false;
     };
-  }, [worldId, written]);
+  }, [worldId, written, changed]);
 
   // Spec 021: the compendium overview is written from System settings, not
   // here.
@@ -163,6 +170,13 @@ export default function LoreDestinationPage() {
             Timeline →
           </Link>
           <Link
+            to={`/world/${worldId}/lore/graph`}
+            className="justify-self-start text-sm font-medium text-primary hover:underline"
+            data-testid="lore-graph-link"
+          >
+            Relationships graph →
+          </Link>
+          <Link
             to={`/world/${worldId}/lore/recaps`}
             className="justify-self-start text-sm font-medium text-primary hover:underline"
             data-testid="lore-recaps-link"
@@ -173,7 +187,10 @@ export default function LoreDestinationPage() {
       )}
 
       {isGm && entries ? <LoreUpkeepPanel worldId={worldId} /> : null}
+      {isGm ? <LoreAutoLinkSwitch worldId={worldId} /> : null}
+      {isGm ? <LoreLinkProposals worldId={worldId} /> : null}
       {isGm ? <LoreKindsEditor worldId={worldId} /> : null}
+      {isGm ? <LoreRelationshipTypes worldId={worldId} /> : null}
 
       {isGm ? (
         <form

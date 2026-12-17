@@ -254,6 +254,7 @@ pub async fn move_lore_entry_impl(
         .await?
         .ok_or_else(|| LoreTreeError::from(sqlx::Error::RowNotFound))?;
     tx.commit().await?;
+    crate::lore_events::announce_entry_pg(&mut conn, moved.id, user_id).await;
     Ok(moved)
 }
 
@@ -325,6 +326,7 @@ pub async fn add_lore_tag_impl(
     )
     .execute(&mut *conn)
     .await?;
+    crate::lore_events::announce_entry_pg(&mut conn, entry_id, user_id).await;
     Ok(tags_for_entry_pg(&mut conn, entry_id).await?)
 }
 
@@ -358,6 +360,7 @@ pub async fn remove_lore_tag_impl(
     )
     .execute(&mut *conn)
     .await?;
+    crate::lore_events::announce_entry_pg(&mut conn, entry_id, user_id).await;
     Ok(tags_for_entry_pg(&mut conn, entry_id).await?)
 }
 

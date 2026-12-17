@@ -188,6 +188,22 @@ input AddItemToInventoryInput {
 	quantity: Int!
 }
 
+input AddLoreRelationshipInput {
+	sourceEntryId: UUID!
+	targetEntryId: UUID!
+	"""
+	A built-in key (`member_of`) or one of the world's own types' ids.
+	"""
+	type: String!
+	"""
+	Read the type backwards from the source: "child of" is `parent_of`
+	reversed.
+	"""
+	reversed: Boolean! = false
+	note: String
+	gmOnly: Boolean
+}
+
 input AdjustInventoryQuantityInput {
 	inventoryEntryId: UUID!
 	quantity: Int!
@@ -1030,6 +1046,72 @@ type AppMutationRoot {
 	mentions. Returns that entry.
 	"""
 	linkLoreMention(input: LinkLoreMentionInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Turn linking as you write on or off for the world. Whoever runs it.
+	"""
+	setLoreAutoLink(worldId: UUID!, on: Boolean!): Boolean! @mcp(scope: "lore:write")
+	"""
+	Undo one automatic link: its words stay, the link goes, and this
+	entry is never linked to that one automatically again.
+	"""
+	undoLoreAutoLink(loreEntryId: UUID!, targetEntryId: UUID!, expectedCurrentRevisionId: UUID): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
+	"""
+	Accept or reject proposals: one revision per entry that gains links,
+	none for an entry saved since (CHANGED_SINCE); a rejected link is
+	never proposed again. Whoever runs the world.
+	"""
+	applyLoreLinkProposals(worldId: UUID!, decisions: [LoreProposalDecision!]!): [LoreProposalResult!]! @mcp(scope: "lore:write")
+	"""
+	Relate one entry to another by a type, with an optional note.
+	"""
+	addLoreRelationship(input: AddLoreRelationshipInput!): LoreRelationship! @mcp(scope: "lore:write")
+	"""
+	Change a relationship's note, or whether only whoever runs the world
+	sees it.
+	"""
+	updateLoreRelationship(relationshipId: UUID!, note: String, gmOnly: Boolean): LoreRelationship! @mcp(scope: "lore:write")
+	"""
+	Remove a relationship.
+	"""
+	removeLoreRelationship(relationshipId: UUID!): Boolean! @mcp(scope: "content:delete")
+	"""
+	Move every relationship of a world type to another type. Returns
+	those left in place because the other type already joins the pair.
+	"""
+	moveLoreRelationships(fromTypeId: UUID!, toType: String!): [LoreRelationship!]! @mcp(scope: "lore:write")
+	"""
+	Add a relationship type to the world: a wording for each direction,
+	or one read both ways. Whoever runs the world.
+	"""
+	createLoreRelationshipType(worldId: UUID!, forward: String!, reverse: String, bothWays: Boolean!): LoreRelationshipType! @mcp(scope: "lore:write")
+	"""
+	Rename a world type, or change whether it reads both ways (only
+	while no relationship uses it).
+	"""
+	updateLoreRelationshipType(typeId: UUID!, forward: String, reverse: String, bothWays: Boolean): LoreRelationshipType! @mcp(scope: "lore:write")
+	"""
+	Retire a world type (no new relationships of it), or restore it.
+	"""
+	retireLoreRelationshipType(typeId: UUID!, retired: Boolean!): LoreRelationshipType! @mcp(scope: "lore:write")
+	"""
+	Delete a world type no relationship uses.
+	"""
+	deleteLoreRelationshipType(typeId: UUID!): Boolean! @mcp(scope: "content:delete")
+	"""
+	Bring in one wiki page as an entry, with its place in the tree,
+	tags, aliases and kind, in one call. Re-sent, it updates the entry
+	only while nobody has edited it since.
+	"""
+	importLorePage(input: ImportLorePageInput!): LoreImportResult! @mcp(scope: "lore:write")
+	"""
+	Bring in one session's notes as a recap, with the same re-run rule.
+	"""
+	importSessionRecap(input: ImportSessionRecapInput!): LoreImportResult! @mcp(scope: "lore:write")
+	"""
+	Turn every imported page's links to the wiki's pages into lore
+	links, by path. Links to pages never imported ask for a title.
+	"""
+	resolveImportedLoreLinks(worldId: UUID!, source: String!): LoreImportLinkReport! @mcp(scope: "lore:write")
 	"""
 	Add a kind of lore entry to a world, with the facts it asks for.
 	"""
@@ -2181,6 +2263,39 @@ type AppQueryRoot {
 	for whoever runs the world.
 	"""
 	loreUnlinkedMentions(loreEntryId: UUID!): [LoreMention!]! @mcp(scope: "world:read")
+	"""
+	Whether this world links lore as it is written (FR-001). On by default.
+	"""
+	loreAutoLink(worldId: UUID!): Boolean! @mcp(scope: "world:read")
+	"""
+	The links saves made in this entry's current text, for its editors
+	(FR-006); empty for anyone else.
+	"""
+	loreAutoLinks(loreEntryId: UUID!): [LoreAutoLink!]! @mcp(scope: "world:read")
+	"""
+	Every link linking as you write would make in this world, grouped by
+	the entry that would gain it. Whoever runs the world.
+	"""
+	loreLinkProposals(worldId: UUID!): [LoreLinkProposalGroup!]! @mcp(scope: "world:read")
+	"""
+	An entry's relationships in both directions, worded from it, as the
+	caller may see them.
+	"""
+	loreEntryRelationships(loreEntryId: UUID!): [LoreEntryRelationship!]! @mcp(scope: "world:read")
+	"""
+	The world's entries and their relationships, as the caller may see
+	them, with the types those relationships use.
+	"""
+	worldLoreGraph(worldId: UUID!): LoreGraph! @mcp(scope: "world:read")
+	"""
+	The relationship types this world offers: built-in ones, then its
+	own. Retired ones only when asked for.
+	"""
+	worldLoreRelationshipTypes(worldId: UUID!, includeRetired: Boolean! = false): [LoreRelationshipType!]! @mcp(scope: "world:read")
+	"""
+	The entry a wiki page became when it was imported, or null.
+	"""
+	loreImportSource(worldId: UUID!, source: String!, path: String!): GraphQLLoreEntry @mcp(scope: "world:read")
 	"""
 	The kinds of lore entry a world may use: the built-ins, then its
 	own. Game-Master-only fields are listed only for whoever runs it.
@@ -6938,6 +7053,40 @@ type ImageUploadTicket {
 	expiresAt: DateTime!
 }
 
+input ImportLorePageInput {
+	worldId: UUID!
+	"""
+	A label for the wiki, such as its host name, so two never collide.
+	"""
+	source: String!
+	"""
+	The page's path in the wiki (`/en/factions/humming-order`).
+	"""
+	path: String!
+	title: String!
+	content: String!
+	"""
+	The path of the page this one files under, imported before it.
+	"""
+	parentPath: String
+	hidden: Boolean! = false
+	tags: [String!]! = []
+	aliases: [String!]! = []
+	"""
+	A kind's key, as `worldLoreKinds` lists them.
+	"""
+	kind: String
+}
+
+input ImportSessionRecapInput {
+	worldId: UUID!
+	source: String!
+	path: String!
+	title: String!
+	body: String!
+	playedOn: NaiveDate
+}
+
 """
 One entry, as the review approved it.
 """
@@ -7221,6 +7370,16 @@ type LoreAlias {
 	alias: String!
 }
 
+type LoreAutoLink {
+	target: GraphQLLoreEntry!
+	words: String!
+	"""
+	True when the entry's current revision made this link: the editor's
+	"Linked N names" count.
+	"""
+	madeInCurrentRevision: Boolean!
+}
+
 """
 A day, a month or a year on the world's calendar.
 """
@@ -7261,6 +7420,15 @@ input LoreEntryImageryInput {
 	dropCap: Boolean
 }
 
+type LoreEntryRelationship {
+	relationship: LoreRelationship!
+	"""
+	The wording as read from the entry asked about.
+	"""
+	wording: String!
+	other: GraphQLLoreEntry!
+}
+
 """
 Something the mirror could not represent (FR-013, FR-037).
 
@@ -7286,6 +7454,20 @@ One value to set; an empty value clears it.
 input LoreFieldValueInput {
 	key: String!
 	value: String!
+}
+
+type LoreGraph {
+	nodes: [LoreGraphNode!]!
+	edges: [LoreRelationship!]!
+	"""
+	Types used by the edges this reader sees (FR-039).
+	"""
+	types: [LoreRelationshipType!]!
+}
+
+type LoreGraphNode {
+	entry: GraphQLLoreEntry!
+	kind: String
 }
 
 """
@@ -7320,6 +7502,33 @@ type LoreImageUploadTicket {
 	"""
 	url: String!
 	expiresAt: DateTime!
+}
+
+type LoreImportLinkReport {
+	entriesChanged: Int!
+	unresolvedPaths: [String!]!
+}
+
+enum LoreImportOutcome {
+	CREATED
+	UPDATED
+	UNCHANGED
+	SKIPPED_EDITED
+	TITLE_CLASH
+}
+
+type LoreImportResult {
+	outcome: LoreImportOutcome!
+	entry: GraphQLLoreEntry
+	recap: SessionRecap
+	"""
+	For SKIPPED_EDITED: who saved last.
+	"""
+	lastEditedBy: String
+	"""
+	Aliases, tags or a kind not added, with the reason.
+	"""
+	notes: [String!]!
 }
 
 """
@@ -7427,6 +7636,22 @@ type LoreLinkPreview {
 	cover: LoreImage
 }
 
+type LoreLinkProposal {
+	target: GraphQLLoreEntry!
+	"""
+	The target's id, for a caller that reads one level deep.
+	"""
+	targetId: UUID!
+	words: String!
+	sentence: String!
+}
+
+type LoreLinkProposalGroup {
+	sourceEntry: GraphQLLoreEntry!
+	expectedRevisionId: UUID
+	proposals: [LoreLinkProposal!]!
+}
+
 """
 Where an entry sits on the world's map, from its top left corner.
 """
@@ -7454,6 +7679,53 @@ A player's private note on an entry.
 type LoreNote {
 	body: String!
 	updatedAt: DateTime!
+}
+
+input LoreProposalDecision {
+	sourceEntryId: UUID!
+	expectedRevisionId: UUID
+	acceptTargetIds: [UUID!]!
+	rejectTargetIds: [UUID!]!
+}
+
+enum LoreProposalOutcome {
+	LINKED
+	CHANGED_SINCE
+	NOTHING_TO_DO
+}
+
+type LoreProposalResult {
+	sourceEntryId: UUID!
+	outcome: LoreProposalOutcome!
+	linked: Int!
+}
+
+type LoreRelationship {
+	id: UUID!
+	source: GraphQLLoreEntry!
+	target: GraphQLLoreEntry!
+	type: LoreRelationshipType!
+	note: String
+	"""
+	Present only for whoever runs the world.
+	"""
+	gmOnly: Boolean
+	aiAssisted: Boolean!
+}
+
+"""
+A relationship type as a reader sees it.
+"""
+type LoreRelationshipType {
+	"""
+	A built-in key in lower case, or a world type's id.
+	"""
+	key: String!
+	forward: String!
+	reverse: String
+	bothWays: Boolean!
+	builtIn: Boolean!
+	retired: Boolean!
 }
 
 """

@@ -805,6 +805,54 @@
       ]
     },
     {
+      "name": "lore-linking",
+      "summary": "Lore that links itself: names linked on save, the whole world's link proposals, typed relationships with world types and the graph, and lore changes reaching every member live (specs/113-lore-linking). The assistant tools and wiki import are proved in the assistants slice. No standalone half: every story needs the server.",
+      "own": [
+        "lore-linking-"
+      ],
+      "neighbours": [
+        {
+          "spec": "lore-wiki.spec.ts",
+          "seam": "aliases, unlinked mentions and link previews that linking on save extends"
+        },
+        {
+          "spec": "lore-wiki-structure.spec.ts",
+          "seam": "backlinks and the upkeep page the proposals and setting join"
+        },
+        {
+          "spec": "lore-secrets.spec.ts",
+          "seam": "secret blocks never leak through links"
+        },
+        {
+          "spec": "lore-infobox.spec.ts",
+          "seam": "entry kinds the graph filters by"
+        },
+        {
+          "spec": "world-views-reveals.spec.ts",
+          "seam": "the subscription filter that now also carries lore events"
+        }
+      ],
+      "paths": [
+        "crates/thunderforge-core/src/lore_relationships.rs",
+        "crates/thunderforge-server/src/lore_events.rs",
+        "crates/thunderforge-server/src/lore_events_tests.rs",
+        "crates/thunderforge-server/src/markdown/mentions.rs",
+        "crates/thunderforge-server/src/markdown/mentions_tests.rs",
+        "crates/thunderforge-server/src/graphql/lore_autolink*.rs",
+        "crates/thunderforge-server/src/graphql/lore_link_proposals*.rs",
+        "crates/thunderforge-server/src/graphql/lore_relationship*.rs",
+        "crates/thunderforge-server/src/graphql/lore_import*.rs",
+        "apps/web/src/api/loreLinking.ts",
+        "apps/web/src/pages/world/lore/useLoreChanged.ts",
+        "apps/web/src/pages/world/lore/LoreRelationshipsPanel.tsx",
+        "apps/web/src/pages/world/lore/LoreRelationshipTypes.tsx",
+        "apps/web/src/pages/world/lore/LoreLinkProposals.tsx",
+        "apps/web/src/pages/world/lore/LoreGraphPage.tsx",
+        "apps/web/src/pages/world/lore/loreGraphLayout.ts",
+        "specs/113-lore-linking/**"
+      ]
+    },
+    {
       "name": "moderation",
       "summary": "DMCA notices, takedowns and legal enquiries (specs/015-dmca-notice-takedown, specs/052-access-mode-and-legal-duty, specs/053-moderation-across-the-instance)",
       "own": ["dmca-", "takedown-reach.spec.ts", "legal-enquiries.spec.ts"],

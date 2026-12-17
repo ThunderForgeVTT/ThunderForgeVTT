@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_auto_links\n                 (lore_entry_id, target_lore_entry_id, words, revision_id, created_by, created_at)\n             VALUES ($1, $2, $3, $4, $5, $6)\n             ON CONFLICT (lore_entry_id, target_lore_entry_id)\n             DO UPDATE SET words = EXCLUDED.words, revision_id = EXCLUDED.revision_id,\n                           created_by = EXCLUDED.created_by, created_at = EXCLUDED.created_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f831ecd85d8f7c94b98881e74f722b1e7ee5b10d32b984f76bdcb77278de87f"
+}

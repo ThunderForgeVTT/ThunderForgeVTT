@@ -554,3 +554,40 @@ pub const ACCOUNT_AND_ADMIN: &[&str] = &[
     "worldMember",
     "worldMembers",
 ];
+
+/// Writing tools that name no single piece of content in their answer, so
+/// the executor cannot tag them; each says why that is right (spec 113).
+pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
+    (
+        "setLoreAutoLink",
+        "A world setting, not content: nothing to mark as AI-assisted.",
+    ),
+    (
+        "createLoreRelationshipType",
+        "A world's vocabulary, not content; the relationships using it are tagged.",
+    ),
+    (
+        "updateLoreRelationshipType",
+        "A world's vocabulary, not content; the relationships using it are tagged.",
+    ),
+    (
+        "retireLoreRelationshipType",
+        "A world's vocabulary, not content; the relationships using it are tagged.",
+    ),
+    (
+        "applyLoreLinkProposals",
+        "Writes many entries; the resolver tags each one it changed.",
+    ),
+    (
+        "resolveImportedLoreLinks",
+        "Writes many entries; the resolver tags each one it changed.",
+    ),
+    (
+        "importLorePage",
+        "The entry sits inside the answer; the resolver tags it.",
+    ),
+    (
+        "importSessionRecap",
+        "A recap, which carries no AI-assisted mark of its own, as createSessionRecap.",
+    ),
+];

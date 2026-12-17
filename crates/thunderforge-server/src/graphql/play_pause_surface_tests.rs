@@ -467,6 +467,25 @@ async fn seed(
         r#"mutation { addLoreAlias(loreEntryId: "{lore}", alias: "Seedling") { id } }"#,
         |v| &v["id"]
     );
+    // Spec 113: a second entry, a relationship between the two, and a type.
+    make!(
+        "loreOther",
+        "createLoreEntry",
+        r#"mutation { createLoreEntry(input: { worldId: "{world}", title: "Other" }) { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
+        "loreRelationship",
+        "addLoreRelationship",
+        r#"mutation { addLoreRelationship(input: { sourceEntryId: "{lore}", targetEntryId: "{loreOther}", type: "ally_of" }) { id } }"#,
+        |v| &v["id"]
+    );
+    make!(
+        "loreRelationshipType",
+        "createLoreRelationshipType",
+        r#"mutation { createLoreRelationshipType(worldId: "{world}", forward: "seeded with", bothWays: true) { key } }"#,
+        |v| &v["key"]
+    );
     make!(
         "objective",
         "createObjective",

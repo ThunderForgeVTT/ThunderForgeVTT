@@ -119,6 +119,13 @@ mod tests {
         // a scene's background).
         // Spec 112: `images:generate`'s six: the status, a job (with its
         // wait), generate, cancel, accept and discard.
-        assert_eq!(tools.len(), 124, "{tools:?}");
+        // Spec 113 US1: linking as you write, read (2) and set or undone (2).
+        // Spec 113 US2: proposals listed (1) and applied (1).
+        // Spec 113 US3: relationships, the graph and types read (3); added,
+        // changed, moved, types made, renamed and retired (6); removals
+        // under `content:delete` (2).
+        // Spec 113 US4: an import's source read (1); pages, recaps and
+        // their links brought in (3).
+        assert_eq!(tools.len(), 145, "{tools:?}");
     }
 }

@@ -215,6 +215,7 @@ fn tagged_arguments_are_ones_reach_can_check() {
             && is_write(&tool.scope)
             && tool.scope != CONTENT_DELETE
             && tool.writes.is_none()
+            && !WRITES_UNTAGGED.iter().any(|(name, _)| *name == tool.name)
         {
             let has_id = match index.get(&base(&tool.return_type)).map(|d| &d.kind) {
                 Some(TypeKind::Object(o)) => o.fields.iter().any(|f| f.node.name.node == "id"),

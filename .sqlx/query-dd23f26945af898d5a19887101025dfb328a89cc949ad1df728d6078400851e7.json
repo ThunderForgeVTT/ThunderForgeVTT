@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT lore_auto_link FROM worlds WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lore_auto_link",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "lore_auto_link"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dd23f26945af898d5a19887101025dfb328a89cc949ad1df728d6078400851e7"
+}

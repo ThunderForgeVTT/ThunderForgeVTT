@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod events;
 mod loops;
+pub mod lore_relationships;
 pub mod models;
 pub mod policies;
 mod utils;

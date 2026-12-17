@@ -7,7 +7,32 @@
 /// world. Kept in its own file for length.
 #[path = "play_pause_surface_gated.rs"]
 mod gated;
-pub use gated::GATED;
+#[path = "play_pause_surface_gated_lore.rs"]
+mod gated_lore;
+
+/// Every gated field: the play rows, then the lore rows.
+pub const GATED: &[(&str, &str)] = &GATED_ALL;
+const GATED_ALL: [(&str, &str); gated::GATED_PLAY.len() + gated_lore::GATED_LORE.len()] =
+    join(gated::GATED_PLAY, gated_lore::GATED_LORE);
+
+/// The two gated tables as one array, at compile time.
+const fn join<const N: usize>(
+    a: &[(&'static str, &'static str)],
+    b: &[(&'static str, &'static str)],
+) -> [(&'static str, &'static str); N] {
+    let mut out = [("", ""); N];
+    let mut i = 0;
+    while i < a.len() {
+        out[i] = a[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < b.len() {
+        out[i + j] = b[j];
+        j += 1;
+    }
+    out
+}
 
 /// Who calls a gated field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

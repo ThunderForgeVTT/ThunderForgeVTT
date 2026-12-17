@@ -45,6 +45,7 @@ pub fn event_name(code: i32) -> &'static str {
         EVENT_CODE_SCENE_TIME_CHANGED => "scene_time_changed",
         EVENT_CODE_OBJECTIVES_CHANGED => "objectives_changed",
         EVENT_CODE_ASSISTANT_WROTE => "assistant_wrote",
+        EVENT_CODE_LORE_CHANGED => "lore_changed",
         _ => "unknown",
     }
 }

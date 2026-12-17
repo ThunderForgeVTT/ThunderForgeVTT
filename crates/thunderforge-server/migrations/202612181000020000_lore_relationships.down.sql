@@ -1,0 +1,2 @@
+DROP TABLE world_lore_relationships;
+DROP TABLE world_lore_relationship_types;

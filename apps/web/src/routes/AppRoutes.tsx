@@ -27,6 +27,7 @@ const CreateWorldPage = lazy(pageLoaders.createWorld);
 const WorldFrame = lazy(pageLoaders.worldFrame);
 const LoreDestinationPage = lazy(pageLoaders.loreDestination);
 const LoreTimelinePage = lazy(pageLoaders.loreTimeline);
+const LoreGraphPage = lazy(pageLoaders.loreGraph);
 const LoreRecapsPage = lazy(pageLoaders.loreRecaps);
 const NpcsPage = lazy(pageLoaders.npcsDestination);
 const ItemsPage = lazy(pageLoaders.itemsDestination);
@@ -608,6 +609,11 @@ export default function AppRoutes({
               <LoreTimelinePage />,
               "Loading the timeline",
             )}
+          />
+          {/* Spec 113 (US3): how the world's lore is related. */}
+          <Route
+            path="lore/graph"
+            element={renderFramePage(<LoreGraphPage />, "Loading the graph")}
           />
           {/* Spec 108 (US5): each session's recap. */}
           <Route

@@ -70,6 +70,8 @@
     "e2e:lighting:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=lighting",
     "e2e:lore": "pnpm run e2e:lore:integration",
     "e2e:lore:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=lore",
+    "e2e:lore-linking": "pnpm run e2e:lore-linking:integration",
+    "e2e:lore-linking:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=lore-linking",
     "e2e:moderation": "pnpm run e2e:moderation:integration",
     "e2e:moderation:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=moderation",
     "e2e:phone": "pnpm run e2e:phone:standalone",

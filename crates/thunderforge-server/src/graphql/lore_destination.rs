@@ -227,6 +227,19 @@ pub async fn set_lore_entry_hidden_impl(
     tx.commit()
         .await
         .map_err(|_| Error::new("Failed to update lore entry"))?;
+    // Spec 113: players who could see it until now hear that it changed (and
+    // so that it is gone); showing it is news to them too. Either way the id
+    // was theirs to know, so the event is not GM-only.
+    crate::lore_events::announce_lore_changed_pg(
+        &mut conn,
+        world_id,
+        crate::lore_events::LoreChange::Entry {
+            id: lore_entry_id,
+            gm_only: false,
+        },
+        user_id,
+    )
+    .await;
     Ok(entry)
 }
 

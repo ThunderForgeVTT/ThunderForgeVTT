@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_relationships\n                 SET source_lore_entry_id = $2, target_lore_entry_id = $3, builtin_type = $4,\n                     custom_type_id = $5, updated_by = $6, updated_at = now()\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9594445b23bee24f899dcd443dbfc78ea94c350e50f5b0ae7c062170728e2b77"
+}

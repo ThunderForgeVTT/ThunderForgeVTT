@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                       SELECT 1 FROM world_lore_relationships\n                       WHERE source_lore_entry_id = $1 AND target_lore_entry_id = $2\n                         AND (builtin_type = $3 OR custom_type_id = $4)\n                   ) AS \"taken!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "taken!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "eea423fc51b7cf84d061e6a924731e40c91a2ee4857b463290a0c7ddd3291ad2"
+}

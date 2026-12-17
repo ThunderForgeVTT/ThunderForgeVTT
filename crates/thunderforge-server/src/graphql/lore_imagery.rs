@@ -214,6 +214,7 @@ pub async fn set_lore_entry_imagery_impl(
         .await?
         .ok_or_else(|| ImageryError::from(sqlx::Error::RowNotFound))?;
     tx.commit().await?;
+    crate::lore_events::announce_entry_pg(&mut conn, entry.id, user_id).await;
     Ok(entry)
 }
 

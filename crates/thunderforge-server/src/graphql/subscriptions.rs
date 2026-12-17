@@ -272,6 +272,33 @@ impl SubscriptionRoot {
                             .await;
                         return reaches.then_some(item);
                     }
+                    // Spec 113 (research R1): a lore event reaches whoever runs
+                    // the world; anyone else when it is not GM-only, or when
+                    // they may see every entry it names. Asked only of GM-only
+                    // lore events, so the rest pass without a query.
+                    if let Ok(event) = &item
+                        && event.event_code == crate::world_events::EVENT_CODE_LORE_CHANGED
+                    {
+                        let payload = event.token_event.as_ref().map(|json| &json.0);
+                        if !crate::lore_events::is_gm_only(payload) {
+                            return Some(item);
+                        }
+                        let (state, (user_id, is_admin)) = state.zip(watcher)?;
+                        let runs = crate::auth::world_membership::is_dm_of_world(
+                            &state, user_id, is_admin, world_uuid,
+                        )
+                        .await
+                        .unwrap_or(false);
+                        if runs {
+                            return Some(item);
+                        }
+                        let mut conn = crate::db::acquire(&state.pg).await.ok()?;
+                        let reaches = crate::lore_events::reaches_player(
+                            &mut conn, user_id, is_admin, payload,
+                        )
+                        .await;
+                        return reaches.then_some(item);
+                    }
                     let withheld = match &item {
                         Ok(event) => !crate::world_events::roll_event_reaches(
                             event.event_code,

@@ -220,17 +220,45 @@ A connection also ends by itself when:
 In a world's settings, its Owner and Game Masters find **AI assistants**,
 with four switches:
 
-| Switch | Starts | What it allows |
-|---|---|---|
-| Game Masters may connect assistants | on | A Game Master's assistant reads what that Game Master sees. |
-| A Game Master's assistant may write as their character | off | A Game Master connected as their own character may write that character, and nothing else. Off, it still reads as that character. |
-| Players may connect assistants | off | Players' assistants read what their player sees, and nothing more. |
-| Players' assistants may write | off | They write only what their player may already write. Off, they still read. |
+| Switch                                                 | Starts | What it allows                                                                                                                    |
+| ------------------------------------------------------ | ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| Game Masters may connect assistants                    | on     | A Game Master's assistant reads what that Game Master sees.                                                                       |
+| A Game Master's assistant may write as their character | off    | A Game Master connected as their own character may write that character, and nothing else. Off, it still reads as that character. |
+| Players may connect assistants                         | off    | Players' assistants read what their player sees, and nothing more.                                                                |
+| Players' assistants may write                          | off    | They write only what their player may already write. Off, they still read.                                                        |
 
 Turning a **connect** switch off ends those assistants' access to the world
 within a few seconds. Turning a **write** switch off stops their writing in
 the same time, and they keep reading. Players' writing needs players'
 connections on.
+
+## Bringing in a wiki
+
+An assistant you allowed to write lore can bring a wiki, such as a Wiki.js
+export, into a world you run. It works one page at a time:
+
+1. **Pages, parents first.** Each page becomes an entry in one step, with its
+   place under its parent page, its tags, its other names and whether it is
+   hidden. A name another entry already uses is reported, not added.
+2. **Pictures.** For each picture a page shows, it gets a one-time upload
+   link, sends the file, and puts the picture's new address in the page.
+3. **Links.** Once every page is in, one step turns the wiki's links between
+   pages into lore links. Links to pages that were never brought in still
+   become links, waiting for an entry of that name, and you are told which.
+4. **Relationships** the wiki states outright, such as a "Relations" list,
+   with your own kinds of relationship for any not built in. It never guesses
+   relationships from the text.
+5. **Session notes** become session recaps.
+6. Then **Link the whole world** on the lore page, to link names the wiki
+   left as plain words.
+
+What does not carry over: the wiki's page history, its comments, its
+permissions and its look.
+
+**Running it again** updates each page you have not touched since it came
+in. A page you (or anyone) edited after the import is left alone, and the
+assistant is told who edited it. A page whose title clashes with an entry
+the import did not make is not written at all.
 
 ## Bringing in source material
 

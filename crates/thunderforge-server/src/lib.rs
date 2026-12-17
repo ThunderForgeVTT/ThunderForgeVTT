@@ -74,6 +74,7 @@ pub mod legal_intake;
 pub mod level_travel;
 pub mod library;
 pub mod light_effects;
+pub mod lore_events;
 pub mod lore_kinds;
 pub mod lore_sync;
 /// Spec 040 US4: whether this instance can tell somebody something.

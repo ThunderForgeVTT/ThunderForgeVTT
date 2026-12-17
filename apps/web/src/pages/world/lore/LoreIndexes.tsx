@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getLoreUpkeep, type LoreUpkeepRecord } from "@/api/lore";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { useLoreChanged } from "./useLoreChanged";
 import type { LoreEntryRecord } from "@/types/lore";
 
 /** The letter an entry files under: its first letter, or `#`. */
@@ -117,6 +118,9 @@ export function LoreAtoZ({
  */
 export function LoreUpkeepPanel({ worldId }: { worldId: string }) {
   const [upkeep, setUpkeep] = useState<LoreUpkeepRecord | null>(null);
+  // Spec 113: kept current as anyone changes the world's lore.
+  const [changed, setChanged] = useState(0);
+  useLoreChanged(worldId, "any", () => setChanged((n) => n + 1));
   useEffect(() => {
     let live = true;
     getLoreUpkeep(worldId)
@@ -125,7 +129,7 @@ export function LoreUpkeepPanel({ worldId }: { worldId: string }) {
     return () => {
       live = false;
     };
-  }, [worldId]);
+  }, [worldId, changed]);
   if (!upkeep) return null;
   const { wanted, orphans, staleDrafts, duplicateTitles } = upkeep;
   if (

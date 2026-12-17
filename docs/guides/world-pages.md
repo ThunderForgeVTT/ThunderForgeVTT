@@ -60,7 +60,7 @@ appear in their lists, their searches, their counts or their links.
 ## See a player's view
 
 To check what a player sees, a Game Master uses **See a player's view** on
-their home and picks the player. A banner reads "Seeing *name*'s view,
+their home and picks the player. A banner reads "Seeing _name_'s view,
 changes are off" while it lasts. Every page then shows exactly what that
 player sees, and nothing can be changed. **Back to my view** ends it. The
 board isn't covered: playing still shows your own view.
@@ -78,6 +78,53 @@ A link only works for a reader who may see its target. To anyone else it
 reads as plain words, so a link never gives away what is hidden. Links are
 decided by who wrote them, too: a player's link to something only the Game
 Master can see stays words, even for the Game Master.
+
+## Linking as you write
+
+When you save a lore entry, ThunderForge links the first mention of every
+other entry's title or alias in it, once per entry named. It never links a
+name inside code or an existing link, a name shorter than three letters, a
+name two entries share, or an entry hidden from players. After a save, the
+status line says how many names it linked.
+
+While editing, **Linked for you** lists the links made for you. **Undo**
+turns one back into plain words, and it stays words: that entry is never
+linked there again for you.
+
+A Game Master turns this off, or back on, for the whole world from the lore
+page with **Link names as you write**. It is on for a new world.
+
+## Link the whole world
+
+For lore written before linking as you write, a Game Master presses **Find
+links** under **Link the whole world** on the lore page. It lists, entry by
+entry, each unlinked mention with its sentence. Accept them all, accept or
+reject an entry's, or pick one at a time with **Link** and **Don't link**. A
+rejected one is not offered again. If someone changed an entry since you
+looked, it is left alone and you are told to look again.
+
+## Relationships
+
+An entry's page lists its **Relationships**: "member of The Humming Order",
+"parent of Wren". **Add a relationship** picks how this entry relates and to
+which entry; a note is optional. Each relationship reads correctly from both
+ends: Wren's page says "child of Mother Hesk". Anyone who may edit either
+entry adds one; a player sees one only when they may see both entries, and a
+Game Master's **Keep it to myself** keeps it from players altogether.
+
+Eight kinds come with every world: member of, ally of, enemy of, located in,
+parent of, rules, worships and serves. Under **Your kinds of relationship**
+on the lore page, a Game Master adds the world's own, with how each reads
+from the first entry and from the second, or **Reads the same both ways**.
+A kind can be renamed, retired (its relationships stay, new ones can't use
+it), have its relationships moved to another kind, or be deleted once
+nothing uses it.
+
+## The relationships graph
+
+**Relationships graph** on the lore page draws the entries and how they
+relate. Filter by kind of entry and kind of relationship, zoom and pan, and
+open an entry from its node. The list beside it says the same in words.
 
 ## The world's look
 

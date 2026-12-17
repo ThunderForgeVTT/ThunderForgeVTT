@@ -48,6 +48,13 @@ import { LinkedFromPanel } from "@/pages/world/links/LinkedFromPanel";
 import { AiAssistedTag } from "@thunderforge/ui/ai-assisted-tag.tsx";
 import { ImageProvenanceMark } from "@/components/images/ImageProvenanceMark";
 import { useImageProvenance } from "@/hooks/useImageProvenance";
+import { useLoreChanged } from "@/pages/world/lore/useLoreChanged";
+import { getLoreAutoLinks } from "@/api/loreLinking";
+import { LoreRelationshipsPanel } from "@/pages/world/lore/LoreRelationshipsPanel";
+import {
+  LoreAutoLinks,
+  linkedNamesNote,
+} from "@/pages/world/lore/LoreAutoLinks";
 
 export interface LoreEntryDetailPageProps {
   mode: "view" | "edit";
@@ -84,6 +91,14 @@ export default function LoreEntryDetailPage({
     `${entry?.cover?.assetId}:${entry?.lead?.assetId}`,
   );
 
+  // Spec 113 (research R1): while reading, any lore change reloads the
+  // entry and its backlinks, so another member's save shows without a
+  // reload. While editing, nothing is reloaded under the author's hands.
+  const [reloadKey, setReloadKey] = useState(0);
+  useLoreChanged(worldId, "any", () => {
+    if (mode === "view") setReloadKey((k) => k + 1);
+  });
+
   // Reset during render rather than at the top of the effect below: this
   // is state derived from the arguments, and doing it in the effect commits
   // one render pairing the new key with the previous key's data.
@@ -115,7 +130,7 @@ export default function LoreEntryDetailPage({
     return () => {
       active = false;
     };
-  }, [worldId, slug]);
+  }, [worldId, slug, reloadKey]);
 
   if (entry === undefined) {
     return <Loader fullScreen label="Loading lore entry" />;
@@ -192,7 +207,11 @@ export default function LoreEntryDetailPage({
       setEntry(updated);
       setTitle(updated.title);
       setContent(updated.content);
-      setStatus("Saved.");
+      // Spec 113 (FR-006): how many names this save linked.
+      const note = await getLoreAutoLinks(updated.id)
+        .then(linkedNamesNote)
+        .catch(() => null);
+      setStatus(note ? `Saved. ${note}` : "Saved.");
       // Spec 105 (FR-011): addresses are the entry's id, which a rename
       // does not change; an entry still opened by an old slug moves to it.
       if (updated.id !== slug) {
@@ -393,7 +412,7 @@ export default function LoreEntryDetailPage({
                 </div>
                 {status ? (
                   <StatusBadge
-                    variant={status === "Saved." ? "success" : "danger"}
+                    variant={status.startsWith("Saved.") ? "success" : "danger"}
                   >
                     {status}
                   </StatusBadge>
@@ -445,6 +464,17 @@ export default function LoreEntryDetailPage({
         {!isDm && mode !== "edit" ? <LoreNote loreEntryId={entry.id} /> : null}
 
         {canEdit && mode === "edit" ? (
+          <LoreAutoLinks
+            loreEntryId={entry.id}
+            revisionId={entry.currentRevisionId}
+            onUndone={(saved) => {
+              setEntry({ ...entry, ...saved });
+              setContent(saved.content);
+            }}
+          />
+        ) : null}
+
+        {canEdit && mode === "edit" ? (
           <LoreAliasesEditor
             loreEntryId={entry.id}
             aliases={entry.aliases ?? []}
@@ -481,9 +511,20 @@ export default function LoreEntryDetailPage({
           onEntryChanged={setEntry}
         />
 
+        {/* Spec 113 US3: how this entry is related to others. */}
+        {mode !== "edit" ? (
+          <LoreRelationshipsPanel
+            worldId={worldId}
+            loreEntryId={entry.id}
+            canEdit={canEdit}
+            isGm={isDm}
+          />
+        ) : null}
+
         {/* T036 (FR-006), spec 105 (FR-022): everything linking here, of any
             kind, as far as the reader may see. */}
         <LinkedFromPanel
+          key={reloadKey}
           worldId={worldId}
           kind="LORE_ENTRY"
           id={entry.id}

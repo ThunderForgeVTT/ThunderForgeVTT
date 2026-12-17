@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_lore_link_refusals\n                         (source_lore_entry_id, target_lore_entry_id, created_by, created_at)\n                     SELECT $1, e.id, $3, $4 FROM world_lore_entries e\n                     WHERE e.id = $2 AND e.world_id = $5\n                     ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a5bee0b7826546d71cb356a7dcb78542a5bff6f5544048e47b2dc25eafe59c2"
+}

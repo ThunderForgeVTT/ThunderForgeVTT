@@ -77,7 +77,7 @@ only when no relationship uses it (`ON DELETE RESTRICT` below).
 | `custom_type_id` | `UUID NULL` → `world_lore_relationship_types` `ON DELETE RESTRICT` | |
 | `note` | `TEXT NULL` | ≤ 280 characters |
 | `gm_only` | `BOOLEAN NOT NULL DEFAULT false` | FR-016 |
-| `via_assistant_write_id` | `UUID NULL` | AI-assisted mark (spec 107) |
+| `via_assistant_write_id` | `BIGINT NULL` | AI-assisted mark (spec 107) |
 | `created_by`, `updated_by` | `UUID` → `users` `ON DELETE SET NULL` | |
 | `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 

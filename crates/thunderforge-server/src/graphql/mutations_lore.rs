@@ -67,7 +67,7 @@ impl From<sqlx::Error> for LoreWriteError {
     }
 }
 
-fn to_graphql_error(e: LoreWriteError) -> Error {
+pub(crate) fn to_graphql_error(e: LoreWriteError) -> Error {
     let msg = e.to_string();
     match e {
         LoreWriteError::Paused(refused) => refused.into(),
@@ -174,6 +174,10 @@ pub async fn create_lore_entry_impl(
     )
     .execute(&mut *tx)
     .await?;
+    // Spec 113 (R2): linked as it is written, inside this transaction; after
+    // the entry exists, so its own title counts as a name it holds.
+    let (content, auto_linked) =
+        crate::graphql::lore_autolink::apply_pg(&mut tx, world_id, entry_id, &content).await?;
 
     if !content.is_empty() {
         let revision_id = Uuid::now_v7();
@@ -191,9 +195,10 @@ pub async fn create_lore_entry_impl(
         .await?;
 
         sqlx::query!(
-            "UPDATE world_lore_entries SET current_revision_id = $1 WHERE id = $2",
+            "UPDATE world_lore_entries SET current_revision_id = $1, content = $3 WHERE id = $2",
             revision_id,
             entry_id,
+            content,
         )
         .execute(&mut *tx)
         .await?;
@@ -209,12 +214,21 @@ pub async fn create_lore_entry_impl(
             &mut tx, world_id, entry_id, &content, &writer,
         )
         .await?;
+        crate::graphql::lore_autolink::record_pg(
+            &mut tx,
+            entry_id,
+            revision_id,
+            &auto_linked,
+            user_id,
+        )
+        .await?;
     }
 
     let entry = load_lore_entry_pg(&mut tx, entry_id)
         .await?
         .ok_or(LoreWriteError::NotFound)?;
     tx.commit().await?;
+    crate::lore_events::announce_entry_pg(&mut conn, entry_id, user_id).await;
     Ok(entry)
 }
 
@@ -227,6 +241,19 @@ pub async fn update_lore_entry_impl(
     user_id: Uuid,
     is_admin: bool,
     input: UpdateLoreEntryInput,
+) -> Result<LoreEntry, LoreWriteError> {
+    update_lore_entry_linking(state, user_id, is_admin, input, true).await
+}
+
+/// [`update_lore_entry_impl`], choosing whether the save links names as it
+/// is written (spec 113). Accepting proposals saves without, so it links
+/// only what was accepted.
+pub async fn update_lore_entry_linking(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    input: UpdateLoreEntryInput,
+    auto_link: bool,
 ) -> Result<LoreEntry, LoreWriteError> {
     require_lore_permission(
         state,
@@ -294,6 +321,14 @@ pub async fn update_lore_entry_impl(
             &crate::markdown::blocks::assign_secret_keys(content),
             |key| sight.sees(entry_id, key),
         );
+        // Spec 113 (R2): linked as it is written, inside this transaction.
+        let (content, auto_linked) = if auto_link {
+            crate::graphql::lore_autolink::apply_pg(&mut tx, existing.world_id, entry_id, content)
+                .await?
+        } else {
+            (content.clone(), Vec::new())
+        };
+        let content = &content;
 
         let revision_id = Uuid::now_v7();
         insert_revision(
@@ -323,6 +358,15 @@ pub async fn update_lore_entry_impl(
             &writer,
         )
         .await?;
+        crate::graphql::lore_autolink::prune_pg(&mut tx, entry_id).await?;
+        crate::graphql::lore_autolink::record_pg(
+            &mut tx,
+            entry_id,
+            revision_id,
+            &auto_linked,
+            user_id,
+        )
+        .await?;
 
         current_revision_id = Some(revision_id);
         new_content = content.clone();
@@ -346,6 +390,7 @@ pub async fn update_lore_entry_impl(
         .await?
         .ok_or(LoreWriteError::NotFound)?;
     tx.commit().await?;
+    crate::lore_events::announce_entry_pg(&mut conn, entry_id, user_id).await;
     Ok(entry)
 }
 
@@ -385,7 +430,7 @@ pub async fn delete_lore_entry_impl(
 
     let mut tx = conn.begin().await?;
     let existing = sqlx::query!(
-        "SELECT world_id, parent_id FROM world_lore_entries WHERE id = $1",
+        "SELECT world_id, parent_id, hidden FROM world_lore_entries WHERE id = $1",
         lore_entry_id
     )
     .fetch_optional(&mut *tx)
@@ -421,6 +466,18 @@ pub async fn delete_lore_entry_impl(
     .await?
     .rows_affected();
     tx.commit().await?;
+    if deleted > 0 {
+        crate::lore_events::announce_lore_changed_pg(
+            &mut conn,
+            existing.world_id,
+            crate::lore_events::LoreChange::Entry {
+                id: lore_entry_id,
+                gm_only: existing.hidden,
+            },
+            user_id,
+        )
+        .await;
+    }
 
     Ok(deleted > 0)
 }
@@ -501,6 +558,9 @@ pub async fn restore_lore_revision_impl(
         &writer,
     )
     .await?;
+    // Spec 113: a restore brings back the old words as they were, unlinked
+    // again; links it no longer makes are no longer automatic ones.
+    crate::graphql::lore_autolink::prune_pg(&mut tx, lore_entry_id).await?;
 
     sqlx::query!(
         "UPDATE world_lore_entries
@@ -518,6 +578,7 @@ pub async fn restore_lore_revision_impl(
         .await?
         .ok_or_else(|| LoreWriteError::from(sqlx::Error::RowNotFound))?;
     tx.commit().await?;
+    crate::lore_events::announce_entry_pg(&mut conn, lore_entry_id, user_id).await;
     Ok(entry)
 }
 
