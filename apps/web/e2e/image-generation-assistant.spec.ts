@@ -80,20 +80,17 @@ test("an assistant generates a lore cover and uses it", async ({
 
   // The worker says hello within a beat or two; until then the assistant
   // is told to connect one.
-  let asked: { generateImage: Job } | null = null;
+  let asked: Job | null = null;
   await expect
     .poll(
       async () => {
         try {
-          asked = await assistant.callJson<{ generateImage: Job }>(
-            "generateImage",
-            {
-              input: {
-                target: { kind: "LORE_ENTRY", id: entryId, role: "cover" },
-                prompt: "a long road between salt flats",
-              },
+          asked = await assistant.callJson<Job>("generateImage", {
+            input: {
+              target: { kind: "LORE_ENTRY", id: entryId, role: "cover" },
+              prompt: "a long road between salt flats",
             },
-          );
+          });
           return true;
         } catch {
           return false;
@@ -102,22 +99,24 @@ test("an assistant generates a lore cover and uses it", async ({
       { timeout: 30_000, intervals: [1_000] },
     )
     .toBe(true);
-  const jobId = asked!.generateImage.id;
+  const first = asked as unknown as Job;
+  const jobId = first.id;
 
-  let state = asked!.generateImage.state;
+  let state = first.state;
   for (let i = 0; i < 10 && state !== "FINISHED"; i += 1) {
-    const seen = await assistant.callJson<{ imageGenerationJob: Job }>(
-      "imageGenerationJob",
-      { id: jobId, waitSeconds: 10 },
-    );
-    state = seen.imageGenerationJob.state;
+    const seen = await assistant.callJson<Job>("imageGenerationJob", {
+      id: jobId,
+      waitSeconds: 10,
+    });
+    state = seen.state;
   }
   expect(state).toBe("FINISHED");
 
-  const used = await assistant.callJson<{
-    acceptGeneratedImage: { attached: boolean };
-  }>("acceptGeneratedImage", { jobId });
-  expect(used.acceptGeneratedImage.attached).toBe(true);
+  const used = await assistant.callJson<{ attached: boolean }>(
+    "acceptGeneratedImage",
+    { jobId },
+  );
+  expect(used.attached).toBe(true);
   await assistant.close();
 
   await page.goto(`/world/${worldId}/lore/${entryId}/view`);

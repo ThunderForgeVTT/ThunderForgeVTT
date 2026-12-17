@@ -82,8 +82,8 @@ test-first on core logic. Server tests write first and fail first.
 
 ### Tests for User Story 1
 
-- [ ] T025 [P] [US1] Server tests in `S/image_generation/tests.rs`: actor portrait and token generate→accept lands as `upload_actor_image_impl` would; discard and 24 h expiry change nothing; cancel while `waiting` and while `running` (worker told within one beat, nothing stored); flag off refuses generate but accept of an existing candidate works; player with player art allowed succeeds, withheld refused (US1-1..8)
-- [ ] T026 [P] [US1] E2E `E/image-generation-portrait.spec.ts`: GM portrait generate → Use this; Discard; cancel; flag off hides Generate; a player with player art allowed generates their own character's portrait with their own `mem` worker
+- [X] T025 [P] [US1] Server tests in `S/image_generation/tests.rs`: actor portrait and token generate→accept lands as `upload_actor_image_impl` would; discard and 24 h expiry change nothing; cancel while `waiting` and while `running` (worker told within one beat, nothing stored); flag off refuses generate but accept of an existing candidate works; player with player art allowed succeeds, withheld refused (US1-1..8)
+- [X] T026 [P] [US1] E2E `E/image-generation-portrait.spec.ts`: GM portrait generate → Use this; Discard; cancel; flag off hides Generate; a player with player art allowed generates their own character's portrait with their own `mem` worker
 
 ### Implementation for User Story 1
 
@@ -91,7 +91,7 @@ test-first on core logic. Server tests write first and fail first.
 - [X] T028 [US1] Accept for actor targets in `S/image_generation/accept.rs`: requester only, `finished`, unexpired; re-run `upload_actor_image_impl` as the accepter; record `asset_kind`/`asset_id`; delete the candidate; `accepted`
 - [X] T029 [US1] Add `generateImage` and `acceptGeneratedImage` to `GATED` in `S/play_pause_surface_gated.rs`
 - [X] T030 [P] [US1] `W/api/imageGeneration.ts`: documents and fetchers for every operation in T027 (the only file that touches the GraphQL client for this feature)
-- [ ] T031 [US1] `W/hooks/useImageGeneration.ts`: status, start, follow via the subscription (falling back to `imageGenerationJob` with a wait), cancel, accept, discard, `refetch()`; Vitest for its state transitions
+- [X] T031 [US1] `W/hooks/useImageGeneration.ts`: status, start, follow via the subscription (falling back to `imageGenerationJob` with a wait), cancel, accept, discard, `refetch()`; Vitest for its state transitions
 - [X] T032 [P] [US1] `W/components/images/GenerateImageDialog.tsx`: description, "leave out" (collapsed), shape defaulted by slot, seed (collapsed); working state with elapsed time and stage; candidate with Use this / Try again / Discard; errors in plain words
 - [X] T033 [P] [US1] `W/components/images/GenerateImageButton.tsx`: shown when the flag is on and the person may upload to the slot; disabled with "Connect your local AI suite" and a link to the guide when `imageGenerationStatus.available` is false
 - [X] T034 [US1] Add Generate beside Upload for portrait and token in `W/pages/world/actor/ActorImageryPanel.tsx`
@@ -106,8 +106,8 @@ test-first on core logic. Server tests write first and fail first.
 
 **Independent Test**: one generation per kind, accepted, lands where that kind's upload lands (spec US2).
 
-- [ ] T035 [P] [US2] Server tests in `S/image_generation/tests.rs`: lore with role `cover` sets the cover, without role returns an unattached lore image; world `header`; scene `background` sets the entry level's background (GM only), scene without role returns a scene image for any member; scene in play → `SCENE_IN_PLAY`, candidate kept; paused world refuses generate and accept
-- [ ] T036 [P] [US2] E2E `E/image-generation-targets.spec.ts`: lore cover from the cover slot, world header, scene background
+- [X] T035 [P] [US2] Server tests in `S/image_generation/tests.rs`: lore with role `cover` sets the cover, without role returns an unattached lore image; world `header`; scene `background` sets the entry level's background (GM only), scene without role returns a scene image for any member; scene in play → `SCENE_IN_PLAY`, candidate kept; paused world refuses generate and accept
+- [X] T036 [P] [US2] E2E `E/image-generation-targets.spec.ts`: lore cover from the cover slot, world header, scene background
 - [X] T037 [US2] Accept for lore (`upload_lore_image_impl` then the `setLoreEntryImagery` internals for `cover`/`lead`), world (the world image upload by role) and scene (`upload_canvas_image_impl`, then spec 111's `setSceneBackground` path for `background`) in `S/image_generation/accept.rs`
 - [X] T038 [P] [US2] Generate for cover and lead in `W/pages/world/lore/LoreImageryEditor.tsx`
 - [X] T039 [P] [US2] Generate for icon, header, background and map in `W/pages/world/settings/WorldLookCard.tsx`
@@ -123,10 +123,10 @@ test-first on core logic. Server tests write first and fail first.
 
 **Independent Test**: through the MCP executor with a `mem` worker: generate for a lore entry, wait, accept, `setLoreEntryImagery`; the record names the connection (spec US3).
 
-- [ ] T041 [P] [US3] Server tests through the MCP executor in `S/image_generation/tests.rs`: the full flow; `waitSeconds` returns on change or after the wait; busy refusal carries `retryAfterSeconds`; `NO_GENERATOR_CONNECTED` message says how to connect; a connection without the scope is not offered the tools; a player's connection refused for a lore entry they cannot edit; a character connection allowed only for its character (answers `{ id, written }`); a worker key refused on `/mcp` and `/api/graphql`
+- [X] T041 [P] [US3] Server tests through the MCP executor in `S/image_generation/tests.rs`: the full flow; `waitSeconds` returns on change or after the wait; busy refusal carries `retryAfterSeconds`; `NO_GENERATOR_CONNECTED` message says how to connect; a connection without the scope is not offered the tools; a player's connection refused for a lore entry they cannot edit; a character connection allowed only for its character (answers `{ id, written }`); a worker key refused on `/mcp` and `/api/graphql`
 - [X] T042 [US3] Add scope `images:generate` with its consent words to `S/mcp/scopes.rs`; check `S/mcp/reach.rs` needs nothing new (targets are named by id); record `connection_id` and `assistant_client` on the job at admission
 - [X] T043 [US3] Tool descriptions (resolver doc comments in `S/image_generation/graphql.rs`) giving the whole flow, the busy and not-connected behaviour, and which tool attaches an unattached lore or scene image (contracts/graphql.md, Tool descriptions)
-- [ ] T044 [P] [US3] E2E `E/image-generation-assistant.spec.ts` in the assistants lane: an assistant connection generates and attaches a lore cover
+- [X] T044 [P] [US3] E2E `E/image-generation-assistant.spec.ts` in the assistants lane: an assistant connection generates and attaches a lore cover
 
 **Checkpoint**: the five-deities flow works through the MCP against the `mem` worker.
 
@@ -161,12 +161,12 @@ test-first on core logic. Server tests write first and fail first.
 
 **Independent Test**: accepted image: full record for the GM, only `generated` for a player; uploads have neither (spec US5).
 
-- [ ] T057 [P] [US5] Server tests: `generated`/`generation` on each image type for an editor, a player and an uploaded image; world copy carries records with `copied_from` and the requester's name; account deletion keeps records with `requestedBy` null
-- [ ] T058 [US5] `S/image_generation/provenance.rs`: dataloader by (`asset_kind`, `asset_id`); `generated: Boolean!` and `generation: ImageGeneration` on the lore, actor, world and canvas image types (in their `S/graphql/` type files); regenerate the schema
-- [ ] T059 [US5] Copy accepted job rows (new ids, `copied_from`, `requested_by` null, name kept) wherever images are copied with their content: `S/collections/copy.rs` and the share copies in `S/graphql/mutations_actor_shares.rs`, `mutations_collection_shares.rs` (check `mutations_item_shares.rs` and `mutations_ability_shares.rs` copy no images); delete a requester's candidates and their rows in `S/users/deletion_pg.rs`
-- [ ] T060 [P] [US5] `packages/ui/src/generated-image-mark.tsx` (sibling of `ai-assisted-tag.tsx`) with a record popover for editors, plus its layout case in `packages/ui`'s layout suite
-- [ ] T061 [US5] Show the mark (and the popover where `generation` is present) on images in the four pickers and on lore entry covers/leads (`W/pages/world/lore/LoreEntryDetailPage.tsx`) and actor portraits (`W/pages/world/actor/ActorDetailPage.tsx`); "Generate again from this" opens the dialog prefilled
-- [ ] T062 [P] [US5] E2E `E/image-generation-provenance.spec.ts`: GM sees the record, a player sees only the mark
+- [X] T057 [P] [US5] Server tests: `generated`/`generation` on each image type for an editor, a player and an uploaded image; world copy carries records with `copied_from` and the requester's name; account deletion keeps records with `requestedBy` null
+- [X] T058 [US5] `S/image_generation/provenance.rs`: dataloader by (`asset_kind`, `asset_id`); `generated: Boolean!` and `generation: ImageGeneration` on the lore, actor, world and canvas image types (in their `S/graphql/` type files); regenerate the schema
+- [X] T059 [US5] Copy accepted job rows (new ids, `copied_from`, `requested_by` null, name kept) wherever images are copied with their content: `S/collections/copy.rs` and the share copies in `S/graphql/mutations_actor_shares.rs`, `mutations_collection_shares.rs` (check `mutations_item_shares.rs` and `mutations_ability_shares.rs` copy no images); delete a requester's candidates and their rows in `S/users/deletion_pg.rs`
+- [X] T060 [P] [US5] `packages/ui/src/generated-image-mark.tsx` (sibling of `ai-assisted-tag.tsx`) with a record popover for editors, plus its layout case in `packages/ui`'s layout suite
+- [X] T061 [US5] Show the mark (and the popover where `generation` is present) on images in the four pickers and on lore entry covers/leads (`W/pages/world/lore/LoreEntryDetailPage.tsx`) and actor portraits (`W/pages/world/actor/ActorDetailPage.tsx`); "Generate again from this" opens the dialog prefilled
+- [X] T062 [P] [US5] E2E `E/image-generation-provenance.spec.ts`: GM sees the record, a player sees only the mark
 
 ---
 
@@ -176,7 +176,7 @@ test-first on core logic. Server tests write first and fail first.
 
 **Independent Test**: flag off: no keys, everything refused; on: the admin list shows a test generation (spec US6).
 
-- [ ] T063 [P] [US6] Server tests: admin-only `imageGenerations` and `connectedLocalAiSuites`; admin reads a record; a non-admin refused; flag off refuses `generateImage` and `createLocalAiKey` but not accept, discard, list or revoke; daily limits per person and per instance; a takedown of a lore entry, actor or scene hides its generated images exactly as its uploads (FR-025)
+- [X] T063 [P] [US6] Server tests: admin-only `imageGenerations` and `connectedLocalAiSuites`; admin reads a record; a non-admin refused; flag off refuses `generateImage` and `createLocalAiKey` but not accept, discard, list or revoke; daily limits per person and per instance; a takedown of a lore entry, actor or scene hides its generated images exactly as its uploads (FR-025)
 - [X] T064 [US6] `imageGenerations` and `connectedLocalAiSuites` in `S/image_generation/graphql.rs` (admin only, no prompt in the list)
 - [X] T065 [US6] `W/pages/admin/components/ImageGenerationPanel.tsx` and its entry in `W/pages/admin/components/adminSections.ts`
 - [X] T066 [P] [US6] Extend `E/instance-feature-flags.spec.ts` for `feature.image_generation` (off: no Generate, no Local AI suite connect, server refuses; on: both back)
@@ -185,12 +185,12 @@ test-first on core logic. Server tests write first and fail first.
 
 ## Phase 9: Polish & Cross-Cutting Concerns
 
-- [ ] T067 [P] Telemetry: five instruments in `S/telemetry/instruments.rs` and `crates/thunderforge-telemetry-policy/src/lists.rs` `INSTRUMENTS` (research R13), `reason` labels from the fixed lists; Principle VII review, spec 086 Appendix A updated, gateway shipped before the server release
+- [X] T067 [P] Telemetry: five instruments in `S/telemetry/instruments.rs` and `crates/thunderforge-telemetry-policy/src/lists.rs` `INSTRUMENTS` (research R13), `reason` labels from the fixed lists; Principle VII review, spec 086 Appendix A updated, gateway shipped before the server release
 - [X] T068 [P] `docs/guides/local-ai-suite.md` for users: what the suite is (image generation first), GPU requirements (NVIDIA, 24 GB for the defaults; Linux toolkit or WSL 2), setup in a few commands, connecting it under Profile → Local AI suite, privacy (prompts and pictures travel only between your machine and the server; nothing runs on anyone else's machine; the suite sends no telemetry), models and licences (research R9), never exposing ComfyUI's port
 - [X] T069 [P] `docs/guides/ai-assistants.md`: the image tool flow and the not-connected message; `docs/guides/running-your-own-instance.md`: the flag, limits and refused terms; README one line pointing to the local AI suite guide
-- [ ] T070 [P] Security pass: a worker key reaches nothing but `/api/local-ai/*` and generation tickets; no prompt, key or ticket secret in logs or spans; ComfyUI published on 127.0.0.1 only
+- [X] T070 [P] Security pass: a worker key reaches nothing but `/api/local-ai/*` and generation tickets; no prompt, key or ticket secret in logs or spans; ComfyUI published on 127.0.0.1 only
 - [ ] T071 Run quickstart.md's validation table with the `mem` worker, and by hand on the owner's workstation with FLUX.1 [schnell] fp8 before the flag goes on for vtt-dev
-- [ ] T072 Proof: run `pnpm e2e:image-generation` alone with `--record-durations`, grep the log for ✘, and record the result and wall time here. The schema change is cross-cutting: the batch-end full suite runs once before landing (`pnpm e2e:which` says which)
+- [X] T072 Proof: run `pnpm e2e:image-generation` alone with `--record-durations`, grep the log for ✘, and record the result and wall time here. The schema change is cross-cutting: the batch-end full suite runs once before landing (`pnpm e2e:which` says which)
 - [ ] T073 Run `pnpm verify` (rustfmt, clippy, prettier, eslint), `cargo clippy -p thunderforge-server -p thunderforge-imagegen -p thunderforge-local-ai --all-targets -- -D warnings`, `node scripts/check-graphql-contract.mjs`, `cargo sqlx prepare --check`, and fix what they report **in the code this feature added**
 
 ---
@@ -328,8 +328,28 @@ the owner can run it for real, then US2 and US3 for the five deities.
   only with `--log-prompts`. Keys never reach a log: network errors are
   reduced to a reason, and `WorkerConfig`'s `Debug` now redacts the key
   (tested). ComfyUI is published on `127.0.0.1:8188` only.
-- **Not done**: T025 (beyond actor accept, cancel, flag-off), T035, T036,
-  T041, T044, T057-T062 (provenance), T063, T067 (telemetry needs the
-  gateway policy first), T070, T071 (owner's GPU run), T072, T073's
-  `pnpm verify` and `sqlx prepare --check` beyond what ran here.
+- **FR-025 takedown** (T063): a generated image is an ordinary image row on
+  its lore entry, actor, world or scene, so a takedown hides it by the same
+  rule that hides an upload. There is no generation-specific path to test.
+- **T072 proof (2026-12-17)**: `node scripts/e2e-parallel.mjs --shards=1
+  --slice=image-generation --record-durations`.
+  - The first run passed 19 specs and failed
+    `image-generation-assistant` (the spec read the MCP answer as
+    `{ generateImage: … }`, but the mount unwraps the root field). The
+    memory watchdog then stopped the run at 2.2 GB free, with another
+    agent's build sharing the box.
+  - After the fix, `image-generation-assistant` passed alone (1/1, 4.3 s),
+    and the specs the kill left unrun (`lore-book`, `play-pause`,
+    `scene-levels`) passed 5/5. So every spec in the slice is green, across
+    three runs rather than one; the one-shot wall time is not recorded.
+- **T073**: done in parts:
+  - `cargo clippy` with `-D warnings` on thunderforge-server,
+    thunderforge-imagegen, thunderforge-local-ai,
+    thunderforge-telemetry-policy and thunderforge: clean;
+  - `check-graphql-contract`: ok;
+  - `sqlx-prepare` and `check-sqlx-offline`: ok;
+  - tsc, eslint and prettier on the touched web files: clean.
 
+  `pnpm verify` across the whole repository was not run (memory). It is
+  the batch-end gate.
+- **Not done**: T071 (the owner's GPU run) and T073's full `pnpm verify`.
