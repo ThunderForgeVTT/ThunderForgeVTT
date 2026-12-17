@@ -253,3 +253,6 @@ packages/ui/test-results/
 
 # Spec 109: sqlx-prepare writes here before replacing .sqlx/
 /.sqlx.next/
+
+# Spec 112: the local AI suite's model weights (scripts/local-ai-fetch-models.sh).
+/models/

@@ -1,0 +1,7 @@
+# model: Qwen-Image fp8 (transformer, Qwen2.5-VL 7B fp8 text encoder, VAE)
+# licence: Apache License 2.0 https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI
+# source: https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI (sizes and SHA-256 from the publisher's metadata, 2026-12-17)
+# <folder> <file> <bytes> <sha256> <url>
+diffusion_models qwen_image_fp8_e4m3fn.safetensors 20430635136 98763a127701eb6fb59096f7742cb3aa7d64ed510b9f4e882d8351f8176e3ce3 https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/diffusion_models/qwen_image_fp8_e4m3fn.safetensors
+text_encoders qwen_2.5_vl_7b_fp8_scaled.safetensors 9384670680 cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4 https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors
+vae qwen_image_vae.safetensors 253806246 a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/main/split_files/vae/qwen_image_vae.safetensors

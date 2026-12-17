@@ -30,11 +30,18 @@ cargo run -p thunderforge-local-ai -- run --generator mem \
 
 1. Prerequisites: NVIDIA driver and the NVIDIA container toolkit (Linux), or
    Docker Desktop with WSL 2 GPU support (Windows); a checkout of the
-   repository; ~20 GB free for the model.
-2. Fetch the pinned model (prints its licence first, resumes, verifies):
+   repository; ~20 GB free for the model. FLUX.1 [schnell] is gated on
+   Hugging Face: accept its terms at
+   https://huggingface.co/black-forest-labs/FLUX.1-schnell, then have a read
+   token (`HF_TOKEN`) or an `hf auth login`. The box's 31 GB of RAM cannot
+   hold the bf16 transformer and T5 at once; the fp8 checkpoint in ComfyUI
+   encodes the prompt, frees the text encoders, then loads the transformer
+   at 8 bits, so it fits.
+2. Fetch the pinned model (prints its licence first, refuses with one line
+   if the token is missing or the terms are not accepted, resumes, verifies):
 
    ```sh
-   scripts/local-ai-fetch-models.sh flux1-schnell-fp8
+   HF_TOKEN=hf_... scripts/local-ai-fetch-models.sh flux1-schnell-fp8
    ```
 
 3. In vtt-dev (any signed-in account), **Profile → Local AI suite → New key**, name it

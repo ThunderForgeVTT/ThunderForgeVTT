@@ -498,7 +498,11 @@ operation is refused; flag on: the admin list shows a test generation.
 - **FR-023**: The model MUST be configuration, not code: the worker runs a
   workflow file its owner may swap. The project MUST NOT redistribute
   model weights in the repository; the download step fetches them from
-  their publisher's release.
+  their publisher's release, never from a third-party mirror. Where the
+  publisher gates a model (FLUX.1 [schnell] on Hugging Face), the download
+  step MUST take the person's own token (`HF_TOKEN` or an existing
+  `hf auth login`) and, when it is missing or refused, say in one line
+  where to accept the terms and how to log in.
 - **FR-024**: The pinned default MUST be FLUX.1 [schnell] at fp8 (Apache
   2.0), sized to run on one 24 GB card. The guide MUST document Qwen-Image
   at fp8 (Apache 2.0) as the higher-quality swap for 24 GB cards, and list

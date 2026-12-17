@@ -227,6 +227,22 @@ points at Comfy-Org's repackaging, whose card also lists Apache 2.0.
 Weights are never committed or redistributed by the project (FR-023); the
 script fetches them from the publisher's repository.
 
+**Gated download** (owner, 2026-12-17): FLUX.1 [schnell] is gated on Hugging
+Face; downloading it needs a login that has accepted its terms at
+huggingface.co/black-forest-labs/FLUX.1-schnell. The fetch script takes a
+token from `HF_TOKEN` or the one `hf auth login` saved, sends it only to
+huggingface.co (in a curl config on stdin, not on the command line), and
+when it is missing or refused (401/403) prints one line saying where to
+accept the terms and how to log in. It never falls back to a third-party
+mirror. A model's lock marks this with a `# gated: <url>` line.
+
+**System memory** (owner's machine, 31 GB RAM): the bf16 FLUX.1 transformer
+and the T5 encoder do not fit in RAM together. What works is encoding the
+prompt first, freeing the text encoders, then loading the transformer
+quantised to 8 bits, which is what ComfyUI does with the fp8 checkpoint: a
+further reason the default is the fp8 checkpoint rather than bf16 weights.
+The guide states the RAM need beside the 24 GB of video memory.
+
 ## R10. Admission, limits and load shedding
 
 Order, all before anything is stored: flag; target authorized by exactly

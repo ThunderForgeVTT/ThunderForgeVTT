@@ -1,0 +1,6 @@
+# model: FLUX.1 [schnell] fp8 (Comfy-Org's all-in-one checkpoint: transformer, text encoders and VAE)
+# licence: Apache License 2.0 https://huggingface.co/Comfy-Org/flux1-schnell
+# gated: https://huggingface.co/black-forest-labs/FLUX.1-schnell (accept its terms, then log in: HF_TOKEN or `hf auth login`)
+# source: https://huggingface.co/Comfy-Org/flux1-schnell (sizes and SHA-256 from the publisher's metadata, 2026-12-17)
+# <folder> <file> <bytes> <sha256> <url>
+checkpoints flux1-schnell-fp8.safetensors 17236328572 ead426278b49030e9da5df862994f25ce94ab2ee4df38b556ddddb3db093bf72 https://huggingface.co/Comfy-Org/flux1-schnell/resolve/main/flux1-schnell-fp8.safetensors

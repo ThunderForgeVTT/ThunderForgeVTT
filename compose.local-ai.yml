@@ -1,0 +1,77 @@
+# ThunderForge's local AI suite (spec 112): pictures made on this machine's
+# GPU for your ThunderForge profile. It is not the server: run it on the
+# machine with the graphics card, beside (or far from) any instance.
+#
+#   scripts/local-ai-fetch-models.sh flux1-schnell-fp8
+#   docker compose -f compose.local-ai.yml up -d --build
+#   docker compose -f compose.local-ai.yml logs worker
+#
+# The guide is docs/guides/local-ai-suite.md.
+#
+# # What it needs
+#
+# An NVIDIA GPU (24 GB for the default model), its driver, and the NVIDIA
+# container toolkit (Linux) or Docker Desktop with WSL 2 GPU support
+# (Windows). The model files live in ./models, fetched and verified by the
+# script above; they are never part of an image or of the repository.
+#
+# # The .env beside this file
+#
+#   THUNDERFORGE_URL=https://your-instance.example
+#   THUNDERFORGE_LOCAL_AI_KEY=tfai_...   # Profile -> Local AI suite -> Connect a generator
+#
+# Never commit it. The key is shown once; revoking it in the profile stops
+# the worker.
+#
+# # Ports
+#
+# The worker connects out to your instance and listens on nothing. ComfyUI's
+# own page is published on 127.0.0.1:8188, for this machine's browser only.
+# Do not publish it further: ComfyUI's API runs any node it has installed.
+#
+# # Restarts
+#
+# Nothing here starts again after a reboot unless you ask for it with
+# RESTART_POLICY=unless-stopped in the .env.
+
+name: thunderforge-local-ai
+
+services:
+  comfyui:
+    build:
+      context: apps/thunderforge-local-ai/comfyui
+      dockerfile: Dockerfile
+    restart: ${RESTART_POLICY:-no}
+    ports:
+      - "127.0.0.1:8188:8188"
+    volumes:
+      - ./models:/opt/ComfyUI/models
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8188/system_stats"]
+      interval: 10s
+      timeout: 3s
+      start_period: 120s
+      retries: 6
+
+  worker:
+    build:
+      context: .
+      dockerfile: apps/thunderforge-local-ai/Dockerfile
+    restart: ${RESTART_POLICY:-no}
+    environment:
+      THUNDERFORGE_URL: ${THUNDERFORGE_URL:?set THUNDERFORGE_URL in .env to your instance's address}
+      THUNDERFORGE_LOCAL_AI_KEY: ${THUNDERFORGE_LOCAL_AI_KEY:?set THUNDERFORGE_LOCAL_AI_KEY in .env (Profile -> Local AI suite -> Connect a generator)}
+      COMFYUI_URL: http://comfyui:8188
+      IMAGEGEN_WORKFLOW: ${IMAGEGEN_WORKFLOW:-workflows/flux1-schnell-fp8.api.json}
+      IMAGEGEN_MODEL_LABEL: ${IMAGEGEN_MODEL_LABEL:-FLUX.1 [schnell] fp8}
+      IMAGEGEN_CAPACITY: ${IMAGEGEN_CAPACITY:-1}
+    depends_on:
+      comfyui:
+        condition: service_healthy
