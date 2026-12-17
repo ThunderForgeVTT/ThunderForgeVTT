@@ -1,5 +1,22 @@
 <!--
 Sync Impact Report
+- Version change: 1.6.0 → 1.7.0 (MINOR: a principle's scope materially
+  narrowed and stated)
+- Modified principles: VII "Telemetry Is On, Anonymous, and the Operator's
+  to Redirect" (title unchanged). The on-by-default rule now names what it
+  covers: software the project or an operator runs (server image, web app,
+  landing and demo, telemetry gateway). Software a person runs on their own
+  machine for themselves, first the local AI suite's worker (spec
+  112-image-generation), sends no telemetry of its own; its job outcomes
+  reach the server, which counts them under VII. Decided by the project
+  owner on 2026-12-17.
+- Added sections: none
+- Removed sections: none
+- Templates: none changed (plan/spec/tasks templates read the constitution
+  at runtime).
+- Deferred TODOs: none
+
+Prior report (v1.6.0):
 - Version change: 1.5.1 → 1.6.0 (MINOR: a technology constraint replaced)
 - Modified principles: n/a
 - Modified sections: Technology & Architecture Constraints. "Backend" names
@@ -251,11 +268,22 @@ settings, and the landing's and demo's **What we measure**. A disclosure
 MUST say what is sent, where, and the two switches above. Tests and the e2e
 stacks MUST run with `TELEMETRY=false`, so no test run reports anywhere.
 
+This principle covers software the project or an instance's operator runs:
+the server image, the web app, the landing and demo, and the telemetry
+gateway. Software a person runs on their own machine for themselves, such
+as the local AI suite's worker (spec 112), MUST NOT send telemetry of its
+own anywhere. What the project needs from it MUST reach the instance's
+server as part of the work it already reports (a job's outcome, duration and
+a bounded failure code), where the server counts it under this principle.
+
 **Rationale**: The owner decided on 2026-10-07 to see problems on
 everyone's instances, not only their own. A self-hosted project otherwise
 learns of a bug only when someone files it, and most people who hit one
 just leave. On-by-default is only defensible if the data is anonymous, the
-switches are one variable each, and nobody can miss being told.
+switches are one variable each, and nobody can miss being told. Software on a
+person's own desktop is excluded (owner, 2026-12-17): a program there phoning
+home on its own is the hardest default to justify to that person, and the
+server already sees how its work turned out.
 
 ## Technology & Architecture Constraints
 
@@ -372,4 +400,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.6.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-16
+**Version**: 1.7.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-17
