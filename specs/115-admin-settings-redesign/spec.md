@@ -44,7 +44,11 @@ What the owner is reacting to is inside it:
 - **Features are switches without context.** A feature flag (spec 068) is a
   yes/no setting in a group called Features. Nothing says what it depends on,
   what turning it off changes, or where its configuration is, and the admin
-  area shows configuration for features that are off.
+  area shows configuration for features that are off. On 2026-12-17 the owner
+  could not find image generation's switch at all: `feature.image_generation`
+  is declared in the Features group while every `imagegen.*` setting is in the
+  Image generation group, so the page showing the feature's limits did not
+  show whether it was on.
 
 This spec reorganises the admin area around what an operator is trying to do:
 an overview that answers "is my instance all right, and does anything need
@@ -78,14 +82,49 @@ configurations that take more than one value to get right.
   AI suites, and the generation records an administrator opens to answer a
   notice.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: When a feature needs another feature that is off, does switching it on
+  switch the dependency on too, or refuse? → A: It switches the needed
+  features on without asking, then says so afterwards (for example "Also
+  turned on: Storage").
+- Q: Does switching a feature off keep its settings and the content it made?
+  → A: Both are kept. Its settings wait for it to come back on and existing
+  content stays; only new use stops.
+- Q: What does the overview show? → A: Needs attention (first), Health and
+  Usage. There is no feature on/off list on the overview; that lives in the
+  Features section.
+- Q: Are a guided setup's values saved step by step or at the end? → A:
+  Review, then apply. Each guided setup ends with a summary of every change and
+  one Apply; nothing goes live half-configured.
+- Q (owner's report, not a question): the image generation switch could not be
+  found. → A: A feature's switch MUST be found where its settings are, as well
+  as in the Features section.
+- Q: Which section map? → A: The fourteen sections of Appendix A, with
+  today's eleven addresses redirecting into them.
+- Q: How does a switched-off feature's section appear? → A: Hidden from the
+  navigation and the page; its old address lands on the feature's card saying
+  the feature is off; records needed for a legal duty stay reachable.
+- Q: Are mail and telemetry feature cards? → A: Both are switchable cards.
+  Telemetry's admin switch is an extra operator control under Constitution VII
+  (amended to 1.8.0): `TELEMETRY=false` in the environment stays authoritative
+  (the card shows off, locked, and says why); with the environment on, the
+  admin switch can turn it off at runtime, so nothing is sent and the browser
+  loads no telemetry code from its next page load; the default stays on; every
+  disclosure of "the two switches" names the admin switch too; tests and e2e
+  still run with `TELEMETRY=false`.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The overview says whether the instance is all right (Priority: P1)
 
 An operator opens the admin area and sees, on one screen and without
-scrolling on a desktop, whether their instance is healthy, which features are
-on and off, and what needs their attention, each with a link to where it is
-dealt with. On a phone the same overview reads top to bottom with the most
+scrolling on a desktop, what needs their attention, whether their instance is
+healthy, and how much it is used, each with a link to where it is dealt
+with. Which features are on is the Features section's job, not the
+overview's. On a phone the same overview reads top to bottom with the most
 urgent things first.
 
 **Why this priority**: It is the owner's "easy to read overview", and the first
@@ -93,9 +132,9 @@ thing anyone opening the admin area meets. It is valuable alone: an operator
 who only ever looks at the overview still learns when something is wrong.
 
 **Independent Test**: On an instance with mail unconfigured, one moderation case
-on a clock, image generation on and book import off, open `/admin` at desktop
-and phone widths and confirm the overview reports each of those correctly and
-that each item links to the place that resolves it.
+on a clock and file storage unreachable, open `/admin` at desktop and phone
+widths and confirm the overview reports each of those correctly, shows its
+usage counts, and that each item links to the place that resolves it.
 
 **Acceptance Scenarios**:
 
@@ -110,9 +149,9 @@ that each item links to the place that resolves it.
    a legal enquiry, feedback that failed to send on, undelivered mail),
    **When** the overview is shown, **Then** each kind appears with its count,
    the most urgent deadline first, and a link to its queue.
-4. **Given** the features this instance has, **When** the overview is shown,
-   **Then** each appears with whether it is on or off, and whether that is the
-   operator's choice or fixed by the environment.
+4. **Given** the instance's usage (accounts, worlds, tokens, events, stored
+   size and the like), **When** the overview is shown, **Then** it appears
+   under **Usage**, after Needs attention and Health.
 5. **Given** a part of the instance that is unreachable or failing (the
    database answers but file storage does not), **When** the overview is
    shown, **Then** that part is shown as failing, with the time it was last
@@ -163,13 +202,13 @@ guided setup.
 4. **Given** a feature fixed on or off by the environment, **When** its card
    is shown, **Then** it shows the state and the variable that fixed it and
    offers no switch, as every environment-fixed setting does today.
-5. **Given** a feature that depends on something not available (image
-   generation needs file storage that works), **When** the operator tries to
-   switch it on, **Then** the card says what is missing and links to its
-   setup. [NEEDS CLARIFICATION: when a feature depends on another *feature*
-   that is off, should switching it on also switch the dependency on after
-   one confirmation, or refuse until the operator switches the dependency on
-   themselves?]
+5. **Given** a feature that needs another feature that is off, **When** the
+   operator switches it on, **Then** the needed features are switched on with
+   it, without a further question, and afterwards the card says so ("Also
+   turned on: Mail"); each switch is recorded with who made it. **Given** a
+   feature that needs something that is not a switch and is not working
+   (image generation needs file storage that works), **Then** the card says
+   what is missing and links to its setup.
 6. **Given** an address inside a switched-off feature's section (a bookmarked
    `/admin/image-generation`), **When** it is opened, **Then** the operator
    lands on that feature's card in the Features section with a sentence saying
@@ -264,12 +303,12 @@ readable reason and nothing is saved.
 3. **Given** a setup with a test (mail, storage), **When** the operator
    reaches its last step, **Then** they can run the test against the values
    entered, see whether it worked, and read a plain reason when it did not.
-4. **Given** a setup's last step, **When** the operator saves, **Then** the
-   values are recorded as one change set with who made it, and the section
-   shows the new state. [NEEDS CLARIFICATION: should values be saved only at
-   the final confirmation, leaving the live configuration untouched until
-   then, or saved step by step so an interrupted setup resumes where it
-   stopped, as first-run setup does?]
+4. **Given** a setup's last step, **When** the operator reaches it, **Then**
+   it shows a review of every change (old value → new value, secrets as
+   "will be replaced") and one **Apply**. Nothing is saved before Apply; an
+   operator who leaves part-way leaves the live configuration untouched.
+   Applying records the values as one change set with who made it, and the
+   section shows the new state.
 5. **Given** a value in the setup that is fixed by the environment, **When**
    the step is shown, **Then** it shows the fixed value and its variable,
    offers no field, and the flow still completes around it.
@@ -329,8 +368,15 @@ passes with only locator updates.
    **When** the reorganised area is used, **Then** the same action is
    available, with the same server rules and records.
 2. **Given** telemetry, **When** the operator opens its card or section,
-   **Then** it still discloses what is sent, where, and the two environment
-   switches, read-only.
+   **Then** it still discloses what is sent and where, and names all three
+   switches: redirecting by the OTLP endpoint, `TELEMETRY=false`, and the
+   admin switch.
+3. **Given** `TELEMETRY=false` in the environment, **When** the telemetry
+   card is shown, **Then** it reads off, offers no switch, and says the
+   environment turned it off. **Given** the environment leaves telemetry on,
+   **When** the operator switches it off on the card, **Then** the server
+   sends nothing from then on, and a browser loading a page afterwards loads
+   no telemetry code.
 
 ### Edge Cases
 
@@ -338,8 +384,13 @@ passes with only locator updates.
   only after first-run setup; the overview then shows the gaps setup allowed
   the operator to skip (storage, mail) as "needs attention".
 - **A feature switched off by one operator while another is in its guided
-  setup.** The second operator's save is refused with a sentence saying the
-  feature was switched off, and nothing is half-saved.
+  setup.** The second operator's Apply is refused with a sentence saying the
+  feature was switched off, and nothing is written.
+- **An operator leaves a guided setup part-way.** Nothing was written; the
+  live configuration is as it was (FR-021).
+- **Switching on a feature whose needed feature is fixed off by the
+  environment.** Refused as a whole, naming the feature and its variable
+  (FR-017).
 - **Two operators editing the same section.** The later save does not silently
   overwrite: as today, a clean field follows the server's value, and a changed
   field keeps the operator's draft and says the stored value changed.
@@ -353,8 +404,10 @@ passes with only locator updates.
   session, a picture being generated). In-flight work follows the feature's own
   spec (a generation in progress is given up); the card's "what changes" text
   says so before the operator confirms.
-- **Telemetry.** It is switched only by the environment (Constitution VII); its
-  card is always read-only and names `TELEMETRY` and the OTLP endpoint.
+- **Telemetry.** The environment is authoritative for off (Constitution VII,
+  1.8.0): with `TELEMETRY=false` the card is locked off. An operator who later
+  removes `TELEMETRY=false` gets whatever the admin switch was last set to,
+  which is on unless an operator switched it off.
 - **Mail switched off while invitations by mail are in use.** The card says
   invitations will need to be shared as links, before the operator confirms.
 - **Narrow phones (320 px) and large text.** Cards, steps and previews reflow
@@ -391,9 +444,9 @@ passes with only locator updates.
 
 **Overview**
 
-- **FR-006**: The overview MUST show, in this order: what needs attention,
-  the health of the instance's parts, the features and whether each is on, and
-  the instance's counts.
+- **FR-006**: The overview MUST show, in this order: **Needs attention**,
+  **Health** and **Usage** (the instance's counts). It MUST NOT carry a list
+  of features and their state; that is the Features section's.
 - **FR-007**: "Needs attention" MUST include every capability gap readiness
   reports and every non-empty queue of work waiting for a person (moderation
   cases, with those on a deadline first and their deadline shown; legal
@@ -411,9 +464,17 @@ passes with only locator updates.
 **Features**
 
 - **FR-010**: A **Features** section MUST show one card per feature. A feature
-  is every runtime on/off switch the server declares (today the six spec 068
-  flags and mail's enabled switch) and every feature switched only by the
-  environment (telemetry).
+  is every runtime on/off switch the server declares: today the six spec 068
+  flags, mail's enabled switch, and telemetry's admin switch (FR-010a).
+- **FR-010a**: Telemetry MUST have an admin switch, on by default. When the
+  environment sets `TELEMETRY=false` the switch MUST read off and be locked,
+  naming the variable; the admin switch MUST NOT be able to turn telemetry on
+  against it. With the environment on, switching it off MUST stop the server
+  sending anything, from the next export, and a browser MUST load no
+  telemetry code from its next page load. Every disclosure that names the
+  switches (README, `docs/guides/telemetry.md`, the startup log line, the
+  admin telemetry card, and What we measure on the landing and demo) MUST
+  name the admin switch as well. Test and e2e stacks keep `TELEMETRY=false`.
 - **FR-011**: Each card MUST show: the feature's name; a plain description of
   what it does for people; its state and whether that state is the operator's
   choice, the default, or fixed by the environment (naming the variable);
@@ -437,14 +498,19 @@ passes with only locator updates.
   reload for the operator who switched it, and, when the feature has a guided
   setup never completed on this instance, MUST offer to start it.
 - **FR-016**: Switching a feature off MUST NOT delete or change its settings
-  or the data it produced; switching it back on MUST restore the configuration
-  it had. [NEEDS CLARIFICATION: is keeping settings and data on switch-off the
-  owner's intent, or should switching off offer to clear the feature's
-  settings and data as well?]
-- **FR-017**: A feature whose dependency is unmet MUST say which and link to
-  its setup; the server MUST refuse to switch on a feature whose required
-  dependency is unmet, with the same sentence. (Feature-on-feature dependency
-  behaviour: see User Story 2, scenario 5.)
+  or the content it produced; only new use stops. Switching it back on MUST
+  find the configuration it had.
+- **FR-017**: Switching a feature on MUST also switch on every feature it
+  needs that is off, in the same change, without a further question, and MUST
+  afterwards name each one it switched on ("Also turned on: …"). A needed
+  feature fixed off by the environment cannot be switched, so the server MUST
+  refuse the whole change with a sentence naming that feature and its
+  variable. A needed capability that is not a switch (working file storage)
+  and is not available MUST be named on the card with a link to its setup.
+- **FR-017a**: A feature's switch MUST appear in the section that holds its
+  settings (image generation's switch in the Image generation section, beside
+  its limits), as well as on its card in the Features section. Both MUST be
+  the same switch, with the same record.
 
 **Guided setup**
 
@@ -458,9 +524,12 @@ passes with only locator updates.
 - **FR-020**: A guided setup that can be tested (mail, file storage, a
   sign-in provider's endpoints) MUST let the operator test the entered values
   before saving and MUST report a failure as a readable reason.
-- **FR-021**: Saving a guided setup MUST record every value it changed with
-  who changed it, as one change set, and MUST end on a summary of what the
-  instance now does.
+- **FR-021**: A guided setup MUST save nothing before its last step, which
+  MUST review every change it will make (old → new; a secret only as "will be
+  replaced") beside one **Apply**. Apply MUST write every value or none, record
+  each with who changed it as one change set, and end on a summary of what the
+  instance now does. If any value is refused, nothing is written and the
+  refusal is shown at the step that holds it.
 - **FR-022**: Guided setups MUST be built from the same field renderings and
   validation as the first-run wizard (spec 064), so a setting renders and
   validates the same in setup, in its section and in a guided flow.
@@ -547,15 +616,16 @@ passes with only locator updates.
 - Guided setups apply to live configuration on an instance already past
   first-run setup. First-run setup (`/setup`) keeps its own flow and order;
   the pieces are shared, not the page.
-- Telemetry stays switched only by the environment (Constitution VII).
+- Telemetry's default stays on; the admin switch is an extra operator control
+  under Constitution VII as amended to 1.8.0 on 2026-12-17.
 - Sign-in provider setup keeps spec 007's rule that environment configuration
   wins, and GitHub applications keep being configured whole (spec 040 FR-021).
 - "Health" means the parts the instance already knows how to check (database,
   storage round-trip, mail last-send result, telemetry configuration). Uptime
   history and alerting are out of scope.
-- Feature dependencies today are on capabilities (file storage, mail) rather
-  than on other features; the question in User Story 2 matters once a feature
-  depends on another feature.
+- Feature dependencies today are mostly on capabilities (file storage)
+  rather than on other features; the auto-enable rule (FR-017) applies
+  whenever one feature declares another as needed.
 
 ## Appendix A: Section map
 
@@ -564,17 +634,17 @@ disappears while that feature is off (FR-014).
 
 | Section | What it holds today | Owned by |
 |---|---|---|
-| Overview | Needs attention, health, features at a glance, counts | — |
+| Overview | Needs attention, Health, Usage (FR-006) | — |
 | Features | One card per feature (FR-010) | — |
 | Instance identity | Realm (name, welcome, appearance, default system), Operator, Support | — |
 | Sign-in & access | Sign-in providers, access policy and invitations, two-factor rule, bootstrap record | — |
-| Mail | Mail settings, guided setup, test message, outbox | Mail |
+| Mail | Its switch (FR-017a), mail settings, guided setup, test message, outbox | Mail |
 | File storage | Storage settings, guided setup, connection test, disk usage | — |
-| Image generation | Limits, refused terms, connected local AI suites, generation records | Image generation (records stay reachable, FR-014) |
-| AI assistants | Assistants' usage per account | AI assistants |
+| Image generation | Its switch (FR-017a), limits, refused terms, connected local AI suites, generation records | Image generation (records stay reachable, FR-014) |
+| AI assistants | Its switch (FR-017a), assistants' usage per account | AI assistants |
 | Legal & notices | Copyright notices, legal prose, publishing beyond a world, legal enquiries, feedback waiting to be sent on | — |
 | Moderation | Takedown cases, repeat-infringer flags | — |
 | Play pauses | Pausing a world's live play | — |
 | Integrations | GitHub applications, system manifest | — |
-| Telemetry | Read-only disclosure | — |
+| Telemetry | Disclosure, destination, and its switch (FR-010a) | — |
 | All settings | Every setting, for audit (FR-005) | — |

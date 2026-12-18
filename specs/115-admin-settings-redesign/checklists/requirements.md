@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,14 +31,9 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain on purpose, for the owner:
-  feature-on-feature dependencies (US2 scenario 5), when a guided setup's
-  values are saved (US4 scenario 4), and whether switching a feature off keeps
-  its settings and data (FR-016). Two more owner questions (the section map in
-  Appendix A, and how a switched-off feature's section appears) come out of
-  `/speckit-clarify` and are carried in the hand-off rather than as markers.
+- 2026-12-17: the owner answered all seven questions (Clarifications, Session
+  2026-12-17); no markers remain. Telemetry's admin switch required a MINOR
+  amendment of Constitution VII (1.7.0 → 1.8.0), recorded separately.
 - Names of existing addresses (`/admin/...`), environment variables
   (`TELEMETRY`) and earlier specs are references to what exists, kept so the
   owner can check nothing is lost; they are not implementation choices.
-- Re-run this checklist after the owner's answers are encoded by
-  `/speckit-clarify`.
