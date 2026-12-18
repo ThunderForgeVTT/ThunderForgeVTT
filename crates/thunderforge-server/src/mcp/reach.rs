@@ -180,6 +180,9 @@ pub const TOOL_NOT_REACHING: &[(&str, &str)] = &[
     ("loreRevisionDiff", "fromRevisionId"),
     ("loreRevisionDiff", "toRevisionId"),
     ("loreEntrySection", "loreEntryId"),
+    // Spec 118: the member is looked up `WHERE id = $1 AND world_id = $2`,
+    // the world the Game Master check already reached.
+    ("setPlayerCharacterBinding", "worldMemberId"),
 ];
 
 /// Whether `key` is confined to its world by `tool`'s resolver.

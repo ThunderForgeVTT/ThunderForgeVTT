@@ -132,7 +132,7 @@ impl Table {
             &self.state,
             user,
             false,
-            assistant.then(|| (Uuid::now_v7(), "Test assistant".to_string())),
+            assistant.then(|| (connection_of(user), "Test assistant".to_string())),
             StartDndBeyondImportInput {
                 actor_id: self.actor,
                 link: link.map(str::to_string),
@@ -140,6 +140,34 @@ impl Table {
         )
         .await
     }
+}
+
+/// A real assistant connection of `user`'s: a job names it by foreign key.
+fn connection_of(user: Uuid) -> Uuid {
+    db_sync(move |c| {
+        Box::pin(async move {
+            let client: Uuid = sqlx::query_scalar(
+                "INSERT INTO assistant_clients (client_id, client_name, redirect_uris, registration)
+                 VALUES ($1, 'Test assistant', $2, 'dynamic') RETURNING id",
+            )
+            .bind(format!("test-{}", Uuid::new_v4()))
+            .bind(vec!["http://localhost/cb".to_owned()])
+            .fetch_one(&mut *c)
+            .await
+            .unwrap();
+            sqlx::query_scalar(
+                "INSERT INTO assistant_connections
+                   (user_id, client_id, client_name, scopes, created_by, updated_by)
+                 VALUES ($1, $2, 'Test assistant', $3, $1, $1) RETURNING id",
+            )
+            .bind(user)
+            .bind(client)
+            .bind(vec!["characters:write".to_owned()])
+            .fetch_one(&mut *c)
+            .await
+            .unwrap()
+        })
+    })
 }
 
 const LINK: &str = "https://www.dndbeyond.com/characters/170033219";

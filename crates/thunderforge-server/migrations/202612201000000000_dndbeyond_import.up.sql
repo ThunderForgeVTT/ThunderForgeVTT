@@ -34,9 +34,11 @@ CREATE TABLE user_credentials (
 ALTER TABLE user_credentials ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_credentials FORCE ROW LEVEL SECURITY;
 
+-- On a pooled connection that once set it, the unset value reads as '' rather
+-- than NULL; nullif makes that "nobody" (no rows) instead of a cast error.
 CREATE POLICY user_credentials_own ON user_credentials
-    USING (user_id = current_setting('app.current_user_id', true)::uuid)
-    WITH CHECK (user_id = current_setting('app.current_user_id', true)::uuid);
+    USING (user_id = nullif(current_setting('app.current_user_id', true), '')::uuid)
+    WITH CHECK (user_id = nullif(current_setting('app.current_user_id', true), '')::uuid);
 
 -- One link import or resync (FR-040 to FR-046).
 CREATE TABLE dndbeyond_import_jobs (

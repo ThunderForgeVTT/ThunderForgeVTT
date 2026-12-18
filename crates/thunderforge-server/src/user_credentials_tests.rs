@@ -80,7 +80,8 @@ async fn saving_returns_metadata_and_the_job_gets_the_value() {
         &s,
         user,
         DNDBEYOND_SESSION,
-        &SecretString::from("new-one-WXYZ"),
+        // 16 characters: the hint shows min(4, n / 4) of them.
+        &SecretString::from("new-one-value-WXYZ"),
     )
     .await
     .unwrap();
