@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'discarded', candidate_key = NULL, updated_at = now()\n         WHERE id = $1 AND state = 'finished'\n           AND (accepted_at IS NULL OR accepted_at < now() - make_interval(secs => $2))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3eeb97731d194b1d6453de12809c289e8edb3aa370177fc817e2d993e544c2a2"
+}

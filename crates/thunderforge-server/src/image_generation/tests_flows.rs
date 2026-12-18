@@ -702,6 +702,52 @@ fn two_servers_using_the_same_picture_store_it_once() {
     });
 }
 
+#[test]
+fn discard_loses_to_a_use_in_flight_on_another_server() {
+    with(&on(), || async {
+        let t = table();
+        let (_, key) = connected_key(&t.state, t.gm).await;
+        let job = finished(
+            &t.state,
+            t.gm,
+            &key,
+            request(TargetKind::Actor, t.actor, Some("portrait"), "a knight"),
+        )
+        .await;
+        // Another server has claimed it and is storing it now.
+        sqlx::query!(
+            "UPDATE image_generation_jobs SET accepted_at = now() WHERE id = $1",
+            job.id
+        )
+        .execute(&t.state.pg)
+        .await
+        .unwrap();
+        let refused = accept::discard(&t.state, t.gm, job.id).await.unwrap_err();
+        assert_eq!(code(&refused), "JOB_NOT_FINISHED");
+        let kept = sqlx::query!(
+            "SELECT state, candidate_key FROM image_generation_jobs WHERE id = $1",
+            job.id
+        )
+        .fetch_one(&t.state.pg)
+        .await
+        .unwrap();
+        assert_eq!(kept.state, "finished", "the use in flight keeps it");
+        assert!(kept.candidate_key.is_some(), "and its picture");
+
+        // That server died: once the claim lapses, discarding works.
+        sqlx::query!(
+            "UPDATE image_generation_jobs SET accepted_at = now() - interval '3 minutes'
+             WHERE id = $1",
+            job.id
+        )
+        .execute(&t.state.pg)
+        .await
+        .unwrap();
+        let gone = accept::discard(&t.state, t.gm, job.id).await.unwrap();
+        assert_eq!(gone.state, "discarded");
+    });
+}
+
 // ── US6: the administrator and the limits (T063) ────────────────────────
 
 #[test]

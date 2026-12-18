@@ -344,8 +344,10 @@ pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLRe
     let moved = sqlx::query!(
         "UPDATE image_generation_jobs
          SET state = 'discarded', candidate_key = NULL, updated_at = now()
-         WHERE id = $1 AND state = 'finished'",
-        job_id
+         WHERE id = $1 AND state = 'finished'
+           AND (accepted_at IS NULL OR accepted_at < now() - make_interval(secs => $2))",
+        job_id,
+        CLAIM_LAPSE.as_secs_f64(),
     )
     .execute(&mut *conn)
     .await
@@ -353,6 +355,11 @@ pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLRe
     .rows_affected();
     let row = jobs::load(&mut conn, job_id).await.map_err(db)?;
     drop(conn);
+    // A "Use this" on any server holds it: storing it wins over throwing it
+    // away, or the picture would be on the target with its record discarded.
+    if moved == 0 && row.as_ref().is_some_and(|r| r.state == jobs::FINISHED) {
+        return Err(refusal("JOB_NOT_FINISHED", "This picture is being used"));
+    }
     if moved == 1 {
         super::metrics::job("discarded", None);
         candidate::delete(state, job.candidate_key.as_deref()).await;

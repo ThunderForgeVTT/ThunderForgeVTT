@@ -313,6 +313,10 @@ the owner can run it for real, then US2 and US3 for the five deities.
   by `two_servers_using_the_same_picture_store_it_once` (two threads, each
   its own hub, pool and runtime, behind a barrier; it stored twice before
   the claim). The in-process hub stays, so a double press costs no query.
+  Discard honours the same claim (its update also requires a free or
+  lapsed `accepted_at`) and refuses while a use is in flight, so a picture
+  is never stored on its target with its record discarded
+  (`discard_loses_to_a_use_in_flight_on_another_server`).
   Fixing that found a latent deadlock in `Hub::start_claim` (`then_some`
   built and dropped the guard under the lock), fixed for both.
 - **MCP** (T041): an error's `retryAfterSeconds` is put into the words an
