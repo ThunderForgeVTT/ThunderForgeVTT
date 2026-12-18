@@ -155,8 +155,28 @@ test("the menu's Connections, above Your account, opens one page with both kinds
   const listed = assistants.getByTestId("assistant-connection");
   await expect(listed).toHaveCount(1);
   await expect(listed).toContainText("Claude");
+  // Collapsed to its summary row; Details opens what it reaches.
+  const toggle = listed.getByTestId("assistant-details-toggle");
+  await expect(listed.getByTestId("assistant-summary")).toContainText(
+    "1 world",
+  );
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(listed.getByTestId("assistant-details")).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(listed.getByTestId("assistant-details")).toBeVisible();
   await expect(listed).toContainText(worldName);
   await expect(listed).toContainText("as Game Master");
+
+  // An address naming the card opens it.
+  const cardId = await listed.getAttribute("id");
+  await page.goto("/welcome");
+  await page.goto(`/settings/connections#${cardId}`);
+  await expect(listed.getByTestId("assistant-details-toggle")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(listed.getByTestId("assistant-details")).toBeVisible();
 
   const local = page.getByTestId("connections-section-local-ai");
   await expect(local.getByTestId("local-ai-key")).toHaveCount(1);
@@ -263,7 +283,9 @@ test.describe("on a phone", () => {
     await expect(page).toHaveURL(/\/settings\/connections$/);
 
     await expect(
-      page.getByTestId("assistant-connection").getByText(LONG),
+      page
+        .getByTestId("assistant-connection")
+        .getByRole("heading", { name: LONG }),
     ).toBeVisible();
     await expect(
       page.getByTestId("local-ai-key").getByText(LONG),

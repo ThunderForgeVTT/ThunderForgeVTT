@@ -100,6 +100,7 @@ test("a Game Master connects a client through consent, sees it listed, and revok
   const listed = page.getByTestId("assistant-connection");
   await expect(listed).toHaveCount(1);
   await expect(listed).toContainText("E2E Assistant");
+  await listed.getByTestId("assistant-details-toggle").click();
   await expect(listed).toContainText(worldName);
 
   page.once("dialog", (dialog) => void dialog.accept());
