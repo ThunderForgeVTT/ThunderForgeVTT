@@ -74,6 +74,7 @@ export const ROUTE_TEMPLATES = [
   "/world/:id/lore",
   // Spec 108 (US5): the world's history in order, and each session's recap.
   "/world/:id/lore/timeline",
+  "/world/:id/lore/graph",
   "/world/:id/lore/recaps",
   "/world/:id/lore/:slug/view",
   "/world/:id/lore/:slug/edit",
