@@ -16,8 +16,8 @@ FR-061, their assistant) accepts, and the worker applies it through spec
 048's apply. State reaches the page over a per-job subscription on the
 existing socket. The actor keeps its D&D Beyond link and offers Resync.
 Assistant tools cover the import, the link, actor upkeep, assignment and
-deletion. The session is envelope-encrypted (`crypto.rs` v2) in a table under
-row-level security. Everything is behind `feature.dndbeyond_import` (default
+deletion. The session is envelope-encrypted behind a `SecretSealer` port (stopgap for
+`mbr-seal`, ADR-125) in a table under row-level security. Everything is behind `feature.dndbeyond_import` (default
 off). Research found the export carries no portrait, masteries or containers,
 so only the appearance gap (G2) is built.
 
@@ -56,7 +56,7 @@ jobs per process; the session never leaves the server or reaches a log.
 | I. ECS owns simulation | Pass: no canvas state. Deleting an actor removes its tokens through the server, which announces them; the engine reacts to the events. |
 | II. Plugin-modular engine | N/A: no engine change. |
 | III. Ownership at the data boundary | Pass: every new mutation checks permission server-side (`require_may_import`, GM checks, holder checks); new tables carry `created_*`/`updated_*` or are per-user rows keyed by `user_id`; the credential table adds RLS. |
-| IV. ADR and spec first | Pass: ADR-125 (D&D Beyond fetch, envelope secrets, credential RLS) lands with the feature. |
+| IV. ADR and spec first | Pass: ADR-125 (third-party credentials, proposed, on main) governs the session, its table and the fetch. |
 | V. Verify before done | Pass: server `cargo check`/tests, web `tsc`/vitest, and the UI exercised in the slice. |
 | VI. Own slice | Pass: `e2e:dndbeyond-import` (integration) plus the reader's existing standalone; neighbours listed below. |
 | VII. Telemetry | Pass: counts by outcome, reason and state duration only; no username, id, link, name, file or session (FR-021, FR-124). Tests run with `TELEMETRY=false`. |
@@ -86,7 +86,7 @@ specs/118-dndbeyond-character-import/
 crates/thunderforge-server/
 ├── migrations/<v>_dndbeyond_import.{up,down}.sql
 └── src/
-    ├── crypto.rs                       # + v2 envelope (TODO(shared): envelope-secrets)
+    ├── secret_sealer.rs (+ _tests)     # SecretSealer port + aes-gcm stopgap (TODO(shared): envelope-secrets)
     ├── user_credentials.rs (+ _tests)  # RLS-scoped access, redaction newtype
     ├── dndbeyond/
     │   ├── mod.rs                      # Hub (watch channels, wake), limits, spawn_background
@@ -116,7 +116,7 @@ apps/web/src/
 └── pages/world/actor/...               # actor settings: D&D Beyond link, Resync, Delete
 scripts/dndbeyond-stub.mjs, scripts/e2e-parallel.mjs, scripts/e2e/slices.json
 apps/web/e2e/dndbeyond-import-*.spec.ts
-docs/guides/dndbeyond-import.md, docs/adrs/20261218-125-dndbeyond_import_and_user_credentials.md
+docs/guides/dndbeyond-import.md (ADR-125 already on main)
 ```
 
 **Structure Decision**: server code in a `dndbeyond` module beside
@@ -135,19 +135,24 @@ personal data it adds), and `assistants-write.spec.ts` (new tools). Neighbours a
 ## Phases
 
 1. Setup and the flag; migration and `.sqlx`.
-2. Foundations, TDD: link parser, SSRF fetch, v2 envelope, credential store
+2. Foundations, TDD: link parser, SSRF fetch, SecretSealer port, credential store
    with RLS, job rows and moves.
 3. US3 Connections (username) → US1 link import (job, worker, subscription,
    UI) → US2 placeholder decisions → US7 link and resync.
 4. US4 appearance field; US5/US6 assistant tools and classification; actor
    deletion and assignment.
 5. US8 session; redaction tests.
-6. Slice, guides, ADR, telemetry disclosure; proof.
+6. Slice, guides, telemetry disclosure; proof.
+
+**Owner steps (vtt-dev)**: a `MASTER_KEY` in the thunderforge SOPS secret in
+fluxified, exposed to the deployment (research R8). **Proposed split**: the
+non-superuser role for compose, dev and e2e (ADR-125 section 4) as its own
+spec (research R7).
 
 ## Complexity Tracking
 
 | Choice | Why needed | Simpler alternative rejected because |
 |---|---|---|
 | A per-job subscription rather than a world event | Jobs are one person's (FR-045) | A world event reaches every member of the world |
-| A restricted role taken with `SET LOCAL ROLE` | The e2e and dev servers connect as a superuser, which skips RLS | `FORCE` alone would leave the policy untested where tests run |
+| A probe role in the RLS test only | The test database connects as a superuser, which skips RLS | `FORCE` alone would leave the policy untested where tests run |
 | A debug-only origin override for the stand-in | e2e must never reach dndbeyond.com | A runtime setting would let production be pointed anywhere |

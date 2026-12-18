@@ -469,6 +469,8 @@ pub struct QueryRoot(
     image_assets::ImageAssetQuery,
     // Spec 112: pictures made on the person's own local AI suite.
     crate::image_generation::graphql::ImageGenerationQuery,
+    // Spec 118: D&D Beyond import, its connection and the actor's link.
+    crate::dndbeyond::graphql::DndBeyondQuery,
     ActorQuery,
     ActorPermissionQuery,
     ActorShareQuery,
@@ -656,6 +658,8 @@ pub struct MutationRoot(
     crate::image_generation::graphql::ImageGenerationMutation,
     // Spec 117 US4: a link to see a waiting picture.
     crate::image_generation::candidate_link::ImageCandidateLinkMutation,
+    // Spec 118: D&D Beyond import, its connection and the actor's link.
+    crate::dndbeyond::graphql::DndBeyondMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.

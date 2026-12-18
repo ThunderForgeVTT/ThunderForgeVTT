@@ -814,9 +814,10 @@ gone from the database.
   marks as private. It MUST never be put in a URL, sent anywhere else, or
   followed across a redirect to anything but the allowed host and path.
 - **FR-113**: The session MUST be stored with envelope encryption done by the
-  application, never by the database: a fresh random data key per secret
-  encrypts the value with AES-256-GCM, and that data key is wrapped by a
-  key-encryption key derived from the instance secret.
+  application, never by the database (ADR-125): a fresh random data key per
+  secret encrypts the value, and that data key is wrapped by a master key
+  that is its own secret, not the instance secret. Without a master key the
+  server refuses to store a session and says so.
 - **FR-114**: The encryption MUST bind each stored value to its user and its
   credential kind, so a value copied onto another user's row, or used as
   another kind, fails to decrypt.

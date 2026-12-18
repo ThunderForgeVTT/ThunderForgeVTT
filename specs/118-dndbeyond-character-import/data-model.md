@@ -19,23 +19,18 @@ Removing the row also deletes the account's `dndbeyond_session` credential
 
 | Column | Type | Notes |
 |---|---|---|
-| id | uuid PK DEFAULT gen_random_uuid() | |
 | user_id | uuid NOT NULL | `REFERENCES users(id) ON DELETE CASCADE` |
 | kind | varchar(32) NOT NULL | `dndbeyond_session` only, for now; CHECK |
-| value_sealed | text NOT NULL | `v2.<nonce>.<ct>`, AES-256-GCM under the DEK |
-| dek_wrapped | text NOT NULL | `k1.<nonce>.<ct>`, the DEK under the KEK |
-| last4 | varchar(4) NOT NULL | the value's last ≤4 characters |
+| sealed | bytea NOT NULL | the `SecretSealer` blob: wrapped data key and ciphertext, bound to `user_credentials`, kind and user (research R8) |
+| hint | varchar(16) NOT NULL | masked hint, at most the last 4 characters |
 | created_at | timestamptz NOT NULL DEFAULT now() | |
 | last_used_at | timestamptz NULL | |
 | refused_at | timestamptz NULL | set on a 401/403 with the session (FR-123), cleared on save |
-| UNIQUE (user_id, kind) | | |
+| PRIMARY KEY (user_id, kind) | | the shape of shared spec 021's table |
 
 `ENABLE` + `FORCE ROW LEVEL SECURITY`; policy `user_credentials_own`
 `USING (user_id = current_setting('app.current_user_id', true)::uuid)
-WITH CHECK (same)`. Role `thunderforge_credentials` (NOLOGIN, no bypass)
-created only where the migrating role may (research R7), granted
-`SELECT, INSERT, UPDATE, DELETE` on this table only. AAD for both seals:
-`user:<user_id>|kind:<kind>`.
+WITH CHECK (same)`. No role is created (research R7).
 
 ## dndbeyond_import_jobs (FR-040 to FR-046)
 

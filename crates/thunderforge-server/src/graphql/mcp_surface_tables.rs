@@ -139,6 +139,13 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("endSession", R1),
     ("executeTermination", R1),
     ("exportMyData", R1),
+    // Spec 118: the D&D Beyond username and sign-in are the person's own
+    // connection (spec 107 FR-029): never a tool.
+    ("myDndBeyondConnection", R1),
+    ("setDndBeyondUsername", R1),
+    ("removeDndBeyondConnection", R1),
+    ("setDndBeyondSession", R1),
+    ("removeDndBeyondSession", R1),
     ("fileAppeal", R1),
     ("generateInviteCode", R1),
     ("instanceInvitations", R1),
@@ -486,6 +493,12 @@ pub const DELETING_PREFIXES: &[&str] = &["delete", "remove", "purge", "destroy"]
 /// membership and roles, consent and connections, and deleting an account
 /// or a world.
 pub const ACCOUNT_AND_ADMIN: &[&str] = &[
+    // Spec 118: a person's D&D Beyond connection and sign-in.
+    "myDndBeyondConnection",
+    "setDndBeyondUsername",
+    "removeDndBeyondConnection",
+    "setDndBeyondSession",
+    "removeDndBeyondSession",
     "approveAssistantConsent",
     "assistantConsentRequest",
     "declineAssistantConsent",

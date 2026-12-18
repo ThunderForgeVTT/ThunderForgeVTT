@@ -42,6 +42,9 @@ pub struct ApplyInput {
     pub corrections: Option<Value>,
     pub overwrite_play_state: Vec<String>,
     pub plan_hash: String,
+    /// Clear the actor's description in the same write (spec 118 FR-024: a
+    /// placeholder's text gives way to the sheet). The snapshot keeps it.
+    pub clear_description: bool,
 }
 
 /// The server's own reading and the plan made from it.
@@ -56,6 +59,7 @@ struct Planned {
     new_character: bool,
     version_no: i32,
     name: String,
+    clear_description: bool,
 }
 
 /// What the apply learnt before it ended, for its telemetry: the actor's
@@ -164,6 +168,7 @@ async fn apply_unrecorded(
             new_character,
             version_no,
             name,
+            clear_description: input.clear_description,
         }
     };
 
@@ -349,6 +354,15 @@ async fn write_import(
         "corrected": corrected,
     });
 
+    if planned.clear_description {
+        sqlx::query!(
+            "UPDATE world_actors SET description = NULL WHERE id = $1",
+            actor.id
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
     sqlx::query!(
         "UPDATE world_actors SET origin = $2, updated_at = $3 WHERE id = $1",
         actor.id,

@@ -55,6 +55,12 @@ pub const AI_ASSISTANTS: &str = "feature.ai_assistants";
 /// generator are refused while it is off; using a picture already made is not.
 pub const IMAGE_GENERATION: &str = "feature.image_generation";
 
+/// Bringing a character in from its D&D Beyond link, and everything that
+/// serves it: the username and session on Connections, the actor's link and
+/// resync, and the assistant tools for them (spec 118 FR-020). Needs
+/// [`SHEET_IMPORT`] as well.
+pub const DNDBEYOND_IMPORT: &str = "feature.dndbeyond_import";
+
 /// One flag, and who may be told how it is set.
 #[derive(Debug, Clone, Copy)]
 pub struct Feature {
@@ -83,6 +89,10 @@ pub const FEATURES: &[Feature] = &[
     Feature {
         key: DOWNLOAD_IN_PARTS,
         public: true,
+    },
+    Feature {
+        key: DNDBEYOND_IMPORT,
+        public: false,
     },
     Feature {
         key: IMAGE_GENERATION,

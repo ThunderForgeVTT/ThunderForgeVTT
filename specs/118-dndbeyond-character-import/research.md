@@ -126,59 +126,83 @@ areas ... that are not publicly available". `robots.txt` does not list
 - **Alternatives**: following redirects inside reqwest (it would follow off
   host before we could check).
 
-## R7. Row-level security and the connecting role
+## R7. Row-level security and the connecting role (ADR-125 sections 3 and 4)
 
-- **Found**: e2e stacks, `compose.yml` and the test harness connect as
-  `postgres`, a superuser, which bypasses RLS even with `FORCE`. vtt-dev
-  connects through CNPG's `thunderforge-db-app` secret, i.e. the `app` role,
-  the database owner, neither superuser nor `BYPASSRLS`, and without
-  `CREATEROLE`.
+- **Found**: vtt-dev connects as `thunderforge`: not a superuser, no
+  `BYPASSRLS`, but the owner of every table. Compose (`compose*.yml`), the dev
+  stack, the e2e stacks (`scripts/e2e/stack.mjs`), `scripts/sqlx-dev-db.mjs`
+  and the Rust test database (`test_support.rs`) connect as `postgres`, a
+  superuser, which skips every policy, `FORCE` or not.
 - **Decision**:
-  - The migration creates table `user_credentials` with `ENABLE` and `FORCE
-    ROW LEVEL SECURITY` and one policy `USING (user_id =
+  - The migration creates `user_credentials` with `ENABLE` and `FORCE ROW
+    LEVEL SECURITY` (`FORCE` because the serving role owns the table) and one
+    policy for every command, `USING (user_id =
     current_setting('app.current_user_id', true)::uuid) WITH CHECK (same)`.
-  - It also creates a `NOLOGIN NOSUPERUSER NOBYPASSRLS` role
-    `thunderforge_credentials` with rights on that table only, **inside a DO
-    block that runs only when the migrating role may create roles**; on
-    vtt-dev it is skipped.
-  - Every access goes through one function that opens a transaction, runs
-    `set_config('app.current_user_id', $1, true)`, and, when the connecting
-    role is a superuser or has `BYPASSRLS` and the restricted role exists,
-    `SET LOCAL ROLE thunderforge_credentials`. On vtt-dev (`app`, the table
-    owner) `FORCE` already applies the policy; in e2e and tests the
-    `SET LOCAL ROLE` does.
-  - A test proves it: write rows for users A and B, then in a transaction
-    acting for A, `SELECT` and `UPDATE` B's row: zero rows. And: without the
-    setting, zero rows.
-  - The role is cluster-wide; the down migration drops the table and revokes,
-    never drops the role (other databases in an e2e cluster may use it).
-- **Rationale**: the policy holds for both connecting roles that exist today.
-- **Alternatives**: relying on `FORCE` alone (a superuser skips it);
-  requiring operators to create a role (breaks vtt-dev's CNPG setup).
+    It creates no role.
+  - Every read or write runs in a transaction that first calls
+    `set_config('app.current_user_id', $1, true)`
+    (`user_credentials::begin_as`, the same shape as shared spec 021's
+    `PgStore::begin_as`, marked `TODO(shared): envelope-secrets`). The import
+    job does the same for the job's owner. Every query also names the owner
+    in its `WHERE` clause (belt and braces).
+  - At start-up the server logs one warning when its role is a superuser or
+    has `BYPASSRLS`, naming row-level security as off for it.
+  - The cross-user test creates a `NOLOGIN NOSUPERUSER NOBYPASSRLS` probe role
+    in the test database, grants it the table, and runs under `SET LOCAL ROLE`
+    to it: a transaction acting for A cannot read, update or delete B's row,
+    and one that set no user sees nothing. So the test means something in a
+    superuser container.
+- **Split proposed (to the coordinator)**: moving compose, the dev stack, the
+  e2e stacks, `sqlx-dev-db.mjs` and `test_support.rs` to a non-superuser
+  application role (ADR-125 section 4's second bullet) touches every stack
+  and the harness every e2e run depends on, and none of spec 118's behaviour
+  depends on it: vtt-dev already connects the right way, and the test above
+  proves the policy. It is proposed as its own spec. Until it lands, the
+  start-up warning names the gap on every superuser stack.
+- **Alternatives**: a restricted role taken by the server with `SET LOCAL
+  ROLE` (dropped: a role created by a migration is cluster-wide and hides the
+  real fix); relying on `FORCE` alone in tests (a superuser skips it).
 
-## R8. Envelope encryption (`crypto.rs` v2)
+## R8. Envelope encryption behind a `SecretSealer` port (ADR-125 section 2)
 
-- **Decision**: add to `crypto.rs`, beside `v1` (untouched):
-  - `kek_from_config_secret(secret_b64) -> [u8; 32]`: SHA-256 over the
-    domain-separation label `thunderforge/kek/v2\0` followed by the decoded
-    secret, so the KEK differs from the `v1` key. The instance secret is
-    high-entropy, so a labelled hash is a sound KDF here and needs no new
-    dependency (`sha2` and `aes-gcm` are already used).
-  - `seal_v2(plaintext, kek, aad) -> SealedV2 { value, wrapped_dek }`: a fresh
-    random 32-byte DEK; `value = v2.<nonce>.<ct>` (AES-256-GCM under the DEK,
-    AAD = `user:<uuid>|kind:<kind>`); `wrapped_dek = k1.<nonce>.<ct>` (the
-    DEK under the KEK, same AAD, version tag `k1` naming the KEK).
-  - `open_v2(sealed, kek, aad)`; `rewrap_v2(wrapped, old_kek, new_kek, aad)`
-    for rotation (FR-115).
-  - Marked `// TODO(shared): envelope-secrets`.
-- **Rationale**: owner's brief; AAD binding makes a copied row fail (FR-114).
-- **Alternatives**: `pgcrypto` (rejected: in the database).
+- **Decision**: no new format in `crypto.rs`; `v1` is untouched. The shared
+  `mbr-seal` (XChaCha20-Poly1305, `MS1`, `RecordBinding`, rewrap) is the
+  target, but its `seal_secret`/`open_secret` (shared spec 021) is on branch
+  `021-user-secrets` and not tagged, and a branch dependency is never taken.
+  So:
+  - `crates/thunderforge-server/src/secret_sealer.rs` holds a small port,
+    `trait SecretSealer { seal(binding, &SecretString) -> Vec<u8>;
+    open(binding, &[u8]) -> SecretString; key_version(&[u8]); rewrap(binding,
+    &[u8]) }`, with `Binding { table, kind, user_id }`, marked `// TODO(shared):
+    envelope-secrets`.
+  - Its stopgap adapter uses the existing `aes-gcm`: a random 256-bit data
+    key per value, AES-256-GCM, the data key wrapped by the master key, and
+    the binding (`user_credentials|<kind>|<user_id>|1`) as AAD on both. The
+    blob is self-describing with its own prefix `tfs0` (never `v1` or `MS1`)
+    plus the key version, so an unknown format or version is refused.
+  - The master key is its own secret, loaded the way `mbr-seal` loads it:
+    `MASTER_KEY` (64 hex), `MASTER_KEY_FILE`, or `MASTER_KEY_BASE64`, with
+    `MASTER_KEY_VERSION` and `MASTER_KEY_V<n>` for rotation. Without one,
+    saving a session is refused ("this server cannot store D&D Beyond
+    sign-ins") and link imports of public characters still work.
+  - `secrecy::SecretString` (already in the lockfile) holds the value.
+  - When the tag lands, the adapter swaps to `mbr-seal` with `RecordBinding
+    { table: "user_credentials", id: <kind>, tenant: Some(&user_id),
+    schema_version: 1 }`. A session sealed by the stopgap is re-entered by its
+    owner, never converted (the session expires within weeks anyway).
+- **Owner steps for vtt-dev** (never written by an agent): generate a key with
+  `openssl rand -hex 32`; add `MASTER_KEY` to the thunderforge SOPS secret in
+  fluxified (`overlays/applications/thunderforge/`) and expose it to the
+  deployment's environment; leave `feature.dndbeyond_import` off until then.
+- **Rationale**: ADR-125; one implementation, shared.
+- **Alternatives**: a `v2` in `crypto.rs` (rejected by ADR-125); deriving the
+  key from the instance secret (rejected: the two could not rotate apart).
 
 ## R9. Never logging the session
 
-- **Decision**: the value lives in a `SecretString`-like newtype whose
-  `Debug`/`Display` print `[redacted]` and which is not `Serialize`; it is
-  read from the GraphQL input and moved straight into `seal_v2`. The GraphQL
+- **Decision**: the value lives in a `secrecy::SecretString` (redacted
+  `Debug`, no `Display` or `Serialize`, zeroed on drop); it is read from the
+  GraphQL input and moved straight into the sealer. The GraphQL
   argument is excluded from the request logger and the MCP audit (never a
   tool anyway). Tests: (a) `format!("{:?}")` of every type holding it;
   (b) a tracing capture around save and fetch asserts the value never

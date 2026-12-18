@@ -38,6 +38,13 @@ export const FEATURE_DOWNLOAD_IN_PARTS = "feature.download_in_parts";
 export const FEATURE_SHEET_IMPORT = "feature.sheet_import";
 
 /**
+ * Guards bringing a character in from its D&D Beyond link (spec 118): the
+ * D&D Beyond section of Profile → Connections, the link field and Resync.
+ * Needs {@link FEATURE_SHEET_IMPORT} as well.
+ */
+export const FEATURE_DNDBEYOND_IMPORT = "feature.dndbeyond_import";
+
+/**
  * Guards connecting AI assistants over MCP (spec 107): the Assistants
  * section of Profile → Connections (spec 114).
  */

@@ -558,6 +558,7 @@ async fn the_same_piece_from_two_characters_is_one_row_and_one_adoption_serves_b
                 corrections: None,
                 overwrite_play_state: Vec::new(),
                 plan_hash: thunderforge_sheet_import::plan_hash(&plan),
+                clear_description: false,
             },
         )
         .await

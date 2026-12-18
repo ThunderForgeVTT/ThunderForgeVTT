@@ -77,6 +77,21 @@ pub struct PlaceholderDomainExport {
     pub status: &'static str,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ExportedConnections {
+    pub dndbeyond_username: Option<String>,
+    pub credentials: Vec<ExportedCredential>,
+}
+
+/// That a credential is stored, and when: never the credential.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExportedCredential {
+    pub kind: String,
+    pub saved_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub refused_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct UserDataExport {
     pub manifest: ExportManifest,
@@ -99,6 +114,9 @@ pub struct UserDataExport {
     /// reading, and the files under `sheets/` in the ZIP.
     pub brought_characters: Vec<export_content::ExportedBroughtCharacter>,
     pub actor_imports: Vec<export_content::ExportedActorImport>,
+    /// Spec 118 FR-005, FR-121: the person's connections to other services.
+    /// A stored sign-in is named, with its dates, never its value.
+    pub connections: ExportedConnections,
     /// Still reserved: neither is something a person makes.
     pub asset_packs: Vec<PlaceholderDomainExport>,
     pub game_systems: Vec<PlaceholderDomainExport>,
@@ -252,11 +270,32 @@ pub async fn export_user_data_payload(
 
         let content = export_content_pg::load_content_pg(&mut conn, user_id).await?;
 
-        Ok::<_, sqlx::Error>((user, owned_worlds, owned_events, owned_policies, content))
+        let dndbeyond_username = crate::dndbeyond::graphql::username_of(&mut conn, user_id).await?;
+
+        Ok::<_, sqlx::Error>((
+            user,
+            owned_worlds,
+            owned_events,
+            owned_policies,
+            content,
+            dndbeyond_username,
+        ))
     }
     .await;
-    let (user, owned_worlds, owned_events, owned_policies, content) =
+    let (user, owned_worlds, owned_events, owned_policies, content, dndbeyond_username) =
         loaded.map_err(|_| "Failed to query export data".to_string())?;
+    drop(conn);
+    let credentials = crate::user_credentials::list_meta(&state.pg, user_id)
+        .await
+        .map_err(|_| "Failed to query export data".to_string())?
+        .into_iter()
+        .map(|m| ExportedCredential {
+            kind: m.kind,
+            saved_at: m.created_at,
+            last_used_at: m.last_used_at,
+            refused_at: m.refused_at,
+        })
+        .collect();
 
     Ok(UserDataExport {
         manifest: ExportManifest {
@@ -299,6 +338,10 @@ pub async fn export_user_data_payload(
         withheld: content.withheld,
         brought_characters: content.brought_characters,
         actor_imports: content.actor_imports,
+        connections: ExportedConnections {
+            dndbeyond_username,
+            credentials,
+        },
         asset_packs: Vec::new(),
         game_systems: Vec::new(),
     })

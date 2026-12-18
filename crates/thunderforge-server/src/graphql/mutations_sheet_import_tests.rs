@@ -176,6 +176,7 @@ impl Table {
                 corrections,
                 overwrite_play_state: Vec::new(),
                 plan_hash: hash,
+                clear_description: false,
             },
         )
         .await

@@ -49,11 +49,22 @@ pub struct InventoryLink {
     pub attuned: bool,
 }
 
+/// A description as it was, `text: None` when there was none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Described {
+    pub text: Option<String>,
+}
+
 /// Everything an import writes, as it is now.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActorState {
     pub label: String,
+    /// The actor's description (spec 118 FR-024: a placeholder's may be
+    /// cleared by an import). Absent in snapshots taken before spec 118, and
+    /// a rollback to one of those leaves the description alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<Described>,
     /// Data type to its object; a type the actor has no data for is absent.
     pub system_data: BTreeMap<String, Value>,
     pub abilities: Vec<AbilityLink>,
@@ -145,6 +156,9 @@ pub async fn load(
     Ok(ActorContext {
         state: ActorState {
             label: actor.label.clone(),
+            description: Some(Described {
+                text: actor.description.clone(),
+            }),
             system_data,
             abilities,
             inventory,

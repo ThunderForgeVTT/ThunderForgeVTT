@@ -106,6 +106,16 @@ async fn roll_back(
     .execute(&mut *tx)
     .await
     .map_err(db)?;
+    if let Some(described) = &restored.description {
+        sqlx::query!(
+            "UPDATE world_actors SET description = $2 WHERE id = $1",
+            actor_id,
+            described.text,
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+    }
     let data = restore_data(&ctx.state, &restored, &play_state);
     write_data(&mut tx, user_id, actor_id, &system, &data).await?;
     let keep_uses = play_state.contains(LINK_USES);

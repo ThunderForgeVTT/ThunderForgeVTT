@@ -527,6 +527,33 @@ impl SubscriptionRoot {
         }
     }
 
+    /// Spec 118: one D&D Beyond import of the signed-in person's, on each
+    /// change; ends after it reaches a final state.
+    async fn dnd_beyond_import_job_updated(
+        &self,
+        ctx: &Context<'_>,
+        job_id: uuid::Uuid,
+    ) -> impl Stream<Item = GraphQLResult<crate::dndbeyond::graphql::DndBeyondImportJob>> {
+        use std::pin::Pin;
+        type Boxed = Pin<
+            Box<
+                dyn Stream<Item = GraphQLResult<crate::dndbeyond::graphql::DndBeyondImportJob>>
+                    + Send,
+            >,
+        >;
+        let opened = async {
+            let state = ctx.data::<AppState>()?.clone();
+            let user = authenticated_user(ctx)?;
+            GraphQLResult::Ok((state, user.user_id))
+        };
+        match opened.await {
+            Ok((state, user_id)) => Box::pin(crate::dndbeyond::graphql::job_updates(
+                state, user_id, job_id,
+            )) as Boxed,
+            Err(refusal) => Box::pin(tokio_stream::iter(vec![Err(refusal)])) as Boxed,
+        }
+    }
+
     /// Subscribe to actor system data changes (D&D 5e, Pathfinder, CoC, etc.)
     ///
     /// PHASE D.2 STUB: This subscription will stream actor system data updates

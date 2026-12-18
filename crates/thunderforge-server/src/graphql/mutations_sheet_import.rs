@@ -314,6 +314,7 @@ impl SheetImportMutation {
             corrections: corrections.map(|Json(value)| value),
             overwrite_play_state: overwrite_play_state.unwrap_or_default(),
             plan_hash,
+            clear_description: false,
         };
         let import =
             apply_sheet_import_impl(state, &systems_dir, user.user_id, user.is_admin, input)

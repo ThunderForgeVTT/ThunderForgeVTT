@@ -9,6 +9,7 @@ use super::{ActorState, keep_play_state, restore_data};
 fn state(data: serde_json::Value) -> ActorState {
     ActorState {
         label: "Wren".into(),
+        description: None,
         system_data: serde_json::from_value::<BTreeMap<_, _>>(data).unwrap(),
         abilities: Vec::new(),
         inventory: Vec::new(),

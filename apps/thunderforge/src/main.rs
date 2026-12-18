@@ -446,6 +446,22 @@ async fn run() {
             .with_default(cli.base_maps_default.as_deref()),
         ),
         image_generation: std::sync::Arc::default(),
+        // Spec 118 / ADR-125: sessions are sealed under MASTER_KEY, its own
+        // secret. Without one, D&D Beyond sign-ins cannot be stored; public
+        // characters still import.
+        dndbeyond: std::sync::Arc::new(thunderforge_server::dndbeyond::Hub::default().with_sealer(
+            match thunderforge_server::secret_sealer::MasterKeys::from_env() {
+                Ok(Some(keys)) => Some(std::sync::Arc::new(
+                    thunderforge_server::secret_sealer::StopgapSealer::new(keys),
+                )
+                    as std::sync::Arc<dyn thunderforge_server::secret_sealer::SecretSealer>),
+                Ok(None) => None,
+                Err(why) => {
+                    tracing::warn!("{why}: D&D Beyond sign-ins cannot be stored");
+                    None
+                }
+            },
+        )),
     };
 
     // Materialize any OAUTH_*-env-var-configured provider instances (ADR-041)
@@ -564,6 +580,10 @@ async fn run() {
     thunderforge_server::mcp::ending::spawn_sweeper(app_state.pg.clone());
     // Spec 112: picture jobs nobody is making end; unused pictures expire.
     thunderforge_server::image_generation::spawn_background(app_state.clone());
+    // Spec 118: D&D Beyond import jobs; and say so when row-level security
+    // is off for this connection's role (ADR-125 section 4).
+    thunderforge_server::dndbeyond::spawn_background(app_state.clone());
+    thunderforge_server::db_role::warn_if_row_security_is_skipped(&app_state.pg).await;
 
     // Spec 028 T125: fill in `content_hash` for assets written before the
     // column existed. Paced deliberately and allowed to take as long as it

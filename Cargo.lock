@@ -9496,6 +9496,7 @@ dependencies = [
  "reqwest",
  "resvg",
  "rmcp",
+ "secrecy",
  "serde",
  "serde_derive",
  "serde_json",

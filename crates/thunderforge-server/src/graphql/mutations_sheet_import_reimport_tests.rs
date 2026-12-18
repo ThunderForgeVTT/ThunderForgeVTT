@@ -27,6 +27,7 @@ impl Table {
                 corrections: None,
                 overwrite_play_state: overwrite.iter().map(|t| t.to_string()).collect(),
                 plan_hash: plan_hash(&plan),
+                clear_description: false,
             },
         )
         .await

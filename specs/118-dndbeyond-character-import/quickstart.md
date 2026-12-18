@@ -8,12 +8,12 @@ CARGO_BUILD_JOBS=8`, `CARGO_TARGET_DIR` unset. No test reaches dndbeyond.com.
 
 ```sh
 eval "$(node scripts/sqlx-dev-db.mjs)"
-make test-rust ARGS="-p thunderforge-server --lib -- dndbeyond crypto::tests user_credentials sheet_import mcp_surface play_pause_surface player_leak"
+make test-rust ARGS="-p thunderforge-server --lib -- dndbeyond secret_sealer user_credentials db_role sheet_import mcp_surface play_pause_surface player_leak"
 ```
 
 Expected: the link parser and SSRF guard (hostile host, off-host redirect,
 private address, oversized and slow bodies, HTML answer), the job's state
-moves and claim, the RLS cross-user test, the v2 envelope (round trip, AAD
+moves and claim, the RLS cross-user test, the sealer (round trip, binding
 mismatch, rewrap), the redaction tests, and the surface tables all pass.
 
 ## Web units

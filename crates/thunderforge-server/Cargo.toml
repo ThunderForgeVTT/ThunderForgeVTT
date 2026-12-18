@@ -144,6 +144,9 @@ sha2 = "0.11.0"
 url = "2.5.8"
 thiserror = "2.0.20"
 aes-gcm = "0.11.1"
+# ADR-125: credentials users bring are held as SecretString (redacted Debug,
+# zeroed on drop). Already in the lockfile through other crates.
+secrecy = "0.10.3"
 totp-rs = { version = "6.0.0", features = ["otpauth"] }
 data-encoding = "2.11.1"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }

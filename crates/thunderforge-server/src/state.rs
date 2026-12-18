@@ -60,6 +60,10 @@ pub struct AppState {
     /// Spec 112: who waits for a picture job, and who follows one, in this
     /// process (`image_generation::Hub`).
     pub image_generation: std::sync::Arc<crate::image_generation::Hub>,
+    /// Spec 118: who follows which D&D Beyond import job, the worker's
+    /// wake-up, where sheets come from, and the session sealer
+    /// (`dndbeyond::Hub`).
+    pub dndbeyond: std::sync::Arc<crate::dndbeyond::Hub>,
 }
 
 impl FromRef<AppState> for Key {
