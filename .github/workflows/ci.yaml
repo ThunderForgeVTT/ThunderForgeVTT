@@ -20,10 +20,19 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # `paws run` is newer than paws's latest release (v0.0.1-prerelease.53),
-      # so this builds paws from a pinned commit. Swap `git-ref` for
-      # `version: <tag>` once a release carries it.
-      - uses: mbround18/paws/actions/paws-up@f84ca66721b657788672c06b41661a79afe07dd7
+      # `version: action-ref` installs the paws release tagged at this pin.
+      - uses: mbround18/paws/actions/paws-up@8d66c2775e3060e5ded3426ce6b41cfca1136f07 # v0.0.1-prerelease.58
         with:
-          git-ref: f84ca66721b657788672c06b41661a79afe07dd7
+          version: action-ref
+      # sccache for the `paws run --toolchain rust` in scripts/ci.sh (paws docs/guides/rust-sccache.md).
+      # Pull requests read with a read-only key, pushes to main write with this repo's own key, forks
+      # get neither and build uncached. paws sets RUSTC_WRAPPER inside its container only, so
+      # CI_NATIVE=1 (no paws) never sees it. Keys and variables: the Pulumi stack in mbround18/github.
       - run: make ci
+        env:
+          SCCACHE_BUCKET: ${{ vars.SCCACHE_BUCKET }}
+          SCCACHE_ENDPOINT: ${{ vars.SCCACHE_ENDPOINT }}
+          SCCACHE_S3_KEY_PREFIX: ${{ vars.SCCACHE_S3_KEY_PREFIX }}
+          SCCACHE_S3_RW_MODE: ${{ github.event_name == 'pull_request' && 'READ_ONLY' || 'READ_WRITE' }}
+          SCCACHE_AWS_ACCESS_KEY_ID: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && secrets.SCCACHE_RW_ACCESS_KEY_ID || (github.event_name == 'pull_request' && secrets.SCCACHE_RO_ACCESS_KEY_ID) || '' }}
+          SCCACHE_AWS_SECRET_ACCESS_KEY: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY || (github.event_name == 'pull_request' && secrets.SCCACHE_RO_SECRET_ACCESS_KEY) || '' }}
