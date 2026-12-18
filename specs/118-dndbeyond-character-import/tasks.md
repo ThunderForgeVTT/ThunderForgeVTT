@@ -154,3 +154,17 @@ committed) and FR-027 "import as a new actor".
 ## Implementation Strategy
 
 MVP is US3 + US1: a username and a link import with a review. Then US2 (the owner's pilot), US7, US4, the assistant stories, and US8 last, since it carries the most sensitive data.
+
+## Phase 11: Convergence
+
+- [ ] T051 Tests first: a pure `shownGroups(kinds, groups, flags)` in `apps/web/src/pages/user/connections/shown.ts` (+ `shown.test.ts`) that keeps only kinds whose flag is on, in registry order, under their declared group, and drops empty groups; the test adds a fake kind to a fake registry and sees it shown, and hidden with its flag off, per SC-012 (missing)
+- [ ] T052 Extend the registry in `apps/web/src/pages/user/connections/kinds.ts`: each kind gains `group` and `holds` (public identifier, credential, or link to an assistant or worker); a `CONNECTION_GROUPS` list (assistants, AI worker, accounts at other services) with label and one sentence; update `kinds.test.ts`, per FR-130 and FR-131 (partial)
+- [ ] T053 A status hook `useReportConnection` and the card shell `ConnectionCard.tsx` in `apps/web/src/pages/user/connections/`: the card draws label, description, a "holds" line, a `StatusBadge` (connected, not set, needs attention, or checking until the panel reports) and one primary action that moves focus to the control it names, per FR-134 and FR-135 (missing)
+- [ ] T054 Redraw `apps/web/src/pages/user/ConnectionsPage.tsx` from `shownGroups`: a heading per shown group, its kinds as parchment cards (spec 115's `Card` and `StatusBadge`), keeping each kind's fragment, heading id and focus-on-arrival, the switched-off notice and the none-offered state, per FR-132, FR-137 and FR-138 (missing)
+- [ ] T055 Each panel reports its status and primary action from data it already loads: `AssistantsSection.tsx` (connected when any assistant is), `LocalAiSuitesSection.tsx` (connected when any suite is paired), `DndBeyondSection.tsx` (not set without a username; needs attention when a saved sign-in was refused; connected otherwise), per FR-134, FR-135 and US9/AC3 (missing)
+- [ ] T056 Credential wording on the D&D Beyond card: what the sign-in grants, said before saving; only set, when and a masked hint shown; checked against ADR-125, per FR-136 (partial)
+- [ ] T057 e2e: update `apps/web/e2e/connections-page.spec.ts` for the grouped cards (each shown kind has a status and one primary action, desktop and 375 px) and assert the D&D Beyond card is absent with its flag off in `apps/web/e2e/dndbeyond-import-connection.spec.ts`; adjust `assistants-connect.spec.ts`, `image-generation-local-ai.spec.ts` and `image-generation-flag.spec.ts` only where their selectors moved, per US9/AC1, US9/AC2, US9/AC4 and SC-014 (missing)
+- [ ] T058 Layout tier: turn on `feature.dndbeyond_import` for `/settings/connections` in `apps/web/e2e-layout/routes.ts` and give the mock a D&D Beyond connection, so the redesigned page is measured with all three groups, per FR-139 and SC-013 (partial)
+- [ ] T059 One bounded screenshot pass of `/settings/connections` at desktop and 375 px (impeccable, Operate mode); fix what it shows in one batch, per FR-137 and US9/AC5 (missing)
+- [ ] T061 Bring `docs/guides/ai-assistants.md`, `docs/guides/local-ai-suite.md` and `docs/guides/dndbeyond-import.md` in line with the grouped Connections page where they describe it, per Constitution IV (missing)
+- [ ] T060 Gate: the e2e files T057 touches, one at a time; the layout suite for the settings pages; then T050 and T049, per FR-139 and SC-013 (missing)

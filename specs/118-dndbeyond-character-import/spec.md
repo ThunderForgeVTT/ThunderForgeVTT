@@ -165,6 +165,17 @@ weakened; the pause is the review.
   Beyond expired: update it on Connections" and no retry loop. FR-110 to
   FR-124.
 
+### Session 2026-12-18 (owner direction: the Connections page)
+
+- Q: The Connections page is "all sorta just slammed in there"; what should it
+  be? → A: Redesigned inside this spec and shipped with it, "much more
+  extensible": one registry of connection kinds, grouped by purpose
+  (assistants, the AI worker, accounts at other services), each showing a
+  clear status and one primary action, in the visual language of spec 115's
+  admin pages. A kind declares its flag and is hidden while it is off
+  (ADR-125 section 6). Credential handling is unchanged (ADR-125). → US9,
+  FR-130 to FR-139, SC-012 to SC-014.
+
 ### Measured during planning (2026-12-18)
 
 The owner's own export of "~Nothing~", fetched once by hand without signing
@@ -469,7 +480,52 @@ gone from the database.
 
 ---
 
+### User Story 9 - Connections is one tidy place, and grows by one entry (Priority: P2)
+
+Birdie opens Profile → Connections and sees, grouped by what they are for,
+everything outside ThunderForge that can be connected: assistants, the AI
+worker on their own computer, and accounts at other services such as D&D
+Beyond. Each one says at a glance whether it is connected, not set, or needs
+attention, and offers one obvious next step. A developer adding the next
+integration adds one registry entry and one small panel, and touches nothing
+else on the page.
+
+**Why this priority**: US3 and US8 add a third kind of connection, the first
+that holds a credential, to a page that grew by appending sections. The owner
+asked for the redesign to ship with this spec so the new kind lands in a
+page built to take it.
+
+**Independent Test**: With every connection feature on, the page shows three
+groups, each kind in its group with a status and one primary action, at
+desktop and 375 px. Turn one kind's flag off: it and its group (if emptied)
+disappear, and nothing else changes. Add a kind to the registry in a unit
+test: it appears in its group without any other change; with its flag off it
+does not.
+
+**Acceptance Scenarios**:
+
+1. **Given** the Connections page with every connection feature on, **When**
+   it loads, **Then** kinds appear under their group's heading (assistants,
+   AI worker, accounts at other services), in registry order, each with its
+   description and a line saying what it holds.
+2. **Given** a kind, **When** its panel has loaded, **Then** its card shows
+   one status (connected, not set, or needs attention) in words and colour,
+   and exactly one primary action.
+3. **Given** a saved D&D Beyond sign-in that D&D Beyond refused, **When** the
+   page loads, **Then** the D&D Beyond card says it needs attention and its
+   primary action leads to replacing the sign-in.
+4. **Given** a kind whose flag is off, **When** the page loads, **Then**
+   neither the kind nor an empty group heading is shown, and an address naming
+   it says it is switched off here (spec 114 FR-013).
+5. **Given** a 375 px wide screen, **When** the page is used, **Then** nothing
+   scrolls sideways and every control is reachable.
+
+---
+
 ### Edge Cases
+
+- **A Connections panel fails to load** (US9): its card says it couldn't
+  load; every other kind's card and status is unaffected.
 
 - **Link with a name slug, query string or fragment**
   (`/characters/170033219/abc-name?x=1#y`): only the numeric id is kept.
@@ -882,6 +938,43 @@ gone from the database.
   address, an oversized body, a slow body, an HTML page.
 - **FR-092**: Tests and e2e MUST NOT reach dndbeyond.com.
 
+**The Connections page (US9)**
+
+- **FR-130**: The Connections page MUST be drawn from one registry of
+  connection kinds. Each kind MUST declare its id (its address fragment), its
+  group, its label, a one-sentence description, what it holds (a public
+  identifier, a credential, or a link to an assistant or worker), its feature
+  flag, and its panel.
+- **FR-131**: Groups MUST be by purpose and declared in one list: assistants
+  (MCP), the AI worker, and accounts at other services. A group with no shown
+  kind MUST NOT be drawn.
+- **FR-132**: Adding a kind MUST need only a registry entry and its panel: no
+  change to the page, the menu, the welcome page or another kind (extends
+  spec 114 FR-014).
+- **FR-133**: A kind whose flag is off MUST NOT be shown and MUST load no
+  code and fetch nothing (ADR-125 section 6; spec 114 FR-005, FR-017).
+- **FR-134**: Each shown kind MUST show one status, connected, not set, or
+  needs attention, in words as well as colour, reported by its panel from the
+  data it already loads; until the panel reports, the status MUST read as
+  checking, and a panel that fails to load MUST read as "couldn't load"
+  without affecting other kinds (spec 114 FR-012).
+- **FR-135**: Each shown kind MUST offer exactly one primary action for its
+  status, which moves focus to the control that does it; where nothing on the
+  page does it (an assistant is connected from the assistant's own app), the
+  action leads to the panel's instructions for doing it.
+- **FR-136**: A kind that holds a credential MUST say what the credential
+  grants before it is saved, MUST show only that it is set, when, and a
+  masked hint of at most its last 4 characters, and MUST never show the value
+  (ADR-125; FR-111, FR-118).
+- **FR-137**: The page MUST use the same components and visual language as
+  spec 115's admin pages (cards, status badges, headings), so the settings
+  read as one place.
+- **FR-138**: Every existing address MUST keep working: each kind's
+  fragment, and spec 114's redirects from `/settings/assistants` and
+  `/settings/local-ai`.
+- **FR-139**: The page MUST work at 375 px and by keyboard and screen reader
+  (spec 114 FR-010, FR-011), and MUST pass the layout tier.
+
 ### Key Entities
 
 - **D&D Beyond connection**: one per account; the username, when it was saved,
@@ -904,6 +997,12 @@ gone from the database.
   envelope-encrypted `CobaltSession` value, its wrapped data key, its key
   version, when saved, last used, last refused, and its last 4 characters.
   Readable only by a transaction acting for its user.
+
+- **Connection kind** (US9): one registry entry; its id, group, label,
+  description, what it holds, flag and panel. Its status and primary action
+  are reported live by its panel.
+- **Connection group** (US9): a purpose that kinds are shown under, with a
+  label and one sentence; drawn only when it holds a shown kind.
 
 ## Success Criteria *(mandatory)*
 
@@ -937,6 +1036,13 @@ gone from the database.
 - **SC-011**: No response, log line, trace, telemetry record, error or data
   export ever contains a saved D&D Beyond session's value (checked by test);
   one user's transaction reads zero rows of another user's sessions.
+- **SC-012**: Adding a kind to the registry in a unit test shows it in its
+  group with no other change, and hides it while its flag is off.
+- **SC-013**: At desktop and at 375 px every shown kind displays a status in
+  words and one primary action, with no sideways scroll, and the layout tier
+  passes for the settings pages.
+- **SC-014**: Every address that reached a Connections section before US9
+  reaches the same section after it.
 
 ## Assumptions
 
@@ -973,6 +1079,9 @@ gone from the database.
 - Importing campaigns, monsters, homebrew or source books from D&D Beyond.
 - Importing current conditions, exhaustion or other play state (G7).
 - Changing spec 048's adoption, withholding, cheater report or rollback rules.
+- Giving each Connections kind a page address of its own (spec 115's
+  section stream). Kinds keep their fragment addresses (FR-138); the page
+  shares the admin pages' components, not their routing.
 - Moving compose, the dev stack, the e2e stacks and the test harness off the
   `postgres` superuser to a non-superuser application role (ADR-125 section
   4). It is its own follow-up spec. Until it lands, the server warns at

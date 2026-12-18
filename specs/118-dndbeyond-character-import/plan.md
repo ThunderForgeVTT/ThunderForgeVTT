@@ -21,6 +21,17 @@ deletion. The session is envelope-encrypted with the shared `mbr-seal` v0.3.0 be
 off). Research found the export carries no portrait, masteries or containers,
 so only the appearance gap (G2) is built.
 
+US9 (owner direction, 2026-12-18) redesigns the Connections page around the
+registry spec 114 began (`pages/user/connections/kinds.ts`). Each kind also
+declares its group and what it holds, and the groups are declared in one
+list. The page draws grouped cards in spec 115's components (`Card`
+`surface="parchment"`, `StatusBadge`). Each kind's panel reports its live
+status and one primary action through `useReportConnection`, from data it
+already loads. A pure `shownGroups(kinds, groups, flags)` decides what is
+drawn, so the registry rule is a unit test. Kinds keep their fragment
+addresses; the admin pages' section stream (one path per section) is not
+adopted (Out of Scope).
+
 ## Technical Context
 
 **Language/Version**: Rust 2024 (server), TypeScript 5 + React 19 (web)
@@ -111,11 +122,14 @@ apps/web/src/
 ├── services/dndBeyondImportJobs.ts     # job store: dispatch + subscribe, fed by the subscription
 ├── engine/world/sync/subscriptionClient.ts  # subscribeToDndBeyondImportJob on the shared socket
 ├── hooks/{useDndBeyondConnection,useDndBeyondImportJob}.ts
-├── pages/user/connections/{kinds.ts,DndBeyondSection.tsx}
+├── pages/user/ConnectionsPage.tsx      # US9: grouped cards drawn from the registry
+├── pages/user/connections/{kinds.ts,shown.ts,ConnectionCard.tsx,useReportConnection.ts}  # US9 registry, groups, card shell, status hook
+├── pages/user/connections/{AssistantsSection,LocalAiSuitesSection,DndBeyondSection}.tsx  # panels; each reports its status
 ├── pages/world/actor/import/{SheetImportPage.tsx,DndBeyondLinkPanel.tsx,JobProgress.tsx,PlaceholderDecisions.tsx}
 └── pages/world/actor/...               # actor settings: D&D Beyond link, Resync, Delete
 scripts/dndbeyond-stub.mjs, scripts/e2e-parallel.mjs, scripts/e2e/slices.json
-apps/web/e2e/dndbeyond-import-*.spec.ts
+apps/web/e2e/dndbeyond-import-*.spec.ts, connections-page.spec.ts (US9)
+apps/web/e2e-layout/routes.ts           # US9: the D&D Beyond flag on the measured page
 docs/guides/dndbeyond-import.md (ADR-125 already on main)
 ```
 
@@ -142,7 +156,10 @@ personal data it adds), and `assistants-write.spec.ts` (new tools). Neighbours a
 4. US4 appearance field; US5/US6 assistant tools and classification; actor
    deletion and assignment.
 5. US8 session; redaction tests.
-6. Slice, guides, telemetry disclosure; proof.
+6. US9 Connections redesign: registry groups and holds, `shownGroups` unit
+   test, card shell and status hook, panels report, page drawn by group;
+   e2e and layout tier updated; one screenshot pass at desktop and 375 px.
+7. Slice, guides, telemetry disclosure; proof.
 
 **Owner steps (vtt-dev)**: a `MASTER_KEY` in the thunderforge SOPS secret in
 fluxified, exposed to the deployment (research R8). **Split out (owner, yes)**:
