@@ -99,8 +99,11 @@ What the server stores today, and how:
   - a non-superuser application role owns the schema and runs migrations;
   - `postgres` stays only for creating databases and roles.
 
-  The first spec that ships row-level security (spec 118) makes this change. Self-hosters get it
-  through the compose file and a release note.
+  A spec of its own makes this change. The owner split it out of spec 118 on 2026-12-18, because
+  it touches every stack and the e2e harness and nothing in 118 depends on it. Spec 118 ships
+  the start-up warning below and the cross-user test under a non-superuser role; vtt-dev
+  already connects as one. Self-hosters get the change through the compose file and a release
+  note.
 - **A start-up check:** the server logs a warning when its role is a superuser or has `BYPASSRLS`,
   because row-level security is off for it.
 - **Belt and braces.** Row-level security is a second guard, not the only one. Every query still
