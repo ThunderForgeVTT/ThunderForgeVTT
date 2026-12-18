@@ -6,6 +6,8 @@
 //! exporter, and a full queue drops rather than blocks (FR-003).
 
 use super::anonymous::{AllowListSpanProcessor, ServerErrorLayer};
+// Spec 115 / ADR-124: every exporter sits behind the admin switch's gate.
+use super::gated::gated;
 use super::settings::TelemetrySettings;
 use super::tier::{
     ANONYMOUS_RESOURCE_ATTRIBUTES, INSTRUMENTS, PROJECT_TELEMETRY_ENDPOINT, Tier, tier_for,
@@ -237,7 +239,7 @@ pub struct Installed {
 }
 
 fn traces_with<E: SpanExporter + 'static>(plan: &Plan, exporter: E) -> SdkTracerProvider {
-    let batch = BatchSpanProcessor::builder(exporter).build();
+    let batch = BatchSpanProcessor::builder(gated(exporter)).build();
     let mut builder = SdkTracerProvider::builder().with_resource(plan.resource.clone());
     if let SamplerPlan::ParentBasedTraceIdRatio(ratio) = plan.sampler {
         builder = builder.with_sampler(Sampler::ParentBased(Box::new(Sampler::TraceIdRatioBased(
@@ -254,12 +256,12 @@ fn traces_with<E: SpanExporter + 'static>(plan: &Plan, exporter: E) -> SdkTracer
 fn logs_with<E: LogExporter + 'static>(plan: &Plan, exporter: E) -> SdkLoggerProvider {
     SdkLoggerProvider::builder()
         .with_resource(plan.resource.clone())
-        .with_log_processor(BatchLogProcessor::builder(exporter).build())
+        .with_log_processor(BatchLogProcessor::builder(gated(exporter)).build())
         .build()
 }
 
 fn metrics_with<E: PushMetricExporter>(plan: &Plan, exporter: E) -> SdkMeterProvider {
-    let reader = PeriodicReader::builder(exporter)
+    let reader = PeriodicReader::builder(gated(exporter))
         .with_interval(METRIC_INTERVAL)
         .build();
     let builder = SdkMeterProvider::builder()

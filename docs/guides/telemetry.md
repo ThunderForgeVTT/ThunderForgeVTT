@@ -2,7 +2,8 @@
 
 ThunderForge reports anonymous diagnostics by default. This page says
 exactly what, where it goes, and how to send it somewhere else or turn it
-off. Both take one environment variable and a restart; nothing needs
+off. Each takes one environment variable and a restart, and turning it
+off can also be done with one switch in the admin settings; nothing needs
 rebuilding.
 
 ## Why it is on
@@ -21,6 +22,7 @@ and it is yours to change.
 | `OTEL_EXPORTER_OTLP_ENDPOINT=<your collector>` | The server's telemetry goes to your collector, in full, and none of it to us. |
 | `THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=<your collector>` | Your players' browsers report to your collector, and none of it to us. |
 | `TELEMETRY=false` | Nothing is sent anywhere. Browsers do not even load the telemetry code. |
+| the **Telemetry** switch in the admin settings, off | Nothing is sent from the server's next export, and browsers load no telemetry code from their next page. No restart. `TELEMETRY=false` overrides it. |
 
 The server and browser endpoints are separate. If you set only one, the
 other still reports to us anonymously; the startup log and the admin
@@ -122,6 +124,12 @@ origin in `connect-src` too.
 `TELEMETRY=false`. The server installs no exporter, `/telemetry.json`
 answers `{"enabled":false}`, and no browser loads telemetry code.
 `OTEL_SDK_DISABLED=true` also stops the server's export.
+
+Or switch **Telemetry** off under Features in the admin settings. The
+server keeps running and sends nothing from its next export,
+`/telemetry.json` answers `{"enabled":false}`, and browsers load no
+telemetry code from their next page. The switch only turns telemetry off:
+with `TELEMETRY=false` set it is locked off and says so.
 
 ## Browser privacy signals
 

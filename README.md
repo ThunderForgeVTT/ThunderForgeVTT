@@ -162,7 +162,8 @@ build, including the server image you run yourself.
   `OTEL_EXPORTER_OTLP_ENDPOINT` for the server and
   `THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT` for browsers. Nothing then
   reaches us.
-- **Turn it off:** `TELEMETRY=false`. Nothing is sent anywhere.
+- **Turn it off:** `TELEMETRY=false`, or the **Telemetry** switch in your
+  admin settings. Nothing is sent anywhere.
 
 Details: [docs/guides/telemetry.md](docs/guides/telemetry.md).
 

@@ -8,7 +8,7 @@ pub const OFF_LINE: &str =
     "telemetry: off (TELEMETRY=false). Nothing is sent anywhere. See docs/guides/telemetry.md";
 
 /// Appendix A.3's text after the two destinations.
-pub const ON_TAIL: &str = "Anonymous goes to the ThunderForge project; set OTEL_EXPORTER_OTLP_ENDPOINT and THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT to use your own collector, or TELEMETRY=false to send nothing. See docs/guides/telemetry.md";
+pub const ON_TAIL: &str = "Anonymous goes to the ThunderForge project; set OTEL_EXPORTER_OTLP_ENDPOINT and THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT to use your own collector, or TELEMETRY=false (or the admin settings' Telemetry switch) to send nothing. See docs/guides/telemetry.md";
 
 /// Where a side's data goes, as the line names it. A server with
 /// `OTEL_SDK_DISABLED=true` exports nothing, and says so.

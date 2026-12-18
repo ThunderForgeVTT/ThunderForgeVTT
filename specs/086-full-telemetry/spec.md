@@ -1603,7 +1603,8 @@ build, including the server image you run yourself.
   `OTEL_EXPORTER_OTLP_ENDPOINT` for the server and
   `THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT` for browsers. Nothing then
   reaches us.
-- **Turn it off:** `TELEMETRY=false`. Nothing is sent anywhere.
+- **Turn it off:** `TELEMETRY=false`, or the **Telemetry** switch in your
+  admin settings. Nothing is sent anywhere.
 
 Details: [docs/guides/telemetry.md](docs/guides/telemetry.md).
 ```
@@ -1615,7 +1616,8 @@ Details: [docs/guides/telemetry.md](docs/guides/telemetry.md).
 
 ThunderForge reports anonymous diagnostics by default. This page says
 exactly what, where it goes, and how to send it somewhere else or turn it
-off. Both take one environment variable and a restart; nothing needs
+off. Each takes one environment variable and a restart, and turning it
+off can also be done with one switch in the admin settings; nothing needs
 rebuilding.
 
 ## Why it is on
@@ -1634,6 +1636,7 @@ and it is yours to change.
 | `OTEL_EXPORTER_OTLP_ENDPOINT=<your collector>` | The server's telemetry goes to your collector, in full, and none of it to us. |
 | `THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT=<your collector>` | Your players' browsers report to your collector, and none of it to us. |
 | `TELEMETRY=false` | Nothing is sent anywhere. Browsers do not even load the telemetry code. |
+| the **Telemetry** switch in the admin settings, off | Nothing is sent from the server's next export, and browsers load no telemetry code from their next page. No restart. `TELEMETRY=false` overrides it. |
 
 The server and browser endpoints are separate. If you set only one, the
 other still reports to us anonymously; the startup log and the admin
@@ -1656,7 +1659,10 @@ by our endpoint, from the same crate:
   outcome) with how many of their fields were read, the GM's decisions
   on the content they bring, world links joined (by outcome, such as
   joined or expired), new worlds' starting maps applied or failed, roll
-  feeds cleared, and how many edge walls a map import added.
+  feeds cleared, how many edge walls a map import added, and pictures
+  made on local AI suites (by outcome and a fixed reason, how long they
+  took, how many are in the making and how many suites are connected;
+  never what was asked for).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core
@@ -1733,6 +1739,12 @@ origin in `connect-src` too.
 answers `{"enabled":false}`, and no browser loads telemetry code.
 `OTEL_SDK_DISABLED=true` also stops the server's export.
 
+Or switch **Telemetry** off under Features in the admin settings. The
+server keeps running and sends nothing from its next export,
+`/telemetry.json` answers `{"enabled":false}`, and browsers load no
+telemetry code from their next page. The switch only turns telemetry off:
+with `TELEMETRY=false` set it is locked off and says so.
+
 ## Browser privacy signals
 
 A browser with Global Privacy Control or Do Not Track set reports errors
@@ -1744,6 +1756,16 @@ The server's startup log names where telemetry is going. Your admin
 settings show the same under **Telemetry**. The browser's requests are
 visible in its developer tools, to `/v1/logs` and `/v1/traces` on the
 endpoint shown.
+
+## Serving the demo from a plain static host
+
+Our server and the landing's nginx send the demo's `connect-src` header,
+built from the served config, so a redirected collector is allowed without
+a rebuild. A plain static host that serves the built demo by itself sends
+no such header, and then only the reporter's own checks limit where the
+page posts. If you host the demo that way, have the host send
+`Content-Security-Policy: connect-src 'self' data: blob: <your collector's origin>`
+itself.
 ```
 
 ### A.3 The startup log line (FR-008)
@@ -1751,7 +1773,7 @@ endpoint shown.
 One `INFO` line, the first that matches:
 
 - **Off:** `telemetry: off (TELEMETRY=false). Nothing is sent anywhere. See docs/guides/telemetry.md`
-- **Otherwise:** `telemetry: server → <server destination> (<tier>), browsers → <browser destination> (<tier>). Anonymous goes to the ThunderForge project; set OTEL_EXPORTER_OTLP_ENDPOINT and THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT to use your own collector, or TELEMETRY=false to send nothing. See docs/guides/telemetry.md`
+- **Otherwise:** `telemetry: server → <server destination> (<tier>), browsers → <browser destination> (<tier>). Anonymous goes to the ThunderForge project; set OTEL_EXPORTER_OTLP_ENDPOINT and THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT to use your own collector, or TELEMETRY=false (or the admin settings' Telemetry switch) to send nothing. See docs/guides/telemetry.md`
 
 `<tier>` is `anonymous` or `full`. With nothing set it reads:
 `telemetry: server → https://telemetry.thunderforge.dev (anonymous), browsers → https://telemetry.thunderforge.dev (anonymous). Anonymous goes to the ThunderForge project; …`
@@ -1774,8 +1796,11 @@ Then a two-row table, **Server** and **Browsers**, each with its state,
 tier and destination; the line "Install id: `<instanceId>`"; and:
 "To change this, set `OTEL_EXPORTER_OTLP_ENDPOINT` (server) or
 `THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT` (browsers) to your own
-collector, or `TELEMETRY=false` to turn it off, and restart. [What is
-sent](docs/guides/telemetry.md)". There is no toggle.
+collector, or `TELEMETRY=false` to turn it off, and restart. Or turn it
+off with the switch above, which needs no restart. [What is
+sent](docs/guides/telemetry.md)". Above it, the **Telemetry** feature switch
+(spec 115): locked off, naming `TELEMETRY=false`, when the environment
+turned telemetry off.
 
 ### A.5 What we measure (landing `/#telemetry`, and the demo)
 
@@ -1794,5 +1819,5 @@ sent](docs/guides/telemetry.md)". There is no toggle.
 > ThunderForge you run yourself sends us the same kind of anonymous
 > diagnostics by default, so we hear about the bugs we would otherwise
 > never see. Its operator can send them to their own collector instead, or
-> turn them off with `TELEMETRY=false`.
+> turn them off with `TELEMETRY=false` or a switch in its admin settings.
 > [How](https://github.com/ThunderForgeVTT/ThunderForgeVTT/blob/main/docs/guides/telemetry.md)

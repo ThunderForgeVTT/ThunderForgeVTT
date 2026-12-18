@@ -3,6 +3,7 @@
 
 pub mod anonymous;
 pub mod bunyan;
+pub mod gated;
 pub mod http;
 pub mod install;
 pub mod settings;

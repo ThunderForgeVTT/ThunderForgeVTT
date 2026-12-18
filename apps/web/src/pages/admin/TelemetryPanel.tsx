@@ -4,9 +4,10 @@ import { useTelemetryStatus } from "@/hooks/useTelemetryStatus";
 /**
  * Spec 086 FR-035.4, Appendix A.4: where this instance's telemetry goes.
  *
- * Read-only on purpose. Telemetry is set by the environment and fixed at
- * startup, so a toggle here would be a control that lies; the panel names
- * the variables to set instead. The wording is Appendix A.4's, and a test
+ * Where it goes is set by the environment and fixed at startup, so the panel
+ * names the variables for that. Whether it is sent at all has a switch of
+ * its own (spec 115, ADR-124), the Telemetry feature card, drawn above this
+ * panel; `TELEMETRY=false` locks it off. The wording is Appendix A.4's, and a test
  * compares it with the spec.
  */
 
@@ -26,7 +27,8 @@ export const OFF_TEXT = "Telemetry is off. Nothing is sent anywhere.";
 export const CHANGE_TEXT =
   "To change this, set OTEL_EXPORTER_OTLP_ENDPOINT (server) or " +
   "THUNDERFORGE_BROWSER_TELEMETRY_ENDPOINT (browsers) to your own collector, " +
-  "or TELEMETRY=false to turn it off, and restart.";
+  "or TELEMETRY=false to turn it off, and restart. " +
+  "Or turn it off with the switch above, which needs no restart.";
 
 export const GUIDE_URL =
   "https://github.com/ThunderForgeVTT/ThunderForgeVTT/blob/main/docs/guides/telemetry.md";

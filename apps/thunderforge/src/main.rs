@@ -456,6 +456,10 @@ async fn run() {
         eprintln!("[Server] ⚠️  Failed to materialize env-configured OAuth providers: {err}");
     }
 
+    // Spec 115 / ADR-124: the telemetry admin switch's gate follows its
+    // setting, now and every minute, so other replicas follow a change.
+    thunderforge_server::telemetry::gate::spawn_follower(app_state.clone());
+
     // Spawn the PostgreSQL LISTEN background task
     eprintln!("[Server] 🚀 Starting PostgreSQL LISTEN background task");
     thunderforge_server::network::spawn_listen_task(pg.clone(), world_events);
