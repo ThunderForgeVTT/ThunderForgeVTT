@@ -21,6 +21,7 @@
 pub mod accept;
 pub mod admission;
 pub mod candidate;
+pub mod candidate_link;
 pub mod graphql;
 pub mod jobs;
 pub mod metrics;

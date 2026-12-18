@@ -102,8 +102,12 @@ impl GraphQLLoreEntry {
     }
 
     /// The entry's Markdown as the caller may see it: without the secrets
-    /// they may not see (spec 108, FR-028).
-    #[graphql(name = "content")]
+    /// they may not see (spec 108, FR-028). A body (spec 117): left out
+    /// of what an assistant's write or a nested entry answers.
+    #[graphql(
+        name = "content",
+        directive = crate::mcp::directive::mcp_body::apply()
+    )]
     async fn reader_content(
         &self,
         ctx: &async_graphql::Context<'_>,
@@ -114,7 +118,8 @@ impl GraphQLLoreEntry {
 
     /// Server-rendered, sanitized GFM HTML for `content`, with resolved
     /// in-text links substituted in as real anchors/broken-link spans
-    /// (FR-004, FR-005, FR-007).
+    /// (FR-004, FR-005, FR-007). A body (spec 117), as `content`.
+    #[graphql(directive = crate::mcp::directive::mcp_body::apply())]
     async fn rendered_html(
         &self,
         ctx: &async_graphql::Context<'_>,

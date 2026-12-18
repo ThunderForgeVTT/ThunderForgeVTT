@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO image_candidate_links\n           (id, token_hash, job_id, user_id, connection_id, expires_at, created_at,\n            created_by, updated_by)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $4, $4)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0a71a3b80b69b95a13b40fc178b2c552aa715151022bdd36692349a01737d688"
+}

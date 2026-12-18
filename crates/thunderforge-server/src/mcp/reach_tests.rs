@@ -426,3 +426,33 @@ async fn revisions_and_effects_lead_to_their_parents_world() {
         );
     }
 }
+
+/// Spec 117 (research R3): an id a resolver confines to the call's world
+/// does not reach on its own, for that tool only.
+#[test]
+fn an_id_confined_to_the_named_world_does_not_reach() {
+    let world = Uuid::new_v4();
+    let entry = Uuid::new_v4();
+    let args = json!({ "worldId": world.to_string(), "id": entry.to_string() });
+    let ids = collect_tool_ids("loreEntryById", &args);
+    assert_eq!(ids.known, BTreeSet::from([(IdKind::World, world)]));
+    assert!(ids.unknown.is_empty(), "{:?}", ids.unknown);
+
+    let args = json!({ "worldId": world.to_string(), "ids": [entry.to_string()] });
+    let ids = collect_tool_ids("loreEntriesByIds", &args);
+    assert_eq!(ids.known, BTreeSet::from([(IdKind::World, world)]));
+    assert!(ids.unknown.is_empty());
+
+    // The same name on another tool still reaches, or is refused unknown.
+    let args = json!({ "loreEntryId": entry.to_string() });
+    assert!(
+        collect_tool_ids("loreEntryRelationships", &args)
+            .known
+            .contains(&(IdKind::LoreEntry, entry))
+    );
+    let args = json!({ "worldId": world.to_string(), "loreEntryId": entry.to_string() });
+    assert_eq!(
+        collect_tool_ids("loreEntrySection", &args).known,
+        BTreeSet::from([(IdKind::World, world)])
+    );
+}

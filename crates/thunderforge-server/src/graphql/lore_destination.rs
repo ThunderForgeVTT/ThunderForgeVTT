@@ -101,7 +101,7 @@ pub fn excerpt_around(text: &str, query: &str) -> String {
     excerpt
 }
 
-fn ilike_pattern(query: &str) -> String {
+pub(crate) fn ilike_pattern(query: &str) -> String {
     let escaped = query
         .trim()
         .replace('\\', "\\\\")

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs SET state = 'discarded' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "53cbf137bb1c6acbbf38c379f40f209ddb562591db932cd7027e2bea4f5852e1"
+}

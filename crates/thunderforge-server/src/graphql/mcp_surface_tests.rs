@@ -13,7 +13,7 @@ use thunderforge_mcp::surface::{OperationKind, SchemaIndex};
 
 use super::admin_surface_tests::ADMIN_ONLY;
 use crate::graphql::mcp_surface_tables::*;
-use crate::mcp::reach::{BARE_ID, NOT_REACHING, tool_kind_of};
+use crate::mcp::reach::{BARE_ID, NOT_REACHING, confined, tool_kind_of};
 use crate::mcp::scopes::{CONTENT_DELETE, SCOPES, is_write};
 
 fn sdl() -> String {
@@ -206,6 +206,7 @@ fn tagged_arguments_are_ones_reach_can_check() {
             let bare = id == "id" && BARE_ID.iter().any(|(t, _)| *t == tool.name);
             if !bare
                 && !NOT_REACHING.contains(&id.as_str())
+                && !confined(&tool.name, &id)
                 && tool_kind_of(&tool.name, &id).is_none()
             {
                 wrong.push(format!("{}: reach does not know `{id}`", tool.name));
@@ -230,4 +231,49 @@ fn tagged_arguments_are_ones_reach_can_check() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The words of a tool's default selection.
+fn selected(surface: &McpSurface, tool: &str) -> BTreeSet<String> {
+    let selection = surface
+        .tool(tool)
+        .unwrap_or_else(|| panic!("{tool} is a tool"))
+        .selection
+        .clone()
+        .unwrap_or_default();
+    selection
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .filter(|w| !w.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Spec 117 (FR-042, FR-043, T037): a lore write and a nested entry answer
+/// without the text; a root read keeps it.
+#[test]
+fn lore_bodies_are_answered_only_by_root_reads() {
+    let surface = McpSurface::from_sdl(&sdl()).unwrap();
+    for write in [
+        "createLoreEntry",
+        "updateLoreEntry",
+        "moveLoreEntry",
+        "importLorePage",
+    ] {
+        let words = selected(&surface, write);
+        assert!(
+            !words.contains("content") && !words.contains("renderedHtml"),
+            "{write} answers a body: {words:?}"
+        );
+    }
+    for nested in ["loreEntryRelationships", "loreUnlinkedMentions"] {
+        let words = selected(&surface, nested);
+        assert!(!words.contains("renderedHtml"), "{nested}: {words:?}");
+    }
+    assert!(selected(&surface, "loreEntry").contains("content"));
+    assert!(selected(&surface, "loreEntryById").contains("content"));
+    let edit = selected(&surface, "editLoreEntry");
+    assert!(
+        edit.contains("diff") && !edit.contains("content"),
+        "{edit:?}"
+    );
 }

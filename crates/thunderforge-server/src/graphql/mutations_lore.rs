@@ -622,6 +622,9 @@ impl LoreMutation {
         .map(GraphQLLoreEntry::from)
     }
 
+    /// Rename a lore entry, or replace its whole text (pass the
+    /// `currentRevisionId` you read it at as `expectedCurrentRevisionId`).
+    /// To change part of the text, quote it with `editLoreEntry` instead.
     #[graphql(directive = mcp::apply("lore:write".to_owned(), Some("lore_entry".to_owned())))]
     async fn update_lore_entry(
         &self,

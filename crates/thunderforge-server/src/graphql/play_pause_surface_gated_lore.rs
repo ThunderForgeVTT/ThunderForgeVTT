@@ -15,6 +15,11 @@ pub const GATED_LORE: &[(&str, &str)] = &[
         "updateLoreEntry",
         r#"mutation { updateLoreEntry(input: { loreEntryId: "{lore}", title: "y" }) { __typename } }"#,
     ),
+    // Spec 117 US3: an edit by quotes (a dry run is refused alike).
+    (
+        "editLoreEntry",
+        r#"mutation { editLoreEntry(input: { loreEntryId: "{lore}", baseRevisionId: "{loreRevision}", replacements: [{ oldText: "a", newText: "b" }] }) { __typename } }"#,
+    ),
     (
         "deleteLoreEntry",
         r#"mutation { deleteLoreEntry(loreEntryId: "{lore}") }"#,

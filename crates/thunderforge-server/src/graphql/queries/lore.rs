@@ -718,7 +718,9 @@ pub struct LoreQuery;
 
 #[async_graphql::Object]
 impl LoreQuery {
-    /// Every lore entry in the world, visible to any member (FR-001).
+    /// Every lore entry in the world, visible to any member (FR-001), each
+    /// with its whole text. To find your way around a large world, page
+    /// through `loreEntryIndex` or `searchLoreEntries` instead.
     #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn world_lore_entries(
         &self,
@@ -732,7 +734,8 @@ impl LoreQuery {
     }
 
     /// The canonical detail-page lookup by `(worldId, slug)` — `null` for
-    /// a stale/nonexistent slug (FR-014).
+    /// a stale/nonexistent slug (FR-014). With an id from another tool, use
+    /// `loreEntryById`.
     #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn lore_entry(
         &self,
@@ -751,8 +754,8 @@ impl LoreQuery {
     }
 
     /// Spec 105 (FR-008): the lore whose title or body contains `query`, as
-    /// the viewer may see it, recently changed first, at most 50.
-    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
+    /// the viewer may see it, recently changed first, at most 50. Not a
+    /// tool since spec 117: assistants use `searchLoreEntries`.
     async fn search_lore(
         &self,
         ctx: &Context<'_>,
@@ -789,7 +792,8 @@ impl LoreQuery {
         lore_link_targets_impl(state, viewer.user_id, viewer.is_admin, world_id, &prefix).await
     }
 
-    /// Full revision history for a lore entry, newest first (FR-017).
+    /// Full revision history for a lore entry, newest first (FR-017). To
+    /// see what changed between two of them, use `loreRevisionDiff`.
     #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn lore_entry_revisions(
         &self,

@@ -9,18 +9,18 @@ types (see [contracts/graphql.md](contracts/graphql.md)).
 
 A one-fetch link to a generated picture waiting to be used.
 
-| Column          | Type          | Notes                                                     |
-| --------------- | ------------- | --------------------------------------------------------- |
-| `id`            | `UUID` PK     | `now_v7()`                                                |
-| `token_hash`    | `TEXT` UNIQUE | SHA-256 of the secret in the URL; the secret is not kept  |
-| `job_id`        | `UUID`        | FK `image_generation_jobs(id)` `ON DELETE CASCADE`        |
-| `user_id`       | `UUID`        | FK `users(id)` `ON DELETE CASCADE`; the job's requester   |
-| `connection_id` | `UUID` NULL   | FK `assistant_connections(id)` `ON DELETE CASCADE`        |
-| `expires_at`    | `TIMESTAMPTZ` | issue time + 10 minutes                                   |
-| `used_at`       | `TIMESTAMPTZ` | set by the fetch that claims it; cleared if serving fails |
-| `created_at`    | `TIMESTAMPTZ` |                                                           |
-| `created_by`    | `UUID`        | = `user_id` (constitution III)                            |
-| `updated_by`    | `UUID`        | = `user_id`                                               |
+| Column          | Type           | Notes                                                     |
+| --------------- | -------------- | --------------------------------------------------------- |
+| `id`            | `UUID` PK      | `now_v7()`                                                |
+| `token_hash`    | `BYTEA` UNIQUE | SHA-256 of the secret in the URL; the secret is not kept  |
+| `job_id`        | `UUID`         | FK `image_generation_jobs(id)` `ON DELETE CASCADE`        |
+| `user_id`       | `UUID`         | FK `users(id)` `ON DELETE CASCADE`; the job's requester   |
+| `connection_id` | `UUID` NULL    | FK `assistant_connections(id)` `ON DELETE CASCADE`        |
+| `expires_at`    | `TIMESTAMPTZ`  | issue time + 10 minutes                                   |
+| `used_at`       | `TIMESTAMPTZ`  | set by the fetch that claims it; cleared if serving fails |
+| `created_at`    | `TIMESTAMPTZ`  |                                                           |
+| `created_by`    | `UUID`         | = `user_id` (constitution III)                            |
+| `updated_by`    | `UUID`         | = `user_id`                                               |
 
 Index on `job_id`. Rows outlive their use only as long as the job: the
 job's own sweep deletes the job after its retention, and the cascade takes

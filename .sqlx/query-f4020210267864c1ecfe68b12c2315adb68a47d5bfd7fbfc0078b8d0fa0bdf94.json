@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_lore_entries SET title = $2, content = $3, current_revision_id = $4\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f4020210267864c1ecfe68b12c2315adb68a47d5bfd7fbfc0078b8d0fa0bdf94"
+}

@@ -69,6 +69,31 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
     .execute(&mut *pg)
     .await
     .unwrap();
+    // Spec 117: a revision of it, for the reads that take revision ids, and
+    // a heading for the section read.
+    let lore_revision = Uuid::now_v7();
+    let lore_text = format!("## {}\n\nWords.\n", marker("LORE"));
+    sqlx::query!(
+        "INSERT INTO world_lore_revisions
+             (id, lore_entry_id, content_markdown, author_id, created_at)
+         VALUES ($1, $2, $3, $4, now())",
+        lore_revision,
+        lore,
+        lore_text,
+        t.gm,
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
+    sqlx::query!(
+        "UPDATE world_lore_entries SET content = $2, current_revision_id = $3 WHERE id = $1",
+        lore,
+        lore_text,
+        lore_revision,
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
 
     // The goblin and the ogre stay hidden from players: never shown.
     sqlx::query!(
@@ -168,6 +193,7 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             .collect(),
         hidden_ids: BTreeSet::from([
             lore,
+            lore_revision,
             t.goblin_actor,
             hidden_objective,
             hidden_task,
@@ -179,6 +205,12 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             ("sceneId", ids(&[t.scene_id])),
             ("actorId", ids(&[t.goblin_actor, t.aria_actor])),
             ("loreEntryId", ids(&[lore])),
+            // Spec 117's reads.
+            ("parentId", ids(&[lore])),
+            ("ids", vec![json!(ids(&[lore]))]),
+            ("fromRevisionId", ids(&[lore_revision])),
+            ("toRevisionId", ids(&[lore_revision])),
+            ("heading", vec![json!(marker("LORE"))]),
             ("slug", vec![json!(slug), json!(lore.to_string())]),
             ("abilityId", ids(&[ability])),
             ("itemId", ids(&[item])),
@@ -195,6 +227,7 @@ fn variants(tool: &ToolDescriptor, s: &Secrets, objective_ids: &[Uuid]) -> Vec<M
     for arg in &tool.arguments {
         let candidates: Vec<Value> = match arg.name.as_str() {
             "id" if tool.name == "world" => s.args["worldId"].clone(),
+            "id" if tool.name == "loreEntryById" => s.args["loreEntryId"].clone(),
             "id" if tool.name.starts_with("objective") => objective_ids
                 .iter()
                 .map(|id| json!(id.to_string()))
@@ -250,6 +283,10 @@ async fn leaks_for(grant: &McpGrant, s: &Secrets, objective_ids: &[Uuid]) -> Vec
                 .await;
             let sent: BTreeSet<String> = arguments
                 .values()
+                .flat_map(|v| match v {
+                    Value::Array(items) => items.clone(),
+                    other => vec![other.clone()],
+                })
                 .filter_map(|v| v.as_str().map(str::to_owned))
                 .collect();
             let named_hidden: Vec<&String> = sent
@@ -290,11 +327,15 @@ async fn leaks_for(grant: &McpGrant, s: &Secrets, objective_ids: &[Uuid]) -> Vec
     leaks
 }
 
-/// `null`, or an object whose only field is `null`.
+/// `null`, an empty list, or an object holding only those: an empty page
+/// says nothing either. `notFound` (spec 117) only gives back the ids sent.
 fn answers_nothing(data: &Value) -> bool {
     match data {
         Value::Null => true,
-        Value::Object(o) => o.values().all(Value::is_null),
+        Value::Array(items) => items.is_empty(),
+        Value::Object(o) => o
+            .iter()
+            .all(|(key, value)| key == "notFound" || answers_nothing(value)),
         _ => false,
     }
 }

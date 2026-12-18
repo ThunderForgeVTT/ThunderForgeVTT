@@ -171,6 +171,10 @@ pub mod backlinks;
 pub mod image_assets;
 /// Spec 106 US6: where an item came from.
 pub mod inventory_origins;
+pub mod lore_assistant;
+pub mod lore_assistant_edit;
+pub mod lore_assistant_page;
+pub mod lore_assistant_text;
 pub mod lore_autolink;
 pub mod lore_destination;
 pub mod lore_imagery;
@@ -507,6 +511,8 @@ pub struct QueryRoot(
     lore_relationship_types::LoreRelationshipTypesQuery,
     // Spec 113 US4: a wiki brought in.
     lore_import::LoreImportQuery,
+    // Spec 117: lore an assistant reads without the database.
+    lore_assistant::LoreAssistantQuery,
     // Spec 108 US3, US4: kinds and infoboxes; secrets and private notes.
     lore_kinds::LoreKindsQuery,
     lore_time_place::LoreTimePlaceQuery,
@@ -643,6 +649,8 @@ pub struct MutationRoot(
     image_assets::ImageAssetMutation,
     // Spec 112: generate, accept, discard; worker keys.
     crate::image_generation::graphql::ImageGenerationMutation,
+    // Spec 117 US4: a link to see a waiting picture.
+    crate::image_generation::candidate_link::ImageCandidateLinkMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.
@@ -658,6 +666,8 @@ pub struct MutationRoot(
     lore_relationships::LoreRelationshipsMutation,
     lore_relationship_types::LoreRelationshipTypesMutation,
     lore_import::LoreImportMutation,
+    // Spec 117 US3, US7: an edit by quotes, and its dry run.
+    lore_assistant_edit::LoreAssistantMutation,
     lore_kinds::LoreKindsMutation,
     lore_time_place::LoreTimePlaceMutation,
     lore_recaps::LoreRecapsMutation,

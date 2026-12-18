@@ -126,6 +126,9 @@ mod tests {
         // under `content:delete` (2).
         // Spec 113 US4: an import's source read (1); pages, recaps and
         // their links brought in (3).
-        assert_eq!(tools.len(), 145, "{tools:?}");
+        // Spec 117: six light lore reads (by id, search, index, several,
+        // a revision diff, a section) and the edit by quotes; `searchLore`
+        // no longer a tool (-1); a link to look at a waiting picture.
+        assert_eq!(tools.len(), 152, "{tools:?}");
     }
 }

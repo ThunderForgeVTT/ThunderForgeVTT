@@ -527,7 +527,8 @@ impl ImageGenerationQuery {
     /// `waitSeconds: 25` to wait for it to change (it returns at once when
     /// it does). Poll until `state` is FINISHED, then `acceptGeneratedImage`
     /// to use it; FAILED, TIMED_OUT, CANCELLED and INTERRUPTED are final,
-    /// with `reasonMessage` saying why.
+    /// with `reasonMessage` saying why. To look at a finished picture
+    /// before using it, ask `imageCandidateLink` for a link.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn image_generation_job(
         &self,

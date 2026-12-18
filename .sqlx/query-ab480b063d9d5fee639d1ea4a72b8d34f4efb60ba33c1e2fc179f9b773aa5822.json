@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_connections\n                   (user_id, client_id, client_name, scopes, created_by, updated_by)\n                 VALUES ($1, $2, 'Claude', $3, $1, $1) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assistant_connections",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ab480b063d9d5fee639d1ea4a72b8d34f4efb60ba33c1e2fc179f9b773aa5822"
+}

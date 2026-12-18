@@ -767,6 +767,9 @@ async fn run() {
         // Spec 112: the local AI suite's worker. No signed-in layer: the
         // worker key is the credential, and only these routes read one.
         .merge(thunderforge_server::image_generation::worker_routes::router())
+        // Spec 117: a one-fetch link to a waiting picture. No signed-in
+        // layer: the secret in the path is the credential.
+        .merge(thunderforge_server::image_generation::candidate_link::router())
         // Spec 112: a generated picture, to the person who asked for it.
         .merge(
             thunderforge_server::image_generation::candidate::router().route_layer(

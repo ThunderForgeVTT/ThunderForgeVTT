@@ -27,6 +27,12 @@ const R10: &str = "A read not offered in version 1: tag it when an assistant nee
 /// sees one; only the person, in the app.
 const R11: &str = "A local AI suite's worker key, or the person's own list of jobs: made and read by the person in the app, never an assistant.";
 
+/// Spec 117 (research R11): the web app's search answers whole entries with
+/// their text and rendered pages; assistants search with the light
+/// `searchLoreEntries` and read what they need by id.
+const R12: &str =
+    "Answers whole entries, text and rendered page: assistants use searchLoreEntries.";
+
 pub const NOT_EXPOSED: &[(&str, &str)] = &[
     // Spec 112: worker keys; the person's own job list (an assistant has
     // the id `generateImage` gave it); the administrator's views.
@@ -392,6 +398,8 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("worldContentInventory", R10),
     ("worldStatistics", R10),
     ("worldSystemSettings", R10),
+    // Spec 117: replaced for assistants by a light search.
+    ("searchLore", R12),
 ];
 
 /// Running the table: turns, rolls, tokens, scenes in play, pause, chat,
@@ -585,6 +593,14 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "importLorePage",
         "The entry sits inside the answer; the resolver tags it.",
+    ),
+    (
+        "imageCandidateLink",
+        "A link to look at a picture: nothing in a world is written or used.",
+    ),
+    (
+        "editLoreEntry",
+        "A dry run writes nothing; the resolver tags the entry when it saves.",
     ),
     (
         "importSessionRecap",

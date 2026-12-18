@@ -163,9 +163,31 @@ pub const NOT_REACHING: &[&str] = &[
     "expectedCurrentRevisionId",
     // Spec 113: `applyLoreLinkProposals`' same check, per entry.
     "expectedRevisionId",
+    // Spec 117: `editLoreEntry`'s same check.
+    "baseRevisionId",
     // A game system's name (`dnd5e`), checked against the world's own.
     "gameSystemId",
 ];
+
+/// Spec 117 (research R3): ids a read confines to the `worldId` it is also
+/// given, in its own SQL. They do not reach on their own, so a hidden, a
+/// deleted, another world's and a made-up id are all answered the same way
+/// by the resolver (no entry), and one bad id does not refuse a batch.
+pub const TOOL_NOT_REACHING: &[(&str, &str)] = &[
+    ("loreEntryById", "id"),
+    ("loreEntryIndex", "parentId"),
+    ("loreEntriesByIds", "ids"),
+    ("loreRevisionDiff", "fromRevisionId"),
+    ("loreRevisionDiff", "toRevisionId"),
+    ("loreEntrySection", "loreEntryId"),
+];
+
+/// Whether `key` is confined to its world by `tool`'s resolver.
+pub fn confined(tool: &str, key: &str) -> bool {
+    TOOL_NOT_REACHING
+        .iter()
+        .any(|(t, k)| *t == tool && *k == key)
+}
 
 /// Whether a name looks like it carries an id, so an unknown one is noticed.
 pub fn looks_like_id(key: &str) -> bool {
@@ -213,7 +235,7 @@ fn walk(tool: &str, value: &Value, ids: &mut Ids) {
     match value {
         Value::Object(map) => {
             for (key, inner) in map {
-                if NOT_REACHING.contains(&key.as_str()) {
+                if NOT_REACHING.contains(&key.as_str()) || confined(tool, key) {
                     continue;
                 }
                 let own = TOOL_ID_KINDS.iter().any(|(t, k, _)| *t == tool && k == key);

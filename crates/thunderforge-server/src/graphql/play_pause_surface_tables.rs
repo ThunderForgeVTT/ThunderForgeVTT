@@ -181,6 +181,8 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "revokeLocalAiKey",
     "cancelImageGeneration",
     "discardGeneratedImage",
+    // Spec 117: a link to look at one's own waiting picture.
+    "imageCandidateLink",
     "imageGenerationJobUpdated",
     // A person's own standing, and their route back.
     "fileAppeal",

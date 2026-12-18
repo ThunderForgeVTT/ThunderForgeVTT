@@ -126,6 +126,32 @@ earlier revision), characters and NPCs and what they know and carry, items
 and abilities with their effects, attacks and prices, and objectives with
 their steps and planned rewards, in the order you want.
 
+### Working through your lore
+
+An assistant finds its way around a world's lore without loading every
+entry at once:
+
+- **Search** (`searchLoreEntries`) finds entries by words in their title or
+  text, newest first, a page at a time, each hit with a short excerpt.
+- **The index** (`loreEntryIndex`) lists entries by title, and can show
+  only those of one kind, those under one entry, or those still missing a
+  cover, a lead picture or a caption.
+- **Reading** (`loreEntryById`, `loreEntriesByIds`) gives one entry's full
+  text, or a brief look at up to 50 at once. A long entry can be read one
+  section at a time (`loreEntrySection`).
+- **Editing** (`editLoreEntry`) changes part of an entry by quoting the
+  words to replace, instead of rewriting it whole. If you saved the entry
+  since the assistant read it, its edit is refused rather than undoing
+  yours. It can try an edit first and see exactly what would change,
+  saving nothing.
+- **Comparing** (`loreRevisionDiff`) shows what changed between two
+  revisions of an entry.
+
+Each of these sees only what the account it connects as may see: an entry
+hidden from that player, and secrets they have not been shown, are never in
+what it reads, and it cannot tell such an entry from one that does not
+exist.
+
 It can also use pictures from your computer: ask it to use a file by name.
 
 - **Lore entries**: as an entry's cover or the image beside its opening
@@ -156,7 +182,9 @@ on your own graphics card, never by an outside service.
 It asks with `generateImage`, follows the job with `imageGenerationJob`
 (which waits up to 25 seconds for news), and, once you are happy with it,
 uses it with `acceptGeneratedImage`, or throws it away with
-`discardGeneratedImage`. Nothing changes until it is used. A picture used
+`discardGeneratedImage`. To look at the picture first, it asks for a
+link with `imageCandidateLink`: the full picture, issued only for a
+picture you asked for, good for one look within 10 minutes. Nothing changes until it is used. A picture used
 for a lore entry or a scene without a role arrives as an image the
 assistant then sets with `setLoreEntryImagery` or `setSceneBackground`.
 
