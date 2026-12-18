@@ -735,8 +735,9 @@ type AppMutationRoot {
 	variable rather than silently doing nothing — ADR-041 records what the
 	silent no-op cost the OAuth surface.
 	
-	There is deliberately no bulk form and no delete. One key, one change
-	record, one refusal reason.
+	One key, one change record, one refusal reason, and no delete. Several
+	keys at once go through `applyInstanceSettings` (spec 115), which
+	refuses per key and writes all or none.
 	"""
 	updateInstanceSetting(key: String!, value: String): ResolvedSetting!
 	"""
@@ -755,8 +756,7 @@ type AppMutationRoot {
 	the code path in production. A test that exercises a shortcut proves
 	the shortcut.
 	"""
-	sendTestMail(
-		to: String!,
+	sendTestMail(		to: String!,
 		"""
 		Spec 115: unsaved `mail.*` values to test instead of the saved ones. Used for this one message, never stored; a blank secret means the stored one.
 		"""
@@ -9039,6 +9039,15 @@ type PlayPauseSpan {
 }
 
 """
+Spec 115 FR-020: whether a sign-in provider's entered values reach it.
+`reason` says what to fix whenever `reachable` is false.
+"""
+type ProviderTestResult {
+	reachable: Boolean!
+	reason: String
+}
+
+"""
 The operator values the published legal pages render.
 
 **Deliberately unauthenticated**, per spec 039's FR-056 and
@@ -9176,15 +9185,6 @@ type RepositoryIntegrationStatus {
 	never the value of anything it names.
 	"""
 	operatorGuidance: String
-}
-
-"""
-Spec 115 FR-020: whether a sign-in provider's entered values reach it.
-`reason` says what to fix whenever `reachable` is false.
-"""
-type ProviderTestResult {
-	reachable: Boolean!
-	reason: String
 }
 
 type ResolvedSetting {

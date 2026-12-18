@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO mail_outbox (id, purpose, to_address, subject_encrypted, body_encrypted,\n             state, attempts, last_attempt_at, created_by, created_at)\n         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamp",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "78e1248067b36b74873e3a8ea17c19a5a9cf187db2bdf4e66ddf30ed579daf1b"
+}

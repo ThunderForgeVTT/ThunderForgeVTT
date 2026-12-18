@@ -243,6 +243,8 @@ pub const OPERATOR: &[&str] = &[
     "executeTermination",
     "acknowledgeOperatorStatement",
     "updateOauthProvider",
+    // Spec 115: tries unsaved sign-in values; instance-wide, never a world's.
+    "testOauthProvider",
     "testStorageConnection",
     "updateManifestKey",
     "recalculateDiskUsage",
@@ -253,6 +255,8 @@ pub const OPERATOR: &[&str] = &[
     "setGithubApplication",
     "checkGithubApplication",
     "updateInstanceSetting",
+    // Spec 115: a guided setup's or a feature switch's one write.
+    "applyInstanceSettings",
     "sendTestMail",
     "retryOutboxMessage",
     "abandonFeedbackDelivery",

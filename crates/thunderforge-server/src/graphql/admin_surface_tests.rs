@@ -370,6 +370,10 @@ fn root_fields(sdl: &str, type_name: &str) -> Vec<String> {
     // line-by-line. The first draft of this parser reported `Admin`,
     // `Administrators` and `operator` as fields for precisely that reason.
     let mut in_description = false;
+    // A field whose arguments carry descriptions is printed over several
+    // lines (`sendTestMail(` ... `): TestMailResult!`). The arguments are not
+    // fields: while the parentheses are open, lines only move the depth.
+    let mut depth: i32 = 0;
     let mut fields = Vec::new();
 
     for line in body[..end].lines().skip(1) {
@@ -386,10 +390,17 @@ fn root_fields(sdl: &str, type_name: &str) -> Vec<String> {
         if in_description || line.is_empty() || line.starts_with('@') || line.starts_with('#') {
             continue;
         }
-        // A field declaration always has its type after a colon; prose does
-        // not. This is the second filter, so a description that escaped the
-        // first still cannot be mistaken for a field.
-        if !line.contains(':') {
+        let opens = line.matches('(').count() as i32 - line.matches(')').count() as i32;
+        if depth > 0 {
+            depth += opens;
+            continue;
+        }
+        depth += opens;
+        // A field declaration always has its type after a colon, or opens
+        // its argument list; prose does neither. This is the second filter,
+        // so a description that escaped the first still cannot be mistaken
+        // for a field.
+        if !line.contains(':') && !line.ends_with('(') {
             continue;
         }
         let name: String = line
