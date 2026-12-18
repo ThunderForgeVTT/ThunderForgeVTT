@@ -1,7 +1,7 @@
 # ADR-125: Third-Party Connections and the Credentials Users Bring
 
 **Date:** 2026-12-18
-**Status:** Proposed
+**Status:** Accepted (owner, 2026-12-18)
 **Participants:** ThunderForgeVTT Team
 **Related:** mbround18-shared spec 021 (`mbr-seal`, `mbr-store-postgres`), spec 118 (D&D Beyond character import), spec 114 (Connections page), spec 107
 (FR-029, connections are never an assistant's), spec 034 (repository credentials), spec 112 and
