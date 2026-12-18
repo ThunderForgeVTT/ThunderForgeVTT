@@ -8,17 +8,64 @@ import {
 } from "@/api/featureFlags";
 
 /**
- * Spec 114 (data-model "ConnectionKind"): every kind of outside thing a
- * person can connect to their account, in the order the Connections page
- * shows them.
+ * Spec 118 US9 (FR-131): what connections are for. The page draws a group
+ * only while it holds a shown kind, in this order.
+ */
+export interface ConnectionGroup {
+  id: "assistants" | "worker" | "accounts";
+  label: string;
+  /** One sentence on what the group's connections are for. */
+  description: string;
+}
+
+export const CONNECTION_GROUPS: readonly ConnectionGroup[] = [
+  {
+    id: "assistants",
+    label: "Assistants",
+    description:
+      "AI assistants that help you prepare, through the worlds you choose.",
+  },
+  {
+    id: "worker",
+    label: "AI worker",
+    description:
+      "A local AI suite on your own computer, doing the heavy work for you.",
+  },
+  {
+    id: "accounts",
+    label: "Accounts at other services",
+    description:
+      "Your accounts elsewhere, so ThunderForge can bring things in.",
+  },
+];
+
+/**
+ * What a kind keeps for the person (FR-130). A credential is write-only:
+ * never shown again after it is saved (ADR-125).
+ */
+export type Holding = "identifier" | "credential" | "link";
+
+export interface Held {
+  kind: Holding;
+  /** What exactly, in the person's words ("your D&D Beyond username"). */
+  what: string;
+}
+
+/**
+ * Spec 114 (data-model "ConnectionKind"), extended by spec 118 US9: every
+ * kind of outside thing a person can connect to their account, in the order
+ * the Connections page shows them within their group.
  *
- * The page decides what to show from this list alone (FR-014): adding a kind
- * is one entry here and one section component beside this file. The menu,
- * the welcome page and the other sections need no change (SC-006).
+ * The page decides what to show from this list alone (FR-014, FR-132):
+ * adding a kind is one entry here and one panel beside this file, which
+ * reports its status with `useReportConnection`. The menu, the welcome page
+ * and the other kinds need no change (SC-006, SC-012).
  */
 export interface ConnectionKind {
   /** The section's `id` and the address fragment. Unique. */
   anchor: string;
+  /** The group it is shown under (FR-131). */
+  group: ConnectionGroup["id"];
   /** The section heading. */
   title: string;
   /**
@@ -26,6 +73,8 @@ export interface ConnectionKind {
    * a game: these assist a human Game Master (FR-015).
    */
   description: string;
+  /** What it keeps for the person (FR-130). */
+  holds: readonly Held[];
   /** The feature flag that offers this kind on an instance (FR-005). */
   flag: string;
   /**
@@ -44,27 +93,36 @@ export interface ConnectionKind {
 export const CONNECTION_KINDS: readonly ConnectionKind[] = [
   {
     anchor: "assistants",
-    title: "Assistants",
+    group: "assistants",
+    title: "AI assistants",
     description:
       "AI assistants you have connected act for you: they reach only the worlds you chose, and only what you may see there. One unused for 90 days is disconnected by itself.",
+    holds: [{ kind: "link", what: "a link to each assistant you connect" }],
     flag: FEATURE_AI_ASSISTANTS,
     legacyPath: "/settings/assistants",
     Section: lazy(retryImport(() => import("./AssistantsSection"))),
   },
   {
     anchor: "local-ai",
+    group: "worker",
     title: "Local AI suites",
     description:
       "Image generators on your own computer, for pictures of your characters, lore and scenes.",
+    holds: [{ kind: "link", what: "a key for each generator you pair" }],
     flag: FEATURE_IMAGE_GENERATION,
     legacyPath: "/settings/local-ai",
     Section: lazy(retryImport(() => import("./LocalAiSuitesSection"))),
   },
   {
     anchor: "dndbeyond",
+    group: "accounts",
     title: "D&D Beyond",
     description:
       "Your D&D Beyond username, so you can bring a character in from its D&D Beyond link and resync it later.",
+    holds: [
+      { kind: "identifier", what: "your D&D Beyond username" },
+      { kind: "credential", what: "your D&D Beyond sign-in, if you add it" },
+    ],
     flag: FEATURE_DNDBEYOND_IMPORT,
     Section: lazy(retryImport(() => import("./DndBeyondSection"))),
   },

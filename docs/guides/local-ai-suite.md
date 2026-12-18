@@ -80,7 +80,8 @@ From the repository's folder:
 
 2. **Connect a generator.** In ThunderForge, choose **Connections** in the
    header's **Menu** (or go to `/settings/connections#local-ai`). Under
-   **Local AI suites → Connect a generator**, name it (say, `desktop`) and
+   **AI worker → Local AI suites → Connect a generator** (the **Make a key**
+   button at the top of the section takes you there), name it (say, `desktop`) and
    copy the key.
    It is shown once.
 

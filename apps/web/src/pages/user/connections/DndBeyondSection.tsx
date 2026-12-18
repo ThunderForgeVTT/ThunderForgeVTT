@@ -4,7 +4,14 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { useDndBeyondConnection } from "@/hooks/useDndBeyondConnection";
-import type { DndBeyondSessionStatus } from "@/api/dndBeyond";
+import type {
+  DndBeyondConnection,
+  DndBeyondSessionStatus,
+} from "@/api/dndBeyond";
+import {
+  useReportConnection,
+  type ConnectionStatus,
+} from "./useReportConnection";
 
 const GUIDE_URL =
   "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/dndbeyond-import.md";
@@ -15,6 +22,46 @@ const dateTime = new Intl.DateTimeFormat(undefined, {
 });
 
 const USERNAME = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * US9 (FR-134, FR-135): no username is not set; a sign-in D&D Beyond
+ * refused needs a new one (US9/AC3); otherwise connected.
+ */
+export function dndBeyondStatus(
+  connection: DndBeyondConnection | null,
+  error: string | null,
+): ConnectionStatus | null {
+  if (connection === null) {
+    return error
+      ? {
+          state: "attention",
+          summary: "Couldn't load your D&D Beyond connection.",
+          action: { label: "Retry", target: "dndbeyond-retry" },
+        }
+      : null;
+  }
+  if (!connection.username) {
+    return {
+      state: "not_set",
+      summary: "No username saved.",
+      action: { label: "Add your username", target: "dndbeyond-username" },
+    };
+  }
+  if (connection.session?.refusedAt) {
+    return {
+      state: "attention",
+      summary: `${connection.username} · D&D Beyond refused the saved sign-in`,
+      action: { label: "Replace the sign-in", target: "dndbeyond-session" },
+    };
+  }
+  return {
+    state: "connected",
+    summary: connection.session
+      ? `${connection.username} · sign-in saved`
+      : connection.username,
+    action: { label: "Change username", target: "dndbeyond-username" },
+  };
+}
 
 /**
  * Spec 118 US3 and US8, as the D&D Beyond section of the Connections page:
@@ -34,6 +81,7 @@ export function DndBeyondSection() {
     saveSession,
     removeSession,
   } = useDndBeyondConnection();
+  useReportConnection(dndBeyondStatus(connection, error));
   const [username, setUsername] = useState<string | null>(null);
   const [session, setSession] = useState("");
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -74,6 +122,7 @@ export function DndBeyondSection() {
           {error}
         </p>
         <Button
+          id="dndbeyond-retry"
           variant="secondary"
           className="min-h-11"
           onClick={() => void refetch()}
@@ -103,7 +152,7 @@ export function DndBeyondSection() {
       </p>
 
       <Card surface="stone" className="grid min-w-0 gap-3 p-4 sm:p-6">
-        <h3 className="text-lg font-semibold">Your username</h3>
+        <h4 className="text-base font-semibold">Your username</h4>
         <div className="grid gap-1">
           <Label htmlFor="dndbeyond-username">D&amp;D Beyond username</Label>
           <Input
@@ -192,7 +241,7 @@ function SessionCard({
 }) {
   return (
     <Card surface="stone" className="grid min-w-0 gap-3 p-4 sm:p-6">
-      <h3 className="text-lg font-semibold">Private characters (optional)</h3>
+      <h4 className="text-base font-semibold">Private characters (optional)</h4>
       <p
         className="text-sm text-muted-foreground"
         data-testid="dndbeyond-session-warning"

@@ -233,12 +233,13 @@ hand; that arrives like anything else you type.
 
 ## Your connected assistants
 
-The **Assistants** section of **Profile → Connections** (choose
+**AI assistants**, under **Assistants** on **Profile → Connections** (choose
 **Connections** in the header's **Menu**, or go to
-`/settings/connections#assistants`) lists every assistant you have
+`/settings/connections#assistants`), lists every assistant you have
 connected: its worlds and perspectives, its permissions, when it was last
 used, its recent calls, and how much it has written (in all, and this
-month).
+month). Its status says **Connected** once one is, or **Not set** with a
+button that leads here to how to connect one.
 
 **Disconnect** ends a connection at once. Connecting it again asks for your
 consent again.

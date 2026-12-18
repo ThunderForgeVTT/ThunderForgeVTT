@@ -5,6 +5,7 @@ import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { useLocalAiKeys } from "@/hooks/useLocalAiKeys";
 import { leaveOutLabel } from "@/components/images/promptGuidance";
+import { useReportConnection } from "./useReportConnection";
 
 const GUIDE_URL =
   "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/local-ai-suite.md";
@@ -29,6 +30,37 @@ export function LocalAiSuitesSection() {
   const [secret, setSecret] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+
+  // US9 (FR-134, FR-135): a paired generator is connected whether or not
+  // its computer is on right now; the summary says how many are running.
+  const running = keys?.filter((key) => key.connected).length ?? 0;
+  useReportConnection(
+    error
+      ? {
+          state: "attention",
+          summary: "Couldn't load your generators.",
+          action: { label: "Retry", target: "local-ai-retry" },
+        }
+      : keys === null
+        ? null
+        : keys.length === 0
+          ? {
+              state: "not_set",
+              summary: "No generator is paired.",
+              action: { label: "Make a key", target: "local-ai-key-name" },
+            }
+          : running === 0
+            ? {
+                state: "connected",
+                summary: `${keys.length} paired, none running right now`,
+                action: { label: "How to start it", target: "local-ai-how" },
+              }
+            : {
+                state: "connected",
+                summary: `${running} of ${keys.length} running`,
+                action: { label: "Pair another", target: "local-ai-key-name" },
+              },
+  );
 
   const connect = async () => {
     setRefusal(null);
@@ -65,6 +97,7 @@ export function LocalAiSuitesSection() {
         connects to this instance with a key you make here; nothing is generated
         on the server. See the{" "}
         <a
+          id="local-ai-how"
           href={GUIDE_URL}
           className="underline"
           target="_blank"
@@ -76,7 +109,7 @@ export function LocalAiSuitesSection() {
       </p>
 
       <Card surface="stone" className="grid min-w-0 gap-3 p-4 sm:p-6">
-        <h3 className="text-lg font-semibold">Connect a generator</h3>
+        <h4 className="text-base font-semibold">Connect a generator</h4>
         <div className="grid gap-1">
           <Label htmlFor="local-ai-key-name">Name it</Label>
           <Input
@@ -132,6 +165,7 @@ export function LocalAiSuitesSection() {
             {error}
           </p>
           <Button
+            id="local-ai-retry"
             variant="secondary"
             className="min-h-11"
             onClick={() => void refetch()}
@@ -157,9 +191,9 @@ export function LocalAiSuitesSection() {
           data-connected={key.connected ? "true" : "false"}
         >
           <div className="grid min-w-0 gap-1">
-            <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">
+            <h4 className="text-base font-semibold [overflow-wrap:anywhere]">
               {key.name}
-            </h3>
+            </h4>
             <p
               className="text-sm text-muted-foreground [overflow-wrap:anywhere]"
               data-testid="local-ai-key-state"

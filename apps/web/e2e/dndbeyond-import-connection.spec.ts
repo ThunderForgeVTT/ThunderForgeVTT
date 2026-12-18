@@ -1,10 +1,18 @@
 /**
  * Spec 118 US3 and US8: the D&D Beyond section of Connections. A username is
  * saved, changed and removed; a sign-in is saved write-only (only its last
- * four characters come back) and removed with the connection.
+ * four characters come back) and removed with the connection. US9: the
+ * card's status follows it (not set, connected), it says what it keeps,
+ * and the kind is not drawn while its flag is off.
  */
+import { openAdminPage, writeSettingOrThrow } from "./fixtures/admin";
 import { registerAndCreateWorld, uniqueSuffix } from "./fixtures/helpers";
-import { connectUsername, STUB, withDndBeyondOn } from "./fixtures/dndBeyond";
+import {
+  connectUsername,
+  DNDBEYOND_FLAG,
+  STUB,
+  withDndBeyondOn,
+} from "./fixtures/dndBeyond";
 import { must } from "../playtest/table";
 import { expect, test } from "./fixtures/test";
 
@@ -24,7 +32,27 @@ for (const [label, viewport] of [
       test.setTimeout(120_000);
       await registerAndCreateWorld(page, `E2E DDB ${uniqueSuffix()}`, "e2eddb");
 
+      // US9: not set, under accounts at other services; it says what it
+      // keeps, the sign-in as a write-only secret; the one action leads to
+      // the username.
+      await page.goto("/settings/connections#dndbeyond");
+      const state = page.getByTestId("connections-status-dndbeyond");
+      await expect(state).toHaveAttribute("data-state", "not_set", {
+        timeout: 15_000,
+      });
+      await expect(
+        page
+          .getByTestId("connections-group-accounts")
+          .getByTestId("connections-section-dndbeyond"),
+      ).toBeVisible();
+      await expect(
+        page.getByTestId("connections-holds-dndbeyond"),
+      ).toContainText("Secret, write-only");
+      await page.getByTestId("connections-action-dndbeyond").click();
+      await expect(page.getByTestId("dndbeyond-username")).toBeFocused();
+
       await connectUsername(page, "first_name");
+      await expect(state).toHaveAttribute("data-state", "connected");
       await expect(page.getByTestId("dndbeyond-username")).toHaveValue(
         "first_name",
       );
@@ -67,6 +95,7 @@ for (const [label, viewport] of [
       await page.getByTestId("dndbeyond-remove").click();
       await expect(page.getByTestId("dndbeyond-username")).toHaveValue("");
       await expect(page.getByTestId("dndbeyond-session-status")).toHaveCount(0);
+      await expect(state).toHaveAttribute("data-state", "not_set");
       const after = await must<{
         myDndBeyondConnection: { username: string | null; session: unknown };
       }>(
@@ -81,3 +110,33 @@ for (const [label, viewport] of [
     });
   });
 }
+
+// US9 (FR-133, ADR-125 section 6): a kind whose flag is off is not drawn,
+// nor its emptied group, and its address says it is off here.
+test("with its flag off, D&D Beyond is not on Connections", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await registerAndCreateWorld(
+    page,
+    `E2E DDB Off ${uniqueSuffix()}`,
+    "e2eddboff",
+  );
+  const admin = await openAdminPage(browser);
+  try {
+    await writeSettingOrThrow(admin, DNDBEYOND_FLAG, "false");
+    await page.goto("/settings/connections#dndbeyond");
+    await expect(page.getByTestId("connections-kind-off")).toHaveText(
+      "D&D Beyond is switched off on this instance.",
+    );
+    await expect(page.getByTestId("connections-section-dndbeyond")).toHaveCount(
+      0,
+    );
+    await expect(page.getByTestId("connections-group-accounts")).toHaveCount(0);
+    await expect(page.getByTestId("connections-nav-dndbeyond")).toHaveCount(0);
+  } finally {
+    await writeSettingOrThrow(admin, DNDBEYOND_FLAG, "true");
+    await admin.context().close();
+  }
+});

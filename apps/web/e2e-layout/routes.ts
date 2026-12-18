@@ -50,7 +50,12 @@ const LORE = "the-grassy-path";
 const ANY = "0190aaaa-0000-7000-8000-000000000001";
 
 /** The flags that offer spec 114's two kinds of connection. */
-const CONNECTION_FLAGS = ["feature.ai_assistants", "feature.image_generation"];
+// Spec 118 US9: every kind on, so all three groups are measured.
+const CONNECTION_FLAGS = [
+  "feature.ai_assistants",
+  "feature.image_generation",
+  "feature.dndbeyond_import",
+];
 
 /**
  * Every switch on the admin's Features section (spec 115): with them on, each

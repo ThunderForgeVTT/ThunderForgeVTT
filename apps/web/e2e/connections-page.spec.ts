@@ -3,7 +3,8 @@
  * connected to an account (assistants and local AI suites), reached from
  * the header menu's Connections entry directly above Your account (owner,
  * 2026-12-17); the old addresses redirect to its sections; a switched-off
- * kind's section is hidden.
+ * kind's section is hidden. Spec 118 US9: kinds are grouped by purpose,
+ * and each shows a status and one primary action.
  */
 import type { Browser, Page } from "@playwright/test";
 
@@ -114,10 +115,37 @@ test("the menu's Connections, above Your account, opens one page with both kinds
     "Connections",
   );
   const nav = page.getByTestId("connections-nav");
-  await expect(nav.getByRole("link")).toHaveText([
-    "Assistants",
+  await expect(nav.getByRole("link")).toHaveCount(2);
+  await expect(nav.getByTestId("connections-nav-assistants")).toContainText(
+    "AI assistants",
+  );
+  await expect(nav.getByTestId("connections-nav-local-ai")).toContainText(
     "Local AI suites",
-  ]);
+  );
+
+  // US9: each kind under its purpose (FR-131), with a status in words and
+  // one primary action (FR-134, FR-135); D&D Beyond's group is not drawn
+  // while its flag is off.
+  await expect(page.getByTestId("connections-group-assistants")).toBeVisible();
+  await expect(page.getByTestId("connections-group-worker")).toBeVisible();
+  await expect(page.getByTestId("connections-group-accounts")).toHaveCount(0);
+  for (const anchor of ["assistants", "local-ai"]) {
+    await expect(
+      page.getByTestId(`connections-status-${anchor}`),
+    ).toHaveAttribute("data-state", "connected");
+    await expect(
+      page.getByTestId(`connections-nav-status-${anchor}`),
+    ).toHaveAttribute("data-state", "connected");
+    await expect(page.getByTestId(`connections-action-${anchor}`)).toHaveCount(
+      1,
+    );
+  }
+  await expect(page.getByTestId("connections-status-assistants")).toContainText(
+    "Connected",
+  );
+  // The primary action moves focus to what it names (FR-135).
+  await page.getByTestId("connections-action-local-ai").click();
+  await expect(page.locator("#local-ai-key-name")).toBeFocused();
 
   const assistants = page.getByTestId("connections-section-assistants");
   const listed = assistants.getByTestId("assistant-connection");
@@ -241,9 +269,16 @@ test.describe("on a phone", () => {
     );
     expect(overflow).toBeLessThanOrEqual(0);
 
+    for (const anchor of ["assistants", "local-ai"]) {
+      await expect(
+        page.getByTestId(`connections-status-${anchor}`),
+      ).toHaveAttribute("data-state", "connected");
+    }
     for (const button of [
       page.getByTestId("assistant-revoke"),
       page.getByTestId("local-ai-key-revoke"),
+      page.getByTestId("connections-action-assistants"),
+      page.getByTestId("connections-action-local-ai"),
     ]) {
       await button.scrollIntoViewIfNeeded();
       await expect(button).toBeInViewport();
@@ -269,7 +304,9 @@ test("a switched-off kind is hidden, and with both off the page says so", async 
     );
     await expect(
       page.getByTestId("connections-nav").getByRole("link"),
-    ).toHaveText(["Assistants"]);
+    ).toHaveCount(1);
+    await expect(page.getByTestId("connections-nav-assistants")).toBeVisible();
+    await expect(page.getByTestId("connections-group-worker")).toHaveCount(0);
     await page.goto("/settings/local-ai");
     await expect(page.getByTestId("connections-kind-off")).toHaveText(
       "Local AI suites is switched off on this instance.",

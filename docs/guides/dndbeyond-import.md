@@ -11,8 +11,13 @@ it, it is off on your server.
 
 ## Before the first import: your username
 
-1. Open your profile menu → **Connections** → **D&D Beyond**.
-2. Type your D&D Beyond username and press **Save**.
+1. Open your profile menu → **Connections** → **D&D Beyond**, under
+   **Accounts at other services**. Until you save a username its status
+   says **Not set**; **Add your username** takes you to the box.
+2. Type your D&D Beyond username and press **Save**. The status turns
+   **Connected**. If D&D Beyond later refuses a saved sign-in, it says
+   **Needs attention**, and **Replace the sign-in** takes you to the box
+   to paste a new one.
 
 The username is how a character link is turned into the sheet's address.
 Change or remove it there at any time; removing it also deletes a saved
