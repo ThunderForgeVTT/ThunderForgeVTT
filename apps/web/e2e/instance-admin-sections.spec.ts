@@ -20,6 +20,7 @@ const FLAG = "feature.image_generation";
 let admin: Page;
 let limitBefore: string | null = null;
 let flagBefore: string | null = null;
+let mailBefore: string | null = null;
 
 test.describe.configure({ mode: "serial" });
 
@@ -34,12 +35,15 @@ test.beforeAll(async ({ browser }) => {
   );
   // The section is owned by the image generation feature; on, it shows.
   await writeSettingOrThrow(admin, FLAG, "true");
+  mailBefore = (await readSetting(admin, "mail.enabled")).value;
+  await writeSettingOrThrow(admin, "mail.enabled", "true");
 });
 
 test.afterAll(async () => {
   if (admin) {
     await writeSettingOrThrow(admin, LIMIT, limitBefore);
     await writeSettingOrThrow(admin, FLAG, flagBefore);
+    await writeSettingOrThrow(admin, "mail.enabled", mailBefore);
     await admin.context().close();
   }
 });

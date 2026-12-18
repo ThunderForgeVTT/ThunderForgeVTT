@@ -61,10 +61,14 @@ const REALM_NAME = "realm_name";
 
 let admin: Page;
 let originalNoticeName: string | null = null;
+let originalMailEnabled: string | null = null;
 
 test.beforeAll(async ({ browser }) => {
   admin = await openAdminPage(browser);
   originalNoticeName = (await readSetting(admin, NOTICE_NAME)).value;
+  // Spec 115: the Mail section is the mail feature's, shown while it is on.
+  originalMailEnabled = (await readSetting(admin, "mail.enabled")).value;
+  await writeSettingOrThrow(admin, "mail.enabled", "true");
 });
 
 test.afterAll(async () => {
@@ -72,6 +76,7 @@ test.afterAll(async () => {
     // One instance per shard, and settings are global to it: put back what
     // was found, whether or not the test that changed it passed.
     await writeSettingOrThrow(admin, NOTICE_NAME, originalNoticeName);
+    await writeSettingOrThrow(admin, "mail.enabled", originalMailEnabled);
     await admin.context().close();
   }
 });

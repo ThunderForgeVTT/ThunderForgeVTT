@@ -191,6 +191,8 @@ test.beforeAll(async ({ browser }) => {
     original[key] = (await readSetting(admin, key)).value;
   }
   await clearInbox();
+  // Spec 115: the Mail section is the mail feature's, shown while it is on.
+  await writeSettingOrThrow(admin, "mail.enabled", "true");
 });
 
 test.afterAll(async () => {
@@ -272,8 +274,9 @@ test.describe("Spec 040 Scenario D: mail, end to end", () => {
 
   test("with mail cleared, readiness says what is missing and a message is held rather than discarded", async () => {
     await gotoMailSetup();
-    await setThroughPanel("mail.enabled", "false");
-    // Cleared, not merely disabled: step 6 says every `mail.*` setting.
+    // Cleared, with the feature left on: since spec 115 switching mail off
+    // takes its section away, and an unconfigured mail server is the state
+    // this step is about.
     for (const key of ["mail.host", "mail.from_address", "mail.password"]) {
       await admin.getByTestId(`instance-setting-clear-${key}`).click();
       await saveTheForm(key, null, "Cleared.");

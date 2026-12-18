@@ -22,7 +22,12 @@ import {
 
 test.describe.configure({ mode: "serial" });
 
-const KEYS = ["mail.host", "mail.from_name", "mail.from_address"] as const;
+const KEYS = [
+  "mail.enabled",
+  "mail.host",
+  "mail.from_name",
+  "mail.from_address",
+] as const;
 
 let admin: Page;
 const original: Record<string, string | null> = {};
@@ -40,6 +45,8 @@ test.beforeAll(async ({ browser }) => {
   for (const key of KEYS) {
     original[key] = (await readSetting(admin, key)).value;
   }
+  // Spec 115: the Mail section is the mail feature's, shown while it is on.
+  await writeSettingOrThrow(admin, "mail.enabled", "true");
   admin.on("request", (request) => {
     const body = request.postData() ?? "";
     if (request.method() === "POST" && body.includes("updateInstanceSetting")) {
@@ -122,8 +129,8 @@ test.describe("Spec 088 US7: the mail settings form", () => {
       "1 unsaved change",
     );
 
-    // Spec 115: readiness moved onto the overview; any other section will do.
-    const readiness = admin.getByTestId("admin-nav-overview");
+    // Spec 115: Readiness has no section of its own now; any other will do.
+    const readiness = admin.getByTestId("admin-nav-storage");
 
     // Stay: the page and the draft are kept.
     admin.once("dialog", (dialog) => {
@@ -140,7 +147,7 @@ test.describe("Spec 088 US7: the mail settings form", () => {
     // Leave: the link goes through.
     admin.once("dialog", (dialog) => void dialog.accept());
     await readiness.click();
-    await expect(admin).toHaveURL(/\/admin\/readiness$/);
+    await expect(admin).toHaveURL(/\/admin\/storage$/);
     expect((await readSetting(admin, "mail.from_name")).value).toBe(
       "Form Tester",
     );
@@ -153,7 +160,7 @@ test.describe("Spec 088 US7: the mail settings form", () => {
     };
     admin.on("dialog", onDialog);
     await readiness.click();
-    await expect(admin).toHaveURL(/\/admin\/readiness$/);
+    await expect(admin).toHaveURL(/\/admin\/storage$/);
     admin.off("dialog", onDialog);
     expect(asked).toBe(false);
   });
