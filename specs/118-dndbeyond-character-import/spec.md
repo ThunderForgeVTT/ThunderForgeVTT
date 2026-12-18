@@ -143,6 +143,37 @@ weakened; the pause is the review.
   Master deletes an actor in the UI after a confirmation. An assistant may
   delete under `content:delete`, but only actors no player holds or claims.
   FR-070.
+- Q: Where does an actor remember which D&D Beyond character it is, and can
+  it be brought up to date later? → A: Each actor holds its D&D Beyond
+  character link as a plain field, filled in by a link import and settable
+  or clearable by hand by a Game Master or the owning player. "Resync from
+  D&D Beyond" runs the same background job as a re-import, through spec 048's
+  re-import and rollback path, with an assistant tool under the Q1 and Q2
+  rules and the same feature flag. FR-100 to FR-106.
+- Q: What about a private character whose PDF needs a signed-in D&D Beyond
+  session? → A: The person may save their D&D Beyond `CobaltSession` cookie
+  on the D&D Beyond connection. It is optional, a full login session (said
+  plainly in the UI, with how to remove it and that it expires), used only
+  as a cookie on the job's fetch to the exact allowed host, never in a URL.
+  It is stored with envelope encryption in the application (a per-secret
+  data key under a key derived from the instance secret, bound to the user
+  and the credential kind), in a table of its own under Postgres row-level
+  security, write-only (only "set", when, and at most the last 4 characters
+  ever come back), never logged, never an assistant tool, deleted with the
+  connection or the account, and named but never included in the data
+  export. An expired or refused session ends the job with "sign-in to D&D
+  Beyond expired: update it on Connections" and no retry loop. FR-110 to
+  FR-124.
+
+### Measured during planning (2026-12-18)
+
+The owner's own export of "~Nothing~", fetched once by hand without signing
+in: HTTP 200, `application/pdf`, 1,259,716 bytes, 6 pages, the 2024 layout
+(its labels say SPECIES). It carries an Appearance field and an empty
+CHARACTER IMAGE field: no portrait, no weapon masteries, no containers or
+treasure text. So FR-032, FR-033 and FR-034 have nothing to read in today's
+export and are not built; FR-024 therefore keeps the actor's pictures
+untouched, always (research.md R2).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -372,6 +403,72 @@ allowed or refused exactly as the same person in the UI.
 
 ---
 
+### User Story 7 - The actor remembers its D&D Beyond character, and resyncs (Priority: P2)
+
+After "~Nothing~" is imported onto "ex", the actor's settings show its D&D
+Beyond link. When Birdie levels up on D&D Beyond, the Game Master (or Birdie)
+chooses **Resync from D&D Beyond**, sees only what changed, and accepts.
+
+**Why this priority**: Sheets change every session (spec 048 US5). Pasting
+the link again each time is the friction a link import exists to remove.
+
+**Independent Test**: Import from a link; check the actor's settings show
+that link. Change the stand-in sheet; choose Resync; the job runs, the review
+shows the differences only, and accepting it records a new version that a
+Game Master can roll back. Clear the link by hand; Resync is no longer
+offered.
+
+**Acceptance Scenarios**:
+
+1. **Given** an applied link import, **Then** the actor's settings show the
+   character's canonical D&D Beyond link.
+2. **Given** a Game Master or the holding player, **When** they set or clear
+   the link by hand, **Then** it is saved; anyone else cannot change it.
+3. **Given** an actor with a link, **When** someone who may import onto it
+   chooses Resync, **Then** the same background job runs and its review is
+   the re-import review: differences only, play state kept.
+4. **Given** an assistant with `characters:write`, **When** it resyncs an
+   actor, **Then** it may apply the result under the same rules as any
+   assistant import (FR-061, FR-061a).
+
+---
+
+### User Story 8 - A private character, through the person's own D&D Beyond sign-in (Priority: P3)
+
+Birdie's character is private on D&D Beyond. Birdie saves their D&D Beyond
+`CobaltSession` on Connections, reads plainly that it is a full sign-in to
+their D&D Beyond account that expires, and the import works. ThunderForge
+never shows it again, to anyone.
+
+**Why this priority**: Most characters can be made public; a private one is
+the minority case, and it carries the highest-risk data this feature holds.
+
+**Independent Test**: With the stand-in refusing a character unless a given
+cookie is sent, save that session; import succeeds. Read the connection back
+through every interface (page, GraphQL, assistant, export): only "set",
+when, and the last 4 characters appear. Expire it in the stand-in: the job
+fails with the "sign-in expired" reason and does not retry. Remove it: it is
+gone from the database.
+
+**Acceptance Scenarios**:
+
+1. **Given** the D&D Beyond section, **When** the person adds a session,
+   **Then** they are told it is a full sign-in to their D&D Beyond account,
+   how to remove it, and that it expires, before it is saved.
+2. **Given** a saved session, **When** any page, assistant or export reads the
+   connection, **Then** only that it is set, when it was saved, and at most its
+   last 4 characters come back.
+3. **Given** a private character and a valid saved session, **When** it is
+   imported, **Then** the fetch carries the session as a cookie to the
+   allowed host only, and the import proceeds as for a public one.
+4. **Given** an expired session, **When** an import needs it, **Then** the job
+   fails with "Sign-in to D&D Beyond expired: update it on Connections", and
+   nothing retries.
+5. **Given** the person removes the session or the connection, or deletes
+   their account, **Then** the stored session is deleted.
+
+---
+
 ### Edge Cases
 
 - **Link with a name slug, query string or fragment**
@@ -408,6 +505,14 @@ allowed or refused exactly as the same person in the UI.
   player imports it. A player's saved username is never used for anyone else.
 - **Switched off mid-review**: an apply after the link importer or
   `feature.sheet_import` is switched off is refused, nothing written.
+- **The saved D&D Beyond session has expired or been signed out**: the job
+  fails with "Sign-in to D&D Beyond expired: update it on Connections", the
+  Connections section shows the session as refused, and nothing retries
+  until the person updates it or starts another import.
+- **A session saved but the character is public**: the fetch is made without
+  it first; the session is not sent where it is not needed.
+- **An actor's link points at a character the person cannot fetch**: resync
+  fails like any link import, and the link stays as it was.
 - **The system is not 5e**: a link import onto an actor of a system with no
   D&D Beyond reader is refused, as spec 048 refuses an unmapped system.
 
@@ -451,8 +556,10 @@ allowed or refused exactly as the same person in the UI.
   `.pdf`). It MUST refuse any other address before connecting, MUST NOT follow
   a redirect to any other host or path shape, MUST follow at most three
   redirects, MUST refuse to connect to a private, loopback or link-local
-  address whatever the name resolves to, and MUST NOT send the person's
-  cookies, credentials or any ThunderForge session with the request.
+  address whatever the name resolves to, and MUST NOT send any ThunderForge
+  session or credential with the request. The only credential it MAY carry is
+  the person's own D&D Beyond session (FR-110), as a cookie, to that exact
+  host.
 - **FR-013**: A fetch MUST stop at spec 048's size bound (reading no further
   than the bound plus one byte) and MUST give up after a bounded total time
   (assumed 20 seconds), with a refusal that says which happened.
@@ -531,10 +638,11 @@ allowed or refused exactly as the same person in the UI.
 - **FR-023**: The review MUST present the actor's **description** as a
   decision: keep it (default) or clear it. The sheet's backstory lands in its
   own field either way.
-- **FR-024**: The review MUST present the actor's **pictures** as a decision
-  per kind (portrait, token): keep the actor's (default when it has one) or
-  take the sheet's portrait (FR-034), where the sheet has one. The token is
-  never replaced by the import unless the person chooses it.
+- **FR-024**: An import MUST NOT change the actor's pictures. D&D Beyond's
+  export carries no portrait today (Measured during planning); should
+  FR-034 ever find one, the review MUST offer it as a decision (keep the
+  actor's, by default, or take the sheet's), and the token MUST never be
+  replaced by an import.
 - **FR-025**: A Game Master importing onto a claimed or player-owned actor MUST
   leave its claim, owner and permissions unchanged, and MUST stage
   character-added content under the claiming or owning player's name, not the
@@ -657,9 +765,87 @@ allowed or refused exactly as the same person in the UI.
   delete an actor.
 - **FR-070b**: A deleted actor MUST disappear from every connected client
   (tokens included) through the usual events.
-- **FR-071**: Whenever an actor is deleted, its kept sheet files and import
-  versions MUST go with it as spec 048 FR-043 requires, and the account's own
-  brought character (spec 048 FR-030b) MUST stay on the player's account.
+- **FR-071**: Whenever an actor is deleted, its import records and its tokens
+  MUST go with it. The sheet versions and their kept files belong to the
+  player's brought character on their account (spec 048 FR-030b) and MUST
+  stay there, deleted only when that character or the account is (spec 048
+  FR-043).
+
+**The actor's D&D Beyond link and resync (US7)**
+
+- **FR-100**: Every actor MUST be able to hold one D&D Beyond character link,
+  stored as a plain field: a link, not a secret. It MUST be the canonical
+  form `https://www.dndbeyond.com/characters/<id>`.
+- **FR-101**: An applied link import MUST set the actor's link to the
+  character it came from.
+- **FR-102**: A Game Master, or the player who holds the actor, MUST be able to
+  set or clear the link by hand on the actor's settings. A value that is not
+  a D&D Beyond character link MUST be refused with the reason. Nobody else
+  may change it.
+- **FR-103**: An actor with a link MUST offer **Resync from D&D Beyond** to
+  those who may import onto it. Resync MUST start the same background job as
+  a link import (FR-040 to FR-046), and its review MUST be spec 048's
+  re-import review: the differences, with play state kept, and reversible by
+  rollback.
+- **FR-104**: An assistant with `characters:write` MUST be able to start a
+  resync of an actor, and apply it under FR-061 and FR-061a, and set or clear
+  an actor's link under the same permission as FR-102.
+- **FR-105**: The link, the resync and its tool MUST be behind FR-020's flag.
+  Switched off, the link stays stored and is not shown.
+- **FR-106**: The link MUST be visible to whoever may see the actor's
+  settings, and MUST NOT carry a username.
+
+**Signing in to D&D Beyond for private characters (US8)**
+
+- **FR-110**: A person MUST be able to save, replace and remove a D&D Beyond
+  session (`CobaltSession` cookie value) on their D&D Beyond connection. It is
+  optional; public characters need only the username.
+- **FR-111**: When they add it, the UI MUST say plainly that it is a full
+  sign-in to their D&D Beyond account (not a limited key), that removing it
+  here stops ThunderForge using it (and signing out on D&D Beyond ends it
+  everywhere), and that it expires.
+- **FR-112**: The session MUST be used only by the import job's server-side
+  fetch, as a cookie on the request to the exact allowed host (FR-012), and
+  only when a fetch without it is refused, or for a character the person
+  marks as private. It MUST never be put in a URL, sent anywhere else, or
+  followed across a redirect to anything but the allowed host and path.
+- **FR-113**: The session MUST be stored with envelope encryption done by the
+  application, never by the database: a fresh random data key per secret
+  encrypts the value with AES-256-GCM, and that data key is wrapped by a
+  key-encryption key derived from the instance secret.
+- **FR-114**: The encryption MUST bind each stored value to its user and its
+  credential kind, so a value copied onto another user's row, or used as
+  another kind, fails to decrypt.
+- **FR-115**: Rotating the key-encryption key MUST need only re-wrapping the
+  data keys, never re-encrypting the values.
+- **FR-116**: Existing encrypted values (the `v1` format) MUST stay readable,
+  unchanged; this feature migrates none of them.
+- **FR-117**: Sessions MUST live in a table of their own for user
+  credentials, under row-level security that allows a row to be read or
+  written only by a transaction that has declared it acts for that row's
+  user. This MUST hold for the role the server connects as on vtt-dev and in
+  the e2e stacks (research.md R7), and a test MUST prove that a transaction
+  acting for one user cannot read or change another user's row.
+- **FR-118**: The session MUST be write-only: no client, page or assistant may
+  ever read it back. Only metadata may be returned: that one is set, when it
+  was saved, when it was last used or refused, and at most its last 4
+  characters.
+- **FR-119**: The session's value MUST never be logged or sent in telemetry,
+  errors or traces; a test MUST fail if it appears in any of them.
+- **FR-120**: Removing the session, removing the D&D Beyond connection, or
+  deleting the account MUST delete it.
+- **FR-121**: The account's data export MUST say that a session is stored, and
+  when it was saved, and MUST NOT include it.
+- **FR-122**: There MUST be no assistant tool that sets, reads or reveals the
+  session (spec 107 FR-029). An assistant's import may use it on the server
+  exactly as the person's own import does.
+- **FR-123**: A fetch refused because the session expired or was not
+  accepted MUST end the job as failed with the reason "Sign-in to D&D Beyond
+  expired: update it on Connections", MUST mark the stored session as
+  refused, and MUST NOT retry in a loop.
+- **FR-124**: Saving, removing, using and refusing a session MUST be
+  recorded for the person (when, not the value), and counted in telemetry by
+  outcome only.
 
 **The web UI (US1, US2, US3)**
 
@@ -707,6 +893,12 @@ allowed or refused exactly as the same person in the UI.
   name, description and each picture.
 - **Assistant import link**: a one-time, short-lived link opening an actor's
   import screen for one person (as spec 107's source-material link).
+- **Actor's D&D Beyond link**: the canonical character link an actor was
+  imported from, or was given by hand; plain data on the actor.
+- **D&D Beyond session credential**: one per account, optional; the
+  envelope-encrypted `CobaltSession` value, its wrapped data key, its key
+  version, when saved, last used, last refused, and its last 4 characters.
+  Readable only by a transaction acting for its user.
 
 ## Success Criteria *(mandatory)*
 
@@ -735,6 +927,11 @@ allowed or refused exactly as the same person in the UI.
   complete under SC-002, with Birdie's claim and the chosen pictures intact.
 - **SC-009**: A job's state change is on the person's screen within 2
   seconds, without a reload, in at least 95% of changes.
+- **SC-010**: A resync of an actor with a link takes one action to start and
+  shows only the differences in its review.
+- **SC-011**: No response, log line, trace, telemetry record, error or data
+  export ever contains a saved D&D Beyond session's value (checked by test);
+  one user's transaction reads zero rows of another user's sessions.
 
 ## Assumptions
 
@@ -765,7 +962,9 @@ allowed or refused exactly as the same person in the UI.
 
 - Keeping a character in sync with D&D Beyond automatically; an import is an
   act (spec 048).
-- Signing in to D&D Beyond, or any D&D Beyond API other than the sheet PDF.
+- Signing in to D&D Beyond on the person's behalf (an OAuth or password
+  flow), or any D&D Beyond API other than the sheet PDF. The person pastes a
+  session they already have (FR-110).
 - Importing campaigns, monsters, homebrew or source books from D&D Beyond.
 - Importing current conditions, exhaustion or other play state (G7).
 - Changing spec 048's adoption, withholding, cheater report or rollback rules.
