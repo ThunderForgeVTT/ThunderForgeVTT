@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,10 +31,8 @@
 
 ## Notes
 
-- Three `[NEEDS CLARIFICATION]` markers remain on purpose, for the owner:
-  FR-061 (who accepts an assistant-started import), FR-066 (may an assistant
-  assign an actor to a player), FR-070 (actor deletion: in scope, and who).
-  Resolve them with `/speckit-clarify` before `/speckit-plan`.
+- The three owner questions (FR-061, FR-066, FR-070) were answered on
+  2026-12-18 and folded in through `/speckit-clarify`; no markers remain.
 - Implementation details: the spec names a Postgres job claimed with
   `SKIP LOCKED`, no NATS, and the existing subscription for job state. These
   are the owner's recorded decisions (Clarifications, 2026-12-18), kept as

@@ -127,11 +127,22 @@ review**, then, once the person accepts, importing and done. Declining or
 leaving the review ends the job as cancelled. Nothing in decision 2 is
 weakened; the pause is the review.
 
-### Open questions
+### Session 2026-12-18 (owner answers)
 
-Still the owner's, marked `[NEEDS CLARIFICATION]` in the requirements:
-FR-061 (who confirms an assistant's import), FR-066 (whether an assistant
-may assign an actor to a player) and FR-070 (actor deletion).
+- Q: Who accepts an import an assistant started? → A: The assistant applies
+  it itself, with the plan fingerprint, once the person has seen the review
+  in the conversation. For an assistant's import, spec 048's "nothing written
+  until the person accepts" becomes "nothing written until the person has
+  seen the review". The import is just as reversible (rollback) and is
+  recorded as AI-assisted. A player's assistant may apply only to that
+  player's own claimed actor. FR-061.
+- Q: May an assistant assign or reassign an actor to a player? → A: Yes, for
+  Game Masters' assistants only, under `characters:write`. Players'
+  assistants may not. FR-066.
+- Q: Is actor deletion in this spec, and who may do it? → A: Yes. A Game
+  Master deletes an actor in the UI after a confirmation. An assistant may
+  delete under `content:delete`, but only actors no player holds or claims.
+  FR-070.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -297,7 +308,7 @@ to get wrong silently, so the assistant's path must keep the human review.
 **Independent Test**: Through an assistant connection with the characters
 scope, start an import from a link onto an actor the person may import onto,
 read the preview (fields, uncertain values, what is overwritten, content that
-would be staged), apply it under FR-061's rule, and see the record say an
+would be staged), apply it with the fingerprint (FR-061), and see the record say an
 assistant acting for that person made it.
 
 **Acceptance Scenarios**:
@@ -327,7 +338,8 @@ assistant acting for that person made it.
 The assistant can do the actor upkeep a Game Master does between sessions:
 rename and describe, show or hide from players, lock art, offer for claim,
 remove an inventory entry, read an actor's import history, and the
-assign and delete actions FR-066 and FR-070 settle.
+assigning an actor to a player (Game Masters' assistants only), and
+deleting an actor no player holds or claims.
 
 **Why this priority**: Useful upkeep, but each piece already works in the UI.
 
@@ -346,6 +358,17 @@ allowed or refused exactly as the same person in the UI.
 3. **Given** any assistant, **When** it asks to roll back an import, or adopt
    or decline staged content, **Then** there is no such tool: those are a Game
    Master's judgement and stay in the UI.
+4. **Given** a Game Master's assistant, **When** it assigns an actor to a
+   player of the world, **Then** the player holds it exactly as if the Game
+   Master had assigned it, and the change is recorded as AI-assisted; a
+   player's assistant asking the same is refused.
+5. **Given** a Game Master's assistant with `content:delete`, **When** it
+   deletes an actor no player holds or claims, **Then** the actor is gone
+   for everyone; **When** the actor is held or claimed (as "ex" is by
+   Birdie), **Then** it is refused with that reason.
+6. **Given** a Game Master on an actor's screen, **When** they choose Delete
+   and confirm, **Then** the actor is deleted; choosing Cancel changes
+   nothing.
 
 ---
 
@@ -581,12 +604,17 @@ allowed or refused exactly as the same person in the UI.
 
 **Assistant tools: applying an import**
 
-- **FR-061**: Applying an import an assistant started MUST [NEEDS
-  CLARIFICATION: Who accepts an assistant-started import? (A) the assistant
-  applies it with the plan fingerprint once the person has seen the review in
-  the conversation; (B) the assistant's apply only queues it, and the person
-  accepts it on the review screen in ThunderForge; (C) A for a Game Master's
-  assistant, B for a player's.]
+- **FR-061** (owner, 2026-12-18): An assistant MUST be able to apply an
+  import it started, giving the plan fingerprint of the review it showed its
+  person in the conversation; the server MUST refuse it as changed if the
+  plan no longer matches. For an assistant's import, spec 048 FR-020 reads
+  "nothing written until the person has seen the review". The applied import
+  MUST be a version like any other, MUST be reversible by a Game Master's
+  rollback (spec 048 FR-044), and MUST be recorded as AI-assisted, naming the
+  assistant connection, in the import history and on the actor.
+- **FR-061a**: A player's assistant MUST be able to apply an import only onto
+  that player's own claimed actor. A Game Master's assistant may apply onto
+  any actor in the world, as the Game Master may.
 
 **Assistant tools: the D&D Beyond connection**
 
@@ -604,13 +632,12 @@ allowed or refused exactly as the same person in the UI.
   permission its person has in the UI.
 - **FR-065**: With `characters:write`, an assistant MUST be able to create an
   actor and import onto it in one step (FR-027), under FR-061.
-- **FR-066**: Assigning an actor to a player (making them its owner or
-  claimant, or changing who may edit it) through an assistant MUST [NEEDS
-  CLARIFICATION: May an assistant assign or reassign an actor to a player?
-  (A) yes, Game Master's assistants only, under `characters:write`; (B) yes,
-  under a new scope of its own shown on the consent page; (C) no: who controls
-  a character is membership and roles, which spec 107 FR-029 keeps
-  human-only.]
+- **FR-066** (owner, 2026-12-18): A Game Master's assistant, under
+  `characters:write`, MUST be able to assign an actor to a player of that
+  world, reassign it to another, or remove the assignment, with the same
+  effect and rules as the Game Master doing it in the UI. A player's
+  assistant MUST NOT assign, reassign or unassign any actor. Every assignment
+  an assistant makes MUST be recorded as AI-assisted.
 - **FR-067**: A player's assistant MUST NOT change an actor the player does not
   hold, and MUST NOT change who holds any actor.
 - **FR-068**: None of these tools MAY run the table: no tool here moves a
@@ -620,11 +647,16 @@ allowed or refused exactly as the same person in the UI.
 
 **Deleting an actor**
 
-- **FR-070**: Deleting an actor, which the product does not offer today, MUST
-  [NEEDS CLARIFICATION: Is actor deletion in this spec, and who may do it?
-  (A) yes: a Game Master in the UI, with confirmation; and an assistant under
-  `content:delete`, only for actors no player holds or claims; (B) yes, but UI
-  only, never an assistant; (C) not in this spec.]
+- **FR-070** (owner, 2026-12-18): A Game Master MUST be able to delete an actor
+  of their world from the UI, after a confirmation that names the actor and
+  says what goes with it (its tokens, inventory, abilities, imports and kept
+  sheet files). Nobody else MAY delete an actor through the UI.
+- **FR-070a**: An assistant connected as a Game Master MUST be able to delete
+  an actor under `content:delete`, only when no player holds or claims it;
+  otherwise it MUST be refused with that reason. A player's assistant MUST NOT
+  delete an actor.
+- **FR-070b**: A deleted actor MUST disappear from every connected client
+  (tokens included) through the usual events.
 - **FR-071**: Whenever an actor is deleted, its kept sheet files and import
   versions MUST go with it as spec 048 FR-043 requires, and the account's own
   brought character (spec 048 FR-030b) MUST stay on the player's account.
