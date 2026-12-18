@@ -668,12 +668,14 @@ test.describe("the instance-wide policy", () => {
       // mutation behind it — the claim being tested is that the admin surface
       // enforces the policy, and a mutation call would skip the half of that
       // sentence this file is here to cover.
-      // Scoped to the section rather than the page: the admin shell has
-      // other switches (the OAuth provider forms), and a bare role lookup would
-      // be a strict-mode violation the day one of them shares a screen.
+      // Scoped to the section and named: since spec 115 the policy shares
+      // Sign-in & access (where /admin/security now lands) with the OAuth
+      // provider forms and their switches.
       const enforcementSwitch = page
-        .locator("#section-security")
-        .getByRole("switch");
+        .locator("#section-sign-in")
+        .getByRole("switch", {
+          name: /require a second factor of every account/i,
+        });
       // Asserted rather than toggled blindly: the switch is a toggle, so a
       // run that inherited an already-enforcing instance would turn it *off*
       // here and then "prove" enforcement against a policy that is not on.
