@@ -86,8 +86,14 @@ export function TelemetryPanelView({ status }: { status: TelemetryStatus }) {
       <p className="max-w-[70ch]" data-testid="telemetry-summary">
         {summary(status)}
       </p>
-      {/* A narrow screen scrolls the table, not the section. */}
-      <div className="overflow-x-auto">
+      {/* A narrow screen scrolls the table, not the section; focusable and
+          named, so the scroll can be reached from the keyboard. */}
+      <div
+        className="overflow-x-auto"
+        role="region"
+        aria-label="Telemetry, by destination"
+        tabIndex={0}
+      >
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs tracking-widest text-muted-foreground uppercase">
