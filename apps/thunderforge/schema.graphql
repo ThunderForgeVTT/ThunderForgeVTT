@@ -782,6 +782,11 @@ type AppMutationRoot {
 	Master's alone; to anyone else the entry reads as missing.
 	"""
 	setLoreEntryHidden(loreEntryId: UUID!, hidden: Boolean!): GraphQLLoreEntry!
+	"""
+	Rename a lore entry, or replace its whole text (pass the
+	`currentRevisionId` you read it at as `expectedCurrentRevisionId`).
+	To change part of the text, quote it with `editLoreEntry` instead.
+	"""
 	updateLoreEntry(input: UpdateLoreEntryInput!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
 	deleteLoreEntry(loreEntryId: UUID!): Boolean! @mcp(scope: "content:delete")
 	restoreLoreRevision(revisionId: UUID!): GraphQLLoreEntry! @mcp(scope: "lore:write", writes: "lore_entry")
@@ -950,6 +955,13 @@ type AppMutationRoot {
 	"""
 	revokeLocalAiKey(id: UUID!): Boolean!
 	"""
+	A link to see a finished picture you asked for before you use or
+	discard it: the full picture, fetched once, within ten minutes, with
+	no other credential. Ask for another if it lapses. Refused
+	(`JOB_UNKNOWN`) unless the picture is yours and still waiting.
+	"""
+	imageCandidateLink(jobId: UUID!): ImageCandidateLink! @mcp(scope: "images:generate")
+	"""
 	Spec 105 (FR-018): what the Game Master tells the players about last
 	time. Every member reads it; an empty recap clears it.
 	"""
@@ -1115,6 +1127,19 @@ type AppMutationRoot {
 	links, by path. Links to pages never imported ask for a title.
 	"""
 	resolveImportedLoreLinks(worldId: UUID!, source: String!): LoreImportLinkReport! @mcp(scope: "lore:write")
+	"""
+	Change part of a lore entry's Markdown by quoting it, without sending
+	the whole text back. Read the entry with `loreEntryById` first and
+	pass its `currentRevisionId` as `baseRevisionId`. Each replacement's
+	`oldText` must occur exactly once in the text as you read it (quote
+	enough around it), and they apply in order, each to what the one
+	before left. All or nothing: if the entry changed since you read it
+	(`CONFLICT`) or a quote is missing or ambiguous, nothing is saved and
+	the refusal names the replacement. Set `dryRun` to see the diff and
+	the links the change adds without saving. A saved edit is one
+	revision; secrets you cannot see stay as they were.
+	"""
+	editLoreEntry(input: EditLoreEntryInput!): LoreEditResult! @mcp(scope: "lore:write")
 	"""
 	Add a kind of lore entry to a world, with the facts it asks for.
 	"""
@@ -2017,7 +2042,8 @@ type AppQueryRoot {
 	`waitSeconds: 25` to wait for it to change (it returns at once when
 	it does). Poll until `state` is FINISHED, then `acceptGeneratedImage`
 	to use it; FAILED, TIMED_OUT, CANCELLED and INTERRUPTED are final,
-	with `reasonMessage` saying why.
+	with `reasonMessage` saying why. To look at a finished picture
+	before using it, ask `imageCandidateLink` for a link.
 	"""
 	imageGenerationJob(id: UUID!, waitSeconds: Int! = 0): ImageGenerationJob! @mcp(scope: "images:generate")
 	"""
@@ -2232,26 +2258,31 @@ type AppQueryRoot {
 	"""
 	myTwoFactorEvents: [GraphQLTwoFactorEvent!]!
 	"""
-	Every lore entry in the world, visible to any member (FR-001).
+	Every lore entry in the world, visible to any member (FR-001), each
+	with its whole text. To find your way around a large world, page
+	through `loreEntryIndex` or `searchLoreEntries` instead.
 	"""
 	worldLoreEntries(worldId: UUID!): [GraphQLLoreEntry!]! @mcp(scope: "world:read")
 	"""
 	The canonical detail-page lookup by `(worldId, slug)` — `null` for
-	a stale/nonexistent slug (FR-014).
+	a stale/nonexistent slug (FR-014). With an id from another tool, use
+	`loreEntryById`.
 	"""
 	loreEntry(worldId: UUID!, slug: String!): GraphQLLoreEntry @mcp(scope: "world:read")
 	"""
 	Spec 105 (FR-008): the lore whose title or body contains `query`, as
-	the viewer may see it, recently changed first, at most 50.
+	the viewer may see it, recently changed first, at most 50. Not a
+	tool since spec 117: assistants use `searchLoreEntries`.
 	"""
-	searchLore(worldId: UUID!, query: String!): [LoreSearchHit!]! @mcp(scope: "world:read")
+	searchLore(worldId: UUID!, query: String!): [LoreSearchHit!]!
 	"""
 	Autocomplete candidates for the editor's `[[`-trigger popover
 	(FR-007a).
 	"""
 	loreLinkTargets(worldId: UUID!, prefix: String!): [GraphQLLoreLinkTarget!]! @mcp(scope: "world:read")
 	"""
-	Full revision history for a lore entry, newest first (FR-017).
+	Full revision history for a lore entry, newest first (FR-017). To
+	see what changed between two of them, use `loreRevisionDiff`.
 	"""
 	loreEntryRevisions(loreEntryId: UUID!): [GraphQLLoreRevision!]! @mcp(scope: "world:read")
 	"""
@@ -2303,6 +2334,53 @@ type AppQueryRoot {
 	The entry a wiki page became when it was imported, or null.
 	"""
 	loreImportSource(worldId: UUID!, source: String!, path: String!): GraphQLLoreEntry @mcp(scope: "world:read")
+	"""
+	One lore entry by its id, as you may see it: its Markdown (`content`,
+	without secrets you may not see), title, slug, kind, parent, aliases,
+	tags, hidden flag, imagery, infobox fields, dates and map pin, and
+	`currentRevisionId` to edit it with `editLoreEntry`. Ids come from
+	every other lore tool (search hits, the index, relationships,
+	mentions). Null when there is no entry by that id in that world that
+	you may read.
+	"""
+	loreEntryById(worldId: UUID!, id: UUID!): LoreEntryText @mcp(scope: "world:read")
+	"""
+	Search a world's lore: entries whose title or text contains `query`
+	(case ignored), most recently changed first, a page at a time (20 by
+	default, `first` up to 50). Each hit is brief, with an excerpt around
+	the match; read the text of the ones you need with `loreEntryById`.
+	Pass `nextCursor` as `after` for the next page.
+	"""
+	searchLoreEntries(worldId: UUID!, query: String!, first: Int, after: String): LoreEntrySummaryPage! @mcp(scope: "world:read")
+	"""
+	A world's lore entries in brief, by title, a page at a time: every
+	entry, or only those lacking a picture (`imagery`), of one `kind`,
+	or directly under one `parentId`, in any combination. Use it to find
+	what still needs work. Pass `nextCursor` as `after` for the next page.
+	"""
+	loreEntryIndex(worldId: UUID!, imagery: LoreImageryGap, kind: String, parentId: UUID, first: Int, after: String): LoreEntrySummaryPage! @mcp(scope: "world:read")
+	"""
+	Up to 50 entries in brief, by id, in one call: title, slug, kind,
+	hidden flag, current revision, imagery and alias count, never the
+	text. Ids that are not an entry you may read in that world come back
+	in `notFound`.
+	"""
+	loreEntriesByIds(worldId: UUID!, ids: [UUID!]!): LoreEntryBatch! @mcp(scope: "world:read")
+	"""
+	What changed in an entry between two of its revisions, or between one
+	revision and the current text (leave `toRevisionId` out), as a
+	unified diff of the Markdown. Revision ids come from
+	`loreEntryRevisions`; both must belong to the same entry.
+	"""
+	loreRevisionDiff(worldId: UUID!, fromRevisionId: UUID!, toRevisionId: UUID): LoreRevisionDiff @mcp(scope: "world:read")
+	"""
+	One section of an entry, by its heading's text (case ignored) or its
+	anchor (`h-…`, as on the rendered page): the Markdown from that
+	heading to the next heading of the same or a higher level. For long
+	entries, instead of reading the whole text. When the heading is not
+	found, `headings` lists the entry's headings to choose from.
+	"""
+	loreEntrySection(worldId: UUID!, loreEntryId: UUID!, heading: String, anchor: String): LoreEntrySection @mcp(scope: "world:read")
 	"""
 	The kinds of lore entry a world may use: the built-ins, then its
 	own. Game-Master-only fields are listed only for whoever runs it.
@@ -3587,6 +3665,22 @@ Why a combatant is out of the fight (spec 046 C8).
 enum DownedBy {
 	HIT_POINTS
 	GAME_MASTER
+}
+
+input EditLoreEntryInput {
+	loreEntryId: UUID!
+	"""
+	The `currentRevisionId` you read the entry at.
+	"""
+	baseRevisionId: UUID!
+	"""
+	Applied in order, each to the text the one before left.
+	"""
+	replacements: [LoreReplacementInput!]!
+	"""
+	Check the edit and show what it would change, saving nothing.
+	"""
+	dryRun: Boolean! = false
 }
 
 type FeatureFlag {
@@ -5357,15 +5451,16 @@ type GraphQLLoreEntry {
 	shownTo: [Reveal!]!
 	"""
 	The entry's Markdown as the caller may see it: without the secrets
-	they may not see (spec 108, FR-028).
+	they may not see (spec 108, FR-028). A body (spec 117): left out
+	of what an assistant's write or a nested entry answers.
 	"""
-	content: String!
+	content: String! @mcpBody
 	"""
 	Server-rendered, sanitized GFM HTML for `content`, with resolved
 	in-text links substituted in as real anchors/broken-link spans
-	(FR-004, FR-005, FR-007).
+	(FR-004, FR-005, FR-007). A body (spec 117), as `content`.
 	"""
-	renderedHtml: String!
+	renderedHtml: String! @mcpBody
 	"""
 	Every lore entry whose body currently contains a resolved in-text
 	link to this entry (FR-006).
@@ -6895,6 +6990,17 @@ enum HitPointChange {
 }
 
 """
+A link minted.
+"""
+type ImageCandidateLink {
+	"""
+	Fetch it once, within ten minutes, with no other credential.
+	"""
+	url: String!
+	expiresAt: DateTime!
+}
+
+"""
 How an image was made. Model label and fingerprint are what the worker
 reported.
 """
@@ -7446,6 +7552,63 @@ type LoreDuplicateTitle {
 }
 
 """
+A link the edit adds, as you would see it.
+"""
+type LoreEditLink {
+	"""
+	The name inside `[[…]]`.
+	"""
+	target: String!
+	"""
+	The entry it leads to, when it leads to an entry.
+	"""
+	entryId: UUID
+	title: String
+	"""
+	Leads nowhere you can see.
+	"""
+	broken: Boolean!
+}
+
+"""
+What an edit did, or would do.
+"""
+type LoreEditResult {
+	loreEntryId: UUID!
+	"""
+	The entry's revision now: the new one when saved.
+	"""
+	currentRevisionId: UUID
+	updatedAt: NaiveDateTime!
+	"""
+	How many replacements were applied.
+	"""
+	applied: Int!
+	"""
+	False for a dry run, and when the replacements changed nothing.
+	"""
+	saved: Boolean!
+	"""
+	The change as a unified diff of the Markdown; empty when the text
+	stays the same.
+	"""
+	diff: String!
+	"""
+	The `[[links]]` the change adds.
+	"""
+	addedLinks: [LoreEditLink!]!
+}
+
+"""
+Several entries in brief, in the order asked; the ids that are not an
+entry you may read in that world are in `notFound`.
+"""
+type LoreEntryBatch {
+	entries: [LoreEntrySummary!]!
+	notFound: [UUID!]!
+}
+
+"""
 What to change about an entry's look. A field left out stays as it is;
 an image set to null is taken off the entry.
 """
@@ -7466,6 +7629,111 @@ type LoreEntryRelationship {
 	"""
 	wording: String!
 	other: GraphQLLoreEntry!
+}
+
+"""
+One section of an entry: from its heading to the next heading of the
+same or a higher level, its sub-sections included.
+"""
+type LoreEntrySection {
+	loreEntryId: UUID!
+	currentRevisionId: UUID
+	found: Boolean!
+	heading: String
+	level: Int
+	anchor: String
+	"""
+	The section's Markdown, heading line included; null when not found.
+	"""
+	markdown: String
+	"""
+	Every heading of the entry, when the one asked for was not found.
+	"""
+	headings: [LoreHeading!]!
+}
+
+"""
+An entry in brief: what it is and where its pictures stand, never its
+text. Read the text with `loreEntryById`.
+"""
+type LoreEntrySummary {
+	id: UUID!
+	worldId: UUID!
+	slug: String!
+	title: String!
+	"""
+	A built-in kind's key or a custom kind's id.
+	"""
+	kind: String
+	parentId: UUID
+	"""
+	Hidden from players until shown to them.
+	"""
+	hidden: Boolean!
+	updatedAt: NaiveDateTime!
+	"""
+	Pass this as `baseRevisionId` to `editLoreEntry`.
+	"""
+	currentRevisionId: UUID
+	hasCover: Boolean!
+	hasLead: Boolean!
+	hasLeadCaption: Boolean!
+	coverAssetId: UUID
+	leadAssetId: UUID
+	"""
+	How many other names the entry answers to.
+	"""
+	aliasCount: Int!
+	"""
+	Search hits only: plain text around the first match.
+	"""
+	excerpt: String
+}
+
+"""
+A page of entries in brief. Pass `nextCursor` as `after` for the next
+page; it is null on the last.
+"""
+type LoreEntrySummaryPage {
+	nodes: [LoreEntrySummary!]!
+	nextCursor: String
+}
+
+"""
+An entry as the reader sees it: its Markdown without the secrets they
+may not see, and everything about it but its rendered HTML.
+"""
+type LoreEntryText {
+	id: UUID!
+	worldId: UUID!
+	slug: String!
+	title: String!
+	"""
+	The Markdown, as this reader may see it.
+	"""
+	content: String!
+	kind: String
+	parentId: UUID
+	hidden: Boolean!
+	updatedAt: NaiveDateTime!
+	"""
+	Pass this as `baseRevisionId` to `editLoreEntry`.
+	"""
+	currentRevisionId: UUID
+	aliases: [String!]!
+	tags: [String!]!
+	coverAssetId: UUID
+	coverFocalX: Float!
+	coverFocalY: Float!
+	leadAssetId: UUID
+	leadCaption: String
+	"""
+	The kind's infobox fields: `{field key: text}`.
+	"""
+	fieldValues: JSON!
+	dateStart: LoreDate
+	dateEnd: LoreDate
+	mapPin: LoreMapPin
 }
 
 """
@@ -7510,6 +7778,18 @@ type LoreGraphNode {
 }
 
 """
+A heading of an entry, for `loreEntrySection`.
+"""
+type LoreHeading {
+	text: String!
+	level: Int!
+	"""
+	The heading's id on the rendered page (`h-…`).
+	"""
+	anchor: String!
+}
+
+"""
 An entry's cover.
 """
 type LoreImage {
@@ -7541,6 +7821,24 @@ type LoreImageUploadTicket {
 	"""
 	url: String!
 	expiresAt: DateTime!
+}
+
+"""
+Which picture an entry lacks.
+"""
+enum LoreImageryGap {
+	"""
+	No cover picture.
+	"""
+	NO_COVER
+	"""
+	No lead picture beside the opening paragraph.
+	"""
+	NO_LEAD
+	"""
+	A lead picture without a caption.
+	"""
+	LEAD_WITHOUT_CAPTION
 }
 
 type LoreImportLinkReport {
@@ -7768,6 +8066,18 @@ type LoreRelationshipType {
 }
 
 """
+One exact replacement.
+"""
+input LoreReplacementInput {
+	"""
+	Text that occurs exactly once in the entry (as you read it), at the
+	moment this replacement's turn comes.
+	"""
+	oldText: String!
+	newText: String!
+}
+
+"""
 A world's connection, as a client may see it.
 
 Constructed only by [`From<LoreRepositoryConnection>`], which drops
@@ -7824,6 +8134,20 @@ type LoreRepositoryConnection {
 	a note says what the mirror loses, not what the repository contains.
 	"""
 	fidelityNotes: [LoreFidelityNote!]!
+}
+
+"""
+What changed between two texts of one entry, as a unified diff of the
+Markdown (empty when nothing did).
+"""
+type LoreRevisionDiff {
+	loreEntryId: UUID!
+	fromRevisionId: UUID!
+	"""
+	Null when compared with the entry's current text.
+	"""
+	toRevisionId: UUID
+	diff: String!
 }
 
 type LoreSearchHit {
@@ -10665,6 +10989,17 @@ permission a caller needs to see it; `writes` names, for a mutation, the
 kind of thing it writes (free text to this crate).
 """
 directive @mcp(scope: String!, writes: String) on FIELD_DEFINITION
+"""
+The `@mcpBody` field directive (spec 117): marks a field holding a whole
+body (an entry's text, its rendered HTML). A tool's default selection
+takes it only on the type a read returns ([`crate::selection`]).
+
+```ignore
+#[graphql(directive = thunderforge_mcp::directive::mcp_body::apply())]
+async fn content(&self) -> String { .. }
+```
+"""
+directive @mcpBody on FIELD_DEFINITION
 """
 Directs the executor to skip this field or fragment when the `if` argument is true.
 """
