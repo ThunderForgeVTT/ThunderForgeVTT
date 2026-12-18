@@ -58,8 +58,8 @@ committed) and FR-027 "import as a new actor".
 - [X] T011 [P] [US3] Tests in `crates/thunderforge-server/src/dndbeyond/graphql_tests.rs`: `setDndBeyondUsername` validates, `myDndBeyondConnection` returns only the caller's, `removeDndBeyondConnection` deletes the session too, flag off refuses
 - [X] T012 [US3] Connection reads/writes in `crates/thunderforge-server/src/dndbeyond/connection.rs` and the GraphQL in `crates/thunderforge-server/src/dndbeyond/graphql.rs`, merged into the schema in `crates/thunderforge-server/src/graphql.rs`; classify the four connection operations NOT_EXPOSED in `crates/thunderforge-server/src/graphql/mcp_surface_tables.rs`
 - [X] T013 [US3] Data export carries the username and session metadata (never the value) in `crates/thunderforge-server/src/users/export_content.rs` and `crates/thunderforge-server/src/users/mod.rs`, with a test in `crates/thunderforge-server/src/users/sheet_data_tests.rs`
-- [ ] T014 [P] [US3] Web: `apps/web/src/api/dndBeyond.ts` (connection calls), `apps/web/src/hooks/useDndBeyondConnection.ts`, `apps/web/src/pages/user/connections/DndBeyondSection.tsx`, a kind in `apps/web/src/pages/user/connections/kinds.ts` (anchor `dndbeyond`, no legacy path) with `apps/web/src/pages/user/connections/kinds.test.ts` updated
-- [ ] T015 [US3] e2e `apps/web/e2e/dndbeyond-import-connection.spec.ts`: save, change, remove at desktop and 375 px; section absent with the flag off
+- [X] T014 [P] [US3] Web: `apps/web/src/api/dndBeyond.ts` (connection calls), `apps/web/src/hooks/useDndBeyondConnection.ts`, `apps/web/src/pages/user/connections/DndBeyondSection.tsx`, a kind in `apps/web/src/pages/user/connections/kinds.ts` (anchor `dndbeyond`, no legacy path) with `apps/web/src/pages/user/connections/kinds.test.ts` updated
+- [X] T015 [US3] e2e `apps/web/e2e/dndbeyond-import-connection.spec.ts`: save, change, remove at desktop and 375 px; section absent with the flag off
 
 ---
 
@@ -74,9 +74,9 @@ committed) and FR-027 "import as a new actor".
 - [X] T018 [US1] Extend spec 048's apply for a job: `ApplyInput.{source, clear_description, assistant_connection_id}` and the new `actor_imports` columns in `crates/thunderforge-server/src/sheet_import/apply.rs`, `records.rs`, and the GraphQL record in `crates/thunderforge-server/src/graphql/mutations_sheet_import.rs`
 - [X] T019 [US1] GraphQL in `crates/thunderforge-server/src/dndbeyond/graphql.rs`: `startDndBeyondImport`, `dndBeyondImportJob`, `dndBeyondImportReview`, `acceptDndBeyondImport`, `cancelDndBeyondImport`, `actorDndBeyondImportJobs`, and the subscription `dndBeyondImportJobUpdated` in `crates/thunderforge-server/src/graphql/subscriptions.rs`; tests in `graphql_tests.rs` for rate limit, open-job limit, NO_USERNAME, flag off, and that another user cannot read or follow a job
 - [X] T020 [US1] Telemetry in `crates/thunderforge-server/src/dndbeyond/telemetry.rs` (outcome, reason, state durations; nothing personal) with a test that the attributes are on the allow-list
-- [ ] T021 [P] [US1] Web plumbing: job calls in `apps/web/src/api/dndBeyond.ts`, `subscribeToDndBeyondImportJob` in `apps/web/src/engine/world/sync/subscriptionClient.ts`, the job store `apps/web/src/services/dndBeyondImportJobs.ts` (+ `__tests__/dndBeyondImportJobs.test.ts`), `apps/web/src/hooks/useDndBeyondImportJob.ts` with fetch fallback on reconnect
-- [ ] T022 [US1] Web UI: `apps/web/src/pages/world/actor/import/DndBeyondLinkPanel.tsx` and `JobProgress.tsx`, wired into `apps/web/src/pages/world/actor/import/SheetImportPage.tsx` beside the file picker; the review is the existing one, fed from the job; accept and cancel go through the store; for a GM, an "Import from D&D Beyond" entry on the world's actor list that targets a chosen actor or a new one (FR-027); `ImportHistory.tsx` shows "from D&D Beyond" for link imports (FR-083)
-- [ ] T023 [US1] e2e `apps/web/e2e/dndbeyond-import-link.spec.ts`: no username → pointer to Connections; a link → every state → review → accept → history says D&D Beyond; a failed job (unknown character) and a cancelled job write nothing
+- [X] T021 [P] [US1] Web plumbing: job calls in `apps/web/src/api/dndBeyond.ts`, `subscribeToDndBeyondImportJob` in `apps/web/src/engine/world/sync/subscriptionClient.ts`, the job store `apps/web/src/services/dndBeyondImportJobs.ts` (+ `__tests__/dndBeyondImportJobs.test.ts`), `apps/web/src/hooks/useDndBeyondImportJob.ts` with fetch fallback on reconnect
+- [X] T022 [US1] Web UI: `apps/web/src/pages/world/actor/import/DndBeyondLinkPanel.tsx` and `JobProgress.tsx`, wired into `apps/web/src/pages/world/actor/import/SheetImportPage.tsx` beside the file picker; the review is the existing one, fed from the job; accept and cancel go through the store; for a GM, an "Import from D&D Beyond" entry on the world's actor list that targets a chosen actor or a new one (FR-027); `ImportHistory.tsx` shows "from D&D Beyond" for link imports (FR-083)
+- [X] T023 [US1] e2e `apps/web/e2e/dndbeyond-import-link.spec.ts`: no username → pointer to Connections; a link → every state → review → accept → history says D&D Beyond; a failed job (unknown character) and a cancelled job write nothing
 
 ---
 
@@ -88,8 +88,8 @@ committed) and FR-027 "import as a new actor".
 
 - [X] T024 [P] [US2] Tests in `crates/thunderforge-server/src/sheet_import/apply_tests.rs` and `rollback_tests.rs`: `clear_description` clears and the snapshot carries `description`; rollback restores it; an old snapshot without it leaves it alone; pictures and claim are untouched; staged content is under the claimant's name when a GM imports
 - [X] T025 [US2] `ActorState.description` (serde default) in `crates/thunderforge-server/src/sheet_import/snapshot.rs`, write and restore in `apply.rs` and `rollback.rs`; staging under the claimant in `apply.rs` if not already so
-- [ ] T026 [US2] Web: `apps/web/src/pages/world/actor/import/PlaceholderDecisions.tsx` (name: keep / sheet's / type, sent as an `identity.name` correction; description: keep / clear), used by both the file and the job reviews in `SheetImportPage.tsx`
-- [ ] T027 [US2] e2e `apps/web/e2e/dndbeyond-import-placeholder.spec.ts`: a claimed placeholder "ex" with a portrait; import, type a name, clear the description; claim and pictures unchanged; GM rollback restores the placeholder
+- [X] T026 [US2] Web: `apps/web/src/pages/world/actor/import/PlaceholderDecisions.tsx` (name: keep / sheet's / type, sent as an `identity.name` correction; description: keep / clear), used by both the file and the job reviews in `SheetImportPage.tsx`
+- [X] T027 [US2] e2e `apps/web/e2e/dndbeyond-import-placeholder.spec.ts`: a claimed placeholder "ex" with a portrait; import, type a name, clear the description; claim and pictures unchanged; GM rollback restores the placeholder
 
 ---
 
@@ -105,8 +105,8 @@ committed) and FR-027 "import as a new actor".
 
 - [X] T031 [P] [US7] Tests in `crates/thunderforge-server/src/graphql/mutations_actors_tests.rs` (or a new `dndbeyond/actor_link_tests.rs`): `setActorDndBeyondLink` for GM, holder, and refusal for others and bad links; an applied link import sets it; `startDndBeyondImport` with no link uses the actor's, NO_LINK without one
 - [X] T032 [US7] `dndbeyond_link` on `WorldActor` (model, queries, GraphQL field) and `setActorDndBeyondLink` in `crates/thunderforge-server/src/graphql/mutations_actors.rs`; set on apply in `crates/thunderforge-server/src/dndbeyond/worker.rs`
-- [ ] T033 [US7] Web: the link field and **Resync from D&D Beyond** on the actor's settings (`apps/web/src/pages/world/actor/`), opening the import page on a resync job
-- [ ] T034 [US7] e2e `apps/web/e2e/dndbeyond-import-resync.spec.ts`: link shown after import; the stand-in sheet changes; Resync shows differences only; clearing the link removes Resync
+- [X] T033 [US7] Web: the link field and **Resync from D&D Beyond** on the actor's settings (`apps/web/src/pages/world/actor/`), opening the import page on a resync job
+- [X] T034 [US7] e2e `apps/web/e2e/dndbeyond-import-resync.spec.ts`: link shown after import; the stand-in sheet changes; Resync shows differences only; clearing the link removes Resync
 
 ---
 
@@ -118,7 +118,7 @@ committed) and FR-027 "import as a new actor".
 - [X] T038 [P] [US6] Tests in `crates/thunderforge-server/src/graphql/mutations_actors_tests.rs`: `deleteActor` GM-only, deletes tokens and announces; assistant call refused for a claimed or held actor; player refused
 - [X] T039 [US6] `deleteActor` in `crates/thunderforge-server/src/graphql/mutations_actors.rs` (tokens, actor, events 31 `deleted` and token deletions), `@mcp content:delete`; web Delete with confirmation on the actor screen and handling of `action: "deleted"` in `apps/web/src/engine/world/sync/actorAccess.ts`
 - [X] T040 [US6] Tag `setActorVisibleToPlayers`, `setActorArtLocked`, `setActorAvailability`, `setPlayerCharacterBinding` (`characters:write`) and `actorImports` (`world:read`); remove them from `NOT_EXPOSED`; update the tool count and the player-leak sweep in `crates/thunderforge-server/src/mcp/` tests and the play-pause surface tables in `crates/thunderforge-server/src/graphql/play_pause_surface_tables.rs`
-- [ ] T041 [US6] e2e `apps/web/e2e/dndbeyond-import-assistant.spec.ts` through a test assistant connection: start, read, apply; set a link; delete an unheld actor; refused on a claimed one; GM deletes in the UI with a confirmation
+- [X] T041 [US6] e2e `apps/web/e2e/dndbeyond-import-assistant.spec.ts` through a test assistant connection: start, read, apply; set a link; delete an unheld actor; refused on a claimed one; GM deletes in the UI with a confirmation
 
 ---
 
@@ -126,8 +126,8 @@ committed) and FR-027 "import as a new actor".
 
 - [X] T042 [P] [US8] Tests in `crates/thunderforge-server/src/dndbeyond/graphql_tests.rs` and `worker_tests.rs`: `setDndBeyondSession` returns only metadata; a fetch refused without the cookie retries once with it; a 401/403 with it fails SESSION_EXPIRED, marks it refused, and does not retry; a tracing capture around save and fetch never contains the value; export carries metadata only
 - [X] T043 [US8] Session save/remove GraphQL (write-only) and use in the worker through `user_credentials` and `fetch`; session telemetry counts by outcome only (saved, removed, used, refused) in `crates/thunderforge-server/src/dndbeyond/telemetry.rs` (FR-124)
-- [ ] T044 [US8] Web: the session form in `DndBeyondSection.tsx` with the plain warning (full sign-in, how to remove, expires), shows last 4, saved, refused
-- [ ] T045 [US8] e2e `apps/web/e2e/dndbeyond-import-session.spec.ts`: the stand-in requires a cookie; import works after saving; expiry gives the reason; removal deletes it
+- [X] T044 [US8] Web: the session form in `DndBeyondSection.tsx` with the plain warning (full sign-in, how to remove, expires), shows last 4, saved, refused
+- [X] T045 [US8] e2e `apps/web/e2e/dndbeyond-import-session.spec.ts`: the stand-in requires a cookie; import works after saving; expiry gives the reason; removal deletes it
 
 ---
 
@@ -136,8 +136,8 @@ committed) and FR-027 "import as a new actor".
 - [X] T046 [P] User guide `docs/guides/dndbeyond-import.md` (link import, resync, session, terms, privacy) and a line in `docs/guides/telemetry.md` for the new counts
 - [X] T047 [P] Update ADR-125 (`docs/adrs/20261218-125-third_party_credentials.md`) with what spec 118 shipped: `mbr-seal` as the sealer, the split-out role change; a `MASTER_KEY` line in `.env.example` and the self-hosting guide
 - [X] T048 Regenerate `apps/thunderforge/schema.graphql` and any checked GraphQL operation lists (`scripts/check-graphql-contract.mjs`)
-- [ ] T049 Run `pnpm verify` and fix what it reports in this feature's code only
-- [ ] T050 Proof: run `pnpm e2e:dndbeyond-import` alone with `--record-durations`, grep for ✘, and record the result and wall time here
+- [X] T049 Run `pnpm verify` and fix what it reports in this feature's code only
+- [X] T050 Proof: run `pnpm e2e:dndbeyond-import` alone with `--record-durations`, grep for ✘, and record the result and wall time here
 
 ---
 
@@ -167,4 +167,4 @@ MVP is US3 + US1: a username and a link import with a review. Then US2 (the owne
 - [X] T058 Layout tier: turn on `feature.dndbeyond_import` for `/settings/connections` in `apps/web/e2e-layout/routes.ts` and give the mock a D&D Beyond connection, so the redesigned page is measured with all three groups, per FR-139 and SC-013 (partial)
 - [X] T059 One bounded screenshot pass of `/settings/connections` at desktop and 375 px (impeccable, Operate mode); fix what it shows in one batch, per FR-137 and US9/AC5 (missing)
 - [X] T061 Bring `docs/guides/ai-assistants.md`, `docs/guides/local-ai-suite.md` and `docs/guides/dndbeyond-import.md` in line with the grouped Connections page where they describe it, per Constitution IV (missing)
-- [ ] T060 Gate: the e2e files T057 touches, one at a time; the layout suite for the settings pages; then T050 and T049, per FR-139 and SC-013 (missing)
+- [X] T060 Gate: the e2e files T057 touches, one at a time; the layout suite for the settings pages; then T050 and T049, per FR-139 and SC-013 (missing)

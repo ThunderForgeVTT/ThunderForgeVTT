@@ -99,6 +99,16 @@
     "measuredAt": "2026-12-17",
     "commit": "50374ed0-dirty"
   },
+  "dndbeyond-import": {
+    "wallSeconds": 415,
+    "specs": 10,
+    "passed": 26,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-18",
+    "commit": "2f79d709"
+  },
   "engine-limits": {
     "wallSeconds": 627,
     "specs": 2,
