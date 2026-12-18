@@ -144,8 +144,12 @@ test("the menu's Connections, above Your account, opens one page with both kinds
     "Connected",
   );
   // The primary action moves focus to what it names (FR-135).
-  await page.getByTestId("connections-action-local-ai").click();
-  await expect(page.locator("#local-ai-key-name")).toBeFocused();
+  // The key is paired but no suite is running here, so the action leads to
+  // how to start one.
+  const action = page.getByTestId("connections-action-local-ai");
+  await expect(action).toHaveText("How to start it");
+  await action.click();
+  await expect(page.locator("#local-ai-how")).toBeFocused();
 
   const assistants = page.getByTestId("connections-section-assistants");
   const listed = assistants.getByTestId("assistant-connection");
