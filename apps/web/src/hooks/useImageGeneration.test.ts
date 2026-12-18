@@ -26,6 +26,7 @@ function job(state: ImageGenerationState, stage: string | null = null) {
     generation: {
       prompt: "a knight",
       negativePrompt: "",
+      negativePromptUsed: null,
       workerName: null,
       modelLabel: null,
       seed: null,
@@ -35,6 +36,7 @@ function job(state: ImageGenerationState, stage: string | null = null) {
       assistantClient: null,
       createdAt: "2026-12-17T10:00:00Z",
     },
+    notice: null,
   } as ImageGenerationJob;
 }
 

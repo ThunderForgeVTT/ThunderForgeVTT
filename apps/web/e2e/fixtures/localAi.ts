@@ -29,11 +29,18 @@ export function workerBuilt(): boolean {
   return existsSync(workerBinary());
 }
 
-/** Starts a `mem` worker for `key` against `server`. */
-export function startWorker(server: string, key: string): ChildProcess {
+/** Starts a `mem` worker for `key` against `server`. `negativePrompt`
+ * (spec 116) is what it says its model does with "leave out" text; unset,
+ * it says nothing, as a worker from before spec 116. */
+export function startWorker(
+  server: string,
+  key: string,
+  options: { negativePrompt?: "honoured" | "ignored" } = {},
+): ChildProcess {
   const child = spawn(workerBinary(), ["run"], {
     env: {
       ...process.env,
+      IMAGEGEN_NEGATIVE_PROMPT: options.negativePrompt ?? "",
       THUNDERFORGE_URL: server,
       THUNDERFORGE_LOCAL_AI_KEY: key,
       IMAGEGEN_GENERATOR: "mem",

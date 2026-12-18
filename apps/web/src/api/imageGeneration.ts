@@ -1,5 +1,8 @@
 import { postGraphQL } from "@/api/graphqlClient";
 
+/** Spec 116: what a model does with "leave out" text. */
+export type NegativePromptSupport = "HONOURED" | "IGNORED" | "UNKNOWN";
+
 /**
  * Spec 112: pictures made on a person's own local AI suite, and the keys
  * that connect it. The only file of this feature that talks to GraphQL;
@@ -56,7 +59,11 @@ export interface GeneratedImageAsset {
 
 export interface ImageGenerationRecord {
   prompt: string;
+  /** As it was asked. */
   negativePrompt: string;
+  /** Spec 116: false when the model ignores it and it was not sent; null
+   * when none was given or it is not known. */
+  negativePromptUsed: boolean | null;
   workerName: string | null;
   modelLabel: string | null;
   seed: number | null;
@@ -84,6 +91,8 @@ export interface ImageGenerationJob {
   candidateExpiresAt: string | null;
   asset: GeneratedImageAsset | null;
   generation: ImageGenerationRecord;
+  /** Spec 116: set when the "leave out" text is not used. */
+  notice: string | null;
 }
 
 export interface ImageGenerationStatus {
@@ -91,6 +100,10 @@ export interface ImageGenerationStatus {
   reason: string | null;
   message: string | null;
   modelLabel: string | null;
+  /** Spec 116: null when no generator is connected. */
+  negativePrompt: NegativePromptSupport | null;
+  /** How to steer a model that ignores "leave out" text; empty otherwise. */
+  promptTips: string[];
   shapes: ImageShape[];
   remainingToday: number;
   inFlight: number;
@@ -103,6 +116,8 @@ export interface LocalAiKey {
   lastSeenAt: string | null;
   reportedModelLabel: string | null;
   reportedVersion: string | null;
+  /** Spec 116: null until it has said hello. */
+  reportedNegativePrompt: NegativePromptSupport | null;
   createdAt: string;
   ownerName: string | null;
 }
@@ -122,12 +137,13 @@ const JOB = `
   state stage reasonCode reasonMessage shape width height
   createdAt finishedAt candidateUrl candidateExpiresAt
   asset { ${ASSET} }
+  notice
   generation {
-    prompt negativePrompt workerName modelLabel seed width height
+    prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
     requestedByName assistantClient createdAt
   }
 `;
-const KEY = `id name connected lastSeenAt reportedModelLabel reportedVersion createdAt ownerName`;
+const KEY = `id name connected lastSeenAt reportedModelLabel reportedVersion reportedNegativePrompt createdAt ownerName`;
 
 export async function fetchImageGenerationStatus(
   worldId: string,
@@ -137,7 +153,8 @@ export async function fetchImageGenerationStatus(
   }>(
     `query ImageGenerationStatus($worldId: UUID!) {
       imageGenerationStatus(worldId: $worldId) {
-        available reason message modelLabel shapes remainingToday inFlight
+        available reason message modelLabel negativePrompt promptTips shapes
+        remainingToday inFlight
       }
     }`,
     { worldId },
@@ -301,7 +318,7 @@ export async function fetchImageGenerationRecord(
   }>(
     `query ImageGenerationRecord($id: UUID!) {
       imageGenerationRecord(id: $id) {
-        prompt negativePrompt workerName modelLabel seed width height
+        prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
         requestedByName assistantClient createdAt
       }
     }`,

@@ -4,6 +4,7 @@ import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { useLocalAiKeys } from "@/hooks/useLocalAiKeys";
+import { leaveOutLabel } from "@/components/images/promptGuidance";
 
 const GUIDE_URL =
   "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/local-ai-suite.md";
@@ -165,6 +166,9 @@ export function LocalAiSuitesSection() {
             >
               {key.connected ? "Connected" : "Not connected"}
               {key.reportedModelLabel ? ` · ${key.reportedModelLabel}` : ""}
+              {leaveOutLabel(key.reportedNegativePrompt)
+                ? ` · ${leaveOutLabel(key.reportedNegativePrompt)}`
+                : ""}
               {key.lastSeenAt
                 ? ` · last seen ${dateTime.format(new Date(key.lastSeenAt))}`
                 : " · never seen"}

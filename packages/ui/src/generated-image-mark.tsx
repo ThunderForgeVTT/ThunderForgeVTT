@@ -7,12 +7,16 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "./popover";
+import { leftOutText } from "./generated-image-mark-text";
 import { cn } from "./utils";
 
 /** How a picture was made (spec 112's `ImageGeneration`). */
 export interface GenerationRecord {
   prompt: string;
   negativePrompt: string;
+  /** Spec 116: false when the model ignored the "leave out" text and it was
+   * not passed on; null or absent when used or not known. */
+  negativePromptUsed?: boolean | null;
   modelLabel: string | null;
   seed: number | null;
   width: number;
@@ -104,8 +108,11 @@ export function GeneratedImageMark({
           {generation.negativePrompt ? (
             <>
               <dt className="text-muted-foreground">Left out</dt>
-              <dd className="[overflow-wrap:anywhere]">
-                {generation.negativePrompt}
+              <dd
+                className="[overflow-wrap:anywhere]"
+                data-testid={`${testId}-left-out`}
+              >
+                {leftOutText(generation)}
               </dd>
             </>
           ) : null}

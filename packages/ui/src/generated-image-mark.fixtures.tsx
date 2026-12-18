@@ -21,6 +21,9 @@ export const fixtures: Fixtures = {
       <div className="flex flex-wrap gap-2">
         <GeneratedImageMark />
         <GeneratedImageMark generation={RECORD} onGenerateAgain={() => {}} />
+        <GeneratedImageMark
+          generation={{ ...RECORD, negativePromptUsed: false }}
+        />
       </div>
     ),
     // A requester's name and a client's are their own, and may be long.

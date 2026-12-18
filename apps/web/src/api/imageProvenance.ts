@@ -17,7 +17,7 @@ export type ProvenanceSource =
   | { kind: "world"; worldId: string };
 
 const FIELDS = `generated generation {
-  prompt negativePrompt workerName modelLabel seed width height
+  prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
   requestedByName assistantClient createdAt
 }`;
 

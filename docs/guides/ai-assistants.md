@@ -169,6 +169,12 @@ told how many seconds to wait. If no suite is connected, it is told:
 An assistant connected as a character makes pictures for that character
 only.
 
+Some models cannot leave things out. Before asking, an assistant checks
+`imageGenerationStatus`: when its `negativePrompt` is `IGNORED`, it sends no
+"leave out" text and follows the `promptTips` instead, naming what should be
+in the picture rather than writing "no beard". If it sends some anyway, the
+picture is still made without it, and the job's `notice` says so.
+
 Some things stay yours, whatever you allow:
 
 - **It deletes only with your say-so.** Without the delete permission it

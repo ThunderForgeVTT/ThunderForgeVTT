@@ -11,6 +11,8 @@ import {
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Label } from "@thunderforge/ui/label.tsx";
 import { Textarea } from "@thunderforge/ui/textarea.tsx";
+import { LeaveOutOption } from "./LeaveOutOption";
+import { leaveOutMode, negationIn } from "./promptGuidance";
 import type {
   GeneratedImageAsset,
   ImageGenerationTarget,
@@ -72,13 +74,16 @@ export function GenerateImageDialog({
   onAccepted,
   initial,
 }: GenerateImageDialogProps) {
-  const { job, refusal, busy, start, cancel, accept, discard, reset } =
+  const { status, job, refusal, busy, start, cancel, accept, discard, reset } =
     generation;
   const [prompt, setPrompt] = useState(initial?.prompt ?? "");
   const [negative, setNegative] = useState(initial?.negativePrompt ?? "");
   const [shape, setShape] = useState<ImageShape>(defaultShape);
   const [seed, setSeed] = useState("");
-  const [more, setMore] = useState(false);
+  // Carried-over "leave out" text is never hidden behind "More options".
+  const [more, setMore] = useState(Boolean(initial?.negativePrompt));
+  const mode = leaveOutMode(status?.negativePrompt);
+  const negation = mode === "tips" ? negationIn(prompt) : null;
   const making = inMaking(job);
   const elapsed = useElapsed(job?.createdAt ?? null, making);
 
@@ -87,7 +92,8 @@ export function GenerateImageDialog({
     void start({
       target,
       prompt,
-      negativePrompt: negative.trim() || null,
+      // Spec 116: never sent to a model that ignores it.
+      negativePrompt: mode === "tips" ? null : negative.trim() || null,
       shape,
       seed: parsed !== null && Number.isFinite(parsed) ? parsed : null,
     });
@@ -131,6 +137,15 @@ export function GenerateImageDialog({
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
               />
+              {negation ? (
+                <p
+                  className="text-xs text-muted-foreground"
+                  data-testid="generate-image-negation-hint"
+                >
+                  This model may draw what follows “{negation}”. Describe what
+                  should be there instead.
+                </p>
+              ) : null}
             </div>
             <div className="grid gap-1">
               <Label htmlFor="generate-image-shape">Shape</Label>
@@ -160,16 +175,14 @@ export function GenerateImageDialog({
             </Button>
             {more ? (
               <div className="grid gap-3">
-                <div className="grid gap-1">
-                  <Label htmlFor="generate-image-negative">Leave out</Label>
-                  <Textarea
-                    id="generate-image-negative"
-                    data-testid="generate-image-negative"
-                    maxLength={1000}
-                    value={negative}
-                    onChange={(e) => setNegative(e.target.value)}
-                  />
-                </div>
+                <LeaveOutOption
+                  mode={mode}
+                  value={negative}
+                  onChange={setNegative}
+                  modelLabel={status?.modelLabel ?? null}
+                  tips={status?.promptTips ?? []}
+                  carried={negative}
+                />
                 <div className="grid gap-1">
                   <Label htmlFor="generate-image-seed">Seed</Label>
                   <Input
@@ -207,6 +220,16 @@ export function GenerateImageDialog({
         job.state !== "DISCARDED" ? (
           <p role="status" data-testid="generate-image-ended">
             {job.reasonMessage ?? "This picture was not made."}
+          </p>
+        ) : null}
+
+        {job?.notice && job.state !== "DISCARDED" ? (
+          <p
+            role="status"
+            className="text-sm text-muted-foreground"
+            data-testid="generate-image-notice"
+          >
+            {job.notice}
           </p>
         ) : null}
 

@@ -183,6 +183,28 @@ IMAGEGEN_MODEL_LABEL=Qwen-Image fp8
 
 The model name a picture's record shows is what your worker reports.
 
+### Leaving things out
+
+Some models can be told what to leave out of a picture; others cannot.
+FLUX.1 [schnell], the default, cannot: it draws every thing it is told,
+so writing "no beard" can add a beard. Qwen-Image can. Each workflow the
+suite ships says which it is, and **Profile → Connections** shows it beside the model
+("Leave out: used" or "not used"). When yours cannot, the Generate dialog
+has no "Leave out" field, and gives tips instead: describe what should be
+in the picture, and use framing ("close-up portrait, cropped at the
+shoulders") to keep things out of view.
+
+If you run a workflow of your own, say which it is in the `.env`:
+
+```sh
+IMAGEGEN_NEGATIVE_PROMPT=honoured   # or ignored
+```
+
+Or add `"_thunderforge": { "negativePrompt": "honoured" }` at the top of the
+workflow file, as the shipped ones do. A worker that says nothing shows
+"Leave out: not reported", and the field is offered with a note that it may
+be ignored.
+
 ## When something goes wrong
 
 | What you see | What to do |
