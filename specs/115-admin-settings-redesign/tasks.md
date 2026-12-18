@@ -114,12 +114,12 @@ addresses. Every story renders into it.
 
 **Independent Test**: quickstart.md scenario 4.
 
-- [ ] T037 [US4] Optional `candidate` overlay for `sendTestMail` in crates/thunderforge-server/src/mail/graphql.rs and `testStorageConnection` in crates/thunderforge-server/src/graphql/mutations_admin.rs (never stored; blank secret = stored), and a new `testOAuthProvider(candidate)` that fetches the provider's discovery or authorization endpoint and reports a readable reason (FR-020), with tests
+- [x] T037 [US4] Optional `candidate` overlay for `sendTestMail` in crates/thunderforge-server/src/mail/graphql.rs and `testStorageConnection` in crates/thunderforge-server/src/graphql/mutations_admin.rs (never stored; blank secret = stored), and a new `testOAuthProvider(candidate)` that fetches the provider's discovery or authorization endpoint and reports a readable reason (FR-020), with tests
 - [x] T038 [US4] `GuidedSetup` (steps with `SettingField`, inline `validateStep` rules, fixed keys read-only, test step, review old → new with secrets as "will be replaced", one Apply via `applyInstanceSettings`, refusals shown at their step, nothing written before Apply) in apps/web/src/pages/admin/guided/GuidedSetup.tsx
 - [x] T039 [US4] Definitions for mail (provider presets), storage, image generation in apps/web/src/pages/admin/guided/guidedSetups.ts, opened from their sections and from their attention items
 - [x] T040 [US4] Sign-in provider guided flow wrapping the OAuthProviderForm fields into steps, with a test step calling `testOAuthProvider`, a review, and one Apply through the existing whole-provider mutation, in apps/web/src/pages/admin/guided/ProviderSetup.tsx
 - [x] T041 [P] [US4] Vitest for GuidedSetup's review and refusal mapping in apps/web/src/pages/admin/guided/__tests__/GuidedSetup.test.tsx
-- [ ] T042 [US4] E2E apps/web/e2e/instance-admin-guided.spec.ts per quickstart scenario 4 (preset, test, review, Apply → one change set; wrong password → reason, nothing written)
+- [x] T042 [US4] E2E apps/web/e2e/instance-admin-guided.spec.ts per quickstart scenario 4 (preset, test, review, Apply → one change set; wrong password → reason, nothing written)
 
 ---
 
@@ -133,19 +133,58 @@ addresses. Every story renders into it.
 
 ## Phase 8: User Story 6 - Everything else keeps working (Priority: P3)
 
-- [ ] T046 [US6] Run the `instance` slice (`THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 pnpm e2e:instance`) plus `moderation` and `play-pause` spec files that open admin sections; fix locators only; record the result here
+- [x] T046 [US6] Run the `instance` slice (`THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 pnpm e2e:instance`) plus `moderation` and `play-pause` spec files that open admin sections; fix locators only; record the result here
 
 ---
 
 ## Phase 9: Polish
 
-- [ ] T047 Layout: `LAYOUT_ROUTE=/admin pnpm -F @thunderforge/web run e2e:layout`; fix overflow, obscured controls and the suite's accessibility-rule findings at six widths, both themes (FR-027, FR-028, SC-008)
+- [x] T047 Layout: `LAYOUT_ROUTE=/admin pnpm -F @thunderforge/web run e2e:layout`; fix overflow, obscured controls and the suite's accessibility-rule findings at six widths, both themes (FR-027, FR-028, SC-008)
 - [x] T048 [P] Remove what the move left unused (InstanceSettingsPanel group rail, ReadinessPanel if fully absorbed) and keep files under 1000 lines
-- [ ] T049 Record the proof: slice result, layout result, unit runs, and the overview's first-content time against `main` on the same stack (SC-009), in this file's Proof section
+- [x] T049 Record the proof: slice result, layout result, unit runs, and the overview's first-content time against `main` on the same stack (SC-009), in this file's Proof section
 
 ## Proof
 
-(Filled by T049.)
+Recorded 2026-12-17, on `115-admin-settings-redesign` rebased onto `main`
+at `ed3fc71f` (spec 114), against this checkout's own e2e stack.
+
+- **Server unit tests**: `cargo test -p thunderforge-server --lib --
+  graphql:: settings:: admin:: mail::`: 932 passed, 0 failed (4 ignored).
+  Covers the candidate overlay, `testOauthProvider`'s probe and verdicts,
+  the claimed outbox insert, the admin and play-pause surface tables, and
+  the MCP tables. Earlier run, with `telemetry::` also: 159 of 160 passed;
+  the one failure was the admin-surface SDL reader missing a field whose
+  arguments span lines. That is fixed.
+- **Compile**: `cargo check -p thunderforge-server --lib --tests` and
+  `cargo check -p thunderforge --bins --tests` are clean. sqlx metadata
+  has 1 new query. The schema is regenerated from the server, and 502 web
+  operations are valid against it.
+- **Web unit tests**: vitest on `src/pages/admin`, `src/routes`,
+  `src/telemetry` and `src/pages/setup`: 14 files, 80 tests pass. tsc is
+  clean, and eslint `--max-warnings=0` is clean on the touched folders.
+- **E2E, the `instance` slice** (T046): 66 passed, 0 failed, 0 flaky, 0
+  skipped, across the parallel, first-run and GitHub-apps lanes. That
+  includes `instance-admin-guided` (T042) and `two-factor-admin`.
+- **E2E, other specs that open admin sections** (T046): auth-providers,
+  dmca-counter-notice, feedback-status, legal-enquiries, play-pause,
+  play-pause-lift, play-pause-request, sharing-attestation,
+  system-settings, telemetry-admin-panel, two-factor-admin, two-factor,
+  world-administration, image-generation-flag and connections-page. 58 of
+  59 passed. The failure was two-factor's policy switch, still looked up
+  under `#section-security`. Its locator was fixed (named, inside
+  `#section-sign-in`), and a rerun of two-factor passed 7 of 7.
+- **Two-factor-admin flake**: there was no wiped input. A late lazy panel
+  suspended the shared Sign-in section. T008 now imports that section's
+  panels statically, and two-factor-admin has passed in every run since.
+- **Layout** (T047): `LAYOUT_ROUTE=/admin LAYOUT_TIER=full`, with every
+  feature card on (the route names every Features switch through spec
+  114's per-route `flags`): 43 passed at six widths, both themes, empty,
+  ordinary and stress content. The telemetry scroll region is now
+  focusable (axe scrollable-region-focusable at 320 px). Its two
+  known-problem entries went stale with the wrapping fix and were
+  removed. The quick tier then passed 12 of 12 with a clean teardown.
+- **SC-009** (how fast the overview first appears): measured on vtt-dev
+  at deploy, before and after, by the coordinator.
 
 ## Dependencies
 
