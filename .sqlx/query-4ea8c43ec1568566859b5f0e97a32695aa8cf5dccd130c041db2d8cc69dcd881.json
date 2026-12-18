@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs SET accepted_at = now(), updated_at = now()\n         WHERE id = $1 AND state = 'finished'\n           AND (accepted_at IS NULL OR accepted_at < now() - make_interval(secs => $2))\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4ea8c43ec1568566859b5f0e97a32695aa8cf5dccd130c041db2d8cc69dcd881"
+}

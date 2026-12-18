@@ -28,6 +28,10 @@ pub struct Accepted {
     pub height: i32,
 }
 
+/// How long a "Use this" holds the picture before another may take it: far
+/// longer than storing one picture takes, so it only frees a dead claim.
+const CLAIM_LAPSE: std::time::Duration = std::time::Duration::from_secs(120);
+
 fn db(_: sqlx::Error) -> Error {
     Error::new("Failed to reach the database")
 }
@@ -93,11 +97,52 @@ pub async fn accept(
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
         crate::graphql::image_assets::refuse_if_in_play(&mut conn, target.id).await?;
     }
-    let (bytes, content_type) = candidate::read(state, &job)
-        .await
-        .map_err(|_| refusal("CANDIDATE_EXPIRED", "This picture is gone"))?;
-
-    let accepted = store(state, user_id, is_admin, &job, &target, content_type, bytes).await?;
+    // One use across every server process: the hub above only sees this
+    // one. A conditional update claims the picture before anything is
+    // stored; a second server finds it claimed and is refused. A claim
+    // left by a process that died lapses after CLAIM_LAPSE.
+    let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+    let claimed = sqlx::query_scalar!(
+        "UPDATE image_generation_jobs SET accepted_at = now(), updated_at = now()
+         WHERE id = $1 AND state = 'finished'
+           AND (accepted_at IS NULL OR accepted_at < now() - make_interval(secs => $2))
+         RETURNING id",
+        job_id,
+        CLAIM_LAPSE.as_secs_f64(),
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    drop(conn);
+    if claimed.is_none() {
+        return Err(refusal(
+            "JOB_NOT_FINISHED",
+            "This picture is already being used",
+        ));
+    }
+    let stored = async {
+        let (bytes, content_type) = candidate::read(state, &job)
+            .await
+            .map_err(|_| refusal("CANDIDATE_EXPIRED", "This picture is gone"))?;
+        store(state, user_id, is_admin, &job, &target, content_type, bytes).await
+    }
+    .await;
+    let accepted = match stored {
+        Ok(accepted) => accepted,
+        Err(e) => {
+            // Nothing was used: give the claim back so it can be tried again.
+            if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
+                let _ = sqlx::query!(
+                    "UPDATE image_generation_jobs SET accepted_at = NULL, updated_at = now()
+                     WHERE id = $1 AND state = 'finished'",
+                    job_id
+                )
+                .execute(&mut *conn)
+                .await;
+            }
+            return Err(e);
+        }
+    };
 
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
     let moved = sqlx::query!(

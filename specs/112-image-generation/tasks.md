@@ -306,8 +306,13 @@ the owner can run it for real, then US2 and US3 for the five deities.
   entry page; the actor page shows its imagery panel, so its marks come from
   there. There is no web scene-image picker yet.
 - **"Use this" twice** (T070): a second concurrent accept of one picture is
-  refused in-process (`Hub::start_accept`). Two server processes could
-  still both store it; the state move then lets only one count as used.
+  refused in-process (`Hub::start_accept`), and across server processes by
+  a claim in the database: a conditional `UPDATE … WHERE state = 'finished'
+  AND accepted_at IS NULL … RETURNING` before anything is stored, given back
+  if storing fails, lapsing after two minutes if the process dies. Proved
+  by `two_servers_using_the_same_picture_store_it_once` (two threads, each
+  its own hub, pool and runtime, behind a barrier; it stored twice before
+  the claim). The in-process hub stays, so a double press costs no query.
   Fixing that found a latent deadlock in `Hub::start_claim` (`then_some`
   built and dropped the guard under the lock), fixed for both.
 - **MCP** (T041): an error's `retryAfterSeconds` is put into the words an

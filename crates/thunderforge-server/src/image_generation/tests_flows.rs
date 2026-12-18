@@ -649,6 +649,59 @@ fn two_presses_of_use_this_store_the_picture_once() {
     });
 }
 
+#[test]
+fn two_servers_using_the_same_picture_store_it_once() {
+    with(&on(), || async {
+        let t = table();
+        let (_, key) = connected_key(&t.state, t.gm).await;
+        let job = finished(
+            &t.state,
+            t.gm,
+            &key,
+            request(TargetKind::Actor, t.actor, Some("portrait"), "a knight"),
+        )
+        .await;
+
+        // Two server processes: each its own hub, pool and runtime, on its
+        // own thread, pressing "Use this" at the same moment. Only the
+        // database stands between them.
+        let gm = t.gm;
+        let start = std::sync::Barrier::new(2);
+        let (one, two) = std::thread::scope(|scope| {
+            let press = || {
+                scope.spawn(|| {
+                    let server = test_app_state();
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .expect("a runtime");
+                    start.wait();
+                    runtime.block_on(accept::accept(&server, gm, false, None, job.id))
+                })
+            };
+            let (one, two) = (press(), press());
+            (one.join().unwrap(), two.join().unwrap())
+        });
+        assert_eq!(
+            usize::from(one.is_ok()) + usize::from(two.is_ok()),
+            1,
+            "exactly one server uses it"
+        );
+        let refused = one.as_ref().err().or(two.as_ref().err()).unwrap();
+        assert_eq!(code(refused), "JOB_NOT_FINISHED");
+        let used = one.or(two).unwrap();
+        let portraits = sqlx::query_scalar!(
+            r#"SELECT asset_id AS "asset_id!" FROM world_actor_images
+               WHERE actor_id = $1 AND role = 'portrait'"#,
+            t.actor
+        )
+        .fetch_all(&t.state.pg)
+        .await
+        .unwrap();
+        assert_eq!(portraits, vec![used.asset_id], "stored once");
+    });
+}
+
 // ── US6: the administrator and the limits (T063) ────────────────────────
 
 #[test]
