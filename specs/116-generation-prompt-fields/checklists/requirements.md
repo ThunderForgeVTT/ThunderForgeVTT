@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,11 +31,9 @@
 
 ## Notes
 
-- Three [NEEDS CLARIFICATION] markers remain (FR-008 policy for unused
-  "leave out" text, FR-010 workers that do not report the capability,
-  FR-011 several workers with different capabilities). They await the
-  owner; the agent writing the spec could not ask. Each carries a
-  recommended answer. See the Clarifications section of spec.md.
+- The three [NEEDS CLARIFICATION] markers (FR-008, FR-010, FR-011) were
+  resolved by the owner's answers of 2026-12-17, recorded in the spec's
+  Clarifications section.
 - The spec names the `generateImage` and `imageGenerationStatus` surfaces
   and spec 112's GraphQL/MCP split because the owner's request names them
   as the surfaces to cover; they identify existing user-facing surfaces,

@@ -46,54 +46,26 @@ surface that offers generation honest about it.
 
 ### Session 2026-12-17
 
-Clarify ran without the owner, so these questions are open: each has its
-options and a recommendation, and no answer has been applied to the spec.
-Q1 to Q3 are the `[NEEDS CLARIFICATION]` markers in FR-008, FR-010 and
-FR-011; Q4 and Q5 refine FR-007 and FR-002, which stand as written until
-answered.
+Clarify first ran without the owner; the owner answered all five questions
+the same day, each with the recommended option.
 
-- Q1 (open): When a request through GraphQL or the MCP carries "leave out"
-  text and the model that takes the job ignores it, what should happen?
-  (FR-008) Options: A. refuse the request with a message saying the model
-  cannot leave things out; B. accept it, pass the text on as today, and
-  attach a warning to the job; C. accept it, do not pass the text to the
-  model, keep it in the record, and say in the response and on the job
-  that it was not used. **Recommended: C**: the picture still gets made
-  (assistants that already send the field do not break), nothing pretends
-  the text did anything, and the record stays truthful. A is the most
-  explicit but fails batches on a harmless extra field; B keeps sending
-  text the owner saw do nothing.
-- Q2 (open): How should a worker from before this feature, which does not
-  report the capability, be treated? (FR-010) Options: A. unknown: show the
-  field with a note that this generator did not say whether it honours it;
-  B. treat it as ignoring "leave out" (the shipped default model does);
-  C. treat it as honouring it, as today. **Recommended: A**: it neither
-  takes the field from someone running Qwen-Image on an old worker nor
-  repeats today's silent promise; the note tells them to update the suite.
-- Q3 (open): When a person has several connected workers whose models
-  differ, how should the dialog and the availability answer behave?
-  (FR-011) Options: A. offer the field if any worker honours it, and give a
-  request with "leave out" text to a worker that honours it (others take
-  the rest); B. offer the field only if every connected worker honours it;
-  C. report each worker and let the person pick which one makes the
-  picture. **Recommended: A**: it keeps the field wherever it can work and
-  keeps the promise by routing; C adds a choice most people (one worker)
-  never need, and B hides a working field.
-- Q4 (open): Should the dialog warn when a description contains "no",
-  "not" or "without" and the model ignores "leave out"? (FR-007) Options:
-  A. yes, a non-blocking hint beside the description, as written; B. no,
-  the guidance note alone is enough; C. yes, and offer to rewrite the
-  phrase. **Recommended: A**: "no beard" adding beards was the owner's own
-  field finding, and a hint at the moment of typing is where it helps; C
-  needs language understanding the feature does not otherwise need.
-- Q5 (open): Who decides a workflow's capability? (FR-002) Options:
-  A. it is stated with the workflow (shipped workflows carry it; a custom
-  workflow's owner states it, like the model label), falling back to
-  unknown; B. the worker works it out from the workflow's settings (a
-  "leave out" input wired in and guidance above 1); C. both: stated wins,
-  otherwise worked out. **Recommended: A**: it is predictable and matches
-  how the model label already works; working it out is model-specific
-  guesswork that can be wrong in both directions.
+- Q: When a request through GraphQL or the MCP carries "leave out" text and
+  the model that takes the job ignores it, what should happen? → A: Accept
+  it; do not pass the text to the model; keep it in the record; say in the
+  response and on the job that it was not used (FR-008, FR-009).
+- Q: How should a worker from before this feature, which does not report
+  the capability, be treated? → A: As unknown: the field is shown with a
+  note that this generator may ignore it (FR-010).
+- Q: When a person has several connected workers whose models differ, how
+  should the dialog and the availability answer behave? → A: Offer the
+  field if any worker honours it, and give a request with "leave out" text
+  to a worker that honours it (FR-011).
+- Q: Should the dialog warn when a description contains "no", "not" or
+  "without" and the model ignores "leave out"? → A: Yes, a gentle hint
+  beside the description that never blocks (FR-007).
+- Q: Who decides a workflow's capability? → A: It is stated with the
+  workflow (shipped workflows carry it; a custom workflow's owner states
+  it, like the model label); not stated means unknown (FR-002).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -160,8 +132,8 @@ the pictures never improve.
 **Independent Test**: call the availability tool with the test generator in
 each capability state; the answer reports the capability and, when the
 model ignores "leave out", the tips. Send a generation with a "leave out"
-description to a model that ignores it; the outcome follows the chosen
-policy and says so in the response and in the job.
+description to a model that ignores it; the picture is made without it,
+and the response and the job say it was not used.
 
 **Acceptance Scenarios**:
 
@@ -173,9 +145,10 @@ policy and says so in the response and in the job.
    assistant to check this capability and not to send "leave out" text to
    a model that ignores it.
 3. **Given** a model that ignores "leave out", **When** a generation request
-   carries a "leave out" description, **Then** the system handles it as
-   FR-008 decides, and in every case the requester is told, in the response
-   and on the job, that the "leave out" text was not used by this model.
+   carries a "leave out" description, **Then** the picture is still made,
+   the text is not passed to the model, and the requester is told, in the
+   response and on the job, that the "leave out" text was not used by this
+   model.
 
 ---
 
@@ -206,8 +179,8 @@ setting; the profile reflects the setting.
 3. **Given** a person runs their own workflow and states its capability,
    **Then** the worker reports what they stated.
 4. **Given** a worker from before this feature that does not report the
-   capability, **Then** the system treats the capability as unknown and
-   behaves as FR-010 decides.
+   capability, **Then** the system treats the capability as unknown: the
+   field is shown with a note that this generator may ignore it.
 
 ---
 
@@ -223,7 +196,7 @@ picture.
 things.
 
 **Independent Test**: generate with a "leave out" description on a model
-that ignores it (through the API, as the policy allows); accept the
+that ignores it (through the API); accept the
 picture; its record shows the text and marks it as not used.
 
 **Acceptance Scenarios**:
@@ -241,7 +214,8 @@ picture; its record shows the text and marks it as not used.
 - The person has more than one worker connected, and they report different
   capabilities (one FLUX, one Qwen). Which one takes the job decides
   whether "leave out" is used; the dialog must not promise what the job
-  may not get. Resolved by FR-011.
+  may not get. The field is offered if any honours it, and such a request
+  goes to one that does (FR-011).
 - The worker reconnects with a different workflow while the dialog is open.
   The dialog reflects the capability when it was opened; the request is
   judged against the worker that takes it, and the job says so if they
@@ -264,10 +238,12 @@ picture; its record shows the text and marks it as not used.
 - **FR-001**: A worker MUST report, alongside the model label it already
   reports, whether the model it runs honours a "leave out" (negative)
   description: honoured, or ignored.
-- **FR-002**: Each workflow the suite ships MUST carry its capability:
-  FLUX.1 [schnell] fp8 ignores "leave out"; Qwen-Image fp8 honours it.
-  Someone running their own workflow MUST be able to state its capability
-  as easily as they can name the model.
+- **FR-002**: The capability MUST be stated with the workflow, never
+  worked out from its settings. Each workflow the suite ships MUST carry
+  it: FLUX.1 [schnell] fp8 ignores "leave out"; Qwen-Image fp8 honours it.
+  Someone running their own workflow MUST be able to state it as easily as
+  they can name the model; a workflow that does not state it is reported
+  as unknown.
 - **FR-003**: The profile's list of connected generators MUST show the
   reported capability beside the model label.
 - **FR-004**: The suite's guide MUST explain in plain words what the
@@ -285,32 +261,29 @@ picture; its record shows the text and marks it as not used.
   "no X", which the model may read as "X".
 - **FR-007**: When the connected model ignores "leave out" and the
   description contains a negation ("no", "not", "without"), the dialog
-  SHOULD show a non-blocking hint beside the description. It MUST NOT
+  MUST show a non-blocking hint beside the description. It MUST NOT
   prevent generation or rewrite the description.
 
 **Requests through GraphQL and MCP**
 
 - **FR-008**: When a generation request carries a non-empty "leave out"
   description and the model that takes the job ignores it, the system MUST
-  [NEEDS CLARIFICATION: refuse the request; accept it and attach a warning
-  to the job; or accept it, not pass the text to the model, and say so in
-  the response and on the job? Recommended: accept, do not pass it on, and
-  say so (FR-009).]
-- **FR-009**: Whatever FR-008 decides, the requester (person or assistant)
+  accept the request, MUST NOT pass the "leave out" text to the model, and
+  MUST keep the text in the job's record, marked as not used.
+- **FR-009**: The requester (person or assistant)
   MUST be told in plain words, in the response and on the job, that the
   "leave out" text was not used and why, with the steering tips. Nothing
   about a "leave out" description MAY be silently discarded.
-- **FR-010**: A worker that does not report the capability (from before this
-  feature) MUST be treated as [NEEDS CLARIFICATION: unknown, with the field
-  shown and a note that it may be ignored; as ignoring "leave out"; or as
-  honouring it, as today? Recommended: unknown, field shown with a note.]
+- **FR-010**: A worker that does not report the capability (from before
+  this feature, or with a workflow that does not state it) MUST be treated
+  as unknown: the "Leave out" field is shown with a note that this
+  generator may ignore it, and its text is passed on as today.
 - **FR-011**: When a person has several connected workers whose capabilities
-  differ, the dialog and the availability answer MUST [NEEDS CLARIFICATION:
-  offer the field if any worker honours it and send a request with "leave
-  out" text only to a worker that honours it; offer it only if every worker
-  honours it; or report per worker and let the person choose one?
-  Recommended: offer it if any honours it, and prefer an honouring worker
-  for such a request.]
+  differ, the dialog and the availability answer MUST offer the field if
+  any worker honours it, and a request carrying "leave out" text MUST be
+  given to a worker that honours it when one is connected and free to take
+  it; otherwise FR-008 applies to the worker that takes it. Requests
+  without "leave out" text go to any worker as today.
 
 **Availability for assistants**
 
