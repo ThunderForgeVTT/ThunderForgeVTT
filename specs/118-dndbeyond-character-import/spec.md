@@ -368,7 +368,7 @@ assistant acting for that person made it.
 
 The assistant can do the actor upkeep a Game Master does between sessions:
 rename and describe, show or hide from players, lock art, offer for claim,
-remove an inventory entry, read an actor's import history, and the
+read an actor's import history, and the
 assigning an actor to a player (Game Masters' assistants only), and
 deleting an actor no player holds or claims.
 
@@ -656,11 +656,12 @@ gone from the database.
 
 **The whole sheet (US4)**
 
-- **FR-030**: The owner's "~Nothing~" sheet (and a redacted copy of its
-  layout as a committed fixture, per spec 048 FR-062) MUST join the reader's
-  reference corpus and read to spec 048's SC-002 standard. Any layout
-  difference it reveals (such as D&D Beyond's 2024 sheet) MUST be read, not
-  worked around.
+- **FR-030**: The owner's "~Nothing~" sheet MUST read to spec 048's SC-002
+  standard in a local corpus run that never enters the repository (the file
+  carries personal data and Wizards' text, research.md R3). What the run
+  shows about the 2024 layout MUST be proved in CI by a synthetic fixture
+  built on the same field names, holding none of the sheet's text. Any layout
+  difference MUST be read, not worked around.
 - **FR-031**: The 5e game system MUST hold the sheet's **appearance** text in a field
   of its own, shown on the sheet, instead of in the notes.
 - **FR-032**: If the export carries **weapon masteries**, the reader MUST read
@@ -729,15 +730,18 @@ gone from the database.
 - **FR-062**: Saving, changing or removing the D&D Beyond username MUST stay in
   the UI only. Spec 107 FR-029 keeps a person's connections out of assistants'
   reach, and a username decides whose sheets a link fetches. An assistant MUST
-  be able to learn only **whether** its person has a username saved (so it can
-  say "add it on Profile → Connections"), never the username itself.
+  learn only **whether** its person has a username saved, and only from
+  starting an import, which is refused with `NO_USERNAME` and the words "Add
+  your D&D Beyond username on Profile → Connections"; it never learns the
+  username itself.
 
 **Assistant tools: actor management (US6)**
 
 - **FR-064**: With `characters:write`, an assistant MUST be able to show or
   hide an actor from players, lock or unlock its art, offer it for claim or
-  withdraw that offer, and remove an inventory entry, each under exactly the
-  permission its person has in the UI.
+  withdraw that offer, each under exactly the permission its person has in
+  the UI. (Removing an inventory entry and setting an actor unique are tools
+  already.)
 - **FR-065**: With `characters:write`, an assistant MUST be able to create an
   actor and import onto it in one step (FR-027), under FR-061.
 - **FR-066** (owner, 2026-12-18): A Game Master's assistant, under

@@ -60,12 +60,12 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 **Independent Test**: link import against the stand-in, every state seen live, accept writes a version recorded as from a link.
 
 - [ ] T016 [P] [US1] Tests in `crates/thunderforge-server/src/dndbeyond/worker_tests.rs`: a queued job reaches READY_FOR_REVIEW with a review; NOT_FOUND, NOT_A_PDF, TOO_LARGE, TIMED_OUT, NOT_A_SHEET end FAILED with reasons; accept with the right plan hash ends DONE with an `actor_imports` row `source = dndbeyond`; a wrong hash refuses PLAN_CHANGED; cancel discards the file; sweep expires and fails silent jobs
-- [ ] T017 [US1] Worker in `crates/thunderforge-server/src/dndbeyond/worker.rs`: claim, download (T006), store the pending file, read natively and plan (`sheet_import::apply::read_natively`, `preview::plan_for`), store reading and plan hash; on `importing` call `apply_sheet_import_impl` with the stored bytes; heartbeats; `Hub::changed` on every move; sweep in `crates/thunderforge-server/src/dndbeyond/sweep.rs`; spawn both from `apps/thunderforge/src/main.rs`
+- [ ] T017 [US1] Worker in `crates/thunderforge-server/src/dndbeyond/worker.rs`: claim, download (T006), store the pending file, read natively and plan (`sheet_import::apply::read_natively`, `preview::plan_for`), store reading and plan hash; on `importing` create the actor first when the job imports as a new actor (GM only, FR-027, FR-065) and delete it again if the apply fails, then call `apply_sheet_import_impl` with the stored bytes; heartbeats; `Hub::changed` on every move; sweep in `crates/thunderforge-server/src/dndbeyond/sweep.rs`; spawn both from `apps/thunderforge/src/main.rs`
 - [ ] T018 [US1] Extend spec 048's apply for a job: `ApplyInput.{source, clear_description, assistant_connection_id}` and the new `actor_imports` columns in `crates/thunderforge-server/src/sheet_import/apply.rs`, `records.rs`, and the GraphQL record in `crates/thunderforge-server/src/graphql/mutations_sheet_import.rs`
 - [ ] T019 [US1] GraphQL in `crates/thunderforge-server/src/dndbeyond/graphql.rs`: `startDndBeyondImport`, `dndBeyondImportJob`, `dndBeyondImportReview`, `acceptDndBeyondImport`, `cancelDndBeyondImport`, `actorDndBeyondImportJobs`, and the subscription `dndBeyondImportJobUpdated` in `crates/thunderforge-server/src/graphql/subscriptions.rs`; tests in `graphql_tests.rs` for rate limit, open-job limit, NO_USERNAME, flag off, and that another user cannot read or follow a job
 - [ ] T020 [US1] Telemetry in `crates/thunderforge-server/src/dndbeyond/telemetry.rs` (outcome, reason, state durations; nothing personal) with a test that the attributes are on the allow-list
 - [ ] T021 [P] [US1] Web plumbing: job calls in `apps/web/src/api/dndBeyond.ts`, `subscribeToDndBeyondImportJob` in `apps/web/src/engine/world/sync/subscriptionClient.ts`, the job store `apps/web/src/services/dndBeyondImportJobs.ts` (+ `__tests__/dndBeyondImportJobs.test.ts`), `apps/web/src/hooks/useDndBeyondImportJob.ts` with fetch fallback on reconnect
-- [ ] T022 [US1] Web UI: `apps/web/src/pages/world/actor/import/DndBeyondLinkPanel.tsx` and `JobProgress.tsx`, wired into `apps/web/src/pages/world/actor/import/SheetImportPage.tsx` beside the file picker; the review is the existing one, fed from the job; accept and cancel go through the store
+- [ ] T022 [US1] Web UI: `apps/web/src/pages/world/actor/import/DndBeyondLinkPanel.tsx` and `JobProgress.tsx`, wired into `apps/web/src/pages/world/actor/import/SheetImportPage.tsx` beside the file picker; the review is the existing one, fed from the job; accept and cancel go through the store; for a GM, an "Import from D&D Beyond" entry on the world's actor list that targets a chosen actor or a new one (FR-027); `ImportHistory.tsx` shows "from D&D Beyond" for link imports (FR-083)
 - [ ] T023 [US1] e2e `apps/web/e2e/dndbeyond-import-link.spec.ts`: no username → pointer to Connections; a link → every state → review → accept → history says D&D Beyond; a failed job (unknown character) and a cancelled job write nothing
 
 ---
@@ -87,7 +87,7 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 
 - [ ] T028 [P] [US4] Test in `packs/systems/dnd5e/server/src/sheet_import_tests.rs` that `persona.appearance` maps to `trait_data.appearance`; and a corpus test that every read leaf lands on the actor, its content or its notes (FR-035)
 - [ ] T029 [US4] Declare `trait_data.appearance` and map `persona.appearance` in `packs/systems/dnd5e/system.json`; show it on the 5e sheet in `packs/systems/dnd5e/web/src/sheet/`
-- [ ] T030 [US4] Record the local corpus run of the owner's export (`measure_corpus`, outside the repository) in research.md R2
+- [ ] T030 [US4] Run `measure_corpus` over the owner's export locally (never committed) and record the per-field result in research.md R2; add a synthetic 2024-layout fixture to `packs/systems/dnd5e/sheet/tests/fixtures/gen.rs` covering what the run showed (FR-030)
 
 ---
 
@@ -115,7 +115,7 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 ## Phase 9: User Story 8 - A private character with a session (P3)
 
 - [ ] T042 [P] [US8] Tests in `crates/thunderforge-server/src/dndbeyond/graphql_tests.rs` and `worker_tests.rs`: `setDndBeyondSession` returns only metadata; a fetch refused without the cookie retries once with it; a 401/403 with it fails SESSION_EXPIRED, marks it refused, and does not retry; a tracing capture around save and fetch never contains the value; export carries metadata only
-- [ ] T043 [US8] Session save/remove GraphQL (write-only) and use in the worker through `user_credentials` and `fetch`
+- [ ] T043 [US8] Session save/remove GraphQL (write-only) and use in the worker through `user_credentials` and `fetch`; session telemetry counts by outcome only (saved, removed, used, refused) in `crates/thunderforge-server/src/dndbeyond/telemetry.rs` (FR-124)
 - [ ] T044 [US8] Web: the session form in `DndBeyondSection.tsx` with the plain warning (full sign-in, how to remove, expires), shows last 4, saved, refused
 - [ ] T045 [US8] e2e `apps/web/e2e/dndbeyond-import-session.spec.ts`: the stand-in requires a cookie; import works after saving; expiry gives the reason; removal deletes it
 
