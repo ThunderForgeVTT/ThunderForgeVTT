@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_import_links\n           (token_hash, connection_id, user_id, world_id, expires_at, created_at, kind, actor_id)\n         VALUES ($1, $2, $3, $4, $5, $6, 'sheet', $7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3c0ef31fca5e0c58a037fea135cd57491a55a6ca8fd2c5a567265bc75decb809"
+}

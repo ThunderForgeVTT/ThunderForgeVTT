@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE dndbeyond_import_jobs SET assistant_connection_id = $2, assistant_client = $3\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7003db5f61e502719250976cefa3f268afd25fedfb13e1b13a4214bb41179452"
+}

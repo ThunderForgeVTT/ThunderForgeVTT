@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actors SET is_npc = false, actor_type = 'character',\n                     description = 'placeholder text'\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d26ee28444a803c66f2be7b05d36eb98a9be64a4de9e37d63335abc5ae3d6bbc"
+}

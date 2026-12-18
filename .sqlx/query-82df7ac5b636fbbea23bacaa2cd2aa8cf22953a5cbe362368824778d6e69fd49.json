@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH old AS (\n             SELECT id FROM dndbeyond_import_jobs\n             WHERE state IN ('queued', 'downloading', 'parsing', 'ready_for_review')\n               AND ($1::uuid IS NULL OR user_id = $1)\n             FOR UPDATE SKIP LOCKED\n           )\n           UPDATE dndbeyond_import_jobs j\n           SET state = 'cancelled', state_at = now(), updated_at = now(), finished_at = now(),\n               reason_code = 'SWITCHED_OFF',\n               reason_message = 'D&D Beyond import was switched off on this server.',\n               pdf = NULL, reading = NULL, claimed_at = NULL, heartbeat_at = NULL\n           FROM old WHERE j.id = old.id\n           RETURNING j.id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "82df7ac5b636fbbea23bacaa2cd2aa8cf22953a5cbe362368824778d6e69fd49"
+}

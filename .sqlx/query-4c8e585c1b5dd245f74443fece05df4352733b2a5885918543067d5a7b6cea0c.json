@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO dndbeyond_connections (user_id, username) VALUES ($1, $2)\n             ON CONFLICT (user_id) DO UPDATE SET username = $2, updated_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c8e585c1b5dd245f74443fece05df4352733b2a5885918543067d5a7b6cea0c"
+}

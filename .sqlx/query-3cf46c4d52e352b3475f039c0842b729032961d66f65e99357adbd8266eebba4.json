@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE dndbeyond_import_jobs\n         SET state = 'cancelled', state_at = now(), updated_at = now(), finished_at = now(),\n             pdf = NULL, reading = NULL, claimed_at = NULL, heartbeat_at = NULL\n         WHERE id = $1 AND state IN ('queued', 'downloading', 'parsing', 'ready_for_review')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3cf46c4d52e352b3475f039c0842b729032961d66f65e99357adbd8266eebba4"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE dndbeyond_import_jobs\n         SET state = $3, state_at = now(), updated_at = now(), heartbeat_at = now()\n         WHERE id = $1 AND state = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e38dd1f6f8991990b037d6bf4a9d1ee3150961ef5f3ed300645c54d1a7e28c7e"
+}

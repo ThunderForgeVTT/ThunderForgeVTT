@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE dndbeyond_import_jobs\n         SET state = 'ready_for_review', state_at = now(), updated_at = now(),\n             pdf = $2, file_sha256 = $3, reading = $4, plan_hash = $5,\n             review_expires_at = $6, claimed_at = NULL, heartbeat_at = NULL\n         WHERE id = $1 AND state = 'parsing'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bytea",
+        "Bpchar",
+        "Jsonb",
+        "Bpchar",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d1b7f95a5bafee7a24f2cb7ce440e306c0d279621b1d3c314f2973e35b34012"
+}

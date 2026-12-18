@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO dndbeyond_import_jobs\n           (id, user_id, world_id, actor_id, new_actor_label, character_id, sheet_owner,\n            assistant_connection_id, assistant_client)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Varchar",
+        "Int8",
+        "Varchar",
+        "Uuid",
+        "Varchar"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3782195c2b0185155ab98b195ed95d7ec84d6248560a97a4a5879da11f13556e"
+}

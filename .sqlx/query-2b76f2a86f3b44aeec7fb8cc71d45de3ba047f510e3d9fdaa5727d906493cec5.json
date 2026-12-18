@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT source, dndbeyond_character_id FROM actor_imports WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "source",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "dndbeyond_character_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "actor_imports",
+            "name": "dndbeyond_character_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "2b76f2a86f3b44aeec7fb8cc71d45de3ba047f510e3d9fdaa5727d906493cec5"
+}

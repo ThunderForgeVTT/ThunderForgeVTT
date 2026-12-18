@@ -1,0 +1,292 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, user_id, world_id, actor_id, new_actor_label, character_id, sheet_owner,\n                  assistant_connection_id, assistant_client, state, reason_code, reason_message,\n                  file_sha256, reading, plan_hash, apply_input, import_id, used_session,\n                  created_at, updated_at, state_at, review_expires_at, finished_at\n           FROM dndbeyond_import_jobs WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "new_actor_label",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "new_actor_label"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "character_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "character_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "sheet_owner",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "sheet_owner"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "assistant_connection_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "assistant_connection_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "assistant_client",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "assistant_client"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "state",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "reason_code",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "reason_code"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "reason_message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "reason_message"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "file_sha256",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "file_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "reading",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "reading"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "plan_hash",
+        "type_info": "Bpchar",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "plan_hash"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "apply_input",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "apply_input"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "import_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "import_id"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "used_session",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "used_session"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "state_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "state_at"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "review_expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "review_expires_at"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "finished_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "finished_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "62743bd418381d2c8ee7375557a5cf3324bb75d0dfa12f5909adf3b8621477ee"
+}

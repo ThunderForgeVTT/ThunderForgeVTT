@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM world_actor_claims c\n             JOIN world_members m ON m.id = c.world_member_id\n             WHERE c.actor_id = $1 AND m.user_id = $2) AS \"own!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "own!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1bf0b2a287a9bf9dda8488633c14ccc4096b84752f8781eb99c90eb370ef2395"
+}

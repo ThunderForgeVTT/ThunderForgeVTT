@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT pdf FROM dndbeyond_import_jobs WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pdf",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "dndbeyond_import_jobs",
+            "name": "pdf"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e89ac25a60225af7609978141a6173baa3d999cf91fadb84a477eb69c58d2ae2"
+}

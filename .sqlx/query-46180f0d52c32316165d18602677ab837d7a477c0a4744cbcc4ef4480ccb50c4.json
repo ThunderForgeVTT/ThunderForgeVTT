@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT dndbeyond_link FROM world_actors WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "dndbeyond_link",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "dndbeyond_link"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "46180f0d52c32316165d18602677ab837d7a477c0a4744cbcc4ef4480ccb50c4"
+}
