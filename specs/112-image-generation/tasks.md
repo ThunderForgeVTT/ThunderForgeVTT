@@ -189,7 +189,7 @@ test-first on core logic. Server tests write first and fail first.
 - [X] T068 [P] `docs/guides/local-ai-suite.md` for users: what the suite is (image generation first), GPU requirements (NVIDIA, 24 GB for the defaults; Linux toolkit or WSL 2), setup in a few commands, connecting it under Profile → Local AI suite, privacy (prompts and pictures travel only between your machine and the server; nothing runs on anyone else's machine; the suite sends no telemetry), models and licences (research R9), never exposing ComfyUI's port
 - [X] T069 [P] `docs/guides/ai-assistants.md`: the image tool flow and the not-connected message; `docs/guides/running-your-own-instance.md`: the flag, limits and refused terms; README one line pointing to the local AI suite guide
 - [X] T070 [P] Security pass: a worker key reaches nothing but `/api/local-ai/*` and generation tickets; no prompt, key or ticket secret in logs or spans; ComfyUI published on 127.0.0.1 only
-- [ ] T071 Run quickstart.md's validation table with the `mem` worker, and by hand on the owner's workstation with FLUX.1 [schnell] fp8 before the flag goes on for vtt-dev
+- [X] T071 Run quickstart.md's validation table with the `mem` worker, and by hand on the owner's workstation with FLUX.1 [schnell] fp8 before the flag goes on for vtt-dev (done 2026-12-17 on the owner's workstation against vtt-dev: check said connected as desktop (FLUX.1 [schnell] fp8); a cover generated and accepted in one step, 1344×768 in about 19 s; a second request while busy was refused with a retry time; discard and cancel both stored nothing (schnell finishes in about 5.7 s, so cancel landed before sampling); stopping the worker mid-job gave INTERRUPTED after 32 s, not counted; no worker gave NO_GENERATOR_CONNECTED at once; status uses the same 45 s window as generate. An out-of-memory failure could not be forced: ComfyUI offloaded and finished)
 - [X] T072 Proof: run `pnpm e2e:image-generation` alone with `--record-durations`, grep the log for ✘, and record the result and wall time here. The schema change is cross-cutting: the batch-end full suite runs once before landing (`pnpm e2e:which` says which)
 - [ ] T073 Run `pnpm verify` (rustfmt, clippy, prettier, eslint), `cargo clippy -p thunderforge-server -p thunderforge-imagegen -p thunderforge-local-ai --all-targets -- -D warnings`, `node scripts/check-graphql-contract.mjs`, `cargo sqlx prepare --check`, and fix what they report **in the code this feature added**
 
@@ -367,4 +367,4 @@ the owner can run it for real, then US2 and US3 for the five deities.
 
   `pnpm verify` across the whole repository was not run (memory). It is
   the batch-end gate.
-- **Not done**: T071 (the owner's GPU run) and T073's full `pnpm verify`.
+- **Not done**: T073's full `pnpm verify`. T071 was run on 2026-12-17 (see the task).
