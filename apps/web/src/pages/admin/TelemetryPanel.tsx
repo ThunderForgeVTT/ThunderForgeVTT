@@ -79,36 +79,42 @@ function Row(props: {
 
 export function TelemetryPanelView({ status }: { status: TelemetryStatus }) {
   return (
-    <div className="grid gap-4" data-testid="telemetry-panel">
+    <div
+      className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4"
+      data-testid="telemetry-panel"
+    >
       <p className="max-w-[70ch]" data-testid="telemetry-summary">
         {summary(status)}
       </p>
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="text-left text-xs tracking-widest text-muted-foreground uppercase">
-            <th className="pb-2 pr-4 font-semibold">
-              <span className="sr-only">Part</span>
-            </th>
-            <th className="pb-2 pr-4 font-semibold">State</th>
-            <th className="pb-2 pr-4 font-semibold">Tier</th>
-            <th className="pb-2 font-semibold">Destination</th>
-          </tr>
-        </thead>
-        <tbody>
-          <Row
-            label="Server"
-            on={status.enabled && status.serverExporting}
-            tier={status.serverTier}
-            destination={status.serverEndpoint}
-          />
-          <Row
-            label="Browsers"
-            on={status.enabled && status.browserEnabled}
-            tier={status.browserTier}
-            destination={status.browserEndpoint}
-          />
-        </tbody>
-      </table>
+      {/* A narrow screen scrolls the table, not the section. */}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs tracking-widest text-muted-foreground uppercase">
+              <th className="pb-2 pr-4 font-semibold">
+                <span className="sr-only">Part</span>
+              </th>
+              <th className="pb-2 pr-4 font-semibold">State</th>
+              <th className="pb-2 pr-4 font-semibold">Tier</th>
+              <th className="pb-2 font-semibold">Destination</th>
+            </tr>
+          </thead>
+          <tbody>
+            <Row
+              label="Server"
+              on={status.enabled && status.serverExporting}
+              tier={status.serverTier}
+              destination={status.serverEndpoint}
+            />
+            <Row
+              label="Browsers"
+              on={status.enabled && status.browserEnabled}
+              tier={status.browserTier}
+              destination={status.browserEndpoint}
+            />
+          </tbody>
+        </table>
+      </div>
       <p data-testid="telemetry-install-id">
         Install id: <code>{status.instanceId}</code>
       </p>

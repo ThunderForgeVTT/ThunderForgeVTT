@@ -460,7 +460,7 @@ export default function SettingsPage() {
         <Card
           id="telemetry-disclosure"
           surface="parchment"
-          className="grid gap-4 p-6"
+          className="grid grid-cols-[minmax(0,1fr)] gap-4 p-6"
         >
           <TelemetryPanel />
           <SectionSettings section="telemetry" except={["telemetry.enabled"]} />
