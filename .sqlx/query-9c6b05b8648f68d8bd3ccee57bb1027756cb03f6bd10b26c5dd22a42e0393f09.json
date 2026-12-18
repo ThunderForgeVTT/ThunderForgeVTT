@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, world_id, target_kind, target_id, target_role, requested_by,\n                requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n                height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,\n                workflow_fingerprint, state, stage, cancel_requested, reason_code,\n                reason_message, deadline_at, candidate_key, candidate_content_type,\n                candidate_expires_at, asset_kind, asset_id, created_at, finished_at\n         FROM image_generation_jobs\n         WHERE requested_by = $1 AND world_id = $2\n           AND state IN ('waiting', 'running', 'finished')\n         ORDER BY created_at DESC",
+  "query": "SELECT id, world_id, target_kind, target_id, target_role, requested_by,\n                requested_by_name, assistant_client, prompt, negative_prompt, shape, width,\n                height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,\n                workflow_fingerprint, negative_prompt_support, state, stage,\n                cancel_requested, reason_code,\n                reason_message, deadline_at, candidate_key, candidate_content_type,\n                candidate_expires_at, asset_kind, asset_id, created_at, finished_at\n         FROM image_generation_jobs WHERE id = $1",
   "describe": {
     "columns": [
       {
@@ -214,6 +214,17 @@
       },
       {
         "ordinal": 19,
+        "name": "negative_prompt_support",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "negative_prompt_support"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
         "name": "state",
         "type_info": "Text",
         "origin": {
@@ -224,7 +235,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 21,
         "name": "stage",
         "type_info": "Text",
         "origin": {
@@ -235,7 +246,7 @@
         }
       },
       {
-        "ordinal": 21,
+        "ordinal": 22,
         "name": "cancel_requested",
         "type_info": "Bool",
         "origin": {
@@ -246,7 +257,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "reason_code",
         "type_info": "Text",
         "origin": {
@@ -257,7 +268,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "reason_message",
         "type_info": "Text",
         "origin": {
@@ -268,7 +279,7 @@
         }
       },
       {
-        "ordinal": 24,
+        "ordinal": 25,
         "name": "deadline_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -279,7 +290,7 @@
         }
       },
       {
-        "ordinal": 25,
+        "ordinal": 26,
         "name": "candidate_key",
         "type_info": "Text",
         "origin": {
@@ -290,7 +301,7 @@
         }
       },
       {
-        "ordinal": 26,
+        "ordinal": 27,
         "name": "candidate_content_type",
         "type_info": "Text",
         "origin": {
@@ -301,7 +312,7 @@
         }
       },
       {
-        "ordinal": 27,
+        "ordinal": 28,
         "name": "candidate_expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -312,7 +323,7 @@
         }
       },
       {
-        "ordinal": 28,
+        "ordinal": 29,
         "name": "asset_kind",
         "type_info": "Text",
         "origin": {
@@ -323,7 +334,7 @@
         }
       },
       {
-        "ordinal": 29,
+        "ordinal": 30,
         "name": "asset_id",
         "type_info": "Uuid",
         "origin": {
@@ -334,7 +345,7 @@
         }
       },
       {
-        "ordinal": 30,
+        "ordinal": 31,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -345,7 +356,7 @@
         }
       },
       {
-        "ordinal": 31,
+        "ordinal": 32,
         "name": "finished_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -358,7 +369,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -382,6 +392,7 @@
       true,
       true,
       true,
+      true,
       false,
       true,
       false,
@@ -397,5 +408,5 @@
       true
     ]
   },
-  "hash": "723e610c626ac87335ce2d05e19b0b161eb6f5174ad6db2dba95d6e3199fa40e"
+  "hash": "9c6b05b8648f68d8bd3ccee57bb1027756cb03f6bd10b26c5dd22a42e0393f09"
 }

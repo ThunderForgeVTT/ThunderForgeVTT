@@ -103,7 +103,7 @@ async fn connect(
     }
 }
 
-fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
+pub(super) fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptySubscription> {
     Schema::build(
         QueryRoot::default(),
         MutationRoot::default(),

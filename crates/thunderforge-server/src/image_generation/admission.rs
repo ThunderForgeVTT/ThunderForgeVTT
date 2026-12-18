@@ -179,6 +179,16 @@ async fn admit_inner(state: &AppState, who: &Requester, req: Request) -> GraphQL
     {
         return Err(refusal("NO_GENERATOR_CONNECTED", NOT_CONNECTED_MESSAGE));
     }
+    // Spec 116: what the generators that may take it do with "leave out"
+    // text, so the answer can already say when it will not be used.
+    let support = super::prompt_guidance::combine(
+        worker_keys::connected_negative_prompts(&mut conn, who.user_id)
+            .await
+            .map_err(|_| Error::new("Failed to reach the database"))?
+            .iter()
+            .map(Option::as_deref),
+    )
+    .and_then(|c| c.stored());
     // 5. The limits and the insert, under one lock, so two admissions cannot
     //    both take the last slot (on any replica).
     let shape = req.shape.unwrap_or_else(|| req.target.default_shape());
@@ -201,6 +211,7 @@ async fn admit_inner(state: &AppState, who: &Requester, req: Request) -> GraphQL
             height,
             seed: req.seed,
             deadline,
+            support,
         },
     )
     .await?;
@@ -225,6 +236,7 @@ struct Insert<'a> {
     height: i32,
     seed: Option<i64>,
     deadline: chrono::DateTime<Utc>,
+    support: Option<&'static str>,
 }
 
 async fn insert_within_limits(
@@ -303,9 +315,9 @@ async fn insert_within_limits(
         "INSERT INTO image_generation_jobs
            (id, world_id, target_kind, target_id, target_role, requested_by, requested_by_name,
             connection_id, assistant_client, prompt, negative_prompt, shape, width, height,
-            seed_requested, state, deadline_at, created_by, updated_by)
+            seed_requested, state, deadline_at, negative_prompt_support, created_by, updated_by)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 'waiting',
-                 $16, $6, $6)",
+                 $16, $17, $6, $6)",
         ins.id,
         ins.world_id,
         ins.target.kind.as_str(),
@@ -322,6 +334,7 @@ async fn insert_within_limits(
         ins.height,
         ins.seed,
         ins.deadline,
+        ins.support,
     )
     .execute(&mut *tx)
     .await

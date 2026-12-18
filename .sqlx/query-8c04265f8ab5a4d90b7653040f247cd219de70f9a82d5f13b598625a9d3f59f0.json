@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, user_id, name, reported_model_label, reported_version, capacity,\n                last_seen_at, revoked_at, created_at\n         FROM local_ai_keys WHERE user_id = $1 AND revoked_at IS NULL\n         ORDER BY created_at DESC",
+  "query": "UPDATE local_ai_keys SET last_seen_at = now()\n         WHERE token_hash = $1 AND revoked_at IS NULL\n         RETURNING id, user_id, name, capacity, reported_model_label,\n                   reported_workflow_fingerprint, reported_negative_prompt",
   "describe": {
     "columns": [
       {
@@ -38,28 +38,6 @@
       },
       {
         "ordinal": 3,
-        "name": "reported_model_label",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "local_ai_keys",
-            "name": "reported_model_label"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
-        "name": "reported_version",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "local_ai_keys",
-            "name": "reported_version"
-          }
-        }
-      },
-      {
-        "ordinal": 5,
         "name": "capacity",
         "type_info": "Int2",
         "origin": {
@@ -70,55 +48,53 @@
         }
       },
       {
+        "ordinal": 4,
+        "name": "reported_model_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_model_label"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "reported_workflow_fingerprint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_workflow_fingerprint"
+          }
+        }
+      },
+      {
         "ordinal": 6,
-        "name": "last_seen_at",
-        "type_info": "Timestamptz",
+        "name": "reported_negative_prompt",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "local_ai_keys",
-            "name": "last_seen_at"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
-        "name": "revoked_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "local_ai_keys",
-            "name": "revoked_at"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
-        "name": "created_at",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "local_ai_keys",
-            "name": "created_at"
+            "name": "reported_negative_prompt"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Bytea"
       ]
     },
     "nullable": [
       false,
       false,
       false,
-      true,
-      true,
       false,
       true,
       true,
-      false
+      true
     ]
   },
-  "hash": "8e24337375be1a934032cd9a560dd89284996ed7baa03c2e78382ac136bbadb1"
+  "hash": "8c04265f8ab5a4d90b7653040f247cd219de70f9a82d5f13b598625a9d3f59f0"
 }

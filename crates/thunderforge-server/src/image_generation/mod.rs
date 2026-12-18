@@ -24,6 +24,7 @@ pub mod candidate;
 pub mod graphql;
 pub mod jobs;
 pub mod metrics;
+pub mod prompt_guidance;
 pub mod provenance;
 pub mod sweep;
 pub mod targets;

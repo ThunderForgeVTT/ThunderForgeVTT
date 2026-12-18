@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT reported_negative_prompt FROM local_ai_keys\n         WHERE user_id = $1 AND revoked_at IS NULL\n           AND last_seen_at > now() - make_interval(secs => $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reported_negative_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_negative_prompt"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "8f5f3a40de6c362c07f6d32de3dfaa20a6af138b4050e10c19cc6ee20627283c"
+}

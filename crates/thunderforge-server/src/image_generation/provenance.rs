@@ -85,7 +85,8 @@ impl Loader<Key> for ProvenanceLoader {
             "SELECT id, world_id, target_kind, target_id, target_role, requested_by,
                     requested_by_name, assistant_client, prompt, negative_prompt, shape, width,
                     height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,
-                    workflow_fingerprint, state, stage, cancel_requested, reason_code,
+                    workflow_fingerprint, negative_prompt_support, state, stage,
+                    cancel_requested, reason_code,
                     reason_message, deadline_at, candidate_key, candidate_content_type,
                     candidate_expires_at, asset_kind, asset_id, created_at, finished_at
              FROM image_generation_jobs
@@ -220,13 +221,13 @@ pub async fn copy_records(
              (id, world_id, target_kind, target_id, target_role, requested_by,
               requested_by_name, assistant_client, prompt, negative_prompt, shape, width,
               height, seed_requested, seed_used, worker_name, model_label,
-              workflow_fingerprint, state, deadline_at, counts_against_limit, asset_kind,
+              workflow_fingerprint, negative_prompt_support, state, deadline_at, counts_against_limit, asset_kind,
               asset_id, copied_from, created_at, updated_at, finished_at, accepted_at,
               created_by, updated_by)
          SELECT gen_random_uuid(), $5, target_kind, $3, target_role, NULL,
                 requested_by_name, assistant_client, prompt, negative_prompt, shape, width,
                 height, seed_requested, seed_used, worker_name, model_label,
-                workflow_fingerprint, 'accepted', deadline_at, false, asset_kind,
+                workflow_fingerprint, negative_prompt_support, 'accepted', deadline_at, false, asset_kind,
                 COALESCE($4, asset_id), id, created_at, now(), finished_at, accepted_at,
                 $6, $6
          FROM image_generation_jobs

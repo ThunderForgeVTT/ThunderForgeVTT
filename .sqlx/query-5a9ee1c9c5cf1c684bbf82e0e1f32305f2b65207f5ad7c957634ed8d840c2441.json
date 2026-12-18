@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT k.id, k.user_id, k.name, k.reported_model_label, k.reported_version,\n                k.capacity, k.last_seen_at, k.revoked_at, k.created_at, u.username\n         FROM local_ai_keys k JOIN users u ON u.id = k.user_id\n         WHERE k.revoked_at IS NULL\n         ORDER BY k.last_seen_at DESC NULLS LAST, k.created_at DESC\n         LIMIT 200",
+  "query": "INSERT INTO local_ai_keys (id, user_id, name, token_hash, created_by, updated_by)\n         VALUES ($1, $2, $3, $4, $2, $2)\n         RETURNING id, user_id, name, reported_model_label, reported_version,\n                   reported_negative_prompt, capacity, last_seen_at, revoked_at, created_at",
   "describe": {
     "columns": [
       {
@@ -60,6 +60,17 @@
       },
       {
         "ordinal": 5,
+        "name": "reported_negative_prompt",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "reported_negative_prompt"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "capacity",
         "type_info": "Int2",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "last_seen_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "revoked_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -101,21 +112,15 @@
             "name": "created_at"
           }
         }
-      },
-      {
-        "ordinal": 9,
-        "name": "username",
-        "type_info": "Varchar",
-        "origin": {
-          "Table": {
-            "table": "users",
-            "name": "username"
-          }
-        }
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Bytea"
+      ]
     },
     "nullable": [
       false,
@@ -123,12 +128,12 @@
       false,
       true,
       true,
+      true,
       false,
       true,
       true,
-      false,
       false
     ]
   },
-  "hash": "589861cd47cb3f372be2ce7b1470fdb7a225488533ab0370ebc8195c6b3fdd3c"
+  "hash": "5a9ee1c9c5cf1c684bbf82e0e1f32305f2b65207f5ad7c957634ed8d840c2441"
 }

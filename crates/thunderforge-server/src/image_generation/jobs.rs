@@ -53,6 +53,9 @@ pub struct JobRow {
     pub worker_name: Option<String>,
     pub model_label: Option<String>,
     pub workflow_fingerprint: Option<String>,
+    /// Spec 116: what the model expected to make it (then the one that
+    /// took it) does with "leave out" text; NULL: not known or not recorded.
+    pub negative_prompt_support: Option<String>,
     pub state: String,
     pub stage: Option<String>,
     pub cancel_requested: bool,
@@ -75,7 +78,8 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> Result<Option<JobRow>, s
         "SELECT id, world_id, target_kind, target_id, target_role, requested_by,
                 requested_by_name, assistant_client, prompt, negative_prompt, shape, width,
                 height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,
-                workflow_fingerprint, state, stage, cancel_requested, reason_code,
+                workflow_fingerprint, negative_prompt_support, state, stage,
+                cancel_requested, reason_code,
                 reason_message, deadline_at, candidate_key, candidate_content_type,
                 candidate_expires_at, asset_kind, asset_id, created_at, finished_at
          FROM image_generation_jobs WHERE id = $1",
@@ -97,7 +101,8 @@ pub async fn open_for(
         "SELECT id, world_id, target_kind, target_id, target_role, requested_by,
                 requested_by_name, assistant_client, prompt, negative_prompt, shape, width,
                 height, seed_requested, seed_used, local_ai_key_id, worker_name, model_label,
-                workflow_fingerprint, state, stage, cancel_requested, reason_code,
+                workflow_fingerprint, negative_prompt_support, state, stage,
+                cancel_requested, reason_code,
                 reason_message, deadline_at, candidate_key, candidate_content_type,
                 candidate_expires_at, asset_kind, asset_id, created_at, finished_at
          FROM image_generation_jobs

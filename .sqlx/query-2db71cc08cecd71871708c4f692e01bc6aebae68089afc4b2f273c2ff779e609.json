@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = 'running', stage = 'queued_locally', local_ai_key_id = $2,\n             worker_name = $3, model_label = $4, workflow_fingerprint = $5,\n             negative_prompt_support = $6,\n             claimed_at = now(), heartbeat_at = now(), updated_at = now()\n         WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2db71cc08cecd71871708c4f692e01bc6aebae68089afc4b2f273c2ff779e609"
+}

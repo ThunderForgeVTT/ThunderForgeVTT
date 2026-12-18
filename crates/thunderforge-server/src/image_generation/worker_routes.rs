@@ -15,8 +15,9 @@ use chrono::Utc;
 use serde_json::json;
 use uuid::Uuid;
 
+use super::prompt_guidance::{HONOURED, IGNORED};
 use super::worker_keys::{self, Bearer};
-use super::{CLAIM_WAIT, HEARTBEAT, jobs};
+use super::{CLAIM_WAIT, CONNECTED_WITHIN, HEARTBEAT, jobs};
 use crate::image_upload_tickets::{self, Target as TicketTarget};
 use crate::state::AppState;
 use thunderforge_imagegen::protocol::{
@@ -102,6 +103,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         .workflow_fingerprint
         .map(|f| f.chars().take(80).collect());
     let version: String = hello.version.chars().take(40).collect();
+    let negative_prompt = hello.negative_prompt.map(|s| s.as_str());
     let capabilities: Vec<String> = hello
         .capabilities
         .into_iter()
@@ -115,7 +117,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         "UPDATE local_ai_keys
          SET reported_model_label = $2, reported_workflow_fingerprint = $3,
              reported_version = $4, reported_capabilities = $5, capacity = $6,
-             last_seen_at = now(), updated_at = now()
+             reported_negative_prompt = $7, last_seen_at = now(), updated_at = now()
          WHERE id = $1 AND revoked_at IS NULL",
         bearer.key_id,
         label,
@@ -123,6 +125,7 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
         version,
         &capabilities,
         capacity,
+        negative_prompt,
     )
     .execute(&mut *conn)
     .await;
@@ -153,14 +156,29 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
     if running >= i64::from(bearer.capacity) {
         return Ok(None);
     }
+    // Spec 116: a key whose model does not honour "leave out" text passes
+    // over a job that has some while another of the person's connected keys
+    // honours it and has a free slot; that key takes it on its next claim.
+    let honours = bearer.negative_prompt.as_deref() == Some(HONOURED);
     let Some(job) = sqlx::query!(
-        "SELECT id, prompt, negative_prompt, width, height, seed_requested, deadline_at
-         FROM image_generation_jobs
-         WHERE requested_by = $1 AND state = 'waiting'
-         ORDER BY created_at
-         LIMIT 1
-         FOR UPDATE SKIP LOCKED",
-        bearer.user_id
+        r#"SELECT j.id, j.prompt, j.negative_prompt, j.width, j.height, j.seed_requested,
+                  j.deadline_at
+           FROM image_generation_jobs j
+           WHERE j.requested_by = $1 AND j.state = 'waiting'
+             AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (
+                   SELECT 1 FROM local_ai_keys k
+                   WHERE k.user_id = $1 AND k.id <> $2 AND k.revoked_at IS NULL
+                     AND k.reported_negative_prompt = 'honoured'
+                     AND k.last_seen_at > now() - make_interval(secs => $4)
+                     AND (SELECT count(*) FROM image_generation_jobs r
+                          WHERE r.local_ai_key_id = k.id AND r.state = 'running') < k.capacity))
+           ORDER BY j.created_at
+           LIMIT 1
+           FOR UPDATE OF j SKIP LOCKED"#,
+        bearer.user_id,
+        bearer.key_id,
+        honours,
+        CONNECTED_WITHIN.num_seconds() as f64,
     )
     .fetch_optional(&mut *tx)
     .await?
@@ -171,6 +189,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
         "UPDATE image_generation_jobs
          SET state = 'running', stage = 'queued_locally', local_ai_key_id = $2,
              worker_name = $3, model_label = $4, workflow_fingerprint = $5,
+             negative_prompt_support = $6,
              claimed_at = now(), heartbeat_at = now(), updated_at = now()
          WHERE id = $1",
         job.id,
@@ -178,6 +197,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
         bearer.name,
         bearer.model_label,
         bearer.workflow_fingerprint,
+        bearer.negative_prompt,
     )
     .execute(&mut *tx)
     .await?;
@@ -196,7 +216,12 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
         kind: protocol::KIND_IMAGE_GENERATION.to_owned(),
         id: job.id,
         prompt: job.prompt,
-        negative_prompt: job.negative_prompt,
+        // Spec 116: kept on the job, never sent to a model that ignores it.
+        negative_prompt: if bearer.negative_prompt.as_deref() == Some(IGNORED) {
+            String::new()
+        } else {
+            job.negative_prompt
+        },
         width: u32::try_from(job.width).unwrap_or(1024),
         height: u32::try_from(job.height).unwrap_or(1024),
         seed: job.seed_requested.and_then(|s| u64::try_from(s).ok()),

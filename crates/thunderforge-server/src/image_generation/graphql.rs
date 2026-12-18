@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::accept;
 use super::admission::{self, Request, Requester, feature_off, refusal};
 use super::jobs::{self, JobRow};
+use super::prompt_guidance::{self, PromptCapability};
 use super::targets::{Shape, Target, TargetKind};
 use super::worker_keys::{self, KeyRow};
 use crate::graphql::helpers::{app_state, authenticated_user, require_visible_world};
@@ -138,7 +139,13 @@ pub fn asset_urls(kind: &str, id: Uuid) -> (String, Option<String>) {
 #[graphql(complex)]
 pub struct ImageGeneration {
     pub prompt: String,
+    /// The "leave out" text exactly as it was asked.
     pub negative_prompt: String,
+    /// True: the model used the "leave out" text. False: it was not passed
+    /// on, because the model ignores it. Null: none was given, or it is not
+    /// known (a generator that did not say, or a picture from before this
+    /// was recorded).
+    pub negative_prompt_used: Option<bool>,
     pub worker_name: Option<String>,
     pub model_label: Option<String>,
     pub workflow_fingerprint: Option<String>,
@@ -176,6 +183,10 @@ impl From<&JobRow> for ImageGeneration {
         Self {
             prompt: job.prompt.clone(),
             negative_prompt: job.negative_prompt.clone(),
+            negative_prompt_used: prompt_guidance::used(
+                &job.negative_prompt,
+                job.negative_prompt_support.as_deref(),
+            ),
             worker_name: job.worker_name.clone(),
             model_label: job.model_label.clone(),
             workflow_fingerprint: job.workflow_fingerprint.clone(),
@@ -212,6 +223,9 @@ pub struct ImageGenerationJob {
     /// Once ACCEPTED.
     pub asset: Option<GeneratedImageAsset>,
     pub generation: ImageGeneration,
+    /// Set when the "leave out" text is not used (the model that makes it
+    /// ignores it), saying so and what to do instead. Pass it on.
+    pub notice: Option<String>,
 }
 
 impl From<JobRow> for ImageGenerationJob {
@@ -234,6 +248,11 @@ impl From<JobRow> for ImageGenerationJob {
             _ => None,
         };
         let finished = state == ImageGenerationState::Finished;
+        let notice = prompt_guidance::notice(
+            &job.negative_prompt,
+            job.negative_prompt_support.as_deref(),
+            job.model_label.as_deref(),
+        );
         Self {
             id: job.id,
             world_id: job.world_id,
@@ -259,6 +278,7 @@ impl From<JobRow> for ImageGenerationJob {
             },
             generation: ImageGeneration::from(&job),
             asset,
+            notice,
         }
     }
 }
@@ -273,6 +293,14 @@ pub struct ImageGenerationStatus {
     /// What to tell the person when not available.
     pub message: Option<String>,
     pub model_label: Option<String>,
+    /// What the connected generators do with a "leave out" description
+    /// (`negativePrompt` on `generateImage`): HONOURED (used), IGNORED (not
+    /// used, so do not send it), UNKNOWN (a generator did not say; it is
+    /// sent and may be ignored). Null when none is connected.
+    pub negative_prompt: Option<PromptCapability>,
+    /// How to steer the picture when "leave out" text is IGNORED: follow
+    /// these when writing the prompt. Empty otherwise.
+    pub prompt_tips: Vec<String>,
     pub shapes: Vec<Shape>,
     pub remaining_today: i32,
     pub in_flight: i32,
@@ -286,14 +314,20 @@ pub struct LocalAiKey {
     pub last_seen_at: Option<DateTime<Utc>>,
     pub reported_model_label: Option<String>,
     pub reported_version: Option<String>,
+    /// What its model does with "leave out" text, as it last said; null
+    /// until it has said hello.
+    pub reported_negative_prompt: Option<PromptCapability>,
     pub created_at: DateTime<Utc>,
     /// Whose generator it is: filled for the administrator's view only.
     pub owner_name: Option<String>,
 }
 
 impl LocalAiKey {
-    fn from_row(row: KeyRow, owner_name: Option<String>) -> Self {
+    pub(crate) fn from_row(row: KeyRow, owner_name: Option<String>) -> Self {
+        let said_hello = row.reported_version.is_some();
         Self {
+            reported_negative_prompt: said_hello
+                .then(|| PromptCapability::of_stored(row.reported_negative_prompt.as_deref())),
             connected: row.connected(Utc::now()),
             id: row.id,
             name: row.name,
@@ -364,6 +398,18 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
     let connected = worker_keys::any_connected(&mut conn, user_id)
         .await
         .map_err(db)?;
+    let negative_prompt = prompt_guidance::combine(
+        worker_keys::connected_negative_prompts(&mut conn, user_id)
+            .await
+            .map_err(db)?
+            .iter()
+            .map(Option::as_deref),
+    );
+    let prompt_tips = if negative_prompt == Some(PromptCapability::Ignored) {
+        prompt_guidance::TIPS.map(str::to_owned).to_vec()
+    } else {
+        Vec::new()
+    };
     let (reason, message) = if !on {
         (
             Some("FEATURE_OFF"),
@@ -382,6 +428,8 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
         reason: reason.map(str::to_owned),
         message: message.map(str::to_owned),
         model_label: model,
+        negative_prompt,
+        prompt_tips,
         shapes: Shape::ALL.to_vec(),
         remaining_today: (limits.daily_per_user - counts.today).clamp(0, i64::from(i32::MAX))
             as i32,
@@ -458,7 +506,11 @@ impl ImageGenerationQuery {
     /// Whether the signed-in person can generate pictures in this world now:
     /// image generation is switched on and one of their own local AI suites
     /// is connected. When not, `reason` and `message` say why; pass the
-    /// message on. Never generates anything.
+    /// message on. Never generates anything. Check `negativePrompt` before
+    /// generating: when it is IGNORED, send no `negativePrompt` to
+    /// `generateImage` (it would not be used) and follow `promptTips`: name
+    /// what should be visible, use framing to keep things out of view, and
+    /// never write "no X", which the model may read as "X".
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn image_generation_status(
         &self,
@@ -612,7 +664,10 @@ impl ImageGenerationMutation {
     /// If refused GENERATOR_BUSY or ALREADY_GENERATING, wait
     /// `retryAfterSeconds` before trying again; do not start several at
     /// once. If refused NO_GENERATOR_CONNECTED, pass on its message (how to
-    /// connect their local AI suite); do not retry.
+    /// connect their local AI suite); do not retry. `negativePrompt` (what
+    /// to leave out) is used only when `imageGenerationStatus.negativePrompt`
+    /// is HONOURED (or UNKNOWN); otherwise it is kept on the record but not
+    /// sent, and the job's `notice` says so: pass that on.
     #[graphql(directive = mcp::apply("images:generate".to_owned(), None))]
     async fn generate_image(
         &self,

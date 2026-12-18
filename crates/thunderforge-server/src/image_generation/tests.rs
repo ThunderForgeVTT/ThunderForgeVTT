@@ -787,3 +787,6 @@ mod flows;
 
 #[path = "tests_mcp.rs"]
 mod mcp;
+
+#[path = "tests_prompt.rs"]
+mod prompt;

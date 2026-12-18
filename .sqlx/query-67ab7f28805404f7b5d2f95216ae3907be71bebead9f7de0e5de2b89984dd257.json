@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, prompt, negative_prompt, width, height, seed_requested, deadline_at\n         FROM image_generation_jobs\n         WHERE requested_by = $1 AND state = 'waiting'\n         ORDER BY created_at\n         LIMIT 1\n         FOR UPDATE SKIP LOCKED",
+  "query": "SELECT j.id, j.prompt, j.negative_prompt, j.width, j.height, j.seed_requested,\n                  j.deadline_at\n           FROM image_generation_jobs j\n           WHERE j.requested_by = $1 AND j.state = 'waiting'\n             AND ($3 OR j.negative_prompt = '' OR NOT EXISTS (\n                   SELECT 1 FROM local_ai_keys k\n                   WHERE k.user_id = $1 AND k.id <> $2 AND k.revoked_at IS NULL\n                     AND k.reported_negative_prompt = 'honoured'\n                     AND k.last_seen_at > now() - make_interval(secs => $4)\n                     AND (SELECT count(*) FROM image_generation_jobs r\n                          WHERE r.local_ai_key_id = k.id AND r.state = 'running') < k.capacity))\n           ORDER BY j.created_at\n           LIMIT 1\n           FOR UPDATE OF j SKIP LOCKED",
   "describe": {
     "columns": [
       {
@@ -83,7 +83,10 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Float8"
       ]
     },
     "nullable": [
@@ -96,5 +99,5 @@
       false
     ]
   },
-  "hash": "b83d881dafbc1d6bec8c5edaf89eef017f544a1f8826f47ec31889116b2e10f0"
+  "hash": "67ab7f28805404f7b5d2f95216ae3907be71bebead9f7de0e5de2b89984dd257"
 }
