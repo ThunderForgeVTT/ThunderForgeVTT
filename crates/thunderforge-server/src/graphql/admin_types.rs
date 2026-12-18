@@ -48,6 +48,15 @@ pub struct GraphQLStorageConnectionReport {
     pub detail: Option<String>,
 }
 
+/// Spec 115 FR-020: whether a sign-in provider's entered values reach it.
+/// `reason` says what to fix whenever `reachable` is false.
+#[derive(SimpleObject, Debug, Clone)]
+#[graphql(name = "ProviderTestResult")]
+pub struct GraphQLProviderTestResult {
+    pub reachable: bool,
+    pub reason: Option<String>,
+}
+
 /// Comprehensive admin statistics snapshot
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GraphQLAdminStats {

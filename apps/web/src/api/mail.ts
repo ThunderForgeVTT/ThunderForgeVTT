@@ -84,7 +84,20 @@ export async function fetchMailOutbox(
  * resolve now. Rate limited on the server as well as administrators-only —
  * without both it is an open relay with a login page.
  */
-export async function sendTestMail(to: string): Promise<TestMailResult> {
+export async function sendTestMail(
+  to: string,
+  candidate?: readonly CandidateValue[],
+): Promise<TestMailResult> {
+  // Spec 115 R6: a guided setup tests what was typed, not what is saved.
+  if (candidate) {
+    const data = await postGraphQL<{ sendTestMail: TestMailResult }>(
+      `mutation SendCandidateTestMail($to: String!, $candidate: [SettingValueInput!]) {
+        sendTestMail(to: $to, candidate: $candidate) { delivered reason outboxId }
+      }`,
+      { to, candidate },
+    );
+    return data.sendTestMail;
+  }
   const data = await postGraphQL<{ sendTestMail: TestMailResult }>(
     `mutation SendTestMail($to: String!) {
       sendTestMail(to: $to) { delivered reason outboxId }
@@ -92,6 +105,12 @@ export async function sendTestMail(to: string): Promise<TestMailResult> {
     { to },
   );
   return data.sendTestMail;
+}
+
+/** One unsaved value for a test (spec 115 R6). Null clears it. */
+export interface CandidateValue {
+  key: string;
+  value: string | null;
 }
 
 export async function retryOutboxMessage(id: string): Promise<OutboxEntry> {

@@ -25,6 +25,30 @@ impl AdminMutation {
         Ok(result)
     }
 
+    /// Spec 115 FR-020: test a sign-in provider's entered values before they
+    /// are saved. Asks the provider's discovery document (an issuer-derived
+    /// provider) or its sign-in address; stores nothing, sends no secret.
+    async fn test_oauth_provider(
+        &self,
+        ctx: &Context<'_>,
+        provider_id: uuid::Uuid,
+        candidate: GraphQLOAuthProviderConfigInput,
+    ) -> GraphQLResult<super::admin_types::GraphQLProviderTestResult> {
+        let state = app_state(ctx)?;
+        let admin = admin_user(ctx)?;
+        if !super::share_rate_limit::allow_request(&format!("test-provider:{}", admin.user_id)) {
+            return Err(Error::new(super::share_rate_limit::rate_limited_message()));
+        }
+        let update: crate::admin::providers::OAuthProviderUpdate = candidate.into();
+        let result = crate::admin::provider_test::test_oauth_provider(state, provider_id, &update)
+            .await
+            .map_err(Error::new)?;
+        Ok(super::admin_types::GraphQLProviderTestResult {
+            reachable: result.reachable,
+            reason: result.reason,
+        })
+    }
+
     /// Prove the storage answers before an operator walks away from them.
     ///
     /// `ensure_bucket` first, then `health_check`: a bucket that does not
@@ -39,11 +63,32 @@ impl AdminMutation {
     async fn test_storage_connection(
         &self,
         ctx: &Context<'_>,
+        #[graphql(
+            desc = "Spec 115: unsaved `storage.*` values to test instead of the saved ones. Used for this one test, never stored; a blank secret means the stored one."
+        )]
+        candidate: Option<Vec<crate::settings::feature_graphql::GraphQLSettingValueInput>>,
     ) -> GraphQLResult<GraphQLStorageConnectionReport> {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
 
-        let cfg = crate::storage::rustfs::RustFsConfig::resolve(state).await;
+        let cfg = match candidate {
+            None => crate::storage::rustfs::RustFsConfig::resolve(state).await,
+            Some(candidate) => {
+                let candidate: Vec<_> = candidate
+                    .into_iter()
+                    .map(|c| crate::settings::candidate::CandidateValue {
+                        key: c.key,
+                        value: c.value,
+                    })
+                    .collect();
+                let saved = crate::settings::resolver::resolve_all(state)
+                    .await
+                    .map_err(Error::new)?;
+                let settings = crate::settings::candidate::overlay(&saved, &candidate, "storage.")
+                    .map_err(Error::new)?;
+                crate::storage::rustfs::RustFsConfig::from_settings(&settings)
+            }
+        };
         let outcome = match crate::storage::rustfs::ensure_bucket(&cfg).await {
             Ok(()) => crate::storage::rustfs::health_check(&cfg).await,
             Err(error) => Err(error),

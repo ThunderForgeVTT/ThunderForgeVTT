@@ -11,6 +11,7 @@ import { AccessPanel } from "../components/AccessPanel";
 import { OAuthProvidersTable } from "../components/OAuthProvidersTable";
 import { SecurityPanel } from "../components/SecurityPanel";
 import { saveOAuthProvider, saveTwoFactorPolicy } from "../useAdminPageData";
+import { ProviderSetupLauncher } from "../guided/GuidedSetupLauncher";
 import { AdminData } from "./AdminData";
 import { SectionSettings } from "./SectionSettings";
 
@@ -36,6 +37,7 @@ export function SignInSection() {
             its button is on the sign-in page. Open a row to change one.
           </p>
         </div>
+        <ProviderSetupLauncher />
         <AdminData>
           {(data) => (
             <OAuthProvidersTable

@@ -284,6 +284,39 @@ pub async fn list(
 /// followed by a write because those are two statements and a second sender
 /// fits between them. `lore_sync` gets the same property from "the latest run
 /// has a null outcome"; here the in-flight marker is the state itself.
+/// Spec 115 R6: a test of values not yet saved. The row is written already
+/// claimed (`sending`, one attempt), so the background sender never picks it
+/// up and sends it with the saved configuration instead.
+pub async fn enqueue_claimed(state: &AppState, message: NewOutboxMessage) -> Result<Uuid, String> {
+    let subject_encrypted = encrypt(state, &message.subject)?;
+    let body_encrypted = encrypt(state, &message.body_text)?;
+    let id = Uuid::now_v7();
+    let now = Utc::now().naive_utc();
+
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+
+    sqlx::query!(
+        "INSERT INTO mail_outbox (id, purpose, to_address, subject_encrypted, body_encrypted,
+             state, attempts, last_attempt_at, created_by, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, $7)",
+        id,
+        message.purpose,
+        message.to_address,
+        subject_encrypted,
+        body_encrypted,
+        OutboxState::Sending.as_str(),
+        now,
+        message.created_by,
+    )
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| format!("Failed to enqueue message: {e}"))?;
+
+    Ok(id)
+}
+
 pub async fn mark_sending(
     conn: &mut PgConnection,
     id: Uuid,

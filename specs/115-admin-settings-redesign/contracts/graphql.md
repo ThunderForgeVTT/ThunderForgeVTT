@@ -12,6 +12,12 @@ type ResolvedSetting {
   section: String!
 }
 
+type ResolvedSetting {
+  # ...existing fields...
+  "The declared default (FR-019, FR-026). Null for a secret or when there is none."
+  defaultValue: String
+}
+
 type InstanceSettingChange {
   # ...existing fields...
   "Shared by every change one Apply made; null for a one-key write."
@@ -27,7 +33,8 @@ extend type Mutation {
   testStorageConnection(candidate: [SettingValueInput!]): StorageConnectionReport!
 
   "New (FR-020): fetch a candidate provider's discovery or authorization endpoint. Stores nothing."
-  testOAuthProvider(providerId: String!, candidate: UpdateOAuthProviderInput!): ProviderTestResult!
+  "As built: async-graphql's casing makes it testOauthProvider, beside updateOauthProvider, and it takes that mutation's own id and input types."
+  testOauthProvider(providerId: UUID!, candidate: GraphQLOAuthProviderConfigInput!): ProviderTestResult!
 }
 
 type ProviderTestResult { reachable: Boolean!, reason: String }

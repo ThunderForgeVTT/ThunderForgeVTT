@@ -15,6 +15,7 @@ import { AfterSetupCard } from "../components/AfterSetupCard";
 import { MetricsCard } from "../components/MetricsCard";
 import { ReadinessPanel } from "../components/ReadinessPanel";
 import { AdminData } from "../sections/AdminData";
+import { GUIDED_SETUPS, guidedSetupHref } from "../guided/guidedSetups";
 
 /**
  * Spec 115 US1: the overview, in the owner's order: what needs you, whether
@@ -43,6 +44,15 @@ function sectionHref(item: AttentionItem): string {
     ADMIN_SECTIONS.find((section) => section.id === item.section)?.to ??
     "/admin/all-settings";
   return item.anchor ? `${to}#${anchorId(item)}` : to;
+}
+
+/** FR-018: a gap with a guided setup links straight into it. */
+function guidedFor(item: AttentionItem): string | null {
+  if (item.kind !== "CAPABILITY_GAP") return null;
+  const setup = Object.values(GUIDED_SETUPS).find(
+    (definition) => definition.section === item.section,
+  );
+  return setup ? guidedSetupHref(setup.id) : null;
 }
 
 function anchorId(item: AttentionItem): string {
@@ -92,9 +102,20 @@ export function AttentionList() {
               </strong>
             ) : null}
           </span>
-          <Link className="text-sm underline" to={sectionHref(item)}>
-            Open
-          </Link>
+          <span className="flex flex-wrap gap-3">
+            {guidedFor(item) ? (
+              <Link
+                className="text-sm underline"
+                to={guidedFor(item) ?? ""}
+                data-testid={`attention-guided-${item.section}`}
+              >
+                Set it up step by step
+              </Link>
+            ) : null}
+            <Link className="text-sm underline" to={sectionHref(item)}>
+              Open
+            </Link>
+          </span>
         </li>
       ))}
     </ul>

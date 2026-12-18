@@ -29,6 +29,8 @@ use uuid::Uuid;
 use super::outbox::{self, OutboxRow, OutboxState, PURPOSE_TEST};
 use super::schedule;
 use crate::graphql::{admin_user, app_state, share_rate_limit};
+use crate::settings::candidate::{CandidateValue, overlay};
+use crate::settings::feature_graphql::GraphQLSettingValueInput;
 use crate::state::AppState;
 
 #[derive(Enum, Copy, Clone, Eq, PartialEq, Debug)]
@@ -191,6 +193,10 @@ impl MailMutation {
         &self,
         ctx: &Context<'_>,
         to: String,
+        #[graphql(
+            desc = "Spec 115: unsaved `mail.*` values to test instead of the saved ones. Used for this one message, never stored; a blank secret means the stored one."
+        )]
+        candidate: Option<Vec<GraphQLSettingValueInput>>,
     ) -> GraphQLResult<GraphQLTestMailResult> {
         let app = app_state(ctx)?;
         let admin = admin_user(ctx)?;
@@ -206,19 +212,34 @@ impl MailMutation {
             ));
         }
 
-        let id = outbox::enqueue(
-            app,
-            outbox::NewOutboxMessage {
-                purpose: PURPOSE_TEST.to_string(),
-                to_address: to,
-                subject: "ThunderForge: mail is configured".to_string(),
-                body_text: TEST_BODY.to_string(),
-                created_by: Some(admin.user_id),
-            },
-        )
-        .await?;
+        let message = outbox::NewOutboxMessage {
+            purpose: PURPOSE_TEST.to_string(),
+            to_address: to,
+            subject: "ThunderForge: mail is configured".to_string(),
+            body_text: TEST_BODY.to_string(),
+            created_by: Some(admin.user_id),
+        };
 
-        let outcome = schedule::attempt(app, id).await?;
+        let (id, outcome) = match candidate {
+            None => {
+                let id = outbox::enqueue(app, message).await?;
+                (id, schedule::attempt(app, id).await?)
+            }
+            Some(candidate) => {
+                let candidate: Vec<CandidateValue> = candidate
+                    .into_iter()
+                    .map(|c| CandidateValue {
+                        key: c.key,
+                        value: c.value,
+                    })
+                    .collect();
+                let saved = crate::settings::resolver::resolve_all(app).await?;
+                let settings = overlay(&saved, &candidate, "mail.")?;
+                let transport = app.mail.transport(&settings);
+                let id = outbox::enqueue_claimed(app, message).await?;
+                (id, schedule::attempt_once(app, id, transport).await?)
+            }
+        };
         let mut conn = crate::db::acquire(&app.pg)
             .await
             .map_err(|_| async_graphql::Error::new("Failed to get DB connection"))?;

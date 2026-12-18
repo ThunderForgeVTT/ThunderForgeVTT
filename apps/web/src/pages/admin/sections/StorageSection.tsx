@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { DiskUsageChart } from "../components/DiskUsageChart";
+import { GuidedSetupLauncher } from "../guided/GuidedSetupLauncher";
 import { refreshDiskUsage } from "../useAdminPageData";
 import { AdminData } from "./AdminData";
 import { SectionSettings } from "./SectionSettings";
@@ -29,6 +30,7 @@ export function StorageSection() {
 
   return (
     <div className="grid gap-4">
+      <GuidedSetupLauncher id="storage" />
       <Card surface="parchment" className="grid gap-4 p-6">
         <SectionSettings section="storage" />
       </Card>

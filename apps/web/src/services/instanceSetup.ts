@@ -108,6 +108,8 @@ export interface RequiredSetting {
   what_is_limited?: string | null;
   /** For `ENUM`. */
   options?: string[] | null;
+  /** The declared default, marked among an enum's options (spec 115 FR-026). */
+  default_value?: string | null;
   secret?: boolean | null;
   /**
    * Whether the wizard gives this a step of its own.

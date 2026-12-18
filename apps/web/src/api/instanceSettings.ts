@@ -63,6 +63,11 @@ export interface ResolvedSetting {
    * group-to-section map. `other` for a group no section claims yet.
    */
   section: string;
+  /**
+   * Spec 115: the declared default, to start a guided setup from and to mark
+   * among an enum's options. Null for a secret or when there is none.
+   */
+  defaultValue?: string | null;
   /** The stored value could not be read back — the instance secret rotated. */
   undecryptable: boolean;
 }
@@ -121,6 +126,7 @@ const SETTING_FIELDS = `
   whatToSet
   group
   section
+  defaultValue
   undecryptable
 `;
 

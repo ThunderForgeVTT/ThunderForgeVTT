@@ -135,6 +135,10 @@ pub struct GraphQLResolvedSetting {
     pub group: String,
     /// The admin section this setting lives in (spec 115, research R2).
     pub section: String,
+    /// The declared default, so an editor can start from it and mark it among
+    /// an enum's options (spec 115 FR-019, FR-026). Null for a secret, and
+    /// for a declaration with no default.
+    pub default_value: Option<String>,
     /// True when the stored value could not be read back — the instance secret
     /// was rotated. The setting resolves as unset, and this says why.
     pub undecryptable: bool,
@@ -182,6 +186,11 @@ impl From<&Resolved> for GraphQLResolvedSetting {
             what_to_set: d.what_to_set.to_string(),
             group: d.group.to_string(),
             section: super::sections::section_for_group(d.group).to_string(),
+            default_value: if d.secret {
+                None
+            } else {
+                d.default.map(str::to_string)
+            },
             undecryptable: resolved.undecryptable,
         }
     }

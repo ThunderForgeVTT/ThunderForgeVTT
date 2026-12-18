@@ -257,6 +257,12 @@ pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
         "testStorageConnection",
         r#"mutation { testStorageConnection { __typename } }"#,
     ),
+    // Spec 115 FR-020: it makes this server fetch an address an operator
+    // typed, so it is an operator's to call.
+    (
+        "testOauthProvider",
+        r#"mutation { testOauthProvider(providerId: "00000000-0000-0000-0000-000000000001", candidate: {}) { __typename } }"#,
+    ),
 ];
 
 /// Operator-shaped names that are **not** operator-scoped, each with the

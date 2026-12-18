@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router-dom";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import {
@@ -7,6 +8,7 @@ import {
   type AdminFeature,
 } from "@/api/adminFeatures";
 import { settingsApplied } from "../useInstanceSettings";
+import { guidedSetupHref } from "../guided/guidedSetups";
 
 /**
  * Spec 115 US2: one feature's switch, wherever it is drawn: on its card in
@@ -28,6 +30,9 @@ export function FeatureSwitch({ feature }: { feature: AdminFeature }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // T027: a feature switched on before anything of it was set up is offered
+  // its guided setup, once, beside the notice.
+  const [offerSetup, setOfferSetup] = useState(false);
   const effectId = useId();
   const next = !feature.on;
 
@@ -45,6 +50,7 @@ export function FeatureSwitch({ feature }: { feature: AdminFeature }) {
       }
       settingsApplied(result.settings);
       setConfirming(false);
+      setOfferSetup(next && !feature.setupCompleted && !!feature.guidedSetup);
       setNotice(
         result.alsoTurnedOn.length > 0
           ? `Also turned on: ${result.alsoTurnedOn.map(nameOf).join(", ")}.`
@@ -163,6 +169,17 @@ export function FeatureSwitch({ feature }: { feature: AdminFeature }) {
         {notice ? (
           <p className="text-sm" data-testid={`${testId}-notice`}>
             {notice}
+          </p>
+        ) : null}
+        {offerSetup && feature.guidedSetup ? (
+          <p className="text-sm" data-testid={`${testId}-guided`}>
+            Nothing of it is set up yet.{" "}
+            <Link
+              className="underline"
+              to={guidedSetupHref(feature.guidedSetup) ?? "/admin"}
+            >
+              Set it up step by step
+            </Link>
           </p>
         ) : null}
         {error ? <StatusBadge variant="danger">{error}</StatusBadge> : null}

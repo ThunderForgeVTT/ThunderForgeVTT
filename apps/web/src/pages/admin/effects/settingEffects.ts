@@ -80,3 +80,31 @@ export function settingEffect(
 ): string | null {
   return EFFECTS[key]?.(value, siblings) ?? null;
 }
+
+/**
+ * Spec 115 FR-026: each option of a choice, by its consequence. A setting or
+ * option with no entry here reads as its raw value, which is still correct,
+ * only less helpful.
+ */
+const OPTION_LABELS: Record<string, Record<string, string>> = {
+  "mail.security": {
+    none: "None: unencrypted, for a mail server on this machine or network",
+    starttls: "STARTTLS: starts plain, upgrades to TLS before the password",
+    implicit: "Implicit TLS: encrypted from the first byte (usually port 465)",
+  },
+  "instance.access_policy": {
+    open: "Open: anyone who finds this instance can create an account",
+    invite_only: "Invite only: an account needs an invitation",
+    closed: "Closed: nobody new can create an account",
+  },
+};
+
+/** The label for `option` of `key`, with "(default)" on the declared default. */
+export function optionLabel(
+  key: string,
+  option: string,
+  defaultValue?: string | null,
+): string {
+  const label = OPTION_LABELS[key]?.[option] ?? option;
+  return option === defaultValue ? `${label} (default)` : label;
+}

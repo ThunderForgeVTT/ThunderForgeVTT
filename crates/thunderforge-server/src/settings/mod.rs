@@ -34,6 +34,7 @@
 //! rather than a sixth mechanism.
 
 pub mod apply;
+pub mod candidate;
 pub mod changes;
 pub mod feature_cards;
 pub mod feature_graphql;

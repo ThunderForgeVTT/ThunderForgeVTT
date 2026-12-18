@@ -82,7 +82,7 @@ addresses. Every story renders into it.
 - [x] T024 [P] [US2] `fetchAdminFeatures`, `applyInstanceSettings` and a small subscribe/refresh store so every section sees switches at once in apps/web/src/api/adminFeatures.ts
 - [x] T025 [US2] `FeatureCard` and `FeatureSwitch` (state, source, lock reason, needs and unmet needs, effect text shown in the confirm before switching, "Also turned on: …" after, records link for image generation) in apps/web/src/pages/admin/features/; `FeaturesSection.tsx` lists the cards and scrolls to `?off=<id>` with "This feature is off."
 - [x] T026 [US2] Put `FeatureSwitch` at the top of each owned section and of TelemetrySection (FR-017a); refresh feature flags (`refreshFeatureFlags`) after any switch
-- [ ] T027 [US2] Hide owned sections of cards that are off from the stream and nav, and replace a hidden section's address with `/admin/features?off=<id>`, in apps/web/src/pages/admin/SettingsPage.tsx; offer the guided setup on switch-on when `setupCompleted` is false
+- [x] T027 [US2] Hide owned sections of cards that are off from the stream and nav, and replace a hidden section's address with `/admin/features?off=<id>`, in apps/web/src/pages/admin/SettingsPage.tsx; offer the guided setup on switch-on when `setupCompleted` is false
 - [x] T028 [US2] Keep generation records reachable while image generation is off (records list opened from its card) in apps/web/src/pages/admin/features/FeatureRecords.tsx
 - [x] T029 [P] [US2] Answer `adminFeatures`, `adminAttention`, `adminHealth` and `applyInstanceSettings` in the layout mock apps/web/e2e-layout/mock/server.ts
 - [x] T030 [US2] E2E apps/web/e2e/instance-admin-features.spec.ts per quickstart scenario 2 (off hides nav entry and section, old address lands on card, member refused, records reachable; on restores old limits; switch also in the Image generation section; the switch and its confirm operated by keyboard alone, FR-028)
@@ -115,18 +115,18 @@ addresses. Every story renders into it.
 **Independent Test**: quickstart.md scenario 4.
 
 - [ ] T037 [US4] Optional `candidate` overlay for `sendTestMail` in crates/thunderforge-server/src/mail/graphql.rs and `testStorageConnection` in crates/thunderforge-server/src/graphql/mutations_admin.rs (never stored; blank secret = stored), and a new `testOAuthProvider(candidate)` that fetches the provider's discovery or authorization endpoint and reports a readable reason (FR-020), with tests
-- [ ] T038 [US4] `GuidedSetup` (steps with `SettingField`, inline `validateStep` rules, fixed keys read-only, test step, review old → new with secrets as "will be replaced", one Apply via `applyInstanceSettings`, refusals shown at their step, nothing written before Apply) in apps/web/src/pages/admin/guided/GuidedSetup.tsx
-- [ ] T039 [US4] Definitions for mail (provider presets), storage, image generation in apps/web/src/pages/admin/guided/guidedSetups.ts, opened from their sections and from their attention items
-- [ ] T040 [US4] Sign-in provider guided flow wrapping the OAuthProviderForm fields into steps, with a test step calling `testOAuthProvider`, a review, and one Apply through the existing whole-provider mutation, in apps/web/src/pages/admin/guided/ProviderSetup.tsx
-- [ ] T041 [P] [US4] Vitest for GuidedSetup's review and refusal mapping in apps/web/src/pages/admin/guided/__tests__/GuidedSetup.test.tsx
+- [x] T038 [US4] `GuidedSetup` (steps with `SettingField`, inline `validateStep` rules, fixed keys read-only, test step, review old → new with secrets as "will be replaced", one Apply via `applyInstanceSettings`, refusals shown at their step, nothing written before Apply) in apps/web/src/pages/admin/guided/GuidedSetup.tsx
+- [x] T039 [US4] Definitions for mail (provider presets), storage, image generation in apps/web/src/pages/admin/guided/guidedSetups.ts, opened from their sections and from their attention items
+- [x] T040 [US4] Sign-in provider guided flow wrapping the OAuthProviderForm fields into steps, with a test step calling `testOAuthProvider`, a review, and one Apply through the existing whole-provider mutation, in apps/web/src/pages/admin/guided/ProviderSetup.tsx
+- [x] T041 [P] [US4] Vitest for GuidedSetup's review and refusal mapping in apps/web/src/pages/admin/guided/__tests__/GuidedSetup.test.tsx
 - [ ] T042 [US4] E2E apps/web/e2e/instance-admin-guided.spec.ts per quickstart scenario 4 (preset, test, review, Apply → one change set; wrong password → reason, nothing written)
 
 ---
 
 ## Phase 7: User Story 5 - Choices show their effect (Priority: P2)
 
-- [ ] T043 [P] [US5] `settingEffects.ts` (image limits incl. 0, timeouts, mail port/security) and enum option labels with the default marked in apps/web/src/pages/admin/effects/settingEffects.ts, used by `SettingRow` and GuidedSetup
-- [ ] T044 [US5] Previews for realm name, welcome message, legal prose (through `LegalProse`) and sign-in buttons in apps/web/src/pages/admin/effects/Previews.tsx, shown beside those fields
+- [x] T043 [P] [US5] `settingEffects.ts` (image limits incl. 0, timeouts, mail port/security) and enum option labels with the default marked in apps/web/src/pages/admin/effects/settingEffects.ts, used by `SettingRow` and GuidedSetup
+- [x] T044 [US5] Previews for realm name, welcome message, legal prose (through `LegalProse`) and sign-in buttons in apps/web/src/pages/admin/effects/Previews.tsx, shown beside those fields
 - [x] T045 [P] [US5] Vitest for effect sentences in apps/web/src/pages/admin/effects/__tests__/settingEffects.test.ts
 
 ---
@@ -140,7 +140,7 @@ addresses. Every story renders into it.
 ## Phase 9: Polish
 
 - [ ] T047 Layout: `LAYOUT_ROUTE=/admin pnpm -F @thunderforge/web run e2e:layout`; fix overflow, obscured controls and the suite's accessibility-rule findings at six widths, both themes (FR-027, FR-028, SC-008)
-- [ ] T048 [P] Remove what the move left unused (InstanceSettingsPanel group rail, ReadinessPanel if fully absorbed) and keep files under 1000 lines
+- [x] T048 [P] Remove what the move left unused (InstanceSettingsPanel group rail, ReadinessPanel if fully absorbed) and keep files under 1000 lines
 - [ ] T049 Record the proof: slice result, layout result, unit runs, and the overview's first-content time against `main` on the same stack (SC-009), in this file's Proof section
 
 ## Proof

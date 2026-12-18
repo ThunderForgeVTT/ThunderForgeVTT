@@ -17,6 +17,7 @@ import {
 } from "@/services/instanceSetup";
 import { SettingField } from "@/pages/setup/steps/SettingField";
 import { settingEffect } from "../effects/settingEffects";
+import { SettingPreview } from "../effects/Previews";
 
 function EffectLine({
   settingKey,
@@ -93,6 +94,7 @@ export function asRequiredSetting(setting: ResolvedSetting): RequiredSetting {
     what_to_set: setting.whatToSet,
     capability: setting.capability,
     options: setting.enumOptions,
+    default_value: setting.defaultValue ?? null,
     secret: setting.secretState !== null,
   };
 }
@@ -252,6 +254,11 @@ export function SettingRow({ setting, onSaved, form }: SettingRowProps) {
           />
           {/* Spec 115 FR-021: what this value will do, as it is typed. */}
           <EffectLine
+            settingKey={setting.key}
+            value={form ? form.draft : draft}
+          />
+          {/* FR-025: what people will see, before it is saved. */}
+          <SettingPreview
             settingKey={setting.key}
             value={form ? form.draft : draft}
           />

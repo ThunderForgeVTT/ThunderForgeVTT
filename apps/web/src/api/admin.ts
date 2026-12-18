@@ -155,6 +155,51 @@ export function getOAuthProviders(): Promise<OAuthProviderConfig[]> {
 }
 
 /**
+ * Spec 115 R6: the same question about values not saved yet. A blank secret
+ * means the stored one.
+ */
+export function testCandidateStorage(
+  candidate: readonly { key: string; value: string | null }[],
+): Promise<StorageConnectionReport> {
+  return postGraphQL<{ testStorageConnection: StorageConnectionReport }>(
+    `
+    mutation TestCandidateStorage($candidate: [SettingValueInput!]) {
+      testStorageConnection(candidate: $candidate) {
+        reachable
+        endpoint
+        bucket
+        detail
+      }
+    }
+  `,
+    { candidate },
+  ).then((data) => data.testStorageConnection);
+}
+
+/** Spec 115 FR-020: whether a provider's entered values reach it. */
+export interface ProviderTestResult {
+  reachable: boolean;
+  reason: string | null;
+}
+
+export function testOAuthProvider(
+  providerId: string,
+  candidate: UpdateOAuthProviderInput,
+): Promise<ProviderTestResult> {
+  return postGraphQL<{ testOauthProvider: ProviderTestResult }>(
+    `
+    mutation TestOAuthProvider($providerId: UUID!, $candidate: GraphQLOAuthProviderConfigInput!) {
+      testOauthProvider(providerId: $providerId, candidate: $candidate) {
+        reachable
+        reason
+      }
+    }
+  `,
+    { providerId, candidate },
+  ).then((data) => data.testOauthProvider);
+}
+
+/**
  * Ask the server whether the storage answers actually reach an object store.
  *
  * Creates the bucket if it is missing, which on a fresh instance is the

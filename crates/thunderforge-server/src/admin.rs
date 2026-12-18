@@ -9,6 +9,11 @@ pub mod two_factor_operations;
 /// one table, and the two rules that govern it.
 #[path = "admin/providers.rs"]
 pub mod providers;
+
+/// Spec 115 FR-020: whether a sign-in provider's entered values reach it,
+/// before they are saved.
+#[path = "admin/provider_test.rs"]
+pub mod provider_test;
 pub use two_factor_operations::{
     AdminAccountView, TwoFactorCoverage, find_account_for_admin, load_two_factor_coverage,
 };

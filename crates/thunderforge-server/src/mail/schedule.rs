@@ -154,6 +154,51 @@ pub async fn attempt(state: &AppState, id: Uuid) -> Result<OutboxState, String> 
     }
 }
 
+/// Spec 115 R6: send a claimed test row through `transport` once.
+///
+/// The transport is built from values the operator has not saved, so a
+/// failure is final: retrying later would retry with the saved values, which
+/// is a different test. The row stays in the outbox with its outcome, like
+/// every other attempt.
+pub async fn attempt_once(
+    state: &AppState,
+    id: Uuid,
+    transport: std::sync::Arc<dyn super::MailTransport>,
+) -> Result<OutboxState, String> {
+    let mut conn = crate::db::acquire(&state.pg)
+        .await
+        .map_err(|_| "Failed to get DB connection".to_string())?;
+    let row = outbox::load(&mut conn, id)
+        .await?
+        .ok_or_else(|| "That message is no longer in the outbox.".to_string())?;
+    let now = Utc::now().naive_utc();
+
+    let availability = transport.availability();
+    if !availability.is_ready() {
+        let (_, reason) = outbox::initial_state(&availability);
+        let failure = super::DeliveryFailure::permanent(reason.unwrap_or_default());
+        return Ok(outbox::record_failure(&mut conn, &row, &failure, now)
+            .await?
+            .state);
+    }
+
+    let message = row
+        .decrypt(state)
+        .map_err(|_| "The test message could not be read back.".to_string())?;
+    match transport.send(&message).await {
+        Ok(()) => {
+            outbox::record_success(&mut conn, id, Utc::now().naive_utc()).await?;
+            Ok(OutboxState::Sent)
+        }
+        Err(failure) => {
+            let failure = super::DeliveryFailure::permanent(failure.reason);
+            Ok(outbox::record_failure(&mut conn, &row, &failure, now)
+                .await?
+                .state)
+        }
+    }
+}
+
 /// Start the background sender.
 ///
 /// The shape `main.rs` already uses five times — a `spawn_*_task` in the

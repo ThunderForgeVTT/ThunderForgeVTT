@@ -6,6 +6,7 @@ import {
   settingLabel,
   type RequiredSetting,
 } from "@/services/instanceSetup";
+import { optionLabel } from "@/pages/admin/effects/settingEffects";
 
 /**
  * One registry declaration, drawn from its `kind`.
@@ -80,7 +81,7 @@ export function SettingField({
           <option value="">Not set</option>
           {options.map((option) => (
             <option key={option} value={option}>
-              {option}
+              {optionLabel(setting.key, option, setting.default_value)}
             </option>
           ))}
         </select>

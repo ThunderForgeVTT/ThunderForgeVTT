@@ -6,6 +6,7 @@ import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 import type { AdminFeature } from "@/api/adminFeatures";
 import { ADMIN_SECTIONS } from "../components/adminSections";
+import { GuidedSetupLauncher } from "../guided/GuidedSetupLauncher";
 import { FeatureSwitch } from "./FeatureSwitch";
 import { useAdminFeatures } from "./useAdminFeatures";
 
@@ -37,17 +38,28 @@ function sectionLabel(id: string): string {
 function FeatureCard({
   feature,
   highlighted,
+  guiding,
 }: {
   feature: AdminFeature;
   highlighted: boolean;
+  /** Its guided setup is open, from `?guided=`. */
+  guiding: boolean;
 }) {
   const [recordsOpen, setRecordsOpen] = useState(false);
   const Records = RECORDS[feature.id];
+  // FR-018: a feature that is off, and so has no section to hold its guided
+  // setup, offers it here; Apply turns it on with the rest. It stays while
+  // open, so the summary is not taken away by the feature coming on.
+  const offersSetup =
+    Boolean(feature.guidedSetup) &&
+    !feature.lockedOffBy &&
+    feature.source !== "ENVIRONMENT" &&
+    (!feature.on || guiding);
   return (
     <Card
       surface="parchment"
       id={`feature-${feature.id}`}
-      className="grid scroll-mt-32 gap-3 p-5"
+      className={`grid min-w-0 scroll-mt-32 grid-cols-[minmax(0,1fr)] gap-3 p-5 ${guiding ? "md:col-span-2" : ""}`}
       data-testid={`feature-card-${feature.id}`}
     >
       <div className="grid gap-1">
@@ -61,6 +73,9 @@ function FeatureCard({
         </StatusBadge>
       ) : null}
       <FeatureSwitch feature={feature} />
+      {offersSetup && feature.guidedSetup ? (
+        <GuidedSetupLauncher id={feature.guidedSetup} />
+      ) : null}
       {feature.sections.length > 0 ? (
         <p className="text-sm text-muted-foreground">
           {feature.on ? "Set up in" : "Brings back"}:{" "}
@@ -93,6 +108,7 @@ export function FeaturesSection() {
   const { features, failed } = useAdminFeatures();
   const [params] = useSearchParams();
   const off = params.get("off");
+  const guided = params.get("guided");
 
   useEffect(() => {
     if (!off || !features) return;
@@ -112,6 +128,7 @@ export function FeaturesSection() {
           key={feature.id}
           feature={feature}
           highlighted={feature.id === off}
+          guiding={guided !== null && feature.guidedSetup === guided}
         />
       ))}
     </div>

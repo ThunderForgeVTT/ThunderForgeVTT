@@ -132,6 +132,26 @@ impl Settings {
     pub fn unrecognised(&self) -> &[String] {
         &self.unrecognised
     }
+
+    /// A copy with some values replaced, for one test of values not yet
+    /// saved (spec 115 R6). Checking what may be replaced is
+    /// [`super::candidate`]'s job; this only replaces.
+    pub(crate) fn overlaid(&self, values: Vec<(&'static str, Option<String>)>) -> Settings {
+        let mut next = self.clone();
+        for (key, value) in values {
+            next.resolved.insert(
+                key,
+                Resolved {
+                    key,
+                    value,
+                    source: Source::Instance,
+                    fixed_by: None,
+                    undecryptable: false,
+                },
+            );
+        }
+        next
+    }
 }
 
 /// The stored halves of the three backing stores, read once.

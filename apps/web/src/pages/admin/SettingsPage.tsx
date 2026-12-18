@@ -158,7 +158,10 @@ export default function SettingsPage() {
   const here = location.pathname.replace(/^\/admin\/?/, "");
   const hiddenBy = here ? hidden.get(here) : undefined;
   if (hiddenBy) {
-    return <Navigate to={`/admin/features?off=${hiddenBy}`} replace />;
+    // A guided setup asked for by address goes with it, to the card.
+    const guided = new URLSearchParams(location.search).get("guided");
+    const extra = guided ? `&guided=${encodeURIComponent(guided)}` : "";
+    return <Navigate to={`/admin/features?off=${hiddenBy}${extra}`} replace />;
   }
 
   return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { settingEffect } from "../settingEffects";
+import { optionLabel, settingEffect } from "../settingEffects";
 
 describe("settingEffect (spec 115 FR-021)", () => {
   it("says what a daily picture limit means, including zero", () => {
@@ -27,5 +27,21 @@ describe("settingEffect (spec 115 FR-021)", () => {
     expect(settingEffect("imagegen.daily_per_user", "lots")).toBeNull();
     expect(settingEffect("imagegen.daily_per_user", "")).toBeNull();
     expect(settingEffect("realm.name", "Anything")).toBeNull();
+  });
+});
+
+describe("optionLabel (spec 115 FR-026)", () => {
+  it("describes an option by what it does and marks the default", () => {
+    expect(optionLabel("mail.security", "starttls", "starttls")).toBe(
+      "STARTTLS: starts plain, upgrades to TLS before the password (default)",
+    );
+    expect(optionLabel("mail.security", "none", "starttls")).toMatch(
+      /^None: unencrypted/,
+    );
+  });
+
+  it("falls back to the raw option it has no words for", () => {
+    expect(optionLabel("some.setting", "x", null)).toBe("x");
+    expect(optionLabel("some.setting", "x", "x")).toBe("x (default)");
   });
 });
