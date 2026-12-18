@@ -1,0 +1,98 @@
+# Bringing a character in from D&D Beyond
+
+If your character lives on D&D Beyond, you can bring it in from its link
+instead of downloading the PDF yourself. Your ThunderForge server downloads
+that one sheet when you ask, reads it, and shows you the same review as
+[bringing a sheet in](bringing-a-character-in.md). Nothing changes until you
+accept.
+
+This is something your server's administrator switches on. If you don't see
+it, it is off on your server.
+
+## Before the first import: your username
+
+1. Open your profile menu → **Connections** → **D&D Beyond**.
+2. Type your D&D Beyond username and press **Save**.
+
+The username is how a character link is turned into the sheet's address.
+Change or remove it there at any time; removing it also deletes a saved
+sign-in (below). Characters you already imported stay as they are.
+
+## Importing a character
+
+You need a character you may edit in the world: one you claimed, or one
+your Game Master made for you to fill in.
+
+1. Open the character and press **Bring in a sheet**.
+2. Under **From D&D Beyond**, paste the character's link, such as
+   `https://www.dndbeyond.com/characters/123456789`, and press **Download
+   the sheet**.
+3. The page shows where it is: waiting, downloading, reading. You can leave
+   and come back; the import waits for you.
+4. Review what the sheet will write, then **Accept** or **Decline**.
+
+A review waits 30 minutes. After that it expires, and you start again.
+
+### Filling a placeholder
+
+If your Game Master made a placeholder for you (a name, a picture, a few
+lines), the import fills it. The name is a row in the review: keep the
+placeholder's, take the sheet's, or type another. Tick **Clear it** under
+the character's description to drop the placeholder's text. Your claim and
+the character's pictures stay as they are, and your Game Master can roll the
+import back, description included.
+
+## Keeping it up to date: resync
+
+After an import, the character remembers its D&D Beyond link. When you
+level up on D&D Beyond, open the character and press **Resync from D&D
+Beyond**: the sheet is downloaded again, and the review shows only what
+changed. You can change or clear the link in the character's settings.
+
+Resync is something you do. ThunderForge never checks D&D Beyond on its own.
+
+## Private characters
+
+A public character needs nothing more. For a private one, ThunderForge needs
+your D&D Beyond sign-in, the `CobaltSession` cookie your browser holds for
+dndbeyond.com:
+
+1. Sign in to dndbeyond.com in your browser.
+2. Open the browser's developer tools → Storage (or Application) → Cookies →
+   `https://www.dndbeyond.com`, and copy the value of `CobaltSession`.
+3. Paste it under **Private characters** on Connections → D&D Beyond, and
+   press **Save sign-in**.
+
+Know what this is: **it is your full sign-in to D&D Beyond**. ThunderForge
+stores it encrypted, uses it only to download a sheet you asked for, never
+shows it again (only its last four characters and when it was saved, used or
+refused), never puts it in a log, and never hands it to an AI assistant.
+Remove it under **Private characters** whenever you like. It is also deleted
+when you remove the connection or delete your account. Your data export says
+that one is stored, but does not contain it.
+
+It stops working when D&D Beyond signs you out. The import then fails with
+"Sign-in to D&D Beyond expired: update it on Connections.", and you paste a
+fresh one.
+
+If your server's administrator has not set a master key, the page says sign-ins
+cannot be stored there. Public characters still import.
+
+## AI assistants
+
+An [AI assistant](ai-assistants.md) you connected can start an import, read
+its review with you, and apply it once you have seen the review. A player's
+assistant may do that only for that player's own claimed character. An
+import an assistant applied is marked as AI-assisted, and can be rolled back
+like any other. Assistants never see or set your D&D Beyond sign-in.
+
+## D&D Beyond's terms and your privacy
+
+D&D Beyond's terms limit automated access to their site. ThunderForge
+downloads a sheet only when a person asks, one character at a time, with
+limits (three imports at once and ten an hour for each person), and it says
+who it is ("ThunderForgeVTT sheet import"). It downloads only the sheet PDF,
+from `www.dndbeyond.com`, and nothing else.
+
+Your server's [telemetry](telemetry.md) counts imports by outcome and a fixed
+reason, never a username, link or character.

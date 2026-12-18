@@ -21,7 +21,7 @@ Removing the row also deletes the account's `dndbeyond_session` credential
 |---|---|---|
 | user_id | uuid NOT NULL | `REFERENCES users(id) ON DELETE CASCADE` |
 | kind | varchar(32) NOT NULL | `dndbeyond_session` only, for now; CHECK |
-| sealed | bytea NOT NULL | the `SecretSealer` blob: wrapped data key and ciphertext, bound to `user_credentials`, kind and user (research R8) |
+| sealed | bytea NOT NULL | the `mbr-seal` blob (`MS1`): key version, wrapped data key and ciphertext, bound to `user_credentials`, kind and user (research R8) |
 | hint | varchar(16) NOT NULL | masked hint, at most the last 4 characters |
 | created_at | timestamptz NOT NULL DEFAULT now() | |
 | last_used_at | timestamptz NULL | |

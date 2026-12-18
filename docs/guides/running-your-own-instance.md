@@ -61,6 +61,26 @@ containers `thunderforge-app-*`. If a script of yours used those ports, add
 `docker compose exec postgres` instead. Your data is untouched; the volumes
 keep their names.
 
+## D&D Beyond import
+
+People can bring a character in from its D&D Beyond link (see
+[the guide](dndbeyond-import.md)). It is off until you switch on **D&D
+Beyond import** under Admin → Instance → Features
+(`feature.dndbeyond_import`), which needs **Sheet import** on too. Your
+server downloads only the sheet a person asked for, at their request.
+
+To let people import characters that are not public, give the server a
+master key, its own secret (ADR-125): `MASTER_KEY` (64 hex characters, from
+`openssl rand -hex 32`), `MASTER_KEY_FILE` (a path to a file holding it,
+mode 0400) or `MASTER_KEY_BASE64`. Keep it apart from `THUNDERFORGE_SECRET`
+and back it up: without it, saved sign-ins cannot be opened, and people
+paste theirs again. Without a key, public characters still import.
+
+If the server's database role is a superuser or has `BYPASSRLS`, it logs a
+warning at start-up: row-level security does not apply to it, so the
+credential table's last guard is off. Connect as an ordinary role that owns
+nothing it does not need.
+
 ## Image generation
 
 People on your instance can make pictures on their own graphics cards with

@@ -141,8 +141,11 @@ areas ... that are not publicly available". `robots.txt` does not list
     It creates no role.
   - Every read or write runs in a transaction that first calls
     `set_config('app.current_user_id', $1, true)`
-    (`user_credentials::begin_as`, the same shape as shared spec 021's
-    `PgStore::begin_as`, marked `TODO(shared): envelope-secrets`). The import
+    (`user_credentials::begin_as`, the same shape as `mbr-store-postgres`'s
+    `PgStore::begin_as`). It stays local: `PgStore` owns its own pool where
+    the server has its `PgPool`, and the crate turns on sqlx's
+    `tls-rustls-aws-lc-rs` beside the server's `tls-rustls-ring`, a second
+    TLS backend for one `set_config`. The import
     job does the same for the job's owner. Every query also names the owner
     in its `WHERE` clause (belt and braces).
   - At start-up the server logs one warning when its role is a superuser or
@@ -152,44 +155,42 @@ areas ... that are not publicly available". `robots.txt` does not list
     to it: a transaction acting for A cannot read, update or delete B's row,
     and one that set no user sees nothing. So the test means something in a
     superuser container.
-- **Split proposed (to the coordinator)**: moving compose, the dev stack, the
+- **Split out (owner, yes)**: moving compose, the dev stack, the
   e2e stacks, `sqlx-dev-db.mjs` and `test_support.rs` to a non-superuser
   application role (ADR-125 section 4's second bullet) touches every stack
   and the harness every e2e run depends on, and none of spec 118's behaviour
   depends on it: vtt-dev already connects the right way, and the test above
-  proves the policy. It is proposed as its own spec. Until it lands, the
+  proves the policy. It is its own follow-up spec. Until it lands, the
   start-up warning names the gap on every superuser stack.
 - **Alternatives**: a restricted role taken by the server with `SET LOCAL
   ROLE` (dropped: a role created by a migration is cluster-wide and hides the
   real fix); relying on `FORCE` alone in tests (a superuser skips it).
 
-## R8. Envelope encryption behind a `SecretSealer` port (ADR-125 section 2)
+## R8. Envelope encryption with the shared `mbr-seal` (ADR-125 section 2)
 
-- **Decision**: no new format in `crypto.rs`; `v1` is untouched. The shared
-  `mbr-seal` (XChaCha20-Poly1305, `MS1`, `RecordBinding`, rewrap) is the
-  target, but its `seal_secret`/`open_secret` (shared spec 021) is on branch
-  `021-user-secrets` and not tagged, and a branch dependency is never taken.
-  So:
+- **Decision**: no new format in `crypto.rs`; `v1` is untouched. Sessions are
+  sealed with `mbr-seal` v0.3.0, taken by tag in the server crate only
+  (`mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag =
+  "v0.3.0" }`):
   - `crates/thunderforge-server/src/secret_sealer.rs` holds a small port,
     `trait SecretSealer { seal(binding, &SecretString) -> Vec<u8>;
-    open(binding, &[u8]) -> SecretString; key_version(&[u8]); rewrap(binding,
-    &[u8]) }`, with `Binding { table, kind, user_id }`, marked `// TODO(shared):
-    envelope-secrets`.
-  - Its stopgap adapter uses the existing `aes-gcm`: a random 256-bit data
-    key per value, AES-256-GCM, the data key wrapped by the master key, and
-    the binding (`user_credentials|<kind>|<user_id>|1`) as AAD on both. The
-    blob is self-describing with its own prefix `tfs0` (never `v1` or `MS1`)
-    plus the key version, so an unknown format or version is refused.
-  - The master key is its own secret, loaded the way `mbr-seal` loads it:
+    open(binding, &[u8]) -> SecretString; key_version(&[u8]);
+    primary_version(); rewrap(binding, &[u8]) }`, with `Binding { table,
+    kind, user_id }`, and one adapter, `MbrSealer`, over `Sealer::seal_secret`
+    / `open_secret` / `rewrap`.
+  - The binding is `RecordBinding { table: "user_credentials", id: <kind>,
+    tenant: Some(&user_id), schema_version: 1 }`: a blob moved to another
+    user, kind or table fails as tampered.
+  - The master key is its own secret, read by `KeyRing::from_env()`:
     `MASTER_KEY` (64 hex), `MASTER_KEY_FILE`, or `MASTER_KEY_BASE64`, with
     `MASTER_KEY_VERSION` and `MASTER_KEY_V<n>` for rotation. Without one,
     saving a session is refused ("this server cannot store D&D Beyond
-    sign-ins") and link imports of public characters still work.
-  - `secrecy::SecretString` (already in the lockfile) holds the value.
-  - When the tag lands, the adapter swaps to `mbr-seal` with `RecordBinding
-    { table: "user_credentials", id: <kind>, tenant: Some(&user_id),
-    schema_version: 1 }`. A session sealed by the stopgap is re-entered by its
-    owner, never converted (the session expires within weeks anyway).
+    sign-ins") and link imports of public characters still work. A key that
+    is set but unusable logs one warning and is treated as absent.
+  - `SecretString` (re-exported by `mbr-seal`, the `secrecy` type) holds the
+    value; `masked_hint` gives the at-most-four-character hint.
+  - The port stays so the worker and the store are tested without a key
+    file, and so the sealer is chosen once at start-up.
 - **Owner steps for vtt-dev** (never written by an agent): generate a key with
   `openssl rand -hex 32`; add `MASTER_KEY` to the thunderforge SOPS secret in
   fluxified (`overlays/applications/thunderforge/`) and expose it to the

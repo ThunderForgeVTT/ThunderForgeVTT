@@ -973,6 +973,11 @@ gone from the database.
 - Importing campaigns, monsters, homebrew or source books from D&D Beyond.
 - Importing current conditions, exhaustion or other play state (G7).
 - Changing spec 048's adoption, withholding, cheater report or rollback rules.
+- Moving compose, the dev stack, the e2e stacks and the test harness off the
+  `postgres` superuser to a non-superuser application role (ADR-125 section
+  4). It is its own follow-up spec. Until it lands, the server warns at
+  start-up when its role is a superuser or has `BYPASSRLS`, and the
+  cross-user test runs under a non-superuser probe role.
 
 ## Dependencies
 

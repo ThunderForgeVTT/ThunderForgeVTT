@@ -39,37 +39,49 @@ type DndBeyondImportJob {
   id: UUID!
   worldId: UUID!
   actorId: UUID
-  characterId: String!               # the D&D Beyond id, as text
+  link: String!                      # the canonical character link
   state: DndBeyondImportState!
   reasonCode: String                 # on FAILED: BAD_LINK, NOT_FOUND, NOT_A_PDF,
                                      # TOO_LARGE, TIMED_OUT, NOT_A_SHEET,
                                      # SESSION_EXPIRED, WORKER_SILENT, ...
   reasonMessage: String
-  review: SheetImportPlan            # spec 048's plan, while READY_FOR_REVIEW
+  usedSession: Boolean!              # whether a saved sign-in was sent
   importId: UUID                     # on DONE
+  assistantClient: String            # when an assistant started it
   createdAt: DateTime!
   stateAt: DateTime!
   reviewExpiresAt: DateTime
 }
+type DndBeyondImportReview {
+  jobId: UUID!
+  actorId: UUID!
+  reading: JSON!                     # the server's reading of the sheet
+  planHash: String!                  # the plan's fingerprint, no corrections
+}
+input AcceptDndBeyondImportInput {
+  jobId: UUID!
+  planHash: String!
+  corrections: JSON
+  overwritePlayState: [String!]! = []
+  clearDescription: Boolean! = false
+}
 
 input StartDndBeyondImportInput {
-  actorId: UUID          # the target; or
-  worldId: UUID          # with newActorLabel: import as a new actor (GM only)
-  newActorLabel: String
+  actorId: UUID!         # the target ("import as a new actor", FR-027, is deferred)
   link: String           # a character link or a direct sheet link; null: the actor's own link (resync)
 }
 
 extend type Query {
-  dndBeyondImportJob(id: UUID!): DndBeyondImportJob!                 # @mcp world:read
-  "Re-plans the stored reading with corrections; returns the new review."
-  dndBeyondImportReview(id: UUID!, corrections: JSON): SheetImportPlan!  # @mcp world:read
-  actorDndBeyondImportJobs(actorId: UUID!): [DndBeyondImportJob!]!    # open jobs on an actor, the caller's own
+  dndBeyondImportJob(jobId: UUID!): DndBeyondImportJob!              # @mcp characters:write; the caller's own
+  "The server's reading and the plan's fingerprint; plan it with sheetImportPreview (with corrections)."
+  dndBeyondImportReview(jobId: UUID!): DndBeyondImportReview!        # @mcp characters:write; the caller's own
+  actorDndBeyondImportJobs(actorId: UUID!): [DndBeyondImportJob!]!    # @mcp characters:write; the caller's own, newest first
+  actorDndBeyondLink(actorId: UUID!): String                         # @mcp characters:write; GM or the holder (FR-100)
 }
 extend type Mutation {
   startDndBeyondImport(input: StartDndBeyondImportInput!): DndBeyondImportJob!   # @mcp characters:write
-  acceptDndBeyondImport(id: UUID!, planHash: String!, corrections: JSON,
-                        overwritePlayState: [String!], clearDescription: Boolean): DndBeyondImportJob!  # @mcp characters:write
-  cancelDndBeyondImport(id: UUID!): DndBeyondImportJob!                # @mcp characters:write
+  acceptDndBeyondImport(input: AcceptDndBeyondImportInput!): DndBeyondImportJob!  # @mcp characters:write
+  cancelDndBeyondImport(jobId: UUID!): DndBeyondImportJob!             # @mcp characters:write
 }
 extend type Subscription {
   dndBeyondImportJobUpdated(jobId: UUID!): DndBeyondImportJob!        # the caller's own job; ends on a terminal state
@@ -89,9 +101,9 @@ assistant's player is not the actor's claimant (FR-061a);
 ## The actor
 
 ```graphql
-extend type WorldActor { dndBeyondLink: String }
+extend type Query { actorDndBeyondLink(actorId: UUID!): String }   # see above; not on WorldActor, so it reaches only GM or holder
 extend type Mutation {
-  setActorDndBeyondLink(actorId: UUID!, link: String): WorldActor!   # @mcp characters:write; GM or holder
+  setActorDndBeyondLink(actorId: UUID!, link: String): String        # @mcp characters:write; GM or holder; the stored link
   deleteActor(actorId: UUID!): Boolean!                                # @mcp content:delete; GM; assistant: unheld only
   assistantSheetImportLink(actorId: UUID!): String!                    # @mcp characters:write
 }

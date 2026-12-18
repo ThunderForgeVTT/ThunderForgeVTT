@@ -1,8 +1,24 @@
 # Quickstart: proving spec 118
 
 Box rules: heavy runs one at a time under
-`FLOOR_MB=2500 <scratchpad>/watchdog.sh <cmd>`, `CARGO_INCREMENTAL=0
-CARGO_BUILD_JOBS=8`, `CARGO_TARGET_DIR` unset. No test reaches dndbeyond.com.
+`FLOOR_MB=4000 <scratchpad>/watchdog.sh <cmd>`, `CARGO_INCREMENTAL=0
+CARGO_BUILD_JOBS=6`, `CARGO_TARGET_DIR` unset, and only with 10 GB or more
+available. No test reaches dndbeyond.com.
+
+## The master key
+
+Storing a D&D Beyond sign-in needs a master key that is its own secret, not
+the instance secret (ADR-125). `mbr-seal` reads it from one of:
+
+- `MASTER_KEY`: 64 hex characters (`openssl rand -hex 32`);
+- `MASTER_KEY_FILE`: a path to a file holding the key, mode 0400;
+- `MASTER_KEY_BASE64`: the 32 bytes in base64.
+
+`MASTER_KEY_VERSION` (default 1) names the primary version, and
+`MASTER_KEY_V<n>` holds a retired key during rotation. Without a key the
+server starts, refuses to store a sign-in, and still imports public
+characters. On vtt-dev the key goes in the thunderforge SOPS secret in
+fluxified; an agent never writes it.
 
 ## Server units
 

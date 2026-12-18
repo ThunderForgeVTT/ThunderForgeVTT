@@ -194,3 +194,20 @@ A change follows this ADR when it:
 - declares an allow-list, limits, a flag and telemetry for the integration;
 - carries the tests named above: AAD mismatch, cross-user row-level security under a non-superuser
   role, and log scrubbing.
+
+## Implementation notes
+
+- **Spec 118** (D&D Beyond import) is the first integration under this ADR. The `CobaltSession`
+  sign-in is sealed with `mbr-seal` v0.3.0 (taken by tag in `thunderforge-server` only) behind a
+  small `SecretSealer` port (`crates/thunderforge-server/src/secret_sealer.rs`), bound as
+  `RecordBinding { table: "user_credentials", id: <kind>, tenant: Some(&user_id),
+  schema_version: 1 }`. The key ring is `KeyRing::from_env()`: `MASTER_KEY`, `MASTER_KEY_FILE` or
+  `MASTER_KEY_BASE64`, with `MASTER_KEY_VERSION` and `MASTER_KEY_V<n>` for rotation.
+- `user_credentials` is under ENABLE and FORCE row-level security. Transactions set
+  `app.current_user_id` with `set_config(..., true)` through a local `begin_as`, the same shape as
+  `mbr-store-postgres`'s, kept local because `PgStore` owns its own pool and that crate turns on
+  sqlx's `tls-rustls-aws-lc-rs` beside the server's `tls-rustls-ring`.
+- The server warns at start-up when its role is a superuser or has `BYPASSRLS`. The cross-user
+  test runs under `SET LOCAL ROLE` to a non-superuser probe role.
+- Section 4's second half, moving compose, the dev stack, the e2e stacks and the test harness off
+  the `postgres` superuser, is its own follow-up spec (owner, 2026-12-18).

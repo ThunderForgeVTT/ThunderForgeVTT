@@ -48,7 +48,10 @@ by our endpoint, from the same crate:
   feeds cleared, how many edge walls a map import added, and pictures
   made on local AI suites (by outcome and a fixed reason, how long they
   took, how many are in the making and how many suites are connected;
-  never what was asked for).
+  never what was asked for), and characters imported from D&D Beyond (by
+  outcome and a fixed reason, and whether a saved sign-in was used; sign-ins
+  saved, removed, used or refused, by that word alone; never a username,
+  link or character).
 - **Versions and coarse environment**: the ThunderForge version, the
   operating system family and CPU architecture, the browser family and
   major version, a mobile flag, and bucketed screen width, memory and core

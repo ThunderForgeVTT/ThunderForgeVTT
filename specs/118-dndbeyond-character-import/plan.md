@@ -16,8 +16,8 @@ FR-061, their assistant) accepts, and the worker applies it through spec
 048's apply. State reaches the page over a per-job subscription on the
 existing socket. The actor keeps its D&D Beyond link and offers Resync.
 Assistant tools cover the import, the link, actor upkeep, assignment and
-deletion. The session is envelope-encrypted behind a `SecretSealer` port (stopgap for
-`mbr-seal`, ADR-125) in a table under row-level security. Everything is behind `feature.dndbeyond_import` (default
+deletion. The session is envelope-encrypted with the shared `mbr-seal` v0.3.0 behind a
+`SecretSealer` port (ADR-125) in a table under row-level security. Everything is behind `feature.dndbeyond_import` (default
 off). Research found the export carries no portrait, masteries or containers,
 so only the appearance gap (G2) is built.
 
@@ -26,7 +26,7 @@ so only the appearance gap (G2) is built.
 **Language/Version**: Rust 2024 (server), TypeScript 5 + React 19 (web)
 
 **Primary Dependencies**: Axum, async-graphql, sqlx (macros, offline
-`.sqlx/`), reqwest (rustls, redirects off), aes-gcm, sha2; graphql-ws on the
+`.sqlx/`), reqwest (rustls, redirects off), mbr-seal v0.3.0 (by tag), sha2; graphql-ws on the
 web. No new dependency.
 
 **Storage**: PostgreSQL (four table changes, one new role where allowed,
@@ -86,7 +86,7 @@ specs/118-dndbeyond-character-import/
 crates/thunderforge-server/
 ├── migrations/<v>_dndbeyond_import.{up,down}.sql
 └── src/
-    ├── secret_sealer.rs (+ _tests)     # SecretSealer port + aes-gcm stopgap (TODO(shared): envelope-secrets)
+    ├── secret_sealer.rs (+ _tests)     # SecretSealer port + MbrSealer adapter over mbr-seal
     ├── user_credentials.rs (+ _tests)  # RLS-scoped access, redaction newtype
     ├── dndbeyond/
     │   ├── mod.rs                      # Hub (watch channels, wake), limits, spawn_background
@@ -145,9 +145,9 @@ personal data it adds), and `assistants-write.spec.ts` (new tools). Neighbours a
 6. Slice, guides, telemetry disclosure; proof.
 
 **Owner steps (vtt-dev)**: a `MASTER_KEY` in the thunderforge SOPS secret in
-fluxified, exposed to the deployment (research R8). **Proposed split**: the
-non-superuser role for compose, dev and e2e (ADR-125 section 4) as its own
-spec (research R7).
+fluxified, exposed to the deployment (research R8). **Split out (owner, yes)**:
+the non-superuser role for compose, dev and e2e (ADR-125 section 4) is its
+own follow-up spec (research R7).
 
 ## Complexity Tracking
 

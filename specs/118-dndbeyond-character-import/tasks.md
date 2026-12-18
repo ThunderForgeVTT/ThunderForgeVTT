@@ -13,6 +13,13 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 
 **Organization**: by user story, in priority order. Server paths are under `crates/thunderforge-server/`, web paths under `apps/web/`.
 
+**Status (2026-12-18)**: the code for T001–T029 and T031–T045 is written and
+committed. A box is ticked only once its tests have passed. On a shared box
+under memory pressure, the server test crate hasn't been built yet. Checked so
+far: web tsc, eslint and vitest; the GraphQL operations check against a
+hand-updated schema; the e2e slice check. Deferred: T030 (needs the owner's
+local corpus, never committed) and FR-027 "import as a new actor".
+
 ## Format: `[ID] [P?] [Story] Description`
 
 ---
@@ -21,8 +28,8 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 
 - [ ] T001 Declare `feature.dndbeyond_import` (Bool, default false, group Features) in `crates/thunderforge-server/src/settings/registry/declarations.rs`, list it in `FEATURES` in `crates/thunderforge-server/src/settings/features.rs` (not public), add a `FeatureCard` (id `dndbeyond-import`, needs `sheet-import`, description naming D&D Beyond's terms) in `crates/thunderforge-server/src/settings/feature_cards.rs`, and export `FEATURE_DNDBEYOND_IMPORT` in `apps/web/src/api/featureFlags.ts`
 - [ ] T002 Write the migration pair `crates/thunderforge-server/migrations/<version>_dndbeyond_import.{up,down}.sql` per data-model.md: `dndbeyond_connections`, `user_credentials` with ENABLE/FORCE RLS, policy and the conditional restricted role, `dndbeyond_import_jobs`, `world_actors.dndbeyond_link`, `actor_imports.{source,dndbeyond_character_id,assistant_connection_id}`, `assistant_import_links.{kind,actor_id}`
-- [ ] T003 Add the `dndbeyond-import` slice to `scripts/e2e/slices.json` (own `dndbeyond-import-`, neighbours from plan.md with their seams, paths), the `e2e:dndbeyond-import` scripts in `package.json`; `node scripts/check-e2e-slices.mjs` must pass
-- [ ] T004 Write the stand-in `scripts/dndbeyond-stub.mjs` (serves `/sheet-pdfs/<user>_<id>.pdf` from `packs/systems/dnd5e/sheet/tests/fixtures/`, 403 XML for unknown, `/_control` to require a cookie, answer HTML, stall, or redirect off-host) and spawn it per shard in `scripts/e2e-parallel.mjs`, passing `THUNDERFORGE_DNDBEYOND_TEST_ORIGIN` to the backend
+- [X] T003 Add the `dndbeyond-import` slice to `scripts/e2e/slices.json` (own `dndbeyond-import-`, neighbours from plan.md with their seams, paths), the `e2e:dndbeyond-import` scripts in `package.json`; `node scripts/check-e2e-slices.mjs` must pass
+- [X] T004 Write the stand-in `scripts/dndbeyond-stub.mjs` (serves `/sheet-pdfs/<user>_<id>.pdf` from `packs/systems/dnd5e/sheet/tests/fixtures/`, 403 XML for unknown, `/_control` to require a cookie, answer HTML, stall, or redirect off-host) and spawn it per shard in `scripts/e2e-parallel.mjs`, passing `THUNDERFORGE_DNDBEYOND_TEST_ORIGIN` to the backend
 
 ---
 
@@ -30,8 +37,8 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 
 - [ ] T005 [P] Tests first, then the link parser in `crates/thunderforge-server/src/dndbeyond/link.rs` (+ `link_tests.rs`): character links with or without `www.`, slug, query, fragment; direct sheet links; refusals of every other shape; canonical form; sheet URL from username and id
 - [ ] T006 [P] Tests first, then the guarded fetch in `crates/thunderforge-server/src/dndbeyond/fetch.rs` (+ `fetch_tests.rs`): exact host and path, `https` only, redirects followed by hand at most 3 times and only onto the allowed shape, private/loopback/link-local addresses refused after resolution and the request pinned to checked addresses, body capped at the size bound plus one, 10 s connect and 20 s total timeouts, PDF magic and content type checked, optional cookie only to the allowed host, the debug-only test origin; tests against a local hostile server
-- [ ] T007 [P] Tests first, then the `SecretSealer` port and its aes-gcm stopgap in `crates/thunderforge-server/src/secret_sealer.rs` (+ `secret_sealer_tests.rs`), marked `// TODO(shared): envelope-secrets`: the master key from `MASTER_KEY`/`MASTER_KEY_FILE`/`MASTER_KEY_BASE64` (+ versions); tests for round trip, binding mismatch (other user, other kind, other table), tamper, unknown prefix or version, rewrap to a new version, and a missing key refusing to seal; `crypto.rs` untouched
-- [ ] T008 Tests first, then `crates/thunderforge-server/src/user_credentials.rs` (+ `user_credentials_tests.rs`): values as `secrecy::SecretString`, `begin_as` (transaction, `set_config('app.current_user_id', .., true)`, marked `TODO(shared): envelope-secrets`), save/meta/use/refuse/delete each also naming the owner in `WHERE`; the cross-user RLS test under `SET LOCAL ROLE` to a non-superuser probe role (A cannot read, update or delete B's row; no setting reads nothing); the start-up warning when the server's role is a superuser or has `BYPASSRLS` in `crates/thunderforge-server/src/db_role.rs`, called from `apps/thunderforge/src/main.rs`
+- [ ] T007 [P] Tests first, then the `SecretSealer` port and its `MbrSealer` adapter over `mbr-seal` v0.3.0 (by tag; `RecordBinding { table: "user_credentials", id: <kind>, tenant: Some(&user_id), schema_version: 1 }`) in `crates/thunderforge-server/src/secret_sealer.rs` (+ `secret_sealer_tests.rs`): the master key from `KeyRing::from_env()` (`MASTER_KEY`/`MASTER_KEY_FILE`/`MASTER_KEY_BASE64` + versions); tests for round trip, binding mismatch (other user, other kind, other table), tamper, malformed blob, unknown key version, rewrap to a new version; `crypto.rs` untouched
+- [ ] T008 Tests first, then `crates/thunderforge-server/src/user_credentials.rs` (+ `user_credentials_tests.rs`): values as `mbr_seal::SecretString`, `begin_as` (transaction, `set_config('app.current_user_id', .., true)`; kept local, research R7), save/meta/use/refuse/delete each also naming the owner in `WHERE`; the cross-user RLS test under `SET LOCAL ROLE` to a non-superuser probe role (A cannot read, update or delete B's row; no setting reads nothing); the start-up warning when the server's role is a superuser or has `BYPASSRLS` in `crates/thunderforge-server/src/db_role.rs`, called from `apps/thunderforge/src/main.rs`
 - [ ] T009 Tests first, then job rows and moves in `crates/thunderforge-server/src/dndbeyond/jobs.rs` (+ `jobs_tests.rs`): insert with limits (3 open, 10 per hour), conditional moves, claim with `FOR UPDATE SKIP LOCKED` (two concurrent claims take different jobs), cancel, expiry, the Hub of watch channels and wake in `crates/thunderforge-server/src/dndbeyond/mod.rs`, `AppState.dndbeyond` in `crates/thunderforge-server/src/state.rs`
 - [ ] T010 Run `make sqlx-prepare` and commit `.sqlx/` for every new query; `node scripts/check-sqlx-offline.mjs` passes
 
@@ -123,8 +130,8 @@ description: "Task list for spec 118, D&D Beyond character import and assistant 
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T046 [P] User guide `docs/guides/dndbeyond-import.md` (link import, resync, session, terms, privacy) and a line in `docs/guides/telemetry.md` for the new counts
-- [ ] T047 [P] Update ADR-125 (`docs/adrs/20261218-125-third_party_credentials.md`) with what spec 118 shipped: the stopgap sealer, the split-out role change; a `MASTER_KEY` line in `.env.example` and the self-hosting guide
+- [X] T046 [P] User guide `docs/guides/dndbeyond-import.md` (link import, resync, session, terms, privacy) and a line in `docs/guides/telemetry.md` for the new counts
+- [X] T047 [P] Update ADR-125 (`docs/adrs/20261218-125-third_party_credentials.md`) with what spec 118 shipped: `mbr-seal` as the sealer, the split-out role change; a `MASTER_KEY` line in `.env.example` and the self-hosting guide
 - [ ] T048 Regenerate `apps/thunderforge/schema.graphql` and any checked GraphQL operation lists (`scripts/check-graphql-contract.mjs`)
 - [ ] T049 Run `pnpm verify` and fix what it reports in this feature's code only
 - [ ] T050 Proof: run `pnpm e2e:dndbeyond-import` alone with `--record-durations`, grep for ✘, and record the result and wall time here
