@@ -124,6 +124,9 @@ test("a failing test says why, and leaving writes nothing", async () => {
     timeout: 30_000,
   });
   await expect(result).not.toBeEmpty();
+  // The test tried the entered server: it failed on the closed port, not on
+  // mail still being off.
+  await expect(result).not.toContainText("no mail server configured");
   await expect(result).not.toContainText(WRONG_PASSWORD);
 
   await guided.getByTestId("guided-leave").click();

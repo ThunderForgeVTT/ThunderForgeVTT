@@ -133,10 +133,18 @@ export function candidateOf(
   definition: GuidedSetupDefinition,
   values: Values,
 ): SettingValue[] {
-  return keysOf(definition).map((key) => ({
-    key,
-    value: (values[key] ?? "").trim() === "" ? null : values[key].trim(),
-  }));
+  // What Apply would also set is part of what is tested: mail is still off
+  // while its setup runs, and a test with it off could only say so.
+  const also = Object.entries(definition.alsoSets ?? {}).map(
+    ([key, value]) => ({ key, value }),
+  );
+  return [
+    ...keysOf(definition).map((key) => ({
+      key,
+      value: (values[key] ?? "").trim() === "" ? null : values[key].trim(),
+    })),
+    ...also.filter(({ key }) => !keysOf(definition).includes(key)),
+  ];
 }
 
 /**

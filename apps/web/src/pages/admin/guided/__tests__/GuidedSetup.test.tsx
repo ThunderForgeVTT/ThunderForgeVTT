@@ -116,6 +116,8 @@ describe("a guided setup's rules (spec 115 T041)", () => {
       initialValues(MAIL_SETUP, SETTINGS),
     );
     expect(candidate).toContainEqual({ key: "mail.password", value: null });
+    // Mail is off while its setup runs; the test tries it as Apply would.
+    expect(candidate).toContainEqual({ key: "mail.enabled", value: "true" });
     expect(candidate).toContainEqual({
       key: "mail.host",
       value: "old.example.org",
