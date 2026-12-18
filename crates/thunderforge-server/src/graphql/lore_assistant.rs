@@ -296,6 +296,31 @@ pub(crate) async fn readable_text_pg(
     Ok(Some((entry, sight)))
 }
 
+/// An entry's infobox values as this reader may see them: whoever does not
+/// run the world loses the Game Master's fields, and any value the kind no
+/// longer asks for (treated as the Game Master's, as `infobox` does).
+async fn fields_in_sight_pg(
+    conn: &mut sqlx::PgConnection,
+    viewer: Viewer,
+    entry: &LoreEntry,
+) -> GraphQLResult<serde_json::Value> {
+    if viewer.runs_world_pg(conn, entry.world_id).await {
+        return Ok(entry.field_values.clone());
+    }
+    let kind = match &entry.kind {
+        Some(key) => crate::lore_kinds::kind_in_world_pg(conn, entry.world_id, key)
+            .await
+            .map_err(database)?,
+        None => None,
+    };
+    let seen = crate::lore_kinds::values_with_sight(kind.as_ref(), &entry.field_values)
+        .into_iter()
+        .filter(|(_, _, gm_only)| !gm_only)
+        .map(|(key, text, _)| (key, serde_json::Value::String(text)))
+        .collect();
+    Ok(serde_json::Value::Object(seen))
+}
+
 #[derive(Default)]
 pub struct LoreAssistantQuery;
 
@@ -323,6 +348,7 @@ impl LoreAssistantQuery {
         let Some((e, sight)) = readable_text_pg(&mut conn, viewer, world_id, id).await? else {
             return Ok(None);
         };
+        let field_values = fields_in_sight_pg(&mut conn, viewer, &e).await?;
         let aliases = crate::graphql::lore_wiki::aliases_of(&mut conn, id)
             .await
             .map_err(database)?
@@ -352,7 +378,7 @@ impl LoreAssistantQuery {
             cover_focal_y: f64::from(e.cover_focal_y),
             lead_asset_id: e.lead_asset_id,
             lead_caption: e.lead_caption,
-            field_values: Json(e.field_values),
+            field_values: Json(field_values),
             date_start: LoreDate::from_parts(
                 e.date_start_year,
                 e.date_start_month,

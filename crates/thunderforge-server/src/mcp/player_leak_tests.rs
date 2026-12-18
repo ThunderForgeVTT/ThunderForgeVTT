@@ -94,6 +94,17 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
     .execute(&mut *pg)
     .await
     .unwrap();
+    // An entry players may read, whose Game-Master-only field they may not:
+    // a person's true motive.
+    let open_lore = insert_test_lore_entry(&mut db, t.world_id, t.gm);
+    sqlx::query!(
+        "UPDATE world_lore_entries SET kind = 'person', field_values = $2 WHERE id = $1",
+        open_lore,
+        json!({ "role": "innkeeper", "motive": marker("FIELD") }),
+    )
+    .execute(&mut *pg)
+    .await
+    .unwrap();
 
     // The goblin and the ogre stay hidden from players: never shown.
     sqlx::query!(
@@ -187,10 +198,18 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
 
     let ids = |v: &[Uuid]| v.iter().map(|id| json!(id.to_string())).collect::<Vec<_>>();
     Secrets {
-        markers: ["LORE", "NPC", "OBJECTIVE", "TASK", "REWARD", "ABILITY"]
-            .iter()
-            .map(|m| marker(m))
-            .collect(),
+        markers: [
+            "LORE",
+            "NPC",
+            "OBJECTIVE",
+            "TASK",
+            "REWARD",
+            "ABILITY",
+            "FIELD",
+        ]
+        .iter()
+        .map(|m| marker(m))
+        .collect(),
         hidden_ids: BTreeSet::from([
             lore,
             lore_revision,
@@ -204,7 +223,7 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             ("worldId", ids(&[t.world_id])),
             ("sceneId", ids(&[t.scene_id])),
             ("actorId", ids(&[t.goblin_actor, t.aria_actor])),
-            ("loreEntryId", ids(&[lore])),
+            ("loreEntryId", ids(&[lore, open_lore])),
             // Spec 117's reads.
             ("parentId", ids(&[lore])),
             ("ids", vec![json!(ids(&[lore]))]),
