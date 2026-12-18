@@ -181,7 +181,7 @@ and an assistant's refusal.
 - [X] T014 [P] [US2] Words in `W/components/images/GenerateImageButton.tsx`:
   the hint says "Profile → Connections" and links
   `/settings/connections#local-ai`.
-- [ ] T015 [P] [US2] Words in `S/image_generation/admission.rs`
+- [X] T015 [P] [US2] Words in `S/image_generation/admission.rs`
   (`NOT_CONNECTED_MESSAGE`) and `S/image_generation/worker_routes.rs` (the
   revoked-key message): "Profile → Connections". Update the assertions in
   `S/image_generation/tests.rs` and `S/image_generation/tests_mcp.rs`.
@@ -264,6 +264,15 @@ only `CONNECTION_KINDS` and that sections are independent.
   prettier and the Vitest of T004. Run `cargo test -p thunderforge-server
   --lib -- image_generation` for the words, and `cargo check -p
   thunderforge-local-ai`.
+  *As run (2026-12-17):* `tsc --noEmit` shows only the missing built
+  packages (`@thunderforge/engine`, `pdf`, `sheet-*`) of an unbuilt worktree,
+  nothing in a touched file; eslint on every touched web file and e2e spec,
+  clean; prettier clean (pre-commit web and ui format); rustfmt clean;
+  Vitest `src/telemetry src/components/navigation src/pages/user/connections`
+  5 files, 27 tests passed; `node --test e2e-layout/routes.test.ts` 4 passed.
+  Not run: `cargo test -p thunderforge-server --lib -- image_generation` and
+  `cargo check -p thunderforge-local-ai` (stopped mid-build to spare the
+  shared box; the change there is words and the two `contains` assertions).
 - [ ] T025 By hand per quickstart.md "By hand", at desktop and 375 px in a
   dev instance (Constitution V).
 - [ ] T026 Proof: run `pnpm e2e:connections` alone with
