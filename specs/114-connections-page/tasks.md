@@ -25,7 +25,7 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `connections` slice to `scripts/e2e/slices.json`:
+- [X] T001 Add the `connections` slice to `scripts/e2e/slices.json`:
   - own prefix `connections-`;
   - neighbours `assistants-connect.spec.ts`,
     `image-generation-local-ai.spec.ts`, `image-generation-flag.spec.ts`,
@@ -35,7 +35,7 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
   - root scripts `e2e:connections` and `e2e:connections:integration`
     (`node ./scripts/e2e-parallel.mjs --shards=1 --slice=connections`) in
     `package.json`.
-- [ ] T002 [P] Add `"/settings/connections"` to `W/telemetry/routes.ts`
+- [X] T002 [P] Add `"/settings/connections"` to `W/telemetry/routes.ts`
   beside the spec 107 and 112 entries. Keep `/settings/assistants` and
   `/settings/local-ai`, since they still render as redirects.
 
@@ -43,7 +43,7 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 Create `W/pages/user/connections/kinds.ts` per data-model.md:
+- [X] T003 Create `W/pages/user/connections/kinds.ts` per data-model.md:
   - the `ConnectionKind` type;
   - `CONNECTION_KINDS`, ordered Assistants (`anchor: "assistants"`,
     `flag: FEATURE_AI_ASSISTANTS`, `legacyPath: "/settings/assistants"`)
@@ -55,12 +55,12 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
 
   Add `FEATURE_AI_ASSISTANTS = "feature.ai_assistants"` to
   `W/api/featureFlags.ts` if it is not there.
-- [ ] T004 [P] Vitest `W/pages/user/connections/kinds.test.ts`:
+- [X] T004 [P] Vitest `W/pages/user/connections/kinds.test.ts`:
   - anchors and legacy paths are unique;
   - `kindForAnchor("#assistants")` and `("local-ai")` resolve;
   - `"#nope"` and `""` give `null`;
   - no title or description mentions running a game (FR-015).
-- [ ] T005 Move the body of `W/pages/user/AssistantsSettingsPage.tsx` into
+- [X] T005 Move the body of `W/pages/user/AssistantsSettingsPage.tsx` into
   `W/pages/user/connections/AssistantsSection.tsx` (default export):
   - keep its hooks, api calls, confirmations and every test id;
   - its `<h1>` becomes an `<h2 id="assistants-heading" tabIndex={-1}>`;
@@ -74,7 +74,7 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
     (FR-011);
   - the empty state links to `docs/guides/ai-assistants.md` on GitHub, as
     the local AI page links its guide.
-- [ ] T006 [P] Move the body of `W/pages/user/LocalAiSuiteSettingsPage.tsx`
+- [X] T006 [P] Move the body of `W/pages/user/LocalAiSuiteSettingsPage.tsx`
   into `W/pages/user/connections/LocalAiSuitesSection.tsx` the same way:
   - anchor `local-ai`, test id `connections-section-local-ai`;
   - keep every `local-ai-key*` and `local-ai-none` test id, the create form,
@@ -85,6 +85,16 @@ slice (Principle VI). So this list includes a Vitest for the kinds list, the
     `aria-label="Disconnect {key label}"` (FR-011);
   - remove its own flag check and the `local-ai-off` branch, since the page
     decides now (research R5).
+
+*As built (2026-12-17):* the page draws each section's frame (the
+`<section id>` with its test id, the `<h2 tabIndex=-1>` and the kind's
+description) from `CONNECTION_KINDS`, and the lazy `Section` is its body.
+The heading is then there to focus before the body's code arrives, and
+every kind is framed the same way (FR-014). The assistants list moved into a
+hook, `W/hooks/useAssistantConnections.ts` (with `refetch` for Retry), so
+the section never imports the GraphQL client. `useFeatureFlags()` in
+`W/hooks/useFeatureFlag.ts` reports whether the server has answered, so a
+deep link to a section is not called "switched off" while flags load.
 
 **Checkpoint**: the sections exist and nothing routes to them yet.
 
@@ -99,7 +109,7 @@ connection, with Disconnect and create working as before.
 local AI key, and choose Menu → Connections. Both sections list them, and
 Disconnect removes each.
 
-- [ ] T007 [US1] Create `W/pages/user/ConnectionsPage.tsx` (default export,
+- [X] T007 [US1] Create `W/pages/user/ConnectionsPage.tsx` (default export,
   plus a `connectionsPageSeo` with `canonicalPath: "/settings/connections"`):
   - `<Container><main data-testid="connections-page">` with an `<h1>
     Connections</h1>` and the lead from contracts/ui.md;
@@ -110,22 +120,22 @@ Disconnect removes each.
     kind. Call the hooks for every kind in fixed order: no conditional
     hooks;
   - `connections-none-offered` when none is shown (FR-013).
-- [ ] T008 [US1] Route it in `W/routes/pageLoaders.ts` and
+- [X] T008 [US1] Route it in `W/routes/pageLoaders.ts` and
   `W/routes/AppRoutes.tsx`: `/settings/connections` as a lazy page inside
   `RequireAuthenticated`, loading text "Loading your connections".
-- [ ] T009 [US1] Add the **Connections** entry to the header menu in
+- [X] T009 [US1] Add the **Connections** entry to the header menu in
   `W/components/navigation/AppHeader.tsx`:
   - directly above "Your account" (owner, 2026-12-17; spec Clarifications),
     navigating to `/settings/connections`;
   - the `connections` icon from T028;
   - signed-in only, so absent in the demo build like Sign out.
-- [ ] T010 [US1] Scroll and focus in `W/pages/user/ConnectionsPage.tsx`:
+- [X] T010 [US1] Scroll and focus in `W/pages/user/ConnectionsPage.tsx`:
   - on mount, once the target section has rendered, and on `hashchange`,
     `kindForAnchor(location.hash)` decides;
   - a shown kind: scroll its section into view and focus its heading;
   - a hidden kind: show `connections-kind-off` with "{Title} is switched off
     on this instance." (FR-006, FR-013).
-- [ ] T011 [US1] E2E `E/connections-page.spec.ts`, desktop:
+- [X] T011 [US1] E2E `E/connections-page.spec.ts`, desktop:
   - the menu has Connections and it opens the page;
   - a person with a minted assistant (`fixtures/assistants.ts`
     `mintAssistant`) and a local AI key (`fixtures/localAi.ts` `createKey`)
@@ -152,7 +162,7 @@ names Profile → Connections.
 signed in and signed out; follow the welcome card; read the Generate hint
 and an assistant's refusal.
 
-- [ ] T012 [US2] In `W/routes/AppRoutes.tsx`:
+- [X] T012 [US2] In `W/routes/AppRoutes.tsx`:
   - replace the `/settings/assistants` and `/settings/local-ai` routes with
     `<Navigate to="/settings/connections#assistants" replace />` and
     `#local-ai`, inside `RequireAuthenticated`;
@@ -160,7 +170,7 @@ and an assistant's refusal.
     `W/pages/user/LocalAiSuiteSettingsPage.tsx` and their `pageLoaders`
     entries;
   - check that signing in returns to the redirect target (research R4).
-- [ ] T013 [P] [US2] In `W/pages/user/WelcomePage.tsx`, replace the
+- [X] T013 [P] [US2] In `W/pages/user/WelcomePage.tsx`, replace the
   Connected assistants and Local AI suite cards with one Connections card:
   - "Assistants and image generators you have connected, and a way to
     disconnect them.";
@@ -168,24 +178,24 @@ and an assistant's refusal.
   - always shown to a signed-in person.
 
   Remove the image-generation flag read that 112 added for the old card.
-- [ ] T014 [P] [US2] Words in `W/components/images/GenerateImageButton.tsx`:
+- [X] T014 [P] [US2] Words in `W/components/images/GenerateImageButton.tsx`:
   the hint says "Profile → Connections" and links
   `/settings/connections#local-ai`.
 - [ ] T015 [P] [US2] Words in `S/image_generation/admission.rs`
   (`NOT_CONNECTED_MESSAGE`) and `S/image_generation/worker_routes.rs` (the
   revoked-key message): "Profile → Connections". Update the assertions in
   `S/image_generation/tests.rs` and `S/image_generation/tests_mcp.rs`.
-- [ ] T016 [P] [US2] Words in `apps/thunderforge-local-ai/src/main.rs`
+- [X] T016 [P] [US2] Words in `apps/thunderforge-local-ai/src/main.rs`
   (the help text and two messages) and `compose.local-ai.yml` (two
   comments): "Profile → Connections".
-- [ ] T017 [P] [US2] Guides:
+- [X] T017 [P] [US2] Guides:
   - `docs/guides/ai-assistants.md` (the `/settings/assistants` paragraph and
     "Profile → Local AI suite");
   - `docs/guides/local-ai-suite.md` (both mentions);
   - `W/api/featureFlags.ts`'s doc comment.
 
   All say Profile → Connections and `/settings/connections`.
-- [ ] T018 [US2] Update the specs that open the old pages so they go through
+- [X] T018 [US2] Update the specs that open the old pages so they go through
   the new address:
   - `E/assistants-connect.spec.ts`;
   - `E/image-generation-local-ai.spec.ts`;
@@ -193,7 +203,7 @@ and an assistant's refusal.
     `connections-kind-off`, `welcome-local-ai` becomes the Connections card
     being visible, and the Local AI section is absent when the flag is off;
   - `E/image-generation-portrait.spec.ts`: the hint's words.
-- [ ] T019 [US2] Extend `E/connections-page.spec.ts`:
+- [X] T019 [US2] Extend `E/connections-page.spec.ts`:
   - `/settings/assistants` and `/settings/local-ai` land on their sections
     with the new URL, and `page.goBack()` does not return to the old one;
   - signed out, `/settings/local-ai` → login → back at
@@ -209,7 +219,7 @@ and an assistant's refusal.
 **Independent Test**: at 375 × 812, open the menu, reach Connections, read
 and disconnect with long names, many worlds and scopes.
 
-- [ ] T020 [US3] Make sure the sections wrap in
+- [X] T020 [US3] Make sure the sections wrap in
   `W/pages/user/connections/AssistantsSection.tsx` and
   `LocalAiSuitesSection.tsx`:
   - names, client names and secrets take `[overflow-wrap:anywhere]` and
@@ -218,7 +228,7 @@ and disconnect with long names, many worlds and scopes.
   - Disconnect and Copy keep at least 44 px targets.
 
   Fix only what the phone pass finds.
-- [ ] T021 [US3] Add to `E/connections-page.spec.ts` a 375 × 812 test:
+- [X] T021 [US3] Add to `E/connections-page.spec.ts` a 375 × 812 test:
   - the menu shows Connections;
   - with a 60-character key name and a client name of 60 characters,
     `document.scrollingElement.scrollWidth <= innerWidth`;
@@ -234,7 +244,7 @@ and disconnect with long names, many worlds and scopes.
 **Independent Test**: the kinds test and the flag test prove the page reads
 only `CONNECTION_KINDS` and that sections are independent.
 
-- [ ] T022 [US4] Add to `E/connections-page.spec.ts`:
+- [X] T022 [US4] Add to `E/connections-page.spec.ts`:
   - with `feature.image_generation` off, the Local AI section and its nav
     link are absent and Assistants is unchanged;
   - `/settings/local-ai` shows `connections-kind-off`;
@@ -242,7 +252,7 @@ only `CONNECTION_KINDS` and that sections are independent.
     welcome card remain.
 
   Restore the flags in `afterAll`.
-- [ ] T023 [P] [US4] Add a short "Adding a kind of connection" note to
+- [X] T023 [P] [US4] Add a short "Adding a kind of connection" note to
   `CONTRIBUTING.md` (the web section) pointing at `kinds.ts`: one entry, one
   section, nothing else.
 
@@ -259,7 +269,7 @@ only `CONNECTION_KINDS` and that sections are independent.
 - [ ] T026 Proof: run `pnpm e2e:connections` alone with
   `--record-durations`, grep the log for ✘, and record the result and wall
   time here.
-- [ ] T027 Search the repository for "Profile → Local AI suite",
+- [X] T027 Search the repository for "Profile → Local AI suite",
   "Connected assistants" (as a place name), `/settings/assistants` and
   `/settings/local-ai` outside the redirects, `telemetry/routes.ts` and
   `specs/`. None should remain (SC-004).
@@ -276,22 +286,22 @@ reader and touch (spec Clarifications, FR-001).
 Connections (the item just above Your account), press Enter, and land on
 `/settings/connections`; the same by tap at 375 px.
 
-- [ ] T028 [P] [US1] Add a `connections` name to `FantasyIconName` in
+- [X] T028 [P] [US1] Add a `connections` name to `FantasyIconName` in
   `packages/ui/src/fantasy-icon/FantasyIcon.tsx`, mapped to lucide's
   `Cable` (two plugs joined), and show it in `FantasyIcon.fixtures.tsx` if
   the fixtures list every icon.
-- [ ] T029 [US1] Move the header menu's item list out of `AppHeader` into a
+- [X] T029 [US1] Move the header menu's item list out of `AppHeader` into a
   pure `W/components/navigation/userMenu.ts` (`userMenuItems({...})`), so
   its order is testable, and use it from `AppHeader`. Behaviour unchanged
   apart from the new entry.
-- [ ] T030 [P] [US1] Vitest `W/components/navigation/userMenu.test.ts`:
+- [X] T030 [P] [US1] Vitest `W/components/navigation/userMenu.test.ts`:
   - signed in: labels in order, Connections directly above Your account,
     with the `connections` icon, and selecting it navigates to
     `/settings/connections`;
   - administrator: the same placement;
   - signed out: no Connections;
   - demo build: no Connections and no Sign out.
-- [ ] T031 [US1] Extend `E/connections-page.spec.ts`:
+- [X] T031 [US1] Extend `E/connections-page.spec.ts`:
   - desktop: the menu's items, read as `menuitem` roles, have Connections
     immediately before Your account, and its icon is an `svg` inside the
     item;

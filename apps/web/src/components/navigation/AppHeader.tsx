@@ -11,7 +11,7 @@ import { Dropdown } from "@thunderforge/ui/dropdown/Dropdown.tsx";
 import { FantasyIcon } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.tsx";
 import { ThemeToggle } from "@/components/navigation/ThemeToggle";
-import { DEMO_LINK } from "@/components/navigation/siteLinks";
+import { userMenuItems } from "@/components/navigation/userMenu";
 import { FEATURE_DEMO } from "@/api/featureFlags";
 import { useAuth } from "@/hooks/useAuth";
 import { useFeatureFlag } from "@/hooks/useFeatureFlag";
@@ -51,48 +51,17 @@ export function AppHeader({ brandHref, navItems }: AppHeaderProps) {
   // The demo is a second client served beside this one, so entering it is a
   // page load, and it is offered only where the instance offers it.
   const demoOffered = useFeatureFlag(FEATURE_DEMO);
-  const demoItems = demoOffered
-    ? [
-        {
-          label: DEMO_LINK.label,
-          icon: "spark" as const,
-          onSelect: () => window.location.assign(DEMO_LINK.to),
-        },
-      ]
-    : [];
-  const menuItems = isAuthenticated
-    ? [
-        {
-          label: isAdmin ? "Open admin command center" : "Open welcome hall",
-          icon: isAdmin ? ("crown" as const) : ("scene" as const),
-          onSelect: () => navigate(isAdmin ? "/admin" : "/welcome"),
-        },
-        {
-          label: "World archive",
-          icon: "worlds" as const,
-          onSelect: () => navigate("/worlds"),
-        },
-        {
-          label: "Your account",
-          icon: "settings" as const,
-          onSelect: () => navigate("/settings/account"),
-        },
-        ...demoItems,
-        // Spec 074 FR-013: the demo visitor never signed in, so there is no
-        // session to end.
-        ...(IN_DEMO
-          ? []
-          : [
-              {
-                label: "Sign out",
-                icon: "arrow-left" as const,
-                onSelect: () => {
-                  void logout().then(() => navigate("/login"));
-                },
-              },
-            ]),
-      ]
-    : demoItems;
+  const menuItems = userMenuItems({
+    isAuthenticated,
+    isAdmin,
+    inDemo: IN_DEMO,
+    demoOffered,
+    navigate: (to) => void navigate(to),
+    assign: (href) => window.location.assign(href),
+    signOut: () => {
+      void logout().then(() => navigate("/login"));
+    },
+  });
 
   return (
     <header

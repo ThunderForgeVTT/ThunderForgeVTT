@@ -94,7 +94,9 @@ test("a Game Master connects a client through consent, sees it listed, and revok
   expect(item.content[0]?.text).toBe("unknown tool: createItem");
   expect(await refused(client, worldId)).toBe(false);
 
+  // Spec 114: the old address lands on the Connections page's section.
   await page.goto("/settings/assistants");
+  await expect(page).toHaveURL(/\/settings\/connections#assistants$/);
   const listed = page.getByTestId("assistant-connection");
   await expect(listed).toHaveCount(1);
   await expect(listed).toContainText("E2E Assistant");

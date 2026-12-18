@@ -257,6 +257,22 @@ page that calls `navigate()` itself asks with `window.confirm` first. The
 other settings panels keep their per-row Save, and `SettingRow` follows its
 `setting` prop while it is clean, so a reload never leaves a stale draft.
 
+### Adding a kind of connection
+
+Spec 114. Profile → Connections (`/settings/connections`) shows one section
+per kind of outside thing a person can connect to their account, from one
+list: `CONNECTION_KINDS` in `apps/web/src/pages/user/connections/kinds.ts`.
+A kind is an anchor, a title, a one-sentence description, the feature flag
+that offers it, its old address if it had one, and a lazy `Section`
+component beside `kinds.ts`. To add a kind, add one entry and one section:
+the page frames it (heading, description, anchor, in-page link) and hides it
+while its flag is off, and the header menu's Connections entry and the
+welcome page's Connections card need no change. A section takes no props,
+fetches its own data through a hook (never the GraphQL client directly),
+shows its own empty state and a Retry on a failed load, and names each
+Disconnect for what it disconnects (`aria-label="Disconnect <name>"`). Prove
+it in the `connections` slice (`pnpm e2e:connections`).
+
 ### Proving a change
 
 A change is proven by its feature's slice, not by the full e2e suite. A

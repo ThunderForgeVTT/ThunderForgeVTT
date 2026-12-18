@@ -40,7 +40,9 @@ test("connect a generator, see it connected, revoke it", async ({
 }) => {
   await register(page, freshCredentials("e2elocalai"));
   await page.waitForURL(/\/worlds\/create$/, { timeout: 15_000 });
+  // Spec 114: the old address lands on the Connections page's section.
   await page.goto("/settings/local-ai");
+  await expect(page).toHaveURL(/\/settings\/connections#local-ai$/);
   await expect(page.getByTestId("local-ai-none")).toBeVisible();
 
   await page.getByTestId("local-ai-key-name").fill("desktop");
@@ -66,7 +68,8 @@ test("connect a generator, see it connected, revoke it", async ({
   await expect(page.getByTestId("local-ai-key-secret")).toHaveCount(0);
 
   page.once("dialog", (d) => void d.accept());
-  await page.getByTestId("local-ai-key-revoke").click();
+  // Named for what it disconnects (spec 114 FR-011).
+  await page.getByRole("button", { name: "Disconnect desktop" }).click();
   await expect(page.getByTestId("local-ai-none")).toBeVisible();
   // A revoked key is refused: the worker stops on its own.
   await expect.poll(() => worker?.exitCode, { timeout: 30_000 }).not.toBeNull();

@@ -10,8 +10,6 @@ import { Field } from "@thunderforge/ui/field/Field.tsx";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useAuth } from "@/hooks/useAuth";
-import { useFeatureFlag } from "@/hooks/useFeatureFlag";
-import { FEATURE_IMAGE_GENERATION } from "@/api/featureFlags";
 import type { SeoConfig } from "@/types/seo";
 import {
   isWorldMemberRole,
@@ -85,9 +83,6 @@ export default function WelcomePage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const { worlds, error } = useMyWorlds();
-  // Spec 112 US6: the Local AI suite card is there only while the instance
-  // offers image generation.
-  const imageGeneration = useFeatureFlag(FEATURE_IMAGE_GENERATION);
   const [inviteCode, setInviteCode] = useState("");
   const sortedWorlds = worlds ? sortWorldsByRole(worlds) : [];
 
@@ -232,33 +227,27 @@ export default function WelcomePage() {
                   <Link to="/settings/standing">Account standing</Link>
                 </Button>
               </Card>
+              {/*
+                Spec 114 FR-008: one card for everything connected to the
+                account, replacing the separate assistants and local AI suite
+                cards. Always shown, as the menu's entry is; the page says
+                when this instance offers no connections.
+              */}
               <Card surface="stone" className="grid gap-3 p-6">
-                <h3 className="text-lg font-semibold">Connected assistants</h3>
+                <h3 className="text-lg font-semibold">Connections</h3>
                 <p className="text-muted-foreground">
-                  The AI assistants you have let reach your worlds, what they
-                  did, and a way to disconnect each.
+                  Assistants and image generators you have connected, and a way
+                  to disconnect them.
                 </p>
-                <Button asChild variant="secondary">
-                  <Link to="/settings/assistants">Connected assistants</Link>
+                <Button asChild variant="secondary" icon="connections">
+                  <Link
+                    to="/settings/connections"
+                    data-testid="welcome-connections"
+                  >
+                    Connections
+                  </Link>
                 </Button>
               </Card>
-              {imageGeneration ? (
-                <Card surface="stone" className="grid gap-3 p-6">
-                  <h3 className="text-lg font-semibold">Local AI suite</h3>
-                  <p className="text-muted-foreground">
-                    Make pictures for your characters, lore and scenes on your
-                    own graphics card.
-                  </p>
-                  <Button asChild variant="secondary">
-                    <Link
-                      to="/settings/local-ai"
-                      data-testid="welcome-local-ai"
-                    >
-                      Local AI suite
-                    </Link>
-                  </Button>
-                </Card>
-              ) : null}
               <Card surface="stone" className="grid gap-3 p-6">
                 <h3 className="text-lg font-semibold">Your data</h3>
                 <p className="text-muted-foreground">

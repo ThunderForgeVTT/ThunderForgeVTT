@@ -75,8 +75,7 @@ const InstanceInvitePage = lazy(pageLoaders.instanceInvite);
 const WorldCollectionsPage = lazy(pageLoaders.worldCollections);
 const StorageSettingsPage = lazy(pageLoaders.storageSettings);
 const ConnectAssistantPage = lazy(pageLoaders.connectAssistant);
-const AssistantsSettingsPage = lazy(pageLoaders.assistantsSettings);
-const LocalAiSuiteSettingsPage = lazy(pageLoaders.localAiSuiteSettings);
+const ConnectionsPage = lazy(pageLoaders.connections);
 const FeedbackSettingsPage = lazy(
   retryImport(() => import("@/pages/user/FeedbackSettingsPage")),
 );
@@ -834,7 +833,7 @@ export default function AppRoutes({
         {/*
           Spec 107 US3. Where the authorisation server sends a person to
           consent to an assistant; signing in first returns here with the
-          request id. And the list of the assistants they have connected.
+          request id.
         */}
         <Route
           path="/connect/assistant"
@@ -847,14 +846,26 @@ export default function AppRoutes({
             </RequireAuthenticated>
           }
         />
+        {/*
+          Spec 114. Everything connected to the account, a section per kind.
+          The assistants (spec 107) and local AI suite (spec 112) pages it
+          replaced redirect to their sections, replacing the old address in
+          history so Back does not bounce (FR-007). Signed out, the sign-in
+          returns to the old address, which then redirects.
+        */}
+        <Route
+          path="/settings/connections"
+          element={
+            <RequireAuthenticated>
+              {renderLazyPage(<ConnectionsPage />, "Loading your connections")}
+            </RequireAuthenticated>
+          }
+        />
         <Route
           path="/settings/assistants"
           element={
             <RequireAuthenticated>
-              {renderLazyPage(
-                <AssistantsSettingsPage />,
-                "Loading connected assistants",
-              )}
+              <Navigate to="/settings/connections#assistants" replace />
             </RequireAuthenticated>
           }
         />
@@ -862,10 +873,7 @@ export default function AppRoutes({
           path="/settings/local-ai"
           element={
             <RequireAuthenticated>
-              {renderLazyPage(
-                <LocalAiSuiteSettingsPage />,
-                "Loading the local AI suite",
-              )}
+              <Navigate to="/settings/connections#local-ai" replace />
             </RequireAuthenticated>
           }
         />

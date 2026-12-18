@@ -63,7 +63,7 @@ test("a portrait is generated on the GM's own suite and used", async ({
   await expect(generate).toBeDisabled();
   await expect(
     page.getByTestId("generate-image-actor-portrait-why"),
-  ).toContainText("Profile → Local AI suite");
+  ).toContainText("Profile → Connections");
 
   const key = await createKey(page, "e2e desktop");
   worker = startWorker(baseURL!, key);

@@ -5,7 +5,8 @@ import { FLAG, flagOnForSpec } from "./fixtures/localAi";
 
 /**
  * Spec 112 US6: `feature.image_generation` off hides Generate and the
- * Local AI suite connect, and the server refuses; on brings both back.
+ * Local AI suites section of the Connections page (spec 114), and the server
+ * refuses; on brings both back.
  */
 
 let admin: Page;
@@ -58,11 +59,12 @@ test("off hides Generate and the connect, and the server refuses; on brings them
 
   await writeSettingOrThrow(admin, FLAG, "false");
   expect(await keyRefusal(page)).not.toBe("");
+  // Spec 114: the one Connections card stays while the flag is off.
   await page.goto("/welcome");
-  await expect(page.getByText("Connected assistants").first()).toBeVisible();
-  await expect(page.getByTestId("welcome-local-ai")).toHaveCount(0);
+  await expect(page.getByTestId("welcome-connections")).toBeVisible();
   await page.goto("/settings/local-ai");
-  await expect(page.getByTestId("local-ai-off")).toBeVisible();
+  await expect(page.getByTestId("connections-kind-off")).toBeVisible();
+  await expect(page.getByTestId("connections-section-local-ai")).toHaveCount(0);
   await expect(page.getByTestId("local-ai-key-create")).toHaveCount(0);
   await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
   await expect(page.getByTestId("actor-imagery-panel")).toBeVisible();
@@ -75,7 +77,9 @@ test("off hides Generate and the connect, and the server refuses; on brings them
   await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
   await expect(page.getByTestId("generate-image-actor-portrait")).toBeVisible();
   await page.goto("/settings/local-ai");
+  await expect(page.getByTestId("connections-section-local-ai")).toBeVisible();
   await expect(page.getByTestId("local-ai-key-create")).toBeVisible();
+  await expect(page.getByTestId("connections-kind-off")).toHaveCount(0);
   await page.goto("/welcome");
-  await expect(page.getByTestId("welcome-local-ai")).toBeVisible();
+  await expect(page.getByTestId("welcome-connections")).toBeVisible();
 });

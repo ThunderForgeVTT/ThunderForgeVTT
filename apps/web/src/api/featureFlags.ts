@@ -38,8 +38,15 @@ export const FEATURE_DOWNLOAD_IN_PARTS = "feature.download_in_parts";
 export const FEATURE_SHEET_IMPORT = "feature.sheet_import";
 
 /**
+ * Guards connecting AI assistants over MCP (spec 107): the Assistants
+ * section of Profile → Connections (spec 114).
+ */
+export const FEATURE_AI_ASSISTANTS = "feature.ai_assistants";
+
+/**
  * Guards generating pictures on a person's own local AI suite (spec 112):
- * the Generate buttons and Profile → Local AI suite's Connect.
+ * the Generate buttons and the Local AI suites section of Profile →
+ * Connections (spec 114).
  */
 export const FEATURE_IMAGE_GENERATION = "feature.image_generation";
 
@@ -86,6 +93,15 @@ export function subscribeToFeatureFlags(listener: () => void): () => void {
 
 export function currentFeatureFlags(): FeatureFlags {
   return flags;
+}
+
+/**
+ * Whether the server has answered yet. Until it has, every flag reads as
+ * off, so a page that says "this is switched off" waits for this first
+ * (spec 114 FR-013).
+ */
+export function featureFlagsKnown(): boolean {
+  return flags !== NONE;
 }
 
 async function ask(who: string | null): Promise<void> {

@@ -91,9 +91,13 @@ export const ROUTE_TEMPLATES = [
   "/settings/security",
   "/settings/account",
   "/settings/standing",
-  // Spec 107: connected assistants, and the consent page.
+  // Spec 114: everything connected to an account, in one page.
+  "/settings/connections",
+  // Spec 107: connected assistants, and the consent page. Spec 114 made the
+  // assistants address a redirect to its Connections section; it still
+  // renders, so it stays.
   "/settings/assistants",
-  // Spec 112: the local AI suite's keys.
+  // Spec 112: the local AI suite's keys; a redirect since spec 114.
   "/settings/local-ai",
   "/connect/assistant",
   "/world/:id/settings/system",

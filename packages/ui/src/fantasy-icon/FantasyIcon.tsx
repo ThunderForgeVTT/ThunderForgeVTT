@@ -1,6 +1,7 @@
 import type { SVGProps } from "react";
 import {
   ArrowLeft,
+  Cable,
   Check,
   Compass,
   Copy,
@@ -34,6 +35,8 @@ export type FantasyIconName =
   | "arrow-left"
   | "check"
   | "compass"
+  /** Two plugs joined: the account's Connections (spec 114, owner 2026-12-17). */
+  | "connections"
   | "copy"
   | "crown"
   | "inventory"
@@ -77,6 +80,7 @@ const ICON_MAP: Record<
   "arrow-left": ArrowLeft,
   check: Check,
   compass: Compass,
+  connections: Cable,
   copy: Copy,
   crown: Crown,
   inventory: Package,

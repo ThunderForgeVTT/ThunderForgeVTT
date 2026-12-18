@@ -458,6 +458,43 @@
       ]
     },
     {
+      "name": "connections",
+      "summary": "The Connections page: one place in the profile for everything connected to an account, assistants (spec 107) and local AI suites (spec 112), reached from the user menu's Connections entry above Your account; the old addresses redirect to its sections, and a switched-off kind's section is hidden (specs/114-connections-page). No standalone half: every story needs the server.",
+      "own": ["connections-"],
+      "neighbours": [
+        {
+          "spec": "assistants-connect.spec.ts",
+          "seam": "the assistants a person connected are listed and disconnected on the Connections page"
+        },
+        {
+          "spec": "image-generation-local-ai.spec.ts",
+          "seam": "local AI keys are made and disconnected on the Connections page"
+        },
+        {
+          "spec": "image-generation-flag.spec.ts",
+          "seam": "the Local AI suites section is hidden while image generation is off"
+        },
+        {
+          "spec": "image-generation-portrait.spec.ts",
+          "seam": "the Generate dialog's hint names Profile → Connections"
+        },
+        {
+          "spec": "anonymous-shell.spec.ts",
+          "seam": "the signed-out header menu has no Connections entry"
+        },
+        {
+          "spec": "demo-offered.spec.ts",
+          "seam": "the header menu the Connections entry joins"
+        }
+      ],
+      "paths": [
+        "apps/web/src/pages/user/{ConnectionsPage.tsx,connections/**}",
+        "apps/web/src/components/navigation/userMenu*.ts",
+        "apps/web/src/hooks/useAssistantConnections.ts",
+        "specs/114-connections-page/**"
+      ]
+    },
+    {
       "name": "engine-limits",
       "summary": "Engine frame-rate sweeps and viewport culling, measured-lane specs (specs/029-in-engine-status-displays, specs/046-a-fight-that-resolves)",
       "own": [
@@ -629,7 +666,7 @@
         },
         {
           "spec": "assistants-connect.spec.ts",
-          "seam": "the profile's settings gain Local AI suite beside Assistants"
+          "seam": "the Connections page lists Local AI suites beside Assistants"
         }
       ],
       "paths": [
@@ -639,7 +676,7 @@
         "apps/web/src/components/images/**",
         "apps/web/src/api/imageGeneration.ts",
         "apps/web/src/hooks/{useImageGeneration,useLocalAiKeys}.ts",
-        "apps/web/src/pages/user/LocalAiSuiteSettingsPage.tsx",
+        "apps/web/src/pages/user/connections/LocalAiSuitesSection.tsx",
         "apps/web/src/pages/admin/components/ImageGenerationPanel.tsx",
         "specs/112-image-generation/**"
       ]

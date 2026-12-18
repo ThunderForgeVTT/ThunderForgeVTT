@@ -88,8 +88,8 @@ function GenerateImageButtonOn({
           {status.reason === "NO_GENERATOR_CONNECTED" ? (
             <>
               Connect your local AI suite under{" "}
-              <Link to="/settings/local-ai" className="underline">
-                Profile → Local AI suite
+              <Link to="/settings/connections#local-ai" className="underline">
+                Profile → Connections
               </Link>
               .
             </>

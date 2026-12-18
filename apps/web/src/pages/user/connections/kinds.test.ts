@@ -1,0 +1,52 @@
+import { describe, expect, it } from "vitest";
+import {
+  FEATURE_AI_ASSISTANTS,
+  FEATURE_IMAGE_GENERATION,
+} from "@/api/featureFlags";
+import { CONNECTION_KINDS, connectionsHref, kindForAnchor } from "./kinds";
+
+describe("CONNECTION_KINDS (spec 114)", () => {
+  it("lists assistants, then local AI suites, each under its flag", () => {
+    expect(CONNECTION_KINDS.map((k) => [k.anchor, k.flag])).toEqual([
+      ["assistants", FEATURE_AI_ASSISTANTS],
+      ["local-ai", FEATURE_IMAGE_GENERATION],
+    ]);
+  });
+
+  it("has unique anchors and legacy paths", () => {
+    const anchors = CONNECTION_KINDS.map((k) => k.anchor);
+    const legacy = CONNECTION_KINDS.map((k) => k.legacyPath);
+    expect(new Set(anchors).size).toBe(anchors.length);
+    expect(new Set(legacy).size).toBe(legacy.length);
+  });
+
+  it("never describes an AI running a game (FR-015)", () => {
+    for (const kind of CONNECTION_KINDS) {
+      const words = `${kind.title} ${kind.description}`.toLowerCase();
+      expect(words).not.toMatch(
+        /game master|run(s|ning)? (a |the |your )?game|\bgm\b/,
+      );
+    }
+  });
+});
+
+describe("kindForAnchor", () => {
+  it("resolves both anchors, with or without the #", () => {
+    expect(kindForAnchor("#assistants")?.anchor).toBe("assistants");
+    expect(kindForAnchor("local-ai")?.anchor).toBe("local-ai");
+  });
+
+  it("gives null for anything else", () => {
+    expect(kindForAnchor("#nope")).toBeNull();
+    expect(kindForAnchor("")).toBeNull();
+    expect(kindForAnchor("#")).toBeNull();
+  });
+});
+
+describe("connectionsHref", () => {
+  it("points at the section on the Connections page", () => {
+    expect(connectionsHref({ anchor: "local-ai" })).toBe(
+      "/settings/connections#local-ai",
+    );
+  });
+});

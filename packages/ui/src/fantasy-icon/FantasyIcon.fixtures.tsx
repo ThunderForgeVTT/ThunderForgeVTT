@@ -6,6 +6,7 @@ const NAMES: FantasyIconName[] = [
   "arrow-left",
   "check",
   "compass",
+  "connections",
   "copy",
   "crown",
   "inventory",

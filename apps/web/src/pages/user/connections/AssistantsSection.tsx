@@ -1,0 +1,166 @@
+import { bytes } from "@/pages/user/assistants/bytes";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Button } from "@thunderforge/ui/button/Button.tsx";
+import { useAssistantConnections } from "@/hooks/useAssistantConnections";
+import type { AssistantConnection } from "@/types/assistants";
+
+const GUIDE_URL =
+  "https://github.com/mbround18/ThunderForgeVTT/blob/main/docs/guides/ai-assistants.md";
+
+const dateTime = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+function when(iso: string): string {
+  return dateTime.format(new Date(iso));
+}
+
+/**
+ * Spec 107 US3, as spec 114's Assistants section of the Connections page:
+ * every assistant connected to this account, where it reaches and as whom,
+ * what it has done lately, and a way to end it. A connection unused for 90
+ * days ends by itself.
+ *
+ * The page draws the section's heading and description; this is its body.
+ */
+export function AssistantsSection() {
+  const { connections, error, refetch, more, revoke } =
+    useAssistantConnections();
+
+  const disconnect = async (connection: AssistantConnection) => {
+    if (
+      !window.confirm(
+        `Disconnect ${connection.clientName}? It loses access at once, and connecting it again needs your consent.`,
+      )
+    ) {
+      return;
+    }
+    await revoke(connection.id);
+  };
+
+  return (
+    <div className="grid min-w-0 gap-4">
+      {error ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            onClick={() => void refetch()}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
+      {connections === null && !error ? (
+        <p className="text-muted-foreground">Loading…</p>
+      ) : null}
+      {connections?.length === 0 ? (
+        <p className="text-muted-foreground" data-testid="assistants-none">
+          No assistants are connected. The{" "}
+          <a
+            href={GUIDE_URL}
+            className="underline"
+            target="_blank"
+            rel="noreferrer"
+          >
+            AI assistants guide
+          </a>{" "}
+          says how to connect one.
+        </p>
+      ) : null}
+      {connections?.map((connection) => (
+        <Card
+          key={connection.id}
+          surface="stone"
+          className="grid min-w-0 gap-4 p-4 sm:p-6"
+          data-testid="assistant-connection"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="grid min-w-0 gap-1">
+              <h3 className="text-lg font-semibold [overflow-wrap:anywhere]">
+                {connection.clientName}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                Connected {when(connection.createdAt)} · last used{" "}
+                {when(connection.lastUsedAt)}
+              </p>
+            </div>
+            <Button
+              variant="secondary"
+              className="min-h-11 min-w-11"
+              data-testid="assistant-revoke"
+              aria-label={`Disconnect ${connection.clientName}`}
+              onClick={() => void disconnect(connection)}
+            >
+              Disconnect
+            </Button>
+          </div>
+          <section className="grid min-w-0 gap-1">
+            <h4 className="text-sm font-semibold">Worlds</h4>
+            {connection.worlds.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                It no longer reaches any world.
+              </p>
+            ) : (
+              <ul className="text-sm [overflow-wrap:anywhere]">
+                {connection.worlds.map((world) => (
+                  <li key={world.worldId}>
+                    {world.name} —{" "}
+                    {world.perspective === "GAME_MASTER"
+                      ? "as Game Master"
+                      : `as ${world.character?.label ?? "a character"}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section className="grid min-w-0 gap-1">
+            <h4 className="text-sm font-semibold">What it may do</h4>
+            <ul className="list-disc ps-5 text-sm [overflow-wrap:anywhere]">
+              {connection.scopes.map((scope) => (
+                <li key={scope.id}>{scope.explanation || scope.id}</li>
+              ))}
+            </ul>
+          </section>
+          <section className="grid min-w-0 gap-1">
+            <h4 className="text-sm font-semibold">What it wrote</h4>
+            <p className="text-sm text-muted-foreground">
+              {connection.usage.contentWrites} writes,{" "}
+              {bytes(connection.usage.bytesWritten)} in all,{" "}
+              {bytes(connection.usage.thisMonthBytes)} this month.
+            </p>
+          </section>
+          <section className="grid min-w-0 gap-1">
+            <h4 className="text-sm font-semibold">Recent calls</h4>
+            {connection.recentCalls.calls.length === 0 ? (
+              <p className="text-sm text-muted-foreground">None yet.</p>
+            ) : (
+              <ul className="grid gap-0.5 text-sm [overflow-wrap:anywhere]">
+                {connection.recentCalls.calls.map((call, i) => (
+                  <li key={`${call.at}-${i}`}>
+                    <code>{call.tool}</code> — {call.outcome}, {when(call.at)}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {connection.recentCalls.nextCursor ? (
+              <Button
+                variant="ghost"
+                className="min-h-11 justify-self-start"
+                onClick={() => void more(connection)}
+              >
+                Show more
+              </Button>
+            ) : null}
+          </section>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export default AssistantsSection;

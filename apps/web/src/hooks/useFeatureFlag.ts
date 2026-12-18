@@ -1,8 +1,10 @@
 import { useEffect, useSyncExternalStore } from "react";
 import {
   currentFeatureFlags,
+  featureFlagsKnown,
   loadFeatureFlags,
   subscribeToFeatureFlags,
+  type FeatureFlags,
 } from "@/api/featureFlags";
 import { useAuth } from "@/hooks/useAuth";
 
@@ -14,6 +16,15 @@ import { useAuth } from "@/hooks/useAuth";
  * has never heard of.
  */
 export function useFeatureFlag(key: string): boolean {
+  return useFeatureFlags().flags[key] ?? false;
+}
+
+/**
+ * Every flag at once, and whether the server has answered yet (spec 114):
+ * for a page that decides from a list of flags which parts to show, and
+ * must not call "switched off" what simply has not loaded.
+ */
+export function useFeatureFlags(): { flags: FeatureFlags; known: boolean } {
   const { user, isLoading } = useAuth();
   const who = user?.id ?? null;
 
@@ -25,5 +36,9 @@ export function useFeatureFlag(key: string): boolean {
     subscribeToFeatureFlags,
     currentFeatureFlags,
   );
-  return flags[key] ?? false;
+  const known = useSyncExternalStore(
+    subscribeToFeatureFlags,
+    featureFlagsKnown,
+  );
+  return { flags, known };
 }
