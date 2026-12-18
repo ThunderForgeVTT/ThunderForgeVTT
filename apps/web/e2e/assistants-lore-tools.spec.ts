@@ -197,6 +197,8 @@ test("an assistant finds, reads and edits lore without loading it all", async ({
   await page.goto(`/world/${worldId}/lore/${quarterId}/view`);
   await expect(page.getByText("Four bridges cross the canal.")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Guild of Weavers" }),
+    page
+      .getByTestId("lore-markdown-rendered")
+      .getByRole("link", { name: "Guild of Weavers" }),
   ).toBeVisible();
 });

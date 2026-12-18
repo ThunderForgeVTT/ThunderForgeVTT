@@ -20,14 +20,14 @@
     "commit": "cc96588"
   },
   "assistants": {
-    "wallSeconds": 577,
-    "specs": 13,
-    "passed": 26,
+    "wallSeconds": 622,
+    "specs": 14,
+    "passed": 27,
     "failed": 0,
     "flaky": 0,
     "skipped": 0,
     "measuredAt": "2026-12-17",
-    "commit": "65a5223d-dirty"
+    "commit": "f4bc6240-dirty"
   },
   "book-import": {
     "wallSeconds": 102,
@@ -158,6 +158,16 @@
     "skipped": 0,
     "measuredAt": "2026-09-22",
     "commit": "cc96588"
+  },
+  "image-generation": {
+    "wallSeconds": 737,
+    "specs": 14,
+    "passed": 25,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-17",
+    "commit": "f4bc6240-dirty"
   },
   "instance": {
     "wallSeconds": 268,
