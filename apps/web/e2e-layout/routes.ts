@@ -24,6 +24,8 @@ export interface CoveredRoute {
   ignore?: string[];
   /** Render as an instance not yet set up (the `/setup` pages). */
   setup?: boolean;
+  /** Feature flags the mock reports on for this route; the rest are off. */
+  flags?: readonly string[];
 }
 
 export interface ExcludedRoute {
@@ -46,6 +48,9 @@ const SCENE = "d0000000-0000-4000-0003-000000000001";
 const LORE = "the-grassy-path";
 /** Any id: the web host's mock answers every query for it. */
 const ANY = "0190aaaa-0000-7000-8000-000000000001";
+
+/** The flags that offer spec 114's two kinds of connection. */
+const CONNECTION_FLAGS = ["feature.ai_assistants", "feature.image_generation"];
 
 /** Pages on the web host's mock, signed in as a player. */
 const player = (path: string, quick = false, url?: string): CoveredRoute => ({
@@ -218,12 +223,13 @@ export const ROUTES: RouteEntry[] = [
   player("/settings/standing"),
   // Spec 114: everything connected to the account, assistants and local AI
   // suites, in one page.
-  player("/settings/connections"),
+  // Both kinds' flags on, so their sections are measured.
+  { ...player("/settings/connections"), flags: CONNECTION_FLAGS },
   // Spec 107's assistants and spec 112's local AI suite keys: since spec 114
   // both addresses redirect to their Connections section, and are measured
   // where they land.
-  player("/settings/assistants"),
-  player("/settings/local-ai"),
+  { ...player("/settings/assistants"), flags: CONNECTION_FLAGS },
+  { ...player("/settings/local-ai"), flags: CONNECTION_FLAGS },
   // Spec 107: the consent page an assistant sends its person to (any
   // request id: the mock answers it).
   player("/connect/assistant", false, `/connect/assistant?request=${ANY}`),

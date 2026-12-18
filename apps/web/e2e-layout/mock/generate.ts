@@ -52,6 +52,11 @@ export interface MockContext {
   role: Role;
   /** An instance not yet set up: `/setup` renders rather than redirects. */
   setup?: boolean;
+  /**
+   * Feature flags this route's instance has on (spec 114): every other flag
+   * reads as off, as it does for every route that names none.
+   */
+  flags?: readonly string[];
 }
 
 /** A fixed value, or one computed from the request's context and args. */

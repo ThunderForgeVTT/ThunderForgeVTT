@@ -292,6 +292,12 @@ only `CONNECTION_KINDS` and that sections are independent.
   rounding; it now allows a pixel. The other Generate specs, by file
   (`--only=image-generation-provenance.spec.ts,image-generation-targets.spec.ts`):
   2 passed.
+  Layout: the mock now takes a per-route `flags` list (`e2e-layout/routes.ts`
+  `CoveredRoute.flags`, answered by an `AppQueryRoot.featureFlags` override;
+  every other route still sees no flag on), and the three connection routes
+  name both flags, so the sections are measured. `LAYOUT_TIER=full
+  LAYOUT_ROUTE=/settings/connections,/settings/assistants,/settings/local-ai
+  npx playwright test -c e2e-layout/playwright.config.ts`: 115 passed.
 - [X] T027 Search the repository for "Profile → Local AI suite",
   "Connected assistants" (as a place name), `/settings/assistants` and
   `/settings/local-ai` outside the redirects, `telemetry/routes.ts` and

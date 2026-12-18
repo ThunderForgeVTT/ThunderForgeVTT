@@ -92,6 +92,7 @@ for (const route of covered().filter(routeSelected)) {
             content: screen.content,
             role: screen.role,
             setup: route.setup,
+            flags: route.flags,
             onUnanswered: (what) => problems.push(what),
           });
         } else {

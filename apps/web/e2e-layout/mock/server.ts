@@ -180,6 +180,7 @@ export async function installMock(
     content: options.content,
     role: options.role,
     setup: options.setup,
+    flags: options.flags,
   };
   await page.route("**/*", async (route: Route) => {
     const request = route.request();
