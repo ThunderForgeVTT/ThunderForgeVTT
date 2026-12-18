@@ -102,7 +102,9 @@ What exists, and what each decision builds on. File references are as of
 - **Decision**: Both gain an optional `candidate` input
   (`[{key, value}]`) overlaid on the resolved settings for that one test,
   never stored. Secrets in a candidate are used and dropped. A blank secret
-  in a candidate means "use what is stored". Admin-only, like today.
+  in a candidate means "use what is stored". Admin-only, like today. A sign-in provider gets `testOAuthProvider(candidate)`,
+  which fetches its discovery document (OIDC) or its authorization endpoint
+  and reports a readable reason; nothing is stored.
 
 ## R7. Telemetry's runtime switch (Constitution 1.8.0)
 

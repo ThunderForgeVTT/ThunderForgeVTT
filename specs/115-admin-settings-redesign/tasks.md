@@ -33,7 +33,7 @@ addresses. Every story renders into it.
 
 - [ ] T003 Create `section_for_group` and `SECTION_IDS` (research R2) in crates/thunderforge-server/src/settings/sections.rs, with a test that every group used in `declarations()` maps to a known id other than `other`, and register the module in crates/thunderforge-server/src/settings/mod.rs
 - [ ] T004 Add `section: String` to `GraphQLResolvedSetting` from `section_for_group(declaration.group)` in crates/thunderforge-server/src/settings/graphql.rs, and `section` to `ResolvedSetting` and its query in apps/web/src/api/instanceSettings.ts
-- [ ] T005 Replace the eleven entries of `ADMIN_SECTIONS` with the fifteen of contracts/admin-routes.md (with `ownedBy` card ids, `other` flagged as conditional) in apps/web/src/pages/admin/components/adminSections.ts, and update apps/web/src/pages/admin/components/__tests__/adminSections.test.ts
+- [ ] T005 Replace the eleven entries of `ADMIN_SECTIONS` with the fifteen of contracts/admin-routes.md (`other` flagged as conditional; no owner field on the client: which sections a feature owns comes only from the server's cards, FR-013) in apps/web/src/pages/admin/components/adminSections.ts, and update apps/web/src/pages/admin/components/__tests__/adminSections.test.ts
 - [ ] T006 Add literal redirect routes for `/admin/configuration`, `/admin/instance` (reading `?group=` through a small `InstanceGroupRedirect`), `/admin/readiness`, `/admin/security`, `/admin/access`, and repoint `/admin/oauth`, `/admin/system`, `/admin/analytics` per contracts/admin-routes.md in apps/web/src/routes/AppRoutes.tsx; make `instanceGroupPath` in apps/web/src/pages/admin/components/InstanceSettingsPanel.tsx return the group's home section address
 - [ ] T007 [P] Add every new template to apps/web/src/telemetry/routes.ts and every new literal path to apps/web/e2e-layout/routes.ts (redirects `excluded` with a reason); run `node --test apps/web/e2e-layout/routes.test.ts` and `pnpm -F @thunderforge/web exec vitest run src/telemetry`
 - [ ] T008 Restructure apps/web/src/pages/admin/SettingsPage.tsx onto the new map: one lazily loaded body per section under apps/web/src/pages/admin/sections/, moving existing panels unchanged into their new homes (OAuth + Access + Security → `SignInSection.tsx`; GitHub apps + manifest → `IntegrationsSection.tsx`; Legal enquiries + undelivered feedback + legal groups → `LegalSection.tsx`; disk usage → `StorageSection.tsx`; assistants usage → `AssistantsSection.tsx`; generation records → `ImageGenerationSection.tsx`; Telemetry panel → `TelemetrySection.tsx`; Mail panel → `MailSection.tsx`), keeping `React.lazy` per section
@@ -69,9 +69,9 @@ addresses. Every story renders into it.
 
 - [ ] T015 [US2] Declare `telemetry.enabled` (Bool, default "true", group "Telemetry", env `THUNDERFORGE_TELEMETRY_SWITCH`, `Offered`) in crates/thunderforge-server/src/settings/registry/declarations.rs and map group "Telemetry" in sections.rs
 - [ ] T016 [US2] Create `FEATURE_CARDS` (eight cards, research R3, data-model FeatureCard) and its tests (every flag has a card; switch is a declared non-secret Bool with default; sections known; needs acyclic) in crates/thunderforge-server/src/settings/feature_cards.rs
-- [ ] T017 [US2] Add `adminFeatures` (FeatureState: on, source, fixedBy, lockedOffBy, needsUnmet from readiness capabilities, setupCompleted) to crates/thunderforge-server/src/settings/graphql.rs, admin-only
+- [ ] T017 [US2] Add `adminFeatures` (FeatureState: on, source, fixedBy, lockedOffBy, needsUnmet from readiness capabilities, setupCompleted) to crates/thunderforge-server/src/settings/graphql.rs, admin-only, with a test that a non-administrator is refused (FR-029)
 - [ ] T018 [US2] Migration crates/thunderforge-server/migrations/<ts>_setting_change_sets.{up,down}.sql adding nullable `change_set_id UUID` and a partial index to `instance_setting_changes`; thread `change_set_id` through `NewInstanceSettingChange` and `insert_change` in crates/thunderforge-server/src/settings/changes.rs, and expose `changeSetId` on `InstanceSettingChange`
-- [ ] T019 [US2] Create `apply_settings` (validate all, refuse manifest/access-policy keys, expand feature switch-ons to the `needs` closure, refuse a needed card locked off or an unmet capability, write all rows + records in one transaction with one change_set_id) with unit tests using a test-only card table in crates/thunderforge-server/src/settings/apply.rs, and the `applyInstanceSettings` mutation in crates/thunderforge-server/src/settings/graphql.rs (contracts/graphql.md)
+- [ ] T019 [US2] Create `apply_settings` (validate all, refuse manifest/access-policy keys, expand feature switch-ons to the `needs` closure, refuse a needed card locked off or an unmet capability, write all rows + records in one transaction with one change_set_id) with unit tests using a test-only card table in crates/thunderforge-server/src/settings/apply.rs, and the `applyInstanceSettings` mutation in crates/thunderforge-server/src/settings/graphql.rs (contracts/graphql.md), refused to a non-administrator (tested)
 - [ ] T020 [US2] Regenerate sqlx offline metadata for the changed/new queries (`cargo sqlx prepare --workspace` against the test database) into .sqlx/
 - [ ] T021 [US2] Telemetry gate: `telemetry/gate.rs` (AtomicBool, `set`, `is_open`, a 60 s refresher reading `telemetry.enabled`) in crates/thunderforge-server/src/telemetry/; close/open it right after a write of `telemetry.enabled` in changes.rs and apply.rs; serve `/telemetry.json` and `/demo/telemetry.json` per request from the gate in crates/thunderforge-server/src/telemetry/served_config.rs
 - [ ] T022 [US2] Wrap the span, log and metric exporters in a `Gated<E>` that drops a batch while the gate is closed in apps/thunderforge/src/telemetry/install.rs, with a pipeline test that a closed gate exports nothing, in apps/thunderforge/src/telemetry/pipeline_tests.rs
@@ -85,7 +85,7 @@ addresses. Every story renders into it.
 - [ ] T027 [US2] Hide owned sections of cards that are off from the stream and nav, and replace a hidden section's address with `/admin/features?off=<id>`, in apps/web/src/pages/admin/SettingsPage.tsx; offer the guided setup on switch-on when `setupCompleted` is false
 - [ ] T028 [US2] Keep generation records reachable while image generation is off (records list opened from its card) in apps/web/src/pages/admin/features/FeatureRecords.tsx
 - [ ] T029 [P] [US2] Answer `adminFeatures`, `adminAttention`, `adminHealth` and `applyInstanceSettings` in the layout mock apps/web/e2e-layout/mock/server.ts
-- [ ] T030 [US2] E2E apps/web/e2e/instance-admin-features.spec.ts per quickstart scenario 2 (off hides nav entry and section, old address lands on card, member refused, records reachable; on restores old limits; switch also in the Image generation section)
+- [ ] T030 [US2] E2E apps/web/e2e/instance-admin-features.spec.ts per quickstart scenario 2 (off hides nav entry and section, old address lands on card, member refused, records reachable; on restores old limits; switch also in the Image generation section; the switch and its confirm operated by keyboard alone, FR-028)
 - [ ] T031 [P] [US2] E2E apps/web/e2e/telemetry-admin.spec.ts: under `TELEMETRY=false` the telemetry card reads off, locked, naming the variable; `/telemetry.json` is `{"enabled":false}`
 
 **Checkpoint**: The owner's report is fixed: the image generation switch is in Features and beside its limits.
@@ -99,7 +99,7 @@ addresses. Every story renders into it.
 **Independent Test**: quickstart.md scenario 1.
 
 - [ ] T032 [US1] `admin_overview/attention.rs` (readiness gaps, moderation cases awaiting decision with earliest `restoration_due_at`, open legal enquiries, undelivered feedback, undelivered outbox mail; ordered) with tests, in crates/thunderforge-server/src/admin_overview/
-- [ ] T033 [US1] `admin_overview/health.rs` (database, storage round trip cached 60 s, mail last delivery when on, telemetry gate/destination; each under 3 s, TIMED_OUT otherwise) with tests, and `adminAttention`/`adminHealth` in admin_overview/graphql.rs, registered in the admin schema
+- [ ] T033 [US1] `admin_overview/health.rs` (database, storage round trip cached 60 s, mail last delivery when on, telemetry gate/destination; each under 3 s, TIMED_OUT otherwise) with tests, and `adminAttention`/`adminHealth` in admin_overview/graphql.rs, registered in the admin schema; both refused to a non-administrator (tested)
 - [ ] T034 [P] [US1] `fetchAdminAttention`, `fetchAdminHealth` in apps/web/src/api/adminOverview.ts
 - [ ] T035 [US1] `OverviewSection` with `AttentionList` ("Everything is in order" when empty; deadlines first; links), `HealthList` (renders independently with "checking"), `UsageGrid` (today's MetricsCard counts, after the other two) in apps/web/src/pages/admin/overview/; text never relies on colour alone; phone order puts attention first
 - [ ] T036 [US1] E2E apps/web/e2e/instance-admin-overview.spec.ts per quickstart scenario 1, desktop and 390 px
@@ -114,10 +114,10 @@ addresses. Every story renders into it.
 
 **Independent Test**: quickstart.md scenario 4.
 
-- [ ] T037 [US4] Optional `candidate` overlay for `sendTestMail` in crates/thunderforge-server/src/mail/graphql.rs and `testStorageConnection` in crates/thunderforge-server/src/graphql/mutations_admin.rs (never stored; blank secret = stored), with tests
+- [ ] T037 [US4] Optional `candidate` overlay for `sendTestMail` in crates/thunderforge-server/src/mail/graphql.rs and `testStorageConnection` in crates/thunderforge-server/src/graphql/mutations_admin.rs (never stored; blank secret = stored), and a new `testOAuthProvider(candidate)` that fetches the provider's discovery or authorization endpoint and reports a readable reason (FR-020), with tests
 - [ ] T038 [US4] `GuidedSetup` (steps with `SettingField`, inline `validateStep` rules, fixed keys read-only, test step, review old → new with secrets as "will be replaced", one Apply via `applyInstanceSettings`, refusals shown at their step, nothing written before Apply) in apps/web/src/pages/admin/guided/GuidedSetup.tsx
 - [ ] T039 [US4] Definitions for mail (provider presets), storage, image generation in apps/web/src/pages/admin/guided/guidedSetups.ts, opened from their sections and from their attention items
-- [ ] T040 [US4] Sign-in provider guided flow wrapping the OAuthProviderForm fields into steps, saved by the existing whole-provider mutation, in apps/web/src/pages/admin/guided/ProviderSetup.tsx
+- [ ] T040 [US4] Sign-in provider guided flow wrapping the OAuthProviderForm fields into steps, with a test step calling `testOAuthProvider`, a review, and one Apply through the existing whole-provider mutation, in apps/web/src/pages/admin/guided/ProviderSetup.tsx
 - [ ] T041 [P] [US4] Vitest for GuidedSetup's review and refusal mapping in apps/web/src/pages/admin/guided/__tests__/GuidedSetup.test.tsx
 - [ ] T042 [US4] E2E apps/web/e2e/instance-admin-guided.spec.ts per quickstart scenario 4 (preset, test, review, Apply → one change set; wrong password → reason, nothing written)
 
@@ -139,9 +139,9 @@ addresses. Every story renders into it.
 
 ## Phase 9: Polish
 
-- [ ] T047 Layout: `LAYOUT_ROUTE=/admin pnpm -F @thunderforge/web run e2e:layout`; fix overflow or obscured controls at six widths, both themes (FR-027, SC-008)
+- [ ] T047 Layout: `LAYOUT_ROUTE=/admin pnpm -F @thunderforge/web run e2e:layout`; fix overflow, obscured controls and the suite's accessibility-rule findings at six widths, both themes (FR-027, FR-028, SC-008)
 - [ ] T048 [P] Remove what the move left unused (InstanceSettingsPanel group rail, ReadinessPanel if fully absorbed) and keep files under 1000 lines
-- [ ] T049 Record the proof: slice result, layout result and unit runs, in this file's Proof section
+- [ ] T049 Record the proof: slice result, layout result, unit runs, and the overview's first-content time against `main` on the same stack (SC-009), in this file's Proof section
 
 ## Proof
 

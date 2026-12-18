@@ -25,7 +25,12 @@ extend type Mutation {
   "Existing; candidate overlays unsaved values for this one test."
   sendTestMail(to: String!, candidate: [SettingValueInput!]): TestMailResult!
   testStorageConnection(candidate: [SettingValueInput!]): StorageConnectionReport!
+
+  "New (FR-020): fetch a candidate provider's discovery or authorization endpoint. Stores nothing."
+  testOAuthProvider(providerId: String!, candidate: UpdateOAuthProviderInput!): ProviderTestResult!
 }
+
+type ProviderTestResult { reachable: Boolean!, reason: String }
 ```
 
 ## New

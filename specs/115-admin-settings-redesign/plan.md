@@ -21,7 +21,7 @@ dependency auto-enable for feature switches); and two read-only overview
 queries, **attention** and **health**. Telemetry gains a runtime switch
 (`telemetry.enabled`) that gates every exporter and the served
 `/telemetry.json`, while `TELEMETRY=false` still wins. The web app replaces
-the eleven sections with fourteen (spec Appendix A), hides the sections of
+the eleven sections with fourteen, plus Other settings when needed (spec Appendix A), hides the sections of
 features that are off, redirects every old address, and adds a guided-setup
 component (one question a step, review, one Apply) reused for mail, storage,
 image generation and a sign-in provider, plus effect sentences and previews.

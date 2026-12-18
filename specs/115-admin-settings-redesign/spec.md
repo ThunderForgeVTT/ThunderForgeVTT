@@ -629,7 +629,7 @@ passes with only locator updates.
 
 ## Appendix A: Section map
 
-The map an operator reads, top to bottom. "Owned by" means the section
+The map an operator reads, top to bottom (fourteen sections, and a fifteenth only when a group has no home). "Owned by" means the section
 disappears while that feature is off (FR-014).
 
 | Section | What it holds today | Owned by |
@@ -648,3 +648,4 @@ disappears while that feature is off (FR-014).
 | Integrations | GitHub applications, system manifest | — |
 | Telemetry | Disclosure, destination, and its switch (FR-010a) | — |
 | All settings | Every setting, for audit (FR-005) | — |
+| Other settings | Any group with no home yet (FR-003); shown only when non-empty | — |
