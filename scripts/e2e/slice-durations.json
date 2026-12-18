@@ -160,14 +160,14 @@
     "commit": "cc96588"
   },
   "image-generation": {
-    "wallSeconds": 737,
-    "specs": 14,
-    "passed": 25,
+    "wallSeconds": 890,
+    "specs": 15,
+    "passed": 28,
     "failed": 0,
     "flaky": 0,
     "skipped": 0,
     "measuredAt": "2026-12-17",
-    "commit": "f4bc6240-dirty"
+    "commit": "4ec0d84e"
   },
   "instance": {
     "wallSeconds": 268,
