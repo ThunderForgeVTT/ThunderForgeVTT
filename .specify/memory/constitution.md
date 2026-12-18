@@ -1,5 +1,25 @@
 <!--
 Sync Impact Report
+- Version change: 1.7.0 → 1.8.0 (MINOR: a principle materially expanded)
+- Modified principles: VII "Telemetry Is On, Anonymous, and the Operator's
+  to Redirect" (title unchanged). An operator gains a third control beside the
+  two environment variables: a switch in the instance's admin settings (spec
+  115-admin-settings-redesign). The environment stays authoritative for off:
+  with `TELEMETRY=false` the switch reads off, is locked and says why, and
+  cannot turn telemetry on. With the environment on, the switch turns
+  telemetry off at runtime: the server sends nothing and a browser loads no
+  telemetry code from its next page load. The default stays on. Every
+  disclosure that names the switches names this one too. Tests and e2e keep
+  `TELEMETRY=false`. Decided by the project owner on 2026-12-17.
+- Added sections: none
+- Removed sections: none
+- Templates: none changed (plan/spec/tasks templates read the constitution
+  at runtime).
+- Deferred TODOs: spec 115 builds the switch and updates the disclosures
+  (README, docs/guides/telemetry.md, startup log line, admin telemetry card,
+  What we measure on the landing and demo).
+
+Prior report (v1.7.0):
 - Version change: 1.6.0 → 1.7.0 (MINOR: a principle's scope materially
   narrowed and stated)
 - Modified principles: VII "Telemetry Is On, Anonymous, and the Operator's
@@ -252,6 +272,17 @@ things, each with a single environment variable and no rebuild:
 - **Turn it off.** `TELEMETRY=false` sends nothing anywhere and loads no
   telemetry code in the browser.
 
+An operator MAY also turn it off from the instance's admin settings, without
+touching the environment (owner, 2026-12-17; spec 115). That switch is on by
+default and only ever turns telemetry off:
+
+- The environment is authoritative for off. While `TELEMETRY=false` is set,
+  the admin switch MUST read off, MUST NOT be operable, and MUST say that the
+  environment turned telemetry off.
+- With the environment on, switching it off MUST stop the server sending
+  anything from its next export, and a browser MUST load no telemetry code
+  from its next page load. Switching it back on resumes the defaults above.
+
 What reaches the project's collector MUST be anonymous, and MUST be
 limited to an allow-list kept in code: errors and their redacted stacks,
 performance timings, counts, versions, and bounded-cardinality labels. It
@@ -265,7 +296,7 @@ The default MUST be disclosed wherever someone meets it: the README and
 `docs/guides/telemetry.md` for operators, one line in the server's startup
 log naming the destination and how to change it, the instance's admin
 settings, and the landing's and demo's **What we measure**. A disclosure
-MUST say what is sent, where, and the two switches above. Tests and the e2e
+MUST say what is sent, where, the two switches above, and the admin switch. Tests and the e2e
 stacks MUST run with `TELEMETRY=false`, so no test run reports anywhere.
 
 This principle covers software the project or an instance's operator runs:
@@ -283,7 +314,10 @@ just leave. On-by-default is only defensible if the data is anonymous, the
 switches are one variable each, and nobody can miss being told. Software on a
 person's own desktop is excluded (owner, 2026-12-17): a program there phoning
 home on its own is the hardest default to justify to that person, and the
-server already sees how its work turned out.
+server already sees how its work turned out. The admin switch (owner,
+2026-12-17) exists because an operator who can reach the admin settings but
+not the deployment should not need a redeploy to say no; it can only turn
+telemetry off, so the default and the environment's authority are unchanged.
 
 ## Technology & Architecture Constraints
 
@@ -400,4 +434,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.7.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-17
+**Version**: 1.8.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-17
