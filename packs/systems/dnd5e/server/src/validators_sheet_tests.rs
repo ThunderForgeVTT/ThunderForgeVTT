@@ -110,6 +110,7 @@ fn persona_text_has_a_length_limit() {
         "ideals",
         "bonds",
         "flaws",
+        "appearance",
         "backstory",
         "allies_and_organizations",
     ] {
@@ -274,6 +275,7 @@ fn the_manifest_declares_every_new_field() {
         "ideals",
         "bonds",
         "flaws",
+        "appearance",
         "backstory",
         "allies_and_organizations",
         "resistances",

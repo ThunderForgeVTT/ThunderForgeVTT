@@ -94,6 +94,7 @@ export const PERSONA_LONG = [
   { key: "ideals", label: "Ideals" },
   { key: "bonds", label: "Bonds" },
   { key: "flaws", label: "Flaws" },
+  { key: "appearance", label: "Appearance" },
   { key: "backstory", label: "Backstory" },
   { key: "allies_and_organizations", label: "Allies & organisations" },
 ] as const;

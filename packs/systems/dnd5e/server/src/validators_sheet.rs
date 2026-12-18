@@ -24,11 +24,12 @@ const ABILITIES: [&str; 6] = [
 const PERSONA_SHORT: [&str; 8] = [
     "age", "height", "weight", "eyes", "skin", "hair", "gender", "faith",
 ];
-const PERSONA_LONG: [&str; 6] = [
+const PERSONA_LONG: [&str; 7] = [
     "personality_traits",
     "ideals",
     "bonds",
     "flaws",
+    "appearance",
     "backstory",
     "allies_and_organizations",
 ];

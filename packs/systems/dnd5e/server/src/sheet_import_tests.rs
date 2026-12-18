@@ -220,13 +220,12 @@ fn a_fighter_lands_on_every_target_in_the_table() {
         .all(|f| !f.target.ends_with("proficiency_bonus")));
     // The player's name is read and kept nowhere.
     assert_eq!(plan.ignored, ["identity.player_name"]);
-    // Appearance has no field: it goes to the notes, labelled.
-    let appearance = plan
-        .unmapped
+    // Spec 118 (G2): appearance has its own field now, not the notes.
+    assert!(plan.unmapped.iter().all(|u| u.path != "persona.appearance"));
+    assert!(plan
+        .fields
         .iter()
-        .find(|u| u.path == "persona.appearance")
-        .expect("appearance is unmapped");
-    assert_eq!(appearance.goes_to, "trait_data.notes");
+        .any(|f| f.path == "persona.appearance" && f.target == "trait_data.appearance"));
 
     assert!(plan.content.iter().all(|c| c.kind != "spell"));
     assert_eq!(content(&plan, "feat", "Alert").target, ability("feat"));

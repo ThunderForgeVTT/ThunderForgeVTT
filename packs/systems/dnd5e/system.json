@@ -1076,6 +1076,11 @@
             "maxLength": 8000,
             "label": "Flaws"
           },
+          "appearance": {
+            "type": "string",
+            "maxLength": 8000,
+            "label": "Appearance"
+          },
           "backstory": {
             "type": "string",
             "maxLength": 8000,
@@ -1809,6 +1814,7 @@
       "persona.ideals": "trait_data.ideals",
       "persona.bonds": "trait_data.bonds",
       "persona.flaws": "trait_data.flaws",
+      "persona.appearance": "trait_data.appearance",
       "persona.backstory": "trait_data.backstory",
       "persona.allies_and_organizations": "trait_data.allies_and_organizations"
     },
