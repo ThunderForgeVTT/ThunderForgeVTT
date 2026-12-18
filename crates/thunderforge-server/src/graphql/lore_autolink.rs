@@ -218,12 +218,23 @@ pub async fn prune_pg(conn: &mut sqlx::PgConnection, entry_id: Uuid) -> Result<(
 // Reads and writes.
 
 /// Testable core of `loreAutoLinks`: the links saves made in the entry's
-/// current text, for its editors; nobody else is told (empty).
+/// current text, for its editors; a reader who may see the entry but not
+/// edit it is told nothing (empty), and one who may not see it is told it
+/// is not there, as every other read of an entry.
 pub async fn lore_auto_links_impl(
     state: &AppState,
     viewer: Viewer,
     lore_entry_id: Uuid,
 ) -> GraphQLResult<Vec<LoreAutoLink>> {
+    {
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(database)?;
+        if !crate::auth::lore_visibility::is_lore_visible_pg(&mut conn, viewer, lore_entry_id)
+            .await
+            .map_err(database)?
+        {
+            return Err(Error::new("lore entry not found"));
+        }
+    }
     if require_lore_permission(
         state,
         viewer.user_id,

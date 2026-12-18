@@ -36,7 +36,8 @@ const BUILT_IN: Record<string, string> = {
 
 /**
  * Counts every call the server accepted, and waits out the per-connection
- * limit (spec 107 FR-032, 60 a minute) as a well-behaved client does.
+ * limit (300 a minute for the import tools, spec 113 FR-040; 60 for the
+ * rest, spec 107 FR-032) as a well-behaved client does.
  */
 class Counted {
   calls = 0;
@@ -67,7 +68,7 @@ test("an assistant brings in a wiki of more than a hundred pages, linked", async
   page,
   browser,
 }) => {
-  // About 400 calls at 60 a minute: the limit, not the server, sets the pace.
+  // About 260 calls, most of them imports at up to 300 a minute.
   test.setTimeout(1_200_000);
   await switchAssistantsOn(browser);
   const suffix = uniqueSuffix();

@@ -20,14 +20,14 @@
     "commit": "cc96588"
   },
   "assistants": {
-    "wallSeconds": 781,
+    "wallSeconds": 577,
     "specs": 13,
-    "passed": 24,
-    "failed": 2,
+    "passed": 26,
+    "failed": 0,
     "flaky": 0,
     "skipped": 0,
     "measuredAt": "2026-12-17",
-    "commit": "27018bfa-dirty"
+    "commit": "65a5223d-dirty"
   },
   "book-import": {
     "wallSeconds": 102,

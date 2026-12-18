@@ -15,7 +15,7 @@ use crate::auth_middleware::AuthenticatedUser;
 use crate::graphql::queries::lore::LoreQuery;
 use crate::mcp::directive::mcp;
 use crate::mcp::grant::{McpGrant, Perspective, WorldGrant};
-use crate::mcp::rate::RateLimiter;
+use crate::mcp::rate::ToolLimits;
 use crate::test_support::pg::{
     TestDb, insert_test_lore_entry, insert_test_user, insert_test_world, insert_test_world_member,
     test_db,
@@ -323,7 +323,7 @@ async fn a_scope_not_granted_is_refused() {
 #[tokio::test]
 async fn too_many_calls_are_refused() {
     let t = table(&mut conn(), false);
-    let tight = executor().with_rate(RateLimiter::new(1.0, 1.0));
+    let tight = executor().with_rate(ToolLimits::uniform(1.0, 1.0));
     let args = json!({ "worldId": t.world.to_string() });
     call(&tight, &t.grant, "worldLoreEntries", args.clone())
         .await

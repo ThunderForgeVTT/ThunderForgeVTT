@@ -231,7 +231,7 @@ async fn leaks_for(grant: &McpGrant, s: &Secrets, objective_ids: &[Uuid]) -> Vec
     // would be refused and pass without being read.
     let executor = ThunderForgeExecutor::new(test_app_state(), schema)
         .with_switch(true)
-        .with_rate(crate::mcp::rate::RateLimiter::new(1e9, 1e9));
+        .with_rate(crate::mcp::rate::ToolLimits::uniform(1e9, 1e9));
     let mut leaks = Vec::new();
     let mut called = 0;
     for tool in surface.tools().iter().filter(|t| t.scope == "world:read") {

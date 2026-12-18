@@ -33,8 +33,8 @@ do the same through their tools.
 That is still one entry, one mention, one click at a time, and it only
 happens when someone thinks to look. A world of two hundred entries stays
 mostly unlinked. Links also say only that two entries are connected, never
-how: nothing records that the Humming Order *rules* the Tower Quarter or that
-Mother Hesk is an *enemy of* the Order. And a Game Master arriving with an
+how: nothing records that the Humming Order _rules_ the Tower Quarter or that
+Mother Hesk is an _enemy of_ the Order. And a Game Master arriving with an
 existing wiki can have an assistant copy the pages in, but the aliases, the
 links between pages, the images inside the text and the session notes fall
 away on the way.
@@ -68,17 +68,18 @@ initiative outside a save someone made.
 - Q: Should a save link every unlinked mention of another entry, or only the first in each entry? → A: Only the first mention of each target in an entry, and none when the entry already links that target.
 - Q: May a Game Master add their own relationship types per world? → A: Yes, per world, each with a wording for both directions and a both-ways flag, modelled on custom entry kinds; the rules for renaming and retiring a type are FR-035 to FR-039.
 - Q: What does importing the same source again do to entries a previous import made? → A: It updates only entries nobody has edited since that import, and reports the rest.
+- Q: An import of 120 pages spends about 4 minutes waiting on spec 107's limit of 60 calls a minute. Should imports go faster? → A (owner, 2026-12-17): Yes. The import tools get their own allowance of about 300 calls a minute per connection, and every other tool keeps 60 (FR-040). This amends spec 107's limit for the import tools only.
 - Planning (2026-12-17) found that a non-hidden entry is seen by every member, while hidden entries and secret blocks can each be shown to chosen players later. So "never linked from text players can see" becomes: hidden entries are never the target of an automatic link or a proposal, wherever the mention is (FR-004).
 
-## User Scenarios & Testing *(mandatory)*
+## User Scenarios & Testing _(mandatory)_
 
 ### User Story 1 - Names become links as the Game Master writes (Priority: P1)
 
-The Game Master writes a new entry, *The Cellar Door*: "Mother Hesk keeps the
+The Game Master writes a new entry, _The Cellar Door_: "Mother Hesk keeps the
 key, though the Humming Order has tried twice to take it from the Cracked
-Cauldron." They save. *Mother Hesk*, *Humming Order* and *Cracked Cauldron*
+Cauldron." They save. _Mother Hesk_, _Humming Order_ and _Cracked Cauldron_
 are all entries in the world, so each name is now a link, and each target's
-backlinks list *The Cellar Door*. Nobody had to type brackets.
+backlinks list _The Cellar Door_. Nobody had to type brackets.
 
 The word "Order" in the next sentence was also linked, because "Order" is an
 alias of the Humming Order, and here it means something else. The Game
@@ -86,7 +87,7 @@ Master undoes that one link. It goes back to plain words and stays plain on
 every later save. Undoing is not a choice between links and no links: the
 other links stay.
 
-*The Sealed Vault* is a hidden draft. The open entry mentions "the vault"
+_The Sealed Vault_ is a hidden draft. The open entry mentions "the vault"
 nowhere, but a later open entry says "the Sealed Vault", and that name is
 not linked: a link would tell players the entry exists. Nor is it linked
 inside a secret block or another hidden entry, because those can be shown
@@ -143,13 +144,13 @@ player.
 
 The Game Master imported forty entries last month, and almost none of them
 link to each other. They open the lore upkeep page and choose **Link the
-whole world**. A list comes back, grouped by entry: *The Tower Quarter* would
+whole world**. A list comes back, grouped by entry: _The Tower Quarter_ would
 link "Humming Order" in "The Humming Order holds the quarter by fear" to the
-*Humming Order*; *Pell* would link its first "Mother Hesk". Each proposal shows
+_Humming Order_; _Pell_ would link its first "Mother Hesk". Each proposal shows
 the entry, the sentence with the name marked, and the target.
 
 They reject the proposal that links "Order" in "in order to", accept the rest
-of *The Tower Quarter*'s proposals together, and accept everything else with
+of _The Tower Quarter_'s proposals together, and accept everything else with
 one action. Each entry that changed gains one revision. The rejected
 proposal does not come back the next time they run it.
 
@@ -198,17 +199,17 @@ accept; run it again. Repeat through the assistant tools.
 
 ### User Story 3 - Entries say how they are related (Priority: P3)
 
-On *Mother Hesk*'s page the Game Master adds three relationships: she is a
-*member of* the Apprentices, an *enemy of* the Humming Order, and *located
-in* the Cracked Cauldron. A Relationships panel on her page lists them, and
+On _Mother Hesk_'s page the Game Master adds three relationships: she is a
+_member of_ the Apprentices, an _enemy of_ the Humming Order, and _located
+in_ the Cracked Cauldron. A Relationships panel on her page lists them, and
 each target's panel shows the other side: the Apprentices list her among
 their members; the Humming Order lists her as an enemy; the Cauldron lists
-her among those found there. One relationship, *serves* the Pale Lady, is
+her among those found there. One relationship, _serves_ the Pale Lady, is
 marked as the Game Master's alone; players never see it, on either entry.
 
 The world's **Graph** shows entries as points and relationships as arrows.
-The Game Master filters it to Factions and Persons, and to *ally of* and
-*enemy of*, and sees the Humming Order's rivalries at a glance. A player
+The Game Master filters it to Factions and Persons, and to _ally of_ and
+_enemy of_, and sees the Humming Order's rivalries at a glance. A player
 opening the same graph sees only the entries and relationships they may
 see, and opening a point opens its entry.
 
@@ -368,7 +369,7 @@ import again on a changed export.
 - An assistant connected as a player's character: it may read relationships
   as that player sees them, and may not run Story 2's action or import.
 
-## Requirements *(mandatory)*
+## Requirements _(mandatory)_
 
 ### Functional Requirements
 
@@ -511,6 +512,12 @@ import again on a changed export.
 - **FR-039**: A world type with no relationships, retired or not, MUST be
   deletable outright. Players see a type's wording only on relationships
   they may see; the graph's type filter lists only types among those.
+- **FR-040**: The wiki-import tools (`importLorePage`,
+  `importSessionRecap`, `resolveImportedLoreLinks`, `loreImportSource`)
+  MUST have their own per-connection allowance of 300 calls a minute,
+  separate from the 60 a minute every other assistant tool keeps, so an
+  import neither waits on nor spends the ordinary allowance. This amends
+  spec 107's limit (its FR-032) for these tools only.
 
 **Across all stories**
 
@@ -557,7 +564,7 @@ import again on a changed export.
   came from and the revision the last import wrote, so a re-run can tell
   whether anyone has edited it since.
 
-## Success Criteria *(mandatory)*
+## Success Criteria _(mandatory)_
 
 ### Measurable Outcomes
 

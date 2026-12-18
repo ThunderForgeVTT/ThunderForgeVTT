@@ -247,3 +247,19 @@ and makes every new save linked; prove it with the autolink spec in
   the drawing.
 - `pnpm verify`: all 22 checks passed. Clippy on the four crates with
   `-D warnings` is clean.
+
+## Import allowance (owner decision, 2026-12-17; FR-040)
+
+- The import tools have their own allowance per connection, 300 calls a
+  minute in bursts of 50, in `S/mcp/rate.rs` (`ToolLimits`). Every other
+  tool keeps spec 107's 60 a minute, and neither class spends the other's.
+  Unit tests: `import_tools_have_their_own_larger_allowance` and
+  `only_the_wiki_import_tools_are_imports`.
+- `loreAutoLinks` now says "not found" for an entry the reader may not see,
+  as every other read of an entry does; spec 107's player-leak guard
+  caught it answering `[]` for a hidden id.
+- The wiki import (`assistants-lore-linking.spec.ts`) alone: 120 pages in
+  262 calls, 1.4 min (it was 4.2). The client waited 67 times, all on the
+  ordinary allowance, for the image tickets and relationships.
+- `pnpm e2e:assistants --record-durations`: 26 passed, 0 failed, 9.5 min
+  (wall 577 s), recorded in `scripts/e2e/slice-durations.json`.

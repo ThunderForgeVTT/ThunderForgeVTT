@@ -22,7 +22,7 @@ use super::access::may_connect_given;
 use super::audit::{CallRecord, Outcome, record_call};
 use super::grant::{McpCall, McpGrant, world_capabilities_pg};
 use super::provenance::{AssistantWrite, Kind, content_id, record_assistant_write_pg};
-use super::rate::RateLimiter;
+use super::rate::ToolLimits;
 use super::reach::{self, Reached, Refused};
 use crate::admin::user_role;
 use crate::auth::viewer::ViewAsRequest;
@@ -44,7 +44,7 @@ pub struct Call<'a> {
 pub struct ThunderForgeExecutor<E> {
     state: AppState,
     schema: E,
-    rate: Arc<RateLimiter>,
+    rate: Arc<ToolLimits>,
     /// `Some` only in tests: the switch's value, instead of reading it.
     switch: Option<bool>,
     /// The instance's public origin, for links a tool hands out.
@@ -56,7 +56,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         Self {
             state,
             schema,
-            rate: Arc::new(RateLimiter::default()),
+            rate: Arc::new(ToolLimits::default()),
             switch: None,
             origin: None,
         }
@@ -78,8 +78,8 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_rate(mut self, limiter: RateLimiter) -> Self {
-        self.rate = Arc::new(limiter);
+    pub(crate) fn with_rate(mut self, limits: ToolLimits) -> Self {
+        self.rate = Arc::new(limits);
         self
     }
 
@@ -131,7 +131,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
             Ok(Err(refusal)) => return Err(Stopped::Refused(refusal.message().to_owned())),
             Err(e) => return Err(Stopped::Failed(vec![e])),
         }
-        if let Err(wait) = self.rate.check(grant.connection_id) {
+        if let Err(wait) = self.rate.check(grant.connection_id, &call.tool.name) {
             return Err(Stopped::RateLimited(format!(
                 "refused: too many calls; try again in {} seconds",
                 wait.as_secs().max(1)
