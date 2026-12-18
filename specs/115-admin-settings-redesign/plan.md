@@ -87,7 +87,7 @@ guided setups.
   `instance-admin-*.spec.ts` so they join by prefix with no edit to its
   `own`. Neighbours added to the slice for the seams this changes:
   `image-generation-flag.spec.ts` (its switch moves beside its limits),
-  `telemetry-admin.spec.ts` (new, the telemetry card and served config), and
+  `telemetry-admin-panel.spec.ts` (existing, extended for the telemetry card and served config), and
   `legal-enquiries.spec.ts` (the overview's attention links into it). The
   `paths` list gains `crates/thunderforge-server/src/settings/**` (already
   partly there), the new admin components and
@@ -155,7 +155,7 @@ apps/web/src/
 └── telemetry/routes.ts                  # new templates
 
 apps/web/e2e/instance-admin-{overview,features,sections,guided}.spec.ts
-apps/web/e2e/telemetry-admin.spec.ts
+apps/web/e2e/telemetry-admin-panel.spec.ts
 apps/web/e2e-layout/{routes.ts,mock/server.ts}
 scripts/e2e/slices.json                  # instance slice neighbours, paths
 docs/adrs/20261217-124-telemetry_admin_switch.md

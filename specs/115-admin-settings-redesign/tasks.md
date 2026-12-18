@@ -21,8 +21,8 @@ tests by design (SC-004, SC-005).
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the neighbours `image-generation-flag.spec.ts` (its switch moves beside its limits), `telemetry-admin.spec.ts` (the telemetry card) and `legal-enquiries.spec.ts` (attention links into it) to the `instance` slice, and the paths `crates/thunderforge-server/src/settings/**`, `crates/thunderforge-server/src/admin_overview/**`, `apps/web/src/pages/admin/**`, `apps/web/src/api/{adminFeatures,adminOverview}.ts`, in scripts/e2e/slices.json; confirm `node scripts/check-e2e-slices.mjs` passes
-- [ ] T002 [P] Write ADR-124, the runtime telemetry switch (VII 1.8.0, reverses ADR-114's restart rule for off only), in docs/adrs/20261217-124-telemetry_admin_switch.md and list it in docs/adrs/README.md
+- [x] T001 Add the neighbours `image-generation-flag.spec.ts` (its switch moves beside its limits), `telemetry-admin-panel.spec.ts` (the telemetry card) and `legal-enquiries.spec.ts` (attention links into it) to the `instance` slice, and the paths `crates/thunderforge-server/src/settings/**`, `crates/thunderforge-server/src/admin_overview/**`, `apps/web/src/pages/admin/**`, `apps/web/src/api/{adminFeatures,adminOverview}.ts`, in scripts/e2e/slices.json (each path once a file under it is tracked, since the check refuses a path that matches nothing); confirm `node scripts/check-e2e-slices.mjs` passes
+- [x] T002 [P] Write ADR-124, the runtime telemetry switch (VII 1.8.0, reverses ADR-114's restart rule for off only), in docs/adrs/20261217-124-telemetry_admin_switch.md and list it in docs/adrs/README.md
 
 ---
 
@@ -53,7 +53,7 @@ addresses. Every story renders into it.
 - [ ] T011 [US3] Create `AllSettingsSection.tsx` (every setting; filters by section, source and "not set"; each row links to its home; secrets as set/not set) in apps/web/src/pages/admin/sections/AllSettingsSection.tsx, replacing InstanceSettingsPanel's group rail; keep `SettingRow`, `SettingChangeRow` and `asRequiredSetting` exported from InstanceSettingsPanel.tsx for reuse
 - [ ] T012 [P] [US3] Vitest for the section filter and All settings filters in apps/web/src/pages/admin/sections/__tests__/sections.test.ts
 - [ ] T013 [US3] E2E apps/web/e2e/instance-admin-sections.spec.ts: each old address lands on content (SC-007); `/admin/instance?group=image-generation` lands on Image generation; a daily limit is found and saved in Image generation; All settings filters by source; at 390 px no horizontal scroll
-- [ ] T014 [US3] Update locators in the existing admin specs the move touches (apps/web/e2e/admin-instance-panels.spec.ts, apps/web/e2e/instance-feature-flags.spec.ts, apps/web/e2e/image-generation-flag.spec.ts, apps/web/e2e/mail-delivery.spec.ts) without changing what they assert
+- [ ] T014 [US3] Update locators in the existing admin specs the move touches (apps/web/e2e/admin-instance-panels.spec.ts, apps/web/e2e/instance-feature-flags.spec.ts, apps/web/e2e/image-generation-flag.spec.ts, apps/web/e2e/mail-delivery.spec.ts, apps/web/e2e/instance-settings.spec.ts, apps/web/e2e/instance-readiness.spec.ts, apps/web/e2e/instance-mail-form.spec.ts) without changing what they assert
 
 **Checkpoint**: The owner's "find the daily picture limit" takes one click.
 
@@ -86,7 +86,7 @@ addresses. Every story renders into it.
 - [ ] T028 [US2] Keep generation records reachable while image generation is off (records list opened from its card) in apps/web/src/pages/admin/features/FeatureRecords.tsx
 - [ ] T029 [P] [US2] Answer `adminFeatures`, `adminAttention`, `adminHealth` and `applyInstanceSettings` in the layout mock apps/web/e2e-layout/mock/server.ts
 - [ ] T030 [US2] E2E apps/web/e2e/instance-admin-features.spec.ts per quickstart scenario 2 (off hides nav entry and section, old address lands on card, member refused, records reachable; on restores old limits; switch also in the Image generation section; the switch and its confirm operated by keyboard alone, FR-028)
-- [ ] T031 [P] [US2] E2E apps/web/e2e/telemetry-admin.spec.ts: under `TELEMETRY=false` the telemetry card reads off, locked, naming the variable; `/telemetry.json` is `{"enabled":false}`
+- [ ] T031 [P] [US2] E2E (extend the existing) apps/web/e2e/telemetry-admin-panel.spec.ts: under `TELEMETRY=false` the telemetry card reads off, locked, naming the variable; `/telemetry.json` is `{"enabled":false}`
 
 **Checkpoint**: The owner's report is fixed: the image generation switch is in Features and beside its limits.
 

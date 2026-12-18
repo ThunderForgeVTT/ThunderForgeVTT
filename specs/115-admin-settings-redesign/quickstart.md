@@ -41,7 +41,7 @@ The `instance-admin-*` specs prove:
    SMTP's credentials, run the test, review, Apply → the mail gap leaves the
    overview and the history shows one change set; with a wrong password the
    test fails with a reason and leaving writes nothing.
-5. **Telemetry** (`telemetry-admin`): with `TELEMETRY=false` (every test
+5. **Telemetry** (`telemetry-admin-panel`): with `TELEMETRY=false` (every test
    stack) the card reads off, locked, naming the variable.
 
 ## Layout

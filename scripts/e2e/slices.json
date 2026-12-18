@@ -684,14 +684,27 @@
     },
     {
       "name": "instance",
-      "summary": "Instance setup, access, mail and GitHub applications (specs/035-instance-access, specs/040-instance-setup, specs/042-admin-portal); the three instance-setup/instance-first-run-* specs each run in the first-run lane on an unseeded stack of their own, and github-apps in the GitHub-apps lane",
+      "summary": "Instance setup, access, mail and GitHub applications (specs/035-instance-access, specs/040-instance-setup, specs/042-admin-portal, specs/115-admin-settings-redesign); the three instance-setup/instance-first-run-* specs each run in the first-run lane on an unseeded stack of their own, and github-apps in the GitHub-apps lane",
       "own": [
         "instance-",
         "admin-instance-panels.spec.ts",
         "mail-delivery.spec.ts",
         "github-apps.spec.ts"
       ],
-      "neighbours": [],
+      "neighbours": [
+        {
+          "spec": "image-generation-flag.spec.ts",
+          "seam": "the image generation switch is a feature card and sits beside its limits (spec 115)"
+        },
+        {
+          "spec": "telemetry-admin-panel.spec.ts",
+          "seam": "telemetry is a feature card with an admin switch the environment can lock off (spec 115)"
+        },
+        {
+          "spec": "legal-enquiries.spec.ts",
+          "seam": "the overview's Needs attention counts open enquiries and links into Legal & notices (spec 115)"
+        }
+      ],
       "paths": [
         "apps/web/src/api/{admin,instanceAccess,instanceSettings,mail,operatorAcknowledgement}.ts",
         "apps/web/src/hooks/useSetupStatus.ts",

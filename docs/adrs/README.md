@@ -134,6 +134,7 @@ This directory contains architecture decisions for ThunderForgeVTT, captured usi
 | [20261214-121](./20261214-121-mcp_from_graphql_and_oauth.md) | Accepted | Assistant Tools Generated From GraphQL, Run as the Person |
 | [20261215-122](./20261215-122-sqlx_cutover.md) | Accepted | The Server Moves From Diesel to sqlx in One Cutover |
 | [20261217-123](./20261217-123-image_generation_local_worker.md) | Accepted | Image Generation Runs on the Person's Own GPU Through an Outbound Worker |
+| [20261217-124](./20261217-124-telemetry_admin_switch.md) | Accepted | Telemetry Gets an Admin Switch That Only Turns It Off |
 
 > **Note (2026-08-19):** ADRs 020–024 originally collided with an unrelated "pack system" batch that reused the same day-020 through day-024 numbers. The world-domain ADRs (020–024 above) were committed first and are documented here; the colliding pack-system ADRs were renumbered to 026–030. See `docs/SYSTEM_HOOKS_API_GUIDE.md` and ADR-036's "Related Decisions" for the corrected references.
 
