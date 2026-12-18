@@ -132,6 +132,106 @@ test("a model that ignores leave-out text gets tips, a hint, and an honest job",
   expect(job.notice).toContain("not used");
 });
 
+test("a picture made without its leave-out text says so, and Generate again carries it as advice", async ({
+  page,
+  baseURL,
+}) => {
+  const worldId = await registerAndCreateWorld(page, "Leave Out Again");
+  const key = await createKey(page, "e2e flux again");
+  await stopWorker(worker);
+  worker = startWorker(baseURL!, key, { negativePrompt: "ignored" });
+  const created = await graphql<{ data: { createLoreEntry: { id: string } } }>(
+    page,
+    `
+      mutation ($input: CreateLoreEntryInput!) {
+        createLoreEntry(input: $input) {
+          id
+        }
+      }
+    `,
+    { input: { worldId, title: "The Ash Gate", content: "Shut for good." } },
+  );
+  const entryId = created.data.createLoreEntry.id;
+  // The new worker says hello within a beat or two; until then the request
+  // is refused with "connect one".
+  let jobId = "";
+  await expect
+    .poll(
+      async () => {
+        const asked = await graphql<{
+          data: { generateImage: { id: string } } | null;
+        }>(
+          page,
+          `
+            mutation ($input: GenerateImageInput!) {
+              generateImage(input: $input) {
+                id
+              }
+            }
+          `,
+          {
+            input: {
+              target: { kind: "LORE_ENTRY", id: entryId, role: "cover" },
+              prompt: "a stone gate in ash",
+              negativePrompt: "people",
+            },
+          },
+        );
+        jobId = asked.data?.generateImage.id ?? "";
+        return jobId !== "";
+      },
+      { timeout: 30_000, intervals: [1_000] },
+    )
+    .toBe(true);
+  await expect
+    .poll(
+      async () => {
+        const seen = await graphql<{
+          data: { imageGenerationJob: { state: string } };
+        }>(
+          page,
+          `
+            query ($id: UUID!) {
+              imageGenerationJob(id: $id, waitSeconds: 5) {
+                state
+              }
+            }
+          `,
+          { id: jobId },
+        );
+        return seen.data.imageGenerationJob.state;
+      },
+      { timeout: 60_000, intervals: [500] },
+    )
+    .toBe("FINISHED");
+  await graphql(
+    page,
+    `
+      mutation ($jobId: UUID!) {
+        acceptGeneratedImage(jobId: $jobId) {
+          __typename
+        }
+      }
+    `,
+    { jobId },
+  );
+
+  await page.goto(`/world/${worldId}/lore/${entryId}/edit`);
+  const mark = page.getByTestId("lore-cover-generated");
+  await expect(mark).toBeVisible({ timeout: 15_000 });
+  await mark.click();
+  await expect(page.getByTestId("lore-cover-generated-left-out")).toHaveText(
+    "people (not used by this model)",
+  );
+  await page.getByTestId("lore-cover-generated-again").click();
+  const dialog = page.getByTestId("generate-image-dialog");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByTestId("generate-image-negative")).toHaveCount(0);
+  await expect(
+    dialog.getByTestId("generate-image-carried-negative"),
+  ).toContainText("people");
+});
+
 test("a model that honours leave-out text gets the field", async ({
   page,
   baseURL,

@@ -2,6 +2,8 @@
 
 **Feature**: [../spec.md](../spec.md) | **Research**: [../research.md](../research.md) R2-R8
 
+**Extended by**: [spec 116](../../116-generation-prompt-fields/contracts/worker-protocol.md): the hello's optional `negativePrompt`, the workflow's `_thunderforge` statement, and leave-out routing.
+
 ## 1. Worker routes (server side)
 
 All under `/api/local-ai/`, JSON, `Authorization: Bearer tfai_…` (a
