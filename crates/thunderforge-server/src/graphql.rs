@@ -481,6 +481,9 @@ pub struct QueryRoot(
     crate::settings::graphql::InstanceSettingsQuery,
     // Spec 068: which features are switched on, for anyone who may know.
     crate::settings::features::FeatureFlagsQuery,
+    // Spec 115: the Features section's cards, and the overview.
+    crate::settings::feature_graphql::AdminFeaturesQuery,
+    crate::admin_overview::graphql::AdminOverviewQuery,
     // Spec 040 US4: whether this instance can send mail, and what it has
     // failed to send. Declared by `mail/graphql.rs` for the reason that file
     // gives.
@@ -631,6 +634,8 @@ pub struct MutationRoot(
     // network, deliberately and only when an operator asks).
     mutations_github_apps::GithubAppMutation,
     crate::settings::graphql::InstanceSettingsMutation,
+    // Spec 115: a guided setup's values, all or none, as one change set.
+    crate::settings::feature_graphql::ApplySettingsMutation,
     // Spec 040 US4: `sendTestMail` and `retryOutboxMessage`.
     crate::mail::graphql::MailMutation,
     // Spec 037: `submitFeedback`, and an operator's abandon/resume.

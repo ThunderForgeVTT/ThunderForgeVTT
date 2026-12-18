@@ -8,26 +8,11 @@
 //! anywhere.
 
 use super::{
-    Backing, Capability, Kind, Requirement, SettingDeclaration, SetupVisibility, Validator,
+    ACCESS_POLICIES, Backing, Capability, EMAIL, Kind, MAIL_SECURITY, NAME, NONE, Requirement,
+    SettingDeclaration, SetupVisibility, TEXT, Validator,
 };
 
-const EMAIL: &[Validator] = &[
-    Validator::NonEmptyAfterTrim,
-    Validator::EmailSyntax,
-    Validator::NoReservedTld,
-    Validator::NotAShippedPlaceholder,
-];
-const NAME: &[Validator] = &[
-    Validator::NonEmptyAfterTrim,
-    Validator::NotAShippedPlaceholder,
-];
-const TEXT: &[Validator] = &[Validator::NonEmptyAfterTrim];
-const NONE: &[Validator] = &[];
-
-const MAIL_SECURITY: &[&str] = &["none", "starttls", "implicit"];
-const ACCESS_POLICIES: &[&str] = &["open", "invite_only", "closed"];
-
-pub(super) static DECLARATIONS: [SettingDeclaration; 50] = [
+pub(super) static DECLARATIONS: [SettingDeclaration; 51] = [
     // -- What kind of instance this is --------------------------------------
     //
     // First, and deliberately. Spec 052 US1/US2: what an operator is asked for
@@ -993,5 +978,23 @@ pub(super) static DECLARATIONS: [SettingDeclaration; 50] = [
         what_is_limited: "No description is refused for its words.",
         group: "Image generation",
         since: "0.83",
+    },
+    // Spec 115 / ADR-124: only turns telemetry off; not `TELEMETRY`, which would lock it on.
+    SettingDeclaration {
+        key: "telemetry.enabled",
+        kind: Kind::Bool,
+        backing: Backing::Row,
+        env_var: Some("THUNDERFORGE_TELEMETRY_SWITCH"),
+        env_aliases: &[],
+        requirement: Requirement::Optional,
+        setup: SetupVisibility::Offered,
+        secret: false,
+        default: Some("true"),
+        validators: &[Validator::BoolLike],
+        capability: None,
+        what_to_set: "Whether this instance reports anonymous errors, timings and counts. Off sends nothing from now on, and browsers load no telemetry code from their next page. TELEMETRY=false in the environment turns it off for good.",
+        what_is_limited: "Telemetry is on and goes where the environment sends it.",
+        group: "Telemetry",
+        since: "0.84",
     },
 ];

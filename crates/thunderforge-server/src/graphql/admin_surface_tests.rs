@@ -56,6 +56,14 @@ pub(crate) const ADMIN_ONLY: &[(&str, &str)] = &[
         "{ adminWelcomeSummary { __typename } }",
     ),
     ("adminStats", "{ adminStats { __typename } }"),
+    // Spec 115: the overview, the feature cards and the bulk write.
+    ("adminAttention", "{ adminAttention { __typename } }"),
+    ("adminHealth", "{ adminHealth { __typename } }"),
+    ("adminFeatures", "{ adminFeatures { __typename } }"),
+    (
+        "applyInstanceSettings",
+        "mutation { applyInstanceSettings(changes: []) { __typename } }",
+    ),
     // Spec 107 T083 (SC-010).
     (
         "assistantUsageByAccount",

@@ -117,6 +117,7 @@ pub async fn write_setting(
                     changed_by: actor,
                     changed_at: Utc::now().naive_utc(),
                     source: source.as_db_str().to_string(),
+                    change_set_id: None,
                 },
             )
             .await?;
@@ -143,6 +144,7 @@ pub async fn write_setting(
                     changed_by: actor,
                     changed_at: Utc::now().naive_utc(),
                     source: source.as_db_str().to_string(),
+                    change_set_id: None,
                 },
             )
             .await?;
@@ -199,6 +201,7 @@ pub async fn write_setting(
                     changed_by: actor,
                     changed_at: Utc::now().naive_utc(),
                     source: source.as_db_str().to_string(),
+                    change_set_id: None,
                 },
             )
             .await?;
@@ -206,14 +209,29 @@ pub async fn write_setting(
     }
 
     let after = resolve_all(state).await?;
+    after_write(&after, [d.key]);
     after
         .get(d.key)
         .cloned()
         .ok_or_else(|| format!("`{}` did not resolve after being written.", d.key))
 }
 
+/// What a write sets in motion in this process, once the rows are in.
+///
+/// Today one thing: the telemetry gate follows `telemetry.enabled` at once for
+/// the replica that took the write (spec 115, ADR-124); other replicas follow
+/// within a minute.
+pub(super) fn after_write<'a>(after: &Settings, keys: impl IntoIterator<Item = &'a str>) {
+    if keys
+        .into_iter()
+        .any(|k| k == crate::telemetry::gate::SWITCH_KEY)
+    {
+        crate::telemetry::gate::set_open(crate::telemetry::gate::switch_on(after));
+    }
+}
+
 /// What the record says about a change, redacted per the declaration.
-fn recorded_values(
+pub(super) fn recorded_values(
     d: &SettingDeclaration,
     previous: Option<&str>,
     new: Option<&str>,
@@ -285,14 +303,15 @@ async fn write_row_and_record(
     tx.commit().await
 }
 
-async fn insert_change(
+pub(super) async fn insert_change(
     conn: &mut PgConnection,
     record: &NewInstanceSettingChange,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         "INSERT INTO instance_setting_changes
-            (id, key, previous_value, new_value, redacted, changed_by, changed_at, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            (id, key, previous_value, new_value, redacted, changed_by, changed_at, source,
+             change_set_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
         record.id,
         record.key,
         record.previous_value,
@@ -301,6 +320,7 @@ async fn insert_change(
         record.changed_by,
         record.changed_at,
         record.source,
+        record.change_set_id,
     )
     .execute(conn)
     .await
@@ -327,7 +347,8 @@ pub async fn history(
         .map_err(|_| "Failed to get DB connection".to_string())?;
     sqlx::query_as!(
         InstanceSettingChange,
-        "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source
+        "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source,
+                change_set_id
          FROM instance_setting_changes
          WHERE key = $1
          ORDER BY changed_at DESC

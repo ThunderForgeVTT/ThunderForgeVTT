@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source\n         FROM instance_setting_changes\n         WHERE key = $1\n         ORDER BY changed_at DESC\n         LIMIT $2",
+  "query": "SELECT id, key, previous_value, new_value, redacted, changed_by, changed_at, source,\n                change_set_id\n         FROM instance_setting_changes\n         WHERE key = $1\n         ORDER BY changed_at DESC\n         LIMIT $2",
   "describe": {
     "columns": [
       {
@@ -90,6 +90,17 @@
             "name": "source"
           }
         }
+      },
+      {
+        "ordinal": 8,
+        "name": "change_set_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "instance_setting_changes",
+            "name": "change_set_id"
+          }
+        }
       }
     ],
     "parameters": {
@@ -106,8 +117,9 @@
       false,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "aee6d7e06c41575f54144215b21285935ecc4e612302d5fdaf6b6e4f3498d285"
+  "hash": "06e4e4859134bd3cfbc6c8d6926f68e58912ee7bb99a0f28775d6bb42922d1a6"
 }

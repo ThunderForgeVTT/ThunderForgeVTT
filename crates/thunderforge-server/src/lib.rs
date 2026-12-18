@@ -25,6 +25,7 @@ pub mod ability_vocabulary;
 pub mod actor_conditions;
 pub mod adapters;
 pub mod admin;
+pub mod admin_overview;
 pub mod assets_serve;
 /// Spec 039 / ADR-076: what somebody agreed to, when, and to publish what.
 pub mod attestation;

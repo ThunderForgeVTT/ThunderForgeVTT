@@ -232,6 +232,33 @@ type AdminAccount {
 	twoFactorAdminRequired: Boolean!
 }
 
+type AdminFeature {
+	id: String!
+	switchKey: String!
+	name: String!
+	description: String!
+	on: Boolean!
+	source: SettingSource!
+	"""
+	The variable that fixed the switch, when the environment did.
+	"""
+	fixedBy: String
+	"""
+	What locks the card off, e.g. `TELEMETRY=false`.
+	"""
+	lockedOffBy: String
+	needs: [String!]!
+	needsUnmet: [FeatureNeed!]!
+	whenOn: String!
+	whenOff: String!
+	sections: [String!]!
+	guidedSetup: String
+	"""
+	Whether any of its sections' settings has been given a value.
+	"""
+	setupCompleted: Boolean!
+}
+
 """
 Spec 084: roll a d20 test twice and keep the higher or the lower.
 """
@@ -701,6 +728,12 @@ type AppMutationRoot {
 	record, one refusal reason.
 	"""
 	updateInstanceSetting(key: String!, value: String): ResolvedSetting!
+	"""
+	Validate every change, then write them all as one change set, or none.
+	Switching a feature on also switches on the features it needs.
+	Administrators only.
+	"""
+	applyInstanceSettings(changes: [SettingValueInput!]!): ApplyResult!
 	"""
 	Send a message to the address given, using the settings as they resolve
 	now, and report the outcome. The proof FR-013 asks for, before anything
@@ -2160,6 +2193,20 @@ type AppQueryRoot {
 	"""
 	featureFlags: [FeatureFlag!]!
 	"""
+	One card per feature, with its state. Administrators only.
+	"""
+	adminFeatures: [AdminFeature!]!
+	"""
+	What is waiting on an administrator, deadline first. Administrators
+	only.
+	"""
+	adminAttention: [AttentionItem!]!
+	"""
+	Database, file storage, mail and telemetry, each given three seconds.
+	Administrators only.
+	"""
+	adminHealth: [HealthPart!]!
+	"""
 	Whether this instance can send mail, and what to set if it cannot.
 	Administrators only.
 	"""
@@ -2812,6 +2859,25 @@ type AppQueryRoot {
 	rollForShoesTableDifficulty(worldId: UUID!): RollForShoesTableDifficulty!
 }
 
+type ApplyRefusal {
+	key: String!
+	reason: String!
+}
+
+type ApplyResult {
+	applied: Boolean!
+	changeSetId: String
+	settings: [ResolvedSetting!]!
+	"""
+	Cards switched on because the one asked for needs them.
+	"""
+	alsoTurnedOn: [String!]!
+	"""
+	Non-empty means nothing was written.
+	"""
+	refusals: [ApplyRefusal!]!
+}
+
 """
 One account's assistant writing in one month.
 """
@@ -3081,6 +3147,26 @@ type AttackPreview {
 	measured.
 	"""
 	unit: String!
+}
+
+type AttentionItem {
+	kind: AttentionKind!
+	count: Int!
+	earliestDeadline: String
+	sentence: String!
+	"""
+	The admin section that resolves it.
+	"""
+	section: String!
+	anchor: String
+}
+
+enum AttentionKind {
+	CAPABILITY_GAP
+	MODERATION_DEADLINE
+	LEGAL_ENQUIRY
+	FEEDBACK_UNSENT
+	MAIL_UNDELIVERED
 }
 
 """
@@ -3686,6 +3772,11 @@ input EditLoreEntryInput {
 type FeatureFlag {
 	key: String!
 	on: Boolean!
+}
+
+type FeatureNeed {
+	capability: String!
+	sentence: String!
 }
 
 """
@@ -6964,6 +7055,27 @@ type GraphQLWorldMember {
 	username: String!
 }
 
+type HealthPart {
+	part: HealthPartKind!
+	state: HealthState!
+	checkedAt: String!
+	sentence: String!
+}
+
+enum HealthPartKind {
+	DATABASE
+	STORAGE
+	MAIL
+	TELEMETRY
+}
+
+enum HealthState {
+	OK
+	FAILING
+	OFF
+	TIMED_OUT
+}
+
 """
 One item the client claims to hold.
 
@@ -9099,6 +9211,10 @@ type ResolvedSetting {
 	"""
 	group: String!
 	"""
+	The admin section this setting lives in (spec 115, research R2).
+	"""
+	section: String!
+	"""
 	True when the stored value could not be read back — the instance secret
 	was rotated. The setting resolves as unset, and this says why.
 	"""
@@ -9518,6 +9634,11 @@ type SettingChange {
 	changedBy: String
 	changedAt: String!
 	source: String!
+	"""
+	Shared by every change one Apply made (spec 115); null for a one-key
+	write.
+	"""
+	changeSetId: String
 }
 
 """
@@ -9549,6 +9670,14 @@ enum SettingSource {
 	ENVIRONMENT
 	INSTANCE
 	DEFAULT
+}
+
+input SettingValueInput {
+	key: String!
+	"""
+	Null clears the stored value.
+	"""
+	value: String
 }
 
 """

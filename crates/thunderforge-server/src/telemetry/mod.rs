@@ -8,6 +8,7 @@
 
 pub mod event_names;
 pub mod first_session;
+pub mod gate;
 pub mod graphql_extension;
 pub mod instance_id;
 pub mod instruments;

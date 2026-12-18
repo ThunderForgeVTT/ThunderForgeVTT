@@ -66,7 +66,15 @@ impl AdminQuery {
     async fn telemetry_status(&self, ctx: &Context<'_>) -> GraphQLResult<GraphQLTelemetryStatus> {
         let state = app_state(ctx)?;
         let _ = admin_user(ctx)?;
-        Ok(GraphQLTelemetryStatus::from(state.telemetry.as_ref()))
+        // Spec 115 / ADR-124: the admin switch closes the gate without a
+        // restart, and the panel says what is actually leaving.
+        let mut status = state.telemetry.as_ref().clone();
+        if !crate::telemetry::gate::is_open() {
+            status.enabled = false;
+            status.server_exporting = false;
+            status.browser.enabled = false;
+        }
+        Ok(GraphQLTelemetryStatus::from(&status))
     }
 
     async fn admin_stats(&self, ctx: &Context<'_>) -> GraphQLResult<GraphQLAdminStats> {

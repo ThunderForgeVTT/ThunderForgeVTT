@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_setting_changes\n            (id, key, previous_value, new_value, redacted, changed_by, changed_at, source,\n             change_set_id)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Uuid",
+        "Timestamp",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e40a69cb77eaa6c94ccd6b634424785593cb98075d7c755cdd66fc5fc68fcc57"
+}

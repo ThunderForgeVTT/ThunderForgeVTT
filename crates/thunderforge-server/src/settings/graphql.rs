@@ -133,6 +133,8 @@ pub struct GraphQLResolvedSetting {
     /// Which group an editor should file this under, so a person setting "who
     /// a copyright notice is served on" is not doing it in a list of thirty.
     pub group: String,
+    /// The admin section this setting lives in (spec 115, research R2).
+    pub section: String,
     /// True when the stored value could not be read back — the instance secret
     /// was rotated. The setting resolves as unset, and this says why.
     pub undecryptable: bool,
@@ -179,6 +181,7 @@ impl From<&Resolved> for GraphQLResolvedSetting {
             capability: d.capability.map(|c| c.label().to_string()),
             what_to_set: d.what_to_set.to_string(),
             group: d.group.to_string(),
+            section: super::sections::section_for_group(d.group).to_string(),
             undecryptable: resolved.undecryptable,
         }
     }
@@ -197,6 +200,9 @@ pub struct GraphQLSettingChange {
     pub changed_by: Option<String>,
     pub changed_at: String,
     pub source: String,
+    /// Shared by every change one Apply made (spec 115); null for a one-key
+    /// write.
+    pub change_set_id: Option<String>,
 }
 
 #[derive(SimpleObject, Debug, Clone)]
@@ -285,6 +291,7 @@ impl InstanceSettingsQuery {
                 changed_by: row.changed_by.map(|id| id.to_string()),
                 changed_at: row.changed_at.to_string(),
                 source: row.source,
+                change_set_id: row.change_set_id.map(|id| id.to_string()),
             })
             .collect())
     }
@@ -351,8 +358,9 @@ impl InstanceSettingsMutation {
     /// variable rather than silently doing nothing — ADR-041 records what the
     /// silent no-op cost the OAuth surface.
     ///
-    /// There is deliberately no bulk form and no delete. One key, one change
-    /// record, one refusal reason.
+    /// One key, one change record, one refusal reason, and no delete. Several
+    /// keys at once go through `applyInstanceSettings` (spec 115), which
+    /// refuses per key and writes all or none.
     async fn update_instance_setting(
         &self,
         ctx: &Context<'_>,

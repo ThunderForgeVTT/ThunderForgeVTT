@@ -33,11 +33,15 @@
 //! and that everything this feature adds is a row in `instance_settings`
 //! rather than a sixth mechanism.
 
+pub mod apply;
 pub mod changes;
+pub mod feature_cards;
+pub mod feature_graphql;
 pub mod features;
 pub mod graphql;
 pub mod registry;
 pub mod resolver;
+pub mod sections;
 pub mod validate;
 
 /// The migration's own test: `up` → `down` → `up` leaves the schema clean.

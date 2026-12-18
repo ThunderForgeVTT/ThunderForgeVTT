@@ -1759,6 +1759,8 @@ pub struct InstanceSettingChange {
     pub changed_by: Option<uuid::Uuid>,
     pub changed_at: chrono::NaiveDateTime,
     pub source: String,
+    /// Shared by every change one Apply made (spec 115); `None` for a one-key write.
+    pub change_set_id: Option<uuid::Uuid>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1771,6 +1773,8 @@ pub struct NewInstanceSettingChange {
     pub changed_by: Option<uuid::Uuid>,
     pub changed_at: chrono::NaiveDateTime,
     pub source: String,
+    /// Shared by every change one Apply made (spec 115); `None` for a one-key write.
+    pub change_set_id: Option<uuid::Uuid>,
 }
 
 /// A terms-of-service dispute or a privacy request.

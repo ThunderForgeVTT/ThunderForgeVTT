@@ -169,6 +169,25 @@ pub enum Validator {
     },
 }
 
+// The words declarations are written in, shared by the list in
+// [`declarations`]. Here rather than there because they are vocabulary, not
+// entries, and the list is long enough on its own (spec 115 moved them).
+pub(crate) const EMAIL: &[Validator] = &[
+    Validator::NonEmptyAfterTrim,
+    Validator::EmailSyntax,
+    Validator::NoReservedTld,
+    Validator::NotAShippedPlaceholder,
+];
+pub(crate) const NAME: &[Validator] = &[
+    Validator::NonEmptyAfterTrim,
+    Validator::NotAShippedPlaceholder,
+];
+pub(crate) const TEXT: &[Validator] = &[Validator::NonEmptyAfterTrim];
+pub(crate) const NONE: &[Validator] = &[];
+
+pub(crate) const MAIL_SECURITY: &[&str] = &["none", "starttls", "implicit"];
+pub(crate) const ACCESS_POLICIES: &[&str] = &["open", "invite_only", "closed"];
+
 /// What first-run setup does with a declaration.
 ///
 /// Stated per declaration rather than inferred from a capability list. The

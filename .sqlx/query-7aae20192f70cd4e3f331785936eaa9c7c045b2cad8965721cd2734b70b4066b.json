@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO instance_settings (key, value, updated_by, updated_at, created_by, created_at)\n                         VALUES ($1, $2, $3, $4, $3, $4)\n                         ON CONFLICT (key) DO UPDATE\n                         SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid",
+        "Timestamp"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7aae20192f70cd4e3f331785936eaa9c7c045b2cad8965721cd2734b70b4066b"
+}

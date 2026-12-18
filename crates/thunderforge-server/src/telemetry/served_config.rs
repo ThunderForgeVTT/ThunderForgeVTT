@@ -64,14 +64,21 @@ impl BrowserTelemetry {
 }
 
 /// `/telemetry.json` and `/demo/telemetry.json`: `200`, JSON, never cached.
-/// The body is built once, at start; a change needs a restart (ADR-114).
+/// The body is built once, at start (ADR-114), and chosen per request: while
+/// the admin switch's gate is closed it is off (spec 115, ADR-124), so the
+/// browser's next page loads no telemetry code.
 pub fn router<S>(telemetry: &BrowserTelemetry) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    let body = telemetry.served_json().to_string();
+    let on = telemetry.served_json().to_string();
+    let off = json!({ "enabled": false }).to_string();
     let serve = move || {
-        let body = body.clone();
+        let body = if super::gate::is_open() {
+            on.clone()
+        } else {
+            off.clone()
+        };
         async move {
             (
                 [

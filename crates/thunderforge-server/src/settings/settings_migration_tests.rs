@@ -31,6 +31,13 @@ use crate::test_support::db_sync;
 
 const UP: &str = include_str!("../../migrations/202609071200000000_instance_settings.up.sql");
 const DOWN: &str = include_str!("../../migrations/202609071200000000_instance_settings.down.sql");
+/// Later migrations that change these tables, oldest first: undone before
+/// `DOWN` and redone after `UP`, so the cycle ends where the chain does. Each
+/// one's own down is exercised on the way.
+const LATER: &[(&str, &str)] = &[(
+    include_str!("../../migrations/202612181100000000_setting_change_sets.up.sql"),
+    include_str!("../../migrations/202612181100000000_setting_change_sets.down.sql"),
+)];
 
 /// Every column the resolver and the change writer actually read, by table.
 /// Named here rather than counted, so a migration that adds a column does not
@@ -124,6 +131,12 @@ fn down_then_up_leaves_the_schema_it_started_with() {
                 }
             }
 
+            for (_, later_down) in LATER.iter().rev() {
+                sqlx::raw_sql(*later_down)
+                    .execute(&mut *tx)
+                    .await
+                    .expect("a later migration's down.sql runs");
+            }
             sqlx::raw_sql(DOWN)
                 .execute(&mut *tx)
                 .await
@@ -140,6 +153,12 @@ fn down_then_up_leaves_the_schema_it_started_with() {
                 .execute(&mut *tx)
                 .await
                 .expect("up.sql runs after down.sql");
+            for (later_up, _) in LATER {
+                sqlx::raw_sql(*later_up)
+                    .execute(&mut *tx)
+                    .await
+                    .expect("a later migration's up.sql runs again");
+            }
 
             assert_eq!(
                 snapshot(&mut tx).await,
