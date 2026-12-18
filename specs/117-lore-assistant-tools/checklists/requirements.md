@@ -36,6 +36,8 @@
   assistant uses, as in specs 107 and 113, not implementation choices.
 - Three [NEEDS CLARIFICATION] markers remain (FR-014: light search beside or
   in place of `searchLore`; FR-040: which audit candidates are in scope;
-  the long-body edge case). Clarify recorded five open questions.
+  FR-051: how the picture link is offered). Clarify recorded five open
+  questions. Widened the same day with six more stories (US4-US9); the
+  long-body question is now answered by the section read (US9).
   All are the owner's to decide; the implementing agent may not ask the
   owner directly, so they are carried into clarify and reported.
