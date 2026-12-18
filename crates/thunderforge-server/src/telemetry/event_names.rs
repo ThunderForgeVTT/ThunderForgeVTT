@@ -76,7 +76,7 @@ mod tests {
     #[test]
     fn every_event_code_has_its_own_name() {
         let codes = declared();
-        assert_eq!(codes.len(), 36, "the contract covers 36 codes today");
+        assert_eq!(codes.len(), 37, "the contract covers 37 codes today");
         for (name, code) in codes {
             assert_eq!(event_name(code), name, "EVENT_CODE_{}", name.to_uppercase());
         }
