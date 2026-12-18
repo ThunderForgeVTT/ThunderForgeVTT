@@ -96,7 +96,11 @@ for step in "${steps[@]}"; do paws_steps+=(--step "$step"); done
 # `paws run` leaves `.git` out of the upload. Several checks read
 # `git ls-files`, so the first step indexes what was sent: the tree filtered
 # by `.gitignore`, which is what a fresh checkout holds.
+# `--toolchain rust` next to `--image` keeps the image and turns on paws's
+# sccache when SCCACHE_BUCKET and the SCCACHE_AWS_* keys are set (CI sets
+# them; locally it stays off). RUSTC_WRAPPER is set inside the container only.
 exec paws run \
+  --toolchain rust \
   --image "rust:${RUST_VERSION}-bookworm" \
   --apt ca-certificates,clang,curl,git,libpq-dev,pkg-config,xz-utils,make \
   --setup 'arch=$(dpkg --print-architecture | sed s/amd64/x64/) && curl -fsSL "https://nodejs.org/dist/v'"${NODE_VERSION}"'/node-v'"${NODE_VERSION}"'-linux-${arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1' \
