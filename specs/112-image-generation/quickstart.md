@@ -77,7 +77,7 @@ It is slower and close to the 24 GB limit.
 | Scenario | Expect (spec) |
 |---|---|
 | Flag off | No Generate; `generateImage` → `FEATURE_OFF`; worker routes `503` and the worker idles (US1-6, US6-1) |
-| No worker running | Generate disabled with "Start your image worker"; direct call `NO_GENERATOR_CONNECTED` in < 1 s; nothing stored (FR-009, SC-004) |
+| No worker running | No Generate button beside the slot (spec 114 FR-018: shown only once a suite is connected); direct call `NO_GENERATOR_CONNECTED` in < 1 s; nothing stored (FR-009, SC-004) |
 | Worker started | Settings shows it connected within 5 s with the model label (US4-2) |
 | Generate a portrait, accept | Portrait is the picture; record shows description, model, seed, worker name, requester (US1, US5) |
 | Discard / 24 h | Target unchanged, candidate gone (US1-4) |

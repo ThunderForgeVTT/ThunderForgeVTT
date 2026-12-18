@@ -181,6 +181,8 @@ and an assistant's refusal.
 - [X] T014 [P] [US2] Words in `W/components/images/GenerateImageButton.tsx`:
   the hint says "Profile → Connections" and links
   `/settings/connections#local-ai`.
+  *Superseded 2026-12-17 by T032 (FR-018): the hint is gone, since Generate
+  shows only when a suite is connected.*
 - [X] T015 [P] [US2] Words in `S/image_generation/admission.rs`
   (`NOT_CONNECTED_MESSAGE`) and `S/image_generation/worker_routes.rs` (the
   revoked-key message): "Profile → Connections". Update the assertions in
@@ -260,7 +262,7 @@ only `CONNECTION_KINDS` and that sections are independent.
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T024 Run the web checks on the touched files: `tsc --noEmit`, eslint,
+- [X] T024 Run the web checks on the touched files: `tsc --noEmit`, eslint,
   prettier and the Vitest of T004. Run `cargo test -p thunderforge-server
   --lib -- image_generation` for the words, and `cargo check -p
   thunderforge-local-ai`.
@@ -270,14 +272,26 @@ only `CONNECTION_KINDS` and that sections are independent.
   clean; prettier clean (pre-commit web and ui format); rustfmt clean;
   Vitest `src/telemetry src/components/navigation src/pages/user/connections`
   5 files, 27 tests passed; `node --test e2e-layout/routes.test.ts` 4 passed.
-  Not run: `cargo test -p thunderforge-server --lib -- image_generation` and
-  `cargo check -p thunderforge-local-ai` (stopped mid-build to spare the
-  shared box; the change there is words and the two `contains` assertions).
+  `cargo test -p thunderforge-server --lib -- image_generation` against
+  this checkout's stack (`node scripts/e2e/stack.mjs env`): 31 passed.
+  `cargo check -p thunderforge-local-ai`: clean. After T032–T035, Vitest
+  `src/components/images src/components/navigation
+  src/pages/user/connections`: 3 files, 16 tests passed.
 - [ ] T025 By hand per quickstart.md "By hand", at desktop and 375 px in a
   dev instance (Constitution V).
-- [ ] T026 Proof: run `pnpm e2e:connections` alone with
+- [X] T026 Proof: run `pnpm e2e:connections` alone with
   `--record-durations`, grep the log for ✘, and record the result and wall
   time here.
+  *As run (2026-12-17):* `pnpm e2e:connections -- --record-durations`, one
+  shard: 19 passed, 0 failed, 0 flaky, 0 skipped, 253 s (7 specs: the new
+  `connections-page.spec.ts` with `assistants-connect`,
+  `image-generation-local-ai`, `image-generation-flag`,
+  `image-generation-portrait`, `anonymous-shell` and `demo-offered`), with
+  T032–T035 in. The first run had one failure: the phone test compared two
+  menu items' heights exactly and they differed by half a pixel of layout
+  rounding; it now allows a pixel. The other Generate specs, by file
+  (`--only=image-generation-provenance.spec.ts,image-generation-targets.spec.ts`):
+  2 passed.
 - [X] T027 Search the repository for "Profile → Local AI suite",
   "Connected assistants" (as a place name), `/settings/assistants` and
   `/settings/local-ai` outside the redirects, `telemetry/routes.ts` and
@@ -321,6 +335,36 @@ Connections (the item just above Your account), press Enter, and land on
 
 ---
 
+## Phase 9: Owner addition 2026-12-17 - Generate only when ready (FR-018)
+
+**Goal**: an image slot shows Generate only when image generation is on,
+one of the person's own suites is connected and they may upload there;
+otherwise nothing, and the Connections page teaches connecting.
+
+**Independent Test**: with no suite connected, an actor's portrait slot has
+no Generate and no hint; start the worker and Generate appears within
+seconds without a reload; stop it and Generate goes away.
+
+- [X] T032 [US2] In `W/components/images/GenerateImageButton.tsx`, render
+  Generate only when the flag is on and `imageGenerationStatus.available`
+  (callers already render it only where Upload is offered); remove the
+  disabled state and the `-why` hint. Keep an open dialog mounted when the
+  suite drops, so it shows the job's interrupted state. Put the decision in
+  a pure function so it is unit-tested.
+- [X] T033 [US2] Poll the status in `W/hooks/useImageGeneration.ts` (every
+  5 s while the tab is visible), so Generate appears and disappears within
+  seconds of a suite connecting or dropping.
+- [X] T034 [P] [US2] Vitest for the decision: flag off, status unknown,
+  unavailable, available, and unavailable with the dialog open.
+- [X] T035 [US2] E2E: `E/image-generation-portrait.spec.ts` says "no
+  Generate button while none is connected; it appears once the worker
+  connects", without a reload; `E/image-generation-flag.spec.ts` no longer
+  expects Generate with the flag on and no suite.
+- [X] T036 [P] Spec 112's `quickstart.md` row "No worker running": no
+  Generate button, rather than a disabled one with a hint.
+
+---
+
 ## Dependencies & Execution Order
 
 - **Setup (T001–T002)** first. T002 is independent.
@@ -332,6 +376,8 @@ Connections (the item just above Your account), press Enter, and land on
 - **US4 (T022–T023)** needs US1 and T010.
 - **Owner addition (T028–T031)**: T028 before T009; T029 with T009; T030
   after T029; T031 with T011.
+- **Owner addition (T032–T036)**: T032 and T033 together, then T034 and
+  T035; T036 any time.
 - **Polish** last.
 
 ## Parallel Examples

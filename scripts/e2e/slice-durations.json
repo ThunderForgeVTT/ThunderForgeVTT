@@ -89,6 +89,16 @@
     "measuredAt": "2026-09-22",
     "commit": "ef9f4c4"
   },
+  "connections": {
+    "wallSeconds": 253,
+    "specs": 7,
+    "passed": 19,
+    "failed": 0,
+    "flaky": 0,
+    "skipped": 0,
+    "measuredAt": "2026-12-17",
+    "commit": "50374ed0-dirty"
+  },
   "engine-limits": {
     "wallSeconds": 627,
     "specs": 2,

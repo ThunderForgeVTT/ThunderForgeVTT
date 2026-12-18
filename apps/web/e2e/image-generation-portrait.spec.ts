@@ -57,25 +57,20 @@ test("a portrait is generated on the GM's own suite and used", async ({
   const worldId = await registerAndCreateWorld(page, "Generated Portraits");
   const actorId = await createActor(page, worldId, "Wren Ashdown");
 
-  // Nothing connected: Generate is there, disabled, saying how to connect.
+  // Spec 114 FR-018: no Generate button while none is connected, and no
+  // hint either; it appears once the worker connects, without a reload.
   await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
+  await expect(page.getByTestId("actor-imagery-panel")).toBeVisible();
   const generate = page.getByTestId("generate-image-actor-portrait");
-  await expect(generate).toBeDisabled();
+  await expect(generate).toHaveCount(0);
   await expect(
     page.getByTestId("generate-image-actor-portrait-why"),
-  ).toContainText("Profile → Connections");
+  ).toHaveCount(0);
 
   const key = await createKey(page, "e2e desktop");
   worker = startWorker(baseURL!, key);
-  await expect
-    .poll(
-      async () => {
-        await page.reload();
-        return page.getByTestId("generate-image-actor-portrait").isEnabled();
-      },
-      { timeout: 30_000, intervals: [1_000] },
-    )
-    .toBe(true);
+  await expect(generate).toBeVisible({ timeout: 30_000 });
+  await expect(generate).toBeEnabled();
 
   await page.getByTestId("generate-image-actor-portrait").click();
   const dialog = page.getByTestId("generate-image-dialog");

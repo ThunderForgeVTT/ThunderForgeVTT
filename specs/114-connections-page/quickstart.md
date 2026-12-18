@@ -37,6 +37,7 @@
 7. In the browser's device mode at 375 px, repeat steps 1–3. Nothing scrolls
    sideways, a 60-character key name wraps, and every button is reachable
    with a thumb.
-8. Generate a picture with no suite connected. The dialog's hint and an
-   assistant's refusal say **Profile → Connections**, and the hint's link
-   opens the Local AI suites section.
+8. With no suite connected, open a character's portrait: there is no
+   Generate button and no hint (FR-018). Start the worker: Generate appears
+   within a few seconds, without a reload. Ask an assistant for a picture
+   with no suite connected: its refusal says **Profile → Connections**.

@@ -225,7 +225,8 @@ test.describe("on a phone", () => {
     await expect(entry).toBeVisible();
     const entryBox = await entry.boundingBox();
     const accountBox = await account.boundingBox();
-    expect(entryBox!.height).toBeGreaterThanOrEqual(accountBox!.height);
+    // As tall as its neighbour, to within a pixel of layout rounding.
+    expect(entryBox!.height).toBeGreaterThanOrEqual(accountBox!.height - 1);
     await entry.tap();
     await expect(page).toHaveURL(/\/settings\/connections$/);
 

@@ -7,7 +7,8 @@
  * on the person (FINISHED) or ends. `accept` and `discard` act on the
  * candidate. Nothing on the target changes until `accept`.
  *
- * The status is a plain fetch with `refetch()`: there is no push for it.
+ * The status is a plain fetch with `refetch()`, asked again every few
+ * seconds: there is no push for it.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -25,6 +26,9 @@ import {
   type ImageGenerationJob,
   type ImageGenerationStatus,
 } from "@/api/imageGeneration";
+
+/** How often a shown slot asks whether generation is available. */
+export const IMAGE_GENERATION_STATUS_POLL_MS = 5_000;
 
 export interface ImageGenerationRefusal {
   code: string | null;
@@ -118,14 +122,23 @@ export function useImageGeneration(
     }
   }, [worldId, enabled]);
 
+  // Spec 114 FR-018: Generate shows only while a suite is connected, so the
+  // status is asked again every few seconds (while the tab is in view) for
+  // the button to appear soon after a suite connects and go when it drops.
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    fetchImageGenerationStatus(worldId)
-      .then((s) => live && setStatus(s))
-      .catch(() => live && setStatus(null));
+    const load = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      fetchImageGenerationStatus(worldId)
+        .then((s) => live && setStatus(s))
+        .catch(() => live && setStatus(null));
+    };
+    load();
+    const timer = setInterval(load, IMAGE_GENERATION_STATUS_POLL_MS);
     return () => {
       live = false;
+      clearInterval(timer);
     };
   }, [worldId, enabled]);
 

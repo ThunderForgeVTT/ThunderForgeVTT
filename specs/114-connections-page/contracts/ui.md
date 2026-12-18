@@ -66,4 +66,4 @@ link to it shows `connections-kind-off`.
 | None offered | "This instance offers no outside connections at the moment." |
 | Kind switched off | "{Title} is switched off on this instance." |
 | Server, no generator connected | "No image generator is connected to your profile. Run ThunderForge's local AI suite and connect it under Profile → Connections." |
-| Generate button hint | links "Profile → Connections" to `/settings/connections#local-ai` |
+| Generate button | none: shown only when a suite is connected (FR-018), so there is no connect hint beside a slot |

@@ -6,7 +6,8 @@ import { FLAG, flagOnForSpec } from "./fixtures/localAi";
 /**
  * Spec 112 US6: `feature.image_generation` off hides Generate and the
  * Local AI suites section of the Connections page (spec 114), and the server
- * refuses; on brings both back.
+ * refuses; on brings the section back. Generate itself also waits for a
+ * connected suite (spec 114 FR-018), which the portrait spec proves.
  */
 
 let admin: Page;
@@ -40,7 +41,7 @@ async function keyRefusal(page: Page): Promise<string> {
   return (result.errors ?? []).map((e) => e.message).join("; ");
 }
 
-test("off hides Generate and the connect, and the server refuses; on brings them back", async ({
+test("off hides Generate and the connect, and the server refuses; on brings the connect back", async ({
   page,
 }) => {
   const worldId = await registerAndCreateWorld(page, "Flagged Pictures");
@@ -74,8 +75,13 @@ test("off hides Generate and the connect, and the server refuses; on brings them
 
   await writeSettingOrThrow(admin, FLAG, "true");
   expect(await keyRefusal(page)).toBe("");
+  // On, but no suite connected: still no Generate (spec 114 FR-018). The
+  // portrait spec proves it appears once a suite connects.
   await page.goto(`/world/${worldId}/actor/${actorId}/edit`);
-  await expect(page.getByTestId("generate-image-actor-portrait")).toBeVisible();
+  await expect(page.getByTestId("actor-imagery-panel")).toBeVisible();
+  await expect(page.getByTestId("generate-image-actor-portrait")).toHaveCount(
+    0,
+  );
   await page.goto("/settings/local-ai");
   await expect(page.getByTestId("connections-section-local-ai")).toBeVisible();
   await expect(page.getByTestId("local-ai-key-create")).toBeVisible();

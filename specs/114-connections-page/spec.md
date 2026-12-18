@@ -51,6 +51,16 @@ AI and suggests none.
   entry sits directly above "Your account" (not after it), opens
   `/settings/connections`, and carries a clear connections icon (a cable with
   two plugs) from the menu's own icon set, beside the other entries' icons.
+- Q: Should an image slot still show a disabled Generate button, with how to
+  connect, when no local AI suite is connected? → A: No. The owner: "if the
+  user has a local agent connected via the mcp with image generation turned
+  on we should display a button on the page to generate image but only if
+  the prerequisites all connected". Generate shows only when image
+  generation is on, one of the person's own suites is connected (the
+  server says generation is available), and the person may upload to that
+  slot; otherwise the slot shows nothing about generating. The Connections
+  page is where a person learns how to connect. A dialog already open stays
+  open if the suite drops, showing what happened to its picture.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -125,9 +135,8 @@ each welcome page card and check the same.
    their local AI suite, **Then** one Connections card replaces the two
    separate cards and leads to the Connections page.
 5. **Given** any message the product shows or sends that tells a person where
-   to connect or disconnect something (the image dialog's "how to connect",
-   the server's "no image generator is connected" refusal an assistant
-   relays, the guides), **When** it is read, **Then** it names
+   to connect or disconnect something (the server's "no image generator is
+   connected" refusal an assistant relays, the guides), **When** it is read, **Then** it names
    **Profile → Connections** (or the Connections page), not the old page
    names.
 
@@ -255,8 +264,7 @@ that list.
   Connections page. The card MUST be shown whenever the menu entry is.
 - **FR-009**: Every user-facing text that names where to connect or
   disconnect an assistant or a local AI suite MUST name the Connections page
-  ("Profile → Connections"): the image dialog's "how to connect" hint, the
-  server's refusal when no generator is connected, the assistants and local AI
+  ("Profile → Connections"): the server's refusal when no generator is connected, the assistants and local AI
   suite guides, and the README if it names them.
 - **FR-010**: The page MUST be usable at a 375 px wide viewport: no
   horizontal scrolling, long names and secrets wrap, and every control keeps a
@@ -284,6 +292,15 @@ that list.
 - **FR-017**: The page's code MUST load only when the page is visited (as the
   pages it replaces do), and each section's data MUST be fetched only when
   that section is shown.
+- **FR-018** (owner, 2026-12-17): An image slot's **Generate** button MUST be
+  shown only while every prerequisite holds: image generation is switched on,
+  one of the person's own local AI suites is connected (generation is
+  available to them), and the person may upload to that slot. Otherwise the
+  slot MUST show neither a disabled Generate nor a hint about connecting.
+  The button MUST appear within a few seconds of a suite connecting, and go
+  away within a few seconds of it disconnecting, without a reload. A
+  Generate dialog already open MUST stay open if the suite drops, showing
+  the picture's interrupted state.
 
 ### Key Entities
 
