@@ -639,9 +639,10 @@ by anchor.
   pause, base revision, each replacement) and MUST NOT save a revision,
   send an event, write provenance or mark anything AI-assisted.
 - **FR-073**: A dry run that would succeed MUST answer with what would
-  change as a unified line diff of the Markdown as the caller sees it, and with each link in the
-  resulting text that the change touches, resolved to its entry (id and
-  title) or reported as broken, as the reader would see it.
+  change as a unified line diff of the Markdown as the caller sees it, and
+  with each link the change adds (in the new text, not in the old),
+  resolved to its entry (id and title) or reported as broken, as the reader
+  would see it.
 - **FR-074**: A dry run that would be refused MUST be refused exactly as the
   real edit would be.
 

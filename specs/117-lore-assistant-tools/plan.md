@@ -86,7 +86,7 @@ crates/thunderforge-mcp/src/
 
 crates/thunderforge-server/
 ├── Cargo.toml                        # + similar
-├── migrations/2026121810000x0000_image_candidate_links.{up,down}.sql
+├── migrations/202612191170010000_image_candidate_links.{up,down}.sql
 └── src/
     ├── graphql/
     │   ├── lore_assistant.rs         # NEW: LoreAssistantQuery (6 reads) + types
@@ -95,6 +95,7 @@ crates/thunderforge-server/
     │   ├── lore_assistant_text.rs    # NEW: unified diff, sections and anchors, added links
     │   ├── lore_assistant_tests.rs   # NEW
     │   ├── lore_assistant_edit_tests.rs  # NEW
+    │   ├── lore_assistant_text_tests.rs  # NEW: replacements, diffs, sections
     │   ├── types_lore.rs             # @mcpBody on content, renderedHtml
     │   ├── queries/lore.rs           # searchLore untagged; descriptions (FR-032)
     │   ├── mutations_lore.rs         # descriptions (FR-032)
