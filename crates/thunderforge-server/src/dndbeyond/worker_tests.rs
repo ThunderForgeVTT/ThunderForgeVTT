@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::*;
 use crate::dndbeyond::{Hub, fetch::Origin, sweep};
-use crate::secret_sealer::{MasterKeys, SecretString, StopgapSealer};
+use crate::secret_sealer::{MbrSealer, SecretString};
 use crate::test_support::db_sync;
 use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
@@ -103,11 +103,7 @@ fn flags_on() {
 }
 
 fn sealer() -> Arc<dyn crate::secret_sealer::SecretSealer> {
-    Arc::new(StopgapSealer::new(
-        MasterKeys::from_lookup(|k| (k == "MASTER_KEY").then(|| "09".repeat(32)))
-            .unwrap()
-            .unwrap(),
-    ))
+    Arc::new(MbrSealer::with_key(1, [0x09; 32]))
 }
 
 struct Table {

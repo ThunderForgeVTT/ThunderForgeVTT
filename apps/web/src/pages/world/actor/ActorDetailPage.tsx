@@ -48,6 +48,8 @@ import { startSheetImportEventSync } from "@/engine/world/sync/sheetImport";
 import { subscribeToWorldEvents } from "@/engine/world/sync/subscriptionClient";
 import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import { BringInSheetButton } from "@/pages/world/actor/import/BringInSheetButton";
+import { DndBeyondActorLink } from "@/pages/world/actor/import/DndBeyondActorLink";
+import { DeleteActorButton } from "@/pages/world/actor/DeleteActorButton";
 import { ImportHistory } from "@/pages/world/actor/import/ImportHistory";
 import { PackActorSheet } from "@/pages/world/actor/PackActorSheet";
 import { SystemChecksPanel } from "@/pages/world/actor/SystemChecksPanel";
@@ -174,11 +176,8 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
             return;
           }
           void getActor(worldId, actorId)
-            .then((fresh) => {
-              if (active && fresh) {
-                setActor(fresh);
-              }
-            })
+            // Spec 118: null once a Game Master deleted it.
+            .then((fresh) => active && setActor(fresh))
             // A re-read that fails leaves the page as it was. The server
             // still refuses whatever this caller may no longer do.
             .catch(() => undefined);
@@ -503,7 +502,13 @@ export default function ActorDetailPage({ mode }: ActorDetailPageProps) {
               </Button>
             ) : null}
             {mode === "view" ? (
-              <BringInSheetButton worldId={worldId} actor={actor} />
+              <>
+                <BringInSheetButton worldId={worldId} actor={actor} />
+                <DndBeyondActorLink worldId={worldId} actor={actor} />
+              </>
+            ) : null}
+            {isDm && mode === "view" ? (
+              <DeleteActorButton worldId={worldId} actor={actor} />
             ) : null}
             {canShare ? (
               <Button

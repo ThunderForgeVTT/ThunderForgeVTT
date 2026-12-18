@@ -30,6 +30,10 @@ import type { Client } from "graphql-ws";
 
 import { noteLastEvent } from "@/api/lastEvent";
 import { reportPlayPausedIn } from "@/api/playPauseSignal";
+import {
+  JOB_FIELDS as DNDBEYOND_JOB_FIELDS,
+  type DndBeyondImportJob,
+} from "@/api/dndBeyond";
 
 import { isHeartbeatOffline, subscribeToHeartbeat } from "./heartbeat";
 import { createSocketClient } from "./socketClient";
@@ -883,6 +887,47 @@ export function subscribeToPlayField(
         // subscription is an orderly end, not a failure.
         handlers.next(null);
       },
+    },
+  );
+}
+
+const DNDBEYOND_IMPORT_JOB_SUBSCRIPTION = `
+subscription DndBeyondImportJobUpdated($jobId: UUID!) {
+  dndBeyondImportJobUpdated(jobId: $jobId) {
+    ${DNDBEYOND_JOB_FIELDS}
+  }
+}
+`;
+
+/**
+ * Spec 118: a D&D Beyond import job's state, as the server moves it. Sends
+ * the current state first, then every change; completes once the job has
+ * ended. Shares the one socket every other subscription uses.
+ */
+export function subscribeToDndBeyondImportJob(
+  jobId: string,
+  handlers: {
+    next: (job: DndBeyondImportJob) => void;
+    error: (message: string) => void;
+    complete: () => void;
+  },
+): () => void {
+  return getClient().subscribe<{
+    dndBeyondImportJobUpdated: DndBeyondImportJob | null;
+  }>(
+    { query: DNDBEYOND_IMPORT_JOB_SUBSCRIPTION, variables: { jobId } },
+    {
+      next: (result) => {
+        const job = result.data?.dndBeyondImportJobUpdated;
+        if (job) handlers.next(job);
+        else if (result.errors?.length) {
+          handlers.error(result.errors[0]?.message ?? "subscription error");
+        }
+      },
+      error: (err) => {
+        handlers.error(err instanceof Error ? err.message : String(err));
+      },
+      complete: handlers.complete,
     },
   );
 }

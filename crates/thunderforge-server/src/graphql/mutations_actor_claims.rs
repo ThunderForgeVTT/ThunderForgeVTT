@@ -14,6 +14,7 @@ use crate::graphql::types::ActorPermissionLevel;
 use crate::graphql::{
     GraphQLActorClaim, GraphQLWorldActor, GraphQLWorldMember, app_state, authenticated_user,
 };
+use crate::mcp::directive::mcp;
 use crate::models::{ActorClaim, WorldActor};
 use crate::play_pause::gate::{refuse_if_paused_pg, refuse_world_if_paused};
 use crate::state::AppState;
@@ -646,6 +647,7 @@ impl ActorClaimMutation {
         create_and_claim_actor_impl(state, auth_user.user_id, world_id, name, description).await
     }
 
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn set_actor_availability(
         &self,
         ctx: &Context<'_>,
@@ -687,6 +689,7 @@ impl ActorClaimMutation {
 
     /// Set (or clear, with a null `actor_id`) which character a player is
     /// playing — the players section's writer of the claim relation.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn set_player_character_binding(
         &self,
         ctx: &Context<'_>,

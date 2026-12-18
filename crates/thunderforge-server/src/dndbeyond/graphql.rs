@@ -3,9 +3,12 @@
 //! actor link (assistant tools under FR-061 and FR-061a).
 
 use async_graphql::{
-    Context, Enum, Error, InputObject, Json, Object, Result as GraphQLResult, SimpleObject,
+    Context, Enum, Error, ErrorExtensions as _, InputObject, Json, Object, Result as GraphQLResult,
+    SimpleObject,
 };
 use chrono::{DateTime, Utc};
+
+use crate::graphql::permissioned_entity_resolvers::{PausableContent, refuse_content_if_paused};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -164,6 +167,20 @@ fn assistant(ctx: &Context<'_>) -> Option<(Uuid, String)> {
         .map(|c| (c.connection_id, c.client_name.chars().take(120).collect()))
 }
 
+/// Spec 118 T037: who an assistant's sheet-import link may be made for: an
+/// actor the person may import onto (sheet import on), and FR-061a.
+pub async fn require_sheet_link_allowed(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    actor_id: Uuid,
+) -> GraphQLResult<()> {
+    crate::sheet_import::preview::require_may_import(state, user_id, is_admin, actor_id)
+        .await
+        .map_err(|e| refusal_from_sheet(&e))?;
+    require_assistant_may(state, user_id, is_admin, actor_id).await
+}
+
 /// FR-061a: a player's assistant works only on that player's own claimed
 /// character; a Game Master's assistant on any actor they may import onto.
 async fn require_assistant_may(
@@ -253,6 +270,9 @@ pub async fn start(
     assistant: Option<(Uuid, String)>,
     input: StartDndBeyondImportInput,
 ) -> GraphQLResult<JobRow> {
+    // A paused world takes no import (spec 051), before anything else is
+    // looked at, as `rollBackActor` does.
+    refuse_content_if_paused(state, PausableContent::Actor(input.actor_id)).await?;
     require_enabled(state).await?;
     crate::sheet_import::preview::require_may_import(state, user_id, is_admin, input.actor_id)
         .await
@@ -487,8 +507,38 @@ impl DndBeyondQuery {
         }
     }
 
+    /// A character's D&D Beyond link, for someone who may import onto it
+    /// (a Game Master, or the player who holds it).
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
+    async fn actor_dnd_beyond_link(
+        &self,
+        ctx: &Context<'_>,
+        actor_id: Uuid,
+    ) -> GraphQLResult<Option<String>> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        require_enabled(state).await?;
+        crate::sheet_import::preview::require_may_import(
+            state,
+            user.user_id,
+            user.is_admin,
+            actor_id,
+        )
+        .await
+        .map_err(|e| refusal_from_sheet(&e))?;
+        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
+        sqlx::query_scalar!(
+            "SELECT dndbeyond_link FROM world_actors WHERE id = $1",
+            actor_id
+        )
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)
+        .map(Option::flatten)
+    }
+
     /// The signed-in person's imports onto one character, newest first.
-    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
     async fn actor_dnd_beyond_import_jobs(
         &self,
         ctx: &Context<'_>,
@@ -640,7 +690,7 @@ impl DndBeyondMutation {
     /// Accept a review: the import is applied with this plan fingerprint, as
     /// spec 048's apply, and can be rolled back the same way. An assistant
     /// may accept once its person has seen the review (FR-061).
-    #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn accept_dnd_beyond_import(
         &self,
         ctx: &Context<'_>,
@@ -693,6 +743,7 @@ impl DndBeyondMutation {
     ) -> GraphQLResult<Option<String>> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
+        refuse_content_if_paused(state, PausableContent::Actor(actor_id)).await?;
         require_enabled(state).await?;
         crate::sheet_import::preview::require_may_import(
             state,

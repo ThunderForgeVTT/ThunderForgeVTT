@@ -60,8 +60,10 @@ impl From<SealError> for CredentialError {
 /// so it ends with the transaction and a pooled connection never carries it
 /// into the next request.
 ///
-/// TODO(shared): envelope-secrets. `mbr-store-postgres`'s
-/// `PgStore::begin_as` replaces this when shared spec 021 is tagged.
+/// The same shape as `mbr-store-postgres`'s `PgStore::begin_as`, kept local:
+/// `PgStore` owns its own pool (we have the server's `PgPool`), and that
+/// crate turns on sqlx's `tls-rustls-aws-lc-rs` where the server builds sqlx
+/// with `tls-rustls-ring`, a second TLS backend for one `set_config`.
 pub async fn begin_as(
     pool: &PgPool,
     user_id: Uuid,

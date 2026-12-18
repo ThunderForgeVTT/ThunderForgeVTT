@@ -6,16 +6,12 @@
 use secrecy::ExposeSecret as _;
 
 use super::*;
-use crate::secret_sealer::{MasterKeys, StopgapSealer};
+use crate::secret_sealer::MbrSealer;
 use crate::test_support::pg::{insert_test_user, test_db};
 use crate::test_support::test_pool_of;
 
-fn sealer() -> StopgapSealer {
-    StopgapSealer::new(
-        MasterKeys::from_lookup(|k| (k == "MASTER_KEY").then(|| "07".repeat(32)))
-            .unwrap()
-            .unwrap(),
-    )
+fn sealer() -> MbrSealer {
+    MbrSealer::with_key(1, [0x07; 32])
 }
 
 /// A role that row-level security applies to, with rights on the table only.

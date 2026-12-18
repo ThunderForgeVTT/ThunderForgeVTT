@@ -144,8 +144,9 @@ sha2 = "0.11.0"
 url = "2.5.8"
 thiserror = "2.0.20"
 aes-gcm = "0.11.1"
-# ADR-125: credentials users bring are held as SecretString (redacted Debug,
-# zeroed on drop). Already in the lockfile through other crates.
+# ADR-125: credentials users bring are sealed with the shared mbr-seal and
+# held as SecretString (redacted Debug, zeroed on drop).
+mbr-seal = { git = "https://github.com/mbround18/mbround18-shared", tag = "v0.3.0" }
 secrecy = "0.10.3"
 totp-rs = { version = "6.0.0", features = ["otpauth"] }
 data-encoding = "2.11.1"

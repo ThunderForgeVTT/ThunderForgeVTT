@@ -166,6 +166,14 @@ type ActorSummary {
 	label: String!
 }
 
+input AcceptDndBeyondImportInput {
+	jobId: UUID!
+	planHash: String!
+	corrections: JSON
+	overwritePlayState: [String!]! = []
+	clearDescription: Boolean! = false
+}
+
 input AddCollectionMemberInput {
 	collectionId: UUID!
 	memberType: String!
@@ -668,12 +676,12 @@ type AppMutationRoot {
 	Master only. A hidden NPC reaches no player's actor list, search or
 	by-id read; its tokens' names follow their own setting either way.
 	"""
-	setActorVisibleToPlayers(actorId: UUID!, visible: Boolean!): GraphQLWorldActor!
+	setActorVisibleToPlayers(actorId: UUID!, visible: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Lock one character's look against its player, or unlock it. Game
 	Master only; changes no image.
 	"""
-	setActorArtLocked(actorId: UUID!, locked: Boolean!): GraphQLWorldActor!
+	setActorArtLocked(actorId: UUID!, locked: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	DM-only. Grants an actor-level permission to one world member.
 	"""
@@ -1547,7 +1555,7 @@ type AppMutationRoot {
 	rerollRoll(worldId: UUID!, rollId: UUID!, spend: String!): WorldRoll!
 	claimActor(worldId: UUID!, actorId: UUID!): GraphQLActorClaim!
 	createAndClaimActor(worldId: UUID!, name: String!, description: String): GraphQLActorClaim!
-	setActorAvailability(actorId: UUID!, available: Boolean!): GraphQLWorldActor!
+	setActorAvailability(actorId: UUID!, available: Boolean!): GraphQLWorldActor! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Free a claimed character. `expected_world_member_id` names the claim
 	the caller was looking at, so a release cannot land on one it never
@@ -1558,7 +1566,7 @@ type AppMutationRoot {
 	Set (or clear, with a null `actor_id`) which character a player is
 	playing — the players section's writer of the claim relation.
 	"""
-	setPlayerCharacterBinding(worldId: UUID!, worldMemberId: UUID!, actorId: UUID): GraphQLWorldActor
+	setPlayerCharacterBinding(worldId: UUID!, worldMemberId: UUID!, actorId: UUID): GraphQLWorldActor @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Grant (`granted: true`) or revoke a single authoring tool for a single
 	member of a world. Owner/GM only. For `select` and `shapes`, which a
@@ -1709,6 +1717,15 @@ type AppMutationRoot {
 	Game Master only.
 	"""
 	clearRollForShoesTableDifficulty(worldId: UUID!): RollForShoesTableDifficulty!
+	setDndBeyondUsername(username: String!): DndBeyondConnection!
+	removeDndBeyondConnection: DndBeyondConnection!
+	setDndBeyondSession(value: String!): DndBeyondConnection!
+	removeDndBeyondSession: DndBeyondConnection!
+	startDndBeyondImport(input: StartDndBeyondImportInput!): DndBeyondImportJob! @mcp(scope: "characters:write", writes: "actor")
+	acceptDndBeyondImport(input: AcceptDndBeyondImportInput!): DndBeyondImportJob! @mcp(scope: "characters:write", writes: "actor")
+	cancelDndBeyondImport(jobId: UUID!): DndBeyondImportJob! @mcp(scope: "characters:write")
+	setActorDndBeyondLink(actorId: UUID!, link: String): String @mcp(scope: "characters:write", writes: "actor")
+	deleteActor(actorId: UUID!): Boolean! @mcp(scope: "content:delete")
 }
 
 """
@@ -2784,7 +2801,7 @@ type AppQueryRoot {
 	"""
 	Every import and rollback on the actor, newest first.
 	"""
-	actorImports(actorId: UUID!): [ActorImportRecord!]!
+	actorImports(actorId: UUID!): [ActorImportRecord!]! @mcp(scope: "world:read")
 	"""
 	The actor's links to staged pieces, which the play reads withhold:
 	the sheet marks them "awaiting the GM" or "declined by the GM".
@@ -2874,6 +2891,15 @@ type AppQueryRoot {
 	cannot roll without it.
 	"""
 	rollForShoesTableDifficulty(worldId: UUID!): RollForShoesTableDifficulty!
+	"""
+	Spec 118: the signed-in person's D&D Beyond connection.
+	"""
+	myDndBeyondConnection: DndBeyondConnection!
+	dndBeyondImportJob(jobId: UUID!): DndBeyondImportJob! @mcp(scope: "characters:write")
+	dndBeyondImportReview(jobId: UUID!): DndBeyondImportReview! @mcp(scope: "characters:write")
+	actorDndBeyondLink(actorId: UUID!): String @mcp(scope: "characters:write")
+	actorDndBeyondImportJobs(actorId: UUID!): [DndBeyondImportJob!]! @mcp(scope: "characters:write")
+	assistantSheetImportLink(actorId: UUID!): String! @mcp(scope: "characters:write")
 }
 
 type ApplyRefusal {
@@ -3760,6 +3786,54 @@ enum DivergenceResolution {
 	it is, including whatever diverged.
 	"""
 	ABANDON_CONNECTION
+}
+
+type DndBeyondConnection {
+	username: String
+	session: DndBeyondSessionStatus
+	canStoreSession: Boolean!
+}
+
+type DndBeyondImportJob {
+	id: UUID!
+	worldId: UUID!
+	actorId: UUID
+	link: String!
+	state: DndBeyondImportState!
+	reasonCode: String
+	reasonMessage: String
+	usedSession: Boolean!
+	importId: UUID
+	assistantClient: String
+	createdAt: DateTime!
+	stateAt: DateTime!
+	reviewExpiresAt: DateTime
+}
+
+type DndBeyondImportReview {
+	jobId: UUID!
+	actorId: UUID!
+	reading: JSON!
+	planHash: String!
+}
+
+enum DndBeyondImportState {
+	QUEUED
+	DOWNLOADING
+	PARSING
+	READY_FOR_REVIEW
+	IMPORTING
+	DONE
+	FAILED
+	CANCELLED
+	EXPIRED
+}
+
+type DndBeyondSessionStatus {
+	savedAt: DateTime!
+	lastUsedAt: DateTime
+	refusedAt: DateTime
+	hint: String!
 }
 
 """
@@ -10029,6 +10103,11 @@ input StartCombatInput {
 	sceneId: UUID
 }
 
+input StartDndBeyondImportInput {
+	actorId: UUID!
+	link: String
+}
+
 input StartGenieSessionInput {
 	worldId: UUID!
 	doomClockMax: Int!
@@ -10153,6 +10232,7 @@ type SubscriptionRoot {
 	For now, returns a tick stream that can be tested.
 	"""
 	worldActorSystemDataUpdated(worldId: String!, gameSystemId: String!): GraphQLActorSystemDataEvent!
+	dndBeyondImportJobUpdated(jobId: UUID!): DndBeyondImportJob!
 }
 
 """

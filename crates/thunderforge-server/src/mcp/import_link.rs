@@ -75,6 +75,36 @@ pub async fn issue(
     Ok((token, expires_at))
 }
 
+/// Spec 118 (T037): a link onto one character's sheet import, for a sheet
+/// the assistant cannot download (a PDF the person has). Redeemed like a
+/// book's link; it leads to that character's import page.
+pub async fn issue_sheet(
+    conn: &mut PgConnection,
+    connection_id: Uuid,
+    user_id: Uuid,
+    world_id: Uuid,
+    actor_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(String, DateTime<Utc>), sqlx::Error> {
+    let token = new_secret();
+    let expires_at = now + LIFETIME;
+    sqlx::query!(
+        "INSERT INTO assistant_import_links
+           (token_hash, connection_id, user_id, world_id, expires_at, created_at, kind, actor_id)
+         VALUES ($1, $2, $3, $4, $5, $6, 'sheet', $7)",
+        hash_secret(&token),
+        connection_id,
+        user_id,
+        world_id,
+        expires_at,
+        now,
+        actor_id,
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok((token, expires_at))
+}
+
 /// Opens a link for `user_id`, once. The claim is one conditional update, so
 /// two tabs opening it at once cannot both succeed.
 pub async fn redeem(

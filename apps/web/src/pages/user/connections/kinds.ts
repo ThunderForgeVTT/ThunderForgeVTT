@@ -3,6 +3,7 @@ import type { ComponentType, LazyExoticComponent } from "react";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 import {
   FEATURE_AI_ASSISTANTS,
+  FEATURE_DNDBEYOND_IMPORT,
   FEATURE_IMAGE_GENERATION,
 } from "@/api/featureFlags";
 
@@ -27,8 +28,11 @@ export interface ConnectionKind {
   description: string;
   /** The feature flag that offers this kind on an instance (FR-005). */
   flag: string;
-  /** The old address that redirects to this section (FR-007). */
-  legacyPath: string;
+  /**
+   * The old address that redirects to this section (FR-007). A kind that
+   * began on this page has none.
+   */
+  legacyPath?: string;
   /**
    * Lists, makes (where this kind is made here) and disconnects connections
    * of the kind. Lazy, so a hidden kind loads no code and fetches nothing
@@ -55,6 +59,14 @@ export const CONNECTION_KINDS: readonly ConnectionKind[] = [
     flag: FEATURE_IMAGE_GENERATION,
     legacyPath: "/settings/local-ai",
     Section: lazy(retryImport(() => import("./LocalAiSuitesSection"))),
+  },
+  {
+    anchor: "dndbeyond",
+    title: "D&D Beyond",
+    description:
+      "Your D&D Beyond username, so you can bring a character in from its D&D Beyond link and resync it later.",
+    flag: FEATURE_DNDBEYOND_IMPORT,
+    Section: lazy(retryImport(() => import("./DndBeyondSection"))),
   },
 ];
 

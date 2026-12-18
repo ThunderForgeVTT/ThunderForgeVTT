@@ -132,7 +132,9 @@ pub mod mutations_assets;
 pub use mutations_assets::{AssetMutation, AssetQuery};
 
 // Spec 010: actor creation/field-editing mutations
+pub mod mutations_actor_delete;
 pub mod mutations_actors;
+pub mod sheet_import_link;
 pub use mutations_actors::ActorMutation;
 
 // Spec 010: the actor "ownership block" (Viewer/Editor/Owner grants)
@@ -471,6 +473,7 @@ pub struct QueryRoot(
     crate::image_generation::graphql::ImageGenerationQuery,
     // Spec 118: D&D Beyond import, its connection and the actor's link.
     crate::dndbeyond::graphql::DndBeyondQuery,
+    sheet_import_link::SheetImportLinkQuery,
     ActorQuery,
     ActorPermissionQuery,
     ActorShareQuery,
@@ -660,6 +663,7 @@ pub struct MutationRoot(
     crate::image_generation::candidate_link::ImageCandidateLinkMutation,
     // Spec 118: D&D Beyond import, its connection and the actor's link.
     crate::dndbeyond::graphql::DndBeyondMutation,
+    mutations_actor_delete::ActorDeleteMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,
     // Spec 106: writing, organising and settling objectives.

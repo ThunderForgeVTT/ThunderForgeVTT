@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::graphql::mutations_sheet_import::{GraphQLActorImportRecord, GraphQLSheetImportPlan};
 use crate::graphql::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::sheet_import::error::SheetImportError;
 use crate::sheet_import::preview::sheet_import_preview_impl;
 use crate::sheet_import::records::actor_imports_impl;
@@ -91,6 +92,7 @@ impl SheetImportQuery {
     }
 
     /// Every import and rollback on the actor, newest first.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_imports(
         &self,
         ctx: &Context<'_>,

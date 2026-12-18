@@ -450,12 +450,8 @@ async fn run() {
         // secret. Without one, D&D Beyond sign-ins cannot be stored; public
         // characters still import.
         dndbeyond: std::sync::Arc::new(thunderforge_server::dndbeyond::Hub::default().with_sealer(
-            match thunderforge_server::secret_sealer::MasterKeys::from_env() {
-                Ok(Some(keys)) => Some(std::sync::Arc::new(
-                    thunderforge_server::secret_sealer::StopgapSealer::new(keys),
-                )
-                    as std::sync::Arc<dyn thunderforge_server::secret_sealer::SecretSealer>),
-                Ok(None) => None,
+            match thunderforge_server::secret_sealer::MbrSealer::from_env() {
+                Ok(sealer) => sealer,
                 Err(why) => {
                     tracing::warn!("{why}: D&D Beyond sign-ins cannot be stored");
                     None

@@ -2,10 +2,34 @@
  * Spec 048: bringing a character in from a sheet. The browser reads the
  * file with the system's own reader and asks the server what it would
  * change; nothing is uploaded until the player accepts the review.
+ *
+ * Spec 118: or from a D&D Beyond link. The server downloads and reads the
+ * sheet as a job; the page follows the job and shows the same review.
  */
 import { useEffect, useState, type ChangeEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { getActor } from "@/api/actors";
+import {
+  acceptDndBeyondImport,
+  cancelDndBeyondImport,
+  fetchActorDndBeyondImportJobs,
+  fetchActorDndBeyondLink,
+  fetchDndBeyondImportReview,
+  startDndBeyondImport,
+  type DndBeyondImportJob,
+} from "@/api/dndBeyond";
+import { FEATURE_DNDBEYOND_IMPORT } from "@/api/featureFlags";
+import { redeemImportLink } from "@/pages/library/importLink";
+import { useFeatureFlags } from "@/hooks/useFeatureFlag";
+import {
+  followDndBeyondImportJob,
+  hasEnded,
+} from "@/services/dndBeyondImportJobs";
 import type { SheetCorrections, SheetImportPlan } from "@/api/sheetImport";
 import { WorldAppearance } from "@/appearance/WorldAppearance";
 import { SEO } from "@/components/seo/SEO";
@@ -21,16 +45,23 @@ import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import { readSheet } from "@/pages/world/actor/systemSheetReaders";
 import type { WorldActorRecord } from "@/types/actor";
 import { ContentRow } from "./ContentRow";
+import { DndBeyondLinkPanel } from "./DndBeyondLinkPanel";
+import { JobProgress } from "./JobProgress";
+import { PlaceholderDecisions } from "./PlaceholderDecisions";
 import { FieldRow } from "./FieldRow";
 import { CrossChecks, KeptInPlayList, UnmappedList } from "./PlanNotes";
 import { refusalProblem, SheetRefused, type Problem } from "./refusal";
 import { contentToReview, filterFields, type FieldFilter } from "./rows";
 import { recordStep } from "./telemetry";
 
+/** Where the sheet came from: a file here, or a job on the server. */
+type Source = { kind: "file"; file: File } | { kind: "job"; jobId: string };
+
 /** What the person is reviewing: the reading, their corrections, the plan. */
 interface Review {
-  file: File;
+  source: Source;
   reading: unknown;
+  clearDescription: boolean;
   corrections: SheetCorrections;
   overwrite: string[];
   plan: SheetImportPlan;
@@ -58,13 +89,103 @@ export default function SheetImportPage() {
   const [filter, setFilter] = useState<FieldFilter>("all");
   const { preview, apply } = useSheetImport(actorId);
   const viewPath = `/world/${worldId}/actor/${actorId}/view`;
+  const { flags } = useFeatureFlags();
+  const fromDndBeyond = flags[FEATURE_DNDBEYOND_IMPORT] === true;
+  const [search] = useSearchParams();
+  const resync = search.get("resync") === "1";
+  const linkToken = search.get("link");
+  const [job, setJob] = useState<DndBeyondImportJob | null>(null);
+  const [savedLink, setSavedLink] = useState<string | null>(null);
 
   useResetOnChange(`${worldId}|${actorId}`, () => {
     setIsLoading(true);
     setStep({ kind: "pick" });
     setProblem(null);
     setFilter("all");
+    setJob(null);
+    setSavedLink(null);
   });
+
+  // Spec 118: an open job on this character (started here before, or by an
+  // assistant) is picked up; a resync starts one from the saved link.
+  useEffect(() => {
+    if (!fromDndBeyond) return;
+    let live = true;
+    void (async () => {
+      const link = await fetchActorDndBeyondLink(actorId).catch(() => null);
+      if (!live) return;
+      setSavedLink(link);
+      const open = (
+        await fetchActorDndBeyondImportJobs(actorId).catch(() => [])
+      ).find((j) => !hasEnded(j));
+      if (!live) return;
+      if (open) setJob(open);
+      else if (resync && link) {
+        startDndBeyondImport(actorId, null)
+          .then((started) => live && setJob(started))
+          .catch((err: unknown) => live && setProblem(refusalProblem(err)));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [fromDndBeyond, actorId, resync]);
+
+  // Spec 118 T037: an assistant's link onto this page is used once, here.
+  useEffect(() => {
+    if (!linkToken) return;
+    let live = true;
+    redeemImportLink(linkToken).catch(
+      (err: unknown) => live && setProblem(refusalProblem(err)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [linkToken]);
+
+  // The server moves the job; its state decides the step: its review, the
+  // character once applied, or back to the start.
+  const jobId = job?.id ?? null;
+  useEffect(() => {
+    if (jobId === null) return;
+    let live = true;
+    const stop = followDndBeyondImportJob(jobId, (next) => {
+      if (!live) return;
+      setJob(next);
+      if (next.state === "READY_FOR_REVIEW") {
+        fetchDndBeyondImportReview(next.id)
+          .then(async (found) => {
+            const plan = await preview(found.reading);
+            if (!live) return;
+            recordStep("read");
+            setFilter("all");
+            setStep({
+              kind: "review",
+              busy: false,
+              source: { kind: "job", jobId: next.id },
+              reading: found.reading,
+              clearDescription: false,
+              corrections: {},
+              overwrite: [],
+              plan,
+            });
+          })
+          .catch((err: unknown) => live && setProblem(refusalProblem(err)));
+      } else if (next.state === "DONE") {
+        recordStep("applied");
+        navigate(viewPath);
+      } else if (hasEnded(next)) {
+        if (next.state === "FAILED") {
+          recordStep("failed", next.reasonCode ?? undefined);
+        }
+        setStep({ kind: "pick" });
+      }
+    });
+    return () => {
+      live = false;
+      stop();
+    };
+  }, [jobId, preview, navigate, viewPath]);
 
   useEffect(() => {
     recordStep("opened");
@@ -122,8 +243,9 @@ export default function SheetImportPage() {
       setStep({
         kind: "review",
         busy: false,
-        file,
+        source: { kind: "file", file },
         reading: answer.reading,
+        clearDescription: false,
         corrections: {},
         overwrite: [],
         plan,
@@ -172,9 +294,30 @@ export default function SheetImportPage() {
     recordStep("reviewed");
     setProblem(null);
     setStep({ ...review, kind: "applying", sent: 0 });
+    if (review.source.kind === "job") {
+      try {
+        // The job applies it; its state brings the page to the character.
+        setJob(
+          await acceptDndBeyondImport({
+            jobId: review.source.jobId,
+            planHash: review.plan.planHash,
+            corrections: review.corrections,
+            overwritePlayState: review.overwrite,
+            clearDescription: review.clearDescription,
+          }),
+        );
+      } catch (err) {
+        const problem = refusalProblem(err);
+        recordStep("failed", problem.code);
+        setProblem(problem);
+        setStep({ ...review, kind: "review", busy: false });
+      }
+      return;
+    }
+    const file = review.source.file;
     try {
       await apply({
-        file: review.file,
+        file,
         corrections: review.corrections,
         overwritePlayState: review.overwrite,
         planHash: review.plan.planHash,
@@ -197,8 +340,27 @@ export default function SheetImportPage() {
 
   const onDecline = () => {
     recordStep("declined");
+    if (job !== null && !hasEnded(job)) {
+      void cancelDndBeyondImport(job.id).catch(() => undefined);
+    }
     navigate(viewPath);
   };
+
+  const onStartLink = (link: string) => {
+    setProblem(null);
+    startDndBeyondImport(actorId, link)
+      .then(setJob)
+      .catch((err: unknown) => setProblem(refusalProblem(err)));
+  };
+
+  const onCancelJob = () => {
+    if (job === null) return;
+    cancelDndBeyondImport(job.id)
+      .then(setJob)
+      .catch((err: unknown) => setProblem(refusalProblem(err)));
+  };
+
+  const jobRunning = job !== null && !hasEnded(job);
 
   const review =
     step.kind === "review" || step.kind === "applying" ? step : null;
@@ -239,7 +401,7 @@ export default function SheetImportPage() {
           </p>
         ) : null}
 
-        {step.kind === "pick" || step.kind === "reading" ? (
+        {(step.kind === "pick" || step.kind === "reading") && !jobRunning ? (
           <Card className="grid gap-3 p-4">
             <Field label="Character sheet (PDF)" htmlFor="sheet-import-file">
               <Input
@@ -257,6 +419,18 @@ export default function SheetImportPage() {
               </p>
             ) : null}
           </Card>
+        ) : null}
+
+        {fromDndBeyond && job !== null && step.kind !== "review" ? (
+          <JobProgress job={job} onCancel={onCancelJob} />
+        ) : null}
+        {fromDndBeyond && step.kind === "pick" && !jobRunning ? (
+          <DndBeyondLinkPanel
+            key={savedLink ?? ""}
+            initialLink={savedLink}
+            disabled={false}
+            onStart={onStartLink}
+          />
         ) : null}
 
         {plan ? (
@@ -326,6 +500,20 @@ export default function SheetImportPage() {
               </Card>
             ) : null}
             <UnmappedList unmapped={plan.unmapped} />
+            {review ? (
+              <PlaceholderDecisions
+                label={actor.label}
+                description={actor.description}
+                clear={review.clearDescription}
+                disabled={locked}
+                offerClear={review.source.kind === "job"}
+                onName={(name) => void onCorrect("identity.name", name)}
+                onClear={(clear) =>
+                  step.kind === "review" &&
+                  setStep({ ...step, clearDescription: clear })
+                }
+              />
+            ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 onClick={() => void onAccept()}
@@ -333,7 +521,9 @@ export default function SheetImportPage() {
                 data-testid="sheet-import-accept"
               >
                 {step.kind === "applying"
-                  ? `Uploading… ${step.sent}%`
+                  ? review?.source.kind === "job"
+                    ? "Writing the character…"
+                    : `Uploading… ${step.sent}%`
                   : "Accept"}
               </Button>
               <Button

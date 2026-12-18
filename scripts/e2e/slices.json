@@ -496,6 +496,44 @@
       ]
     },
     {
+      "name": "dndbeyond-import",
+      "summary": "Bringing a character in from its D&D Beyond link as a server job, against a stand-in D&D Beyond (scripts/dndbeyond-stub.mjs): the username and the optional sign-in on Connections, the job's states, the review, a placeholder filled, the actor's link and resync, and the assistant tools (specs/118-dndbeyond-character-import). No standalone half: every story needs the server.",
+      "own": [
+        "dndbeyond-import-"
+      ],
+      "neighbours": [
+        {
+          "spec": "sheet-import-review.spec.ts",
+          "seam": "a job's review is spec 048's review, and accepting it applies the same way"
+        },
+        {
+          "spec": "connections-page.spec.ts",
+          "seam": "the D&D Beyond section joins the Connections page under its own flag"
+        },
+        {
+          "spec": "user-data-export.spec.ts",
+          "seam": "the export says a D&D Beyond username and sign-in are stored, never the sign-in itself"
+        },
+        {
+          "spec": "assistants-connect.spec.ts",
+          "seam": "assistant tools start, read and apply imports for the person they act for"
+        }
+      ],
+      "paths": [
+        "crates/thunderforge-server/src/dndbeyond/**",
+        "crates/thunderforge-server/src/{secret_sealer,secret_sealer_tests,user_credentials,user_credentials_tests,db_role}.rs",
+        "apps/web/src/api/dndBeyond.ts",
+        "apps/web/src/services/dndBeyondImportJobs.ts",
+        "apps/web/src/services/__tests__/dndBeyondImportJobs.test.ts",
+        "apps/web/src/hooks/useDndBeyondConnection.ts",
+        "apps/web/src/pages/world/actor/import/{DndBeyondLinkPanel,DndBeyondActorLink,JobProgress,PlaceholderDecisions}.tsx",
+        "apps/web/src/pages/world/actor/DeleteActorButton.tsx",
+        "crates/thunderforge-server/src/graphql/{mutations_actor_delete,mutations_actor_delete_tests,sheet_import_link}.rs",
+        "scripts/dndbeyond-stub.mjs",
+        "specs/118-dndbeyond-character-import/**"
+      ]
+    },
+    {
       "name": "engine-limits",
       "summary": "Engine frame-rate sweeps and viewport culling, measured-lane specs (specs/029-in-engine-status-displays, specs/046-a-fight-that-resolves)",
       "own": [

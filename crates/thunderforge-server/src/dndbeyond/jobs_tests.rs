@@ -86,10 +86,7 @@ async fn a_job_walks_its_states_and_moves_are_conditional() {
             .unwrap()
     );
     assert!(!accept(&mut c, id, &json!({})).await.unwrap(), "once");
-    assert!(
-        cancel(&mut c, id).await.unwrap().is_none(),
-        "too late to cancel"
-    );
+    assert!(!cancel(&mut c, id).await.unwrap(), "too late to cancel");
     let applying = claim(&mut c, Some(f.user)).await.unwrap().unwrap();
     assert_eq!(applying.state, IMPORTING);
     assert_eq!(

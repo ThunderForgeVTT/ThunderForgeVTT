@@ -181,6 +181,17 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "revokeLocalAiKey",
     "cancelImageGeneration",
     "discardGeneratedImage",
+    // Spec 118: a person's own D&D Beyond connection and sign-in, and their
+    // own import jobs: following one, stopping one. Accepting a review only
+    // queues it; the job's apply is spec 048's, which refuses a paused world
+    // and ends the job FAILED with PLAY_PAUSED.
+    "setDndBeyondUsername",
+    "removeDndBeyondConnection",
+    "setDndBeyondSession",
+    "removeDndBeyondSession",
+    "acceptDndBeyondImport",
+    "cancelDndBeyondImport",
+    "dndBeyondImportJobUpdated",
     // Spec 117: a link to look at one's own waiting picture.
     "imageCandidateLink",
     "imageGenerationJobUpdated",

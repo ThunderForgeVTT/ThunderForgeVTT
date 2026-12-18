@@ -451,6 +451,7 @@ impl ActorMutation {
     /// Show an NPC to the players of its world, or hide it from them. Game
     /// Master only. A hidden NPC reaches no player's actor list, search or
     /// by-id read; its tokens' names follow their own setting either way.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn set_actor_visible_to_players(
         &self,
         ctx: &Context<'_>,
@@ -472,6 +473,7 @@ impl ActorMutation {
 
     /// Lock one character's look against its player, or unlock it. Game
     /// Master only; changes no image.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn set_actor_art_locked(
         &self,
         ctx: &Context<'_>,

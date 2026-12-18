@@ -747,6 +747,19 @@ pub const GATED_PLAY: &[(&str, &str)] = &[
         "rollBackActor",
         r#"mutation { rollBackActor(actorId: "{actor}", toImportId: "{world}") { __typename } }"#,
     ),
+    // --- spec 118: D&D Beyond import, and deleting an actor ----------------
+    (
+        "deleteActor",
+        r#"mutation { deleteActor(actorId: "{actor}") }"#,
+    ),
+    (
+        "startDndBeyondImport",
+        r#"mutation { startDndBeyondImport(input: { actorId: "{actor}", link: "https://www.dndbeyond.com/characters/1" }) { __typename } }"#,
+    ),
+    (
+        "setActorDndBeyondLink",
+        r#"mutation { setActorDndBeyondLink(actorId: "{actor}", link: null) }"#,
+    ),
     (
         "adoptStagedContent",
         r#"mutation { adoptStagedContent(id: "{staged}") { __typename } }"#,

@@ -102,8 +102,8 @@ import {
 // so two checkouts' runs never meet on one, and a fresh port can't have a
 // leftover process from an earlier run answering on it.
 const MAILPIT_IMAGE = "axllent/mailpit:v1.21";
-/** Vite, backend, GitHub stub, OAuth stub. */
-const SHARD_PORTS = 4;
+/** Vite, backend, GitHub stub, OAuth stub, D&D Beyond stub. */
+const SHARD_PORTS = 5;
 
 const DB_USER = process.env.THUNDERFORGE_DB_USER ?? "postgres";
 /**
@@ -678,8 +678,13 @@ async function startShard(
   index,
   { firstRun = false, githubApps = false, spawned = [] } = {},
 ) {
-  const [webPort, backendPort, githubStubPort, oauthStubPort] =
-    await freePorts(SHARD_PORTS);
+  const [
+    webPort,
+    backendPort,
+    githubStubPort,
+    oauthStubPort,
+    dndBeyondStubPort,
+  ] = await freePorts(SHARD_PORTS);
   const database = cloneShardDatabase(index, { firstRun, oauthStubPort });
   const spawn = (command, options) => {
     const child = spawnManaged(command, options);
@@ -757,6 +762,11 @@ async function startShard(
     // row that describes a stub.
     GITHUB_API_BASE: `http://127.0.0.1:${githubStubPort}`,
     GITHUB_WEB_BASE: `http://127.0.0.1:${githubStubPort}`,
+    // Spec 118: sheet downloads go to the stand-in, never dndbeyond.com. A
+    // debug build reads this (loopback only); a release build ignores it.
+    THUNDERFORGE_DNDBEYOND_TEST_ORIGIN: `http://127.0.0.1:${dndBeyondStubPort}`,
+    // Sessions can be stored: a throwaway key for the throwaway stack.
+    MASTER_KEY: "e2e0".repeat(16),
     // The feedback subsystem's own application, so delivery resolves
     // credentials the way spec 040 FR-021 says it must — a whole application,
     // not a client id borrowed from one place and a key from another. The key
@@ -814,6 +824,11 @@ async function startShard(
   spawn(`node scripts/github-stub.mjs ${githubStubPort}`, {
     cwd: ROOT_DIR,
     prefix: `gh${index}`,
+  });
+
+  spawn(`node scripts/dndbeyond-stub.mjs ${dndBeyondStubPort}`, {
+    cwd: ROOT_DIR,
+    prefix: `db${index}`,
   });
 
   // Spec 036 US6. Started before the backend for no reason other than
@@ -891,6 +906,7 @@ async function startShard(
     backendPort,
     githubStubPort,
     oauthStubPort,
+    dndBeyondStubPort,
     firstRun,
     backendLog,
     mailpit,
@@ -961,6 +977,7 @@ function runShard(shard, files, label = "parallel", suite = null) {
       THUNDERFORGE_POSTGRES_CONTAINER: stack.postgresContainer,
       THUNDERFORGE_E2E_GITHUB_STUB: `http://127.0.0.1:${shard.githubStubPort}`,
       THUNDERFORGE_E2E_OAUTH_STUB: `http://127.0.0.1:${shard.oauthStubPort}`,
+      THUNDERFORGE_E2E_DNDBEYOND_STUB: `http://127.0.0.1:${shard.dndBeyondStubPort}`,
       THUNDERFORGE_E2E_MAILPIT_API: shard.mailpit.api,
       THUNDERFORGE_E2E_MAILPIT_SMTP_PORT: String(shard.mailpit.smtpPort),
       // A headless browser has no business on the machine's *system* message

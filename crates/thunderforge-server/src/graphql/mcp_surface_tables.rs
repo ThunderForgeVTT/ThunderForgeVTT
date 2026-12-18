@@ -329,7 +329,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("createWorld", R7),
     ("renameWorld", R7),
     ("reorderSceneLevels", R7),
-    ("setPlayerCharacterBinding", R7),
     ("setWorldLinkPreviews", R7),
     ("setWorldSystemSetting", R7),
     ("updateInteractive", R7),
@@ -348,7 +347,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     // Imports, sharing, sync, staging and rollback are the person's decisions, made in the app.
     ("acceptLoreIncomingChange", R8),
     ("acknowledgeLoreSyncNotice", R8),
-    ("actorImports", R8),
     ("actorStagedLinks", R8),
     ("adoptAllStagedContent", R8),
     ("adoptStagedContent", R8),
@@ -391,9 +389,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("hideWorldEntry", R9),
     ("restoreWorldEntry", R9),
     ("setAbilityGmOnly", R9),
-    ("setActorArtLocked", R9),
-    ("setActorAvailability", R9),
-    ("setActorVisibleToPlayers", R9),
     ("setLoreEntryHidden", R9),
     ("updateCollection", R9),
     // A read not offered in version 1: tag it when an assistant needs it.

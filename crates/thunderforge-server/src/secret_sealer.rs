@@ -1,34 +1,26 @@
 //! Sealing the credentials people bring for other services (ADR-125 section 2).
 //!
-//! A port, [`SecretSealer`], and a stopgap adapter, [`StopgapSealer`].
+//! A small port, [`SecretSealer`], and its adapter over the shared `mbr-seal`
+//! crate ([`MbrSealer`]): envelope encryption with XChaCha20-Poly1305, a data
+//! key per value wrapped by the master key, and the value bound to its row
+//! with `RecordBinding { table, id: <kind>, tenant: Some(<user id>),
+//! schema_version: 1 }`, so a blob moved to another user's row, or another
+//! kind, fails as [`SealError::Tampered`]. `crypto.rs` (`v1`) is untouched.
 //!
-//! TODO(shared): envelope-secrets. The shared `mbr-seal` crate is the real
-//! implementation (XChaCha20-Poly1305, the `MS1` format, `RecordBinding`,
-//! rewrap). Its `seal_secret`/`open_secret` arrive with shared spec 021, which
-//! is not tagged yet, and this project never depends on a branch. When the
-//! tag lands, an `mbr-seal` adapter replaces [`StopgapSealer`] with
-//! `RecordBinding { table, id: kind, tenant: Some(&user_id), schema_version: 1 }`.
-//! Values the stopgap sealed are re-entered by their owners, never converted.
-//!
-//! The stopgap is envelope encryption with the `aes-gcm` this crate already
-//! uses: a random data key per value encrypts it, the master key wraps the
-//! data key, and the binding is the associated data of both, so a blob moved
-//! to another row fails as [`SealError::Tampered`]. `crypto.rs` (`v1`) is
-//! untouched; this is a different thing with its own prefix.
-//!
-//! Blob layout: `tfs0` | key version (u32, big-endian) | wrap nonce (12) |
-//! wrapped data key (48) | value nonce (12) | ciphertext and tag.
+//! The master key is its own secret, read as `mbr-seal` reads it:
+//! `MASTER_KEY` (64 hex characters), `MASTER_KEY_FILE` or
+//! `MASTER_KEY_BASE64`, with `MASTER_KEY_VERSION` and `MASTER_KEY_V<n>` for
+//! rotation (`docs/guides/user-secrets.md` in mbround18-shared).
 
-use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 
-use aes_gcm::aead::{Aead, KeyInit, Payload};
-use aes_gcm::{Aes256Gcm, Nonce};
-use base64::Engine as _;
-use rand::RngExt as _;
-pub use secrecy::SecretString;
-use secrecy::{ExposeSecret as _, SecretBox};
+use mbr_seal::{KeyRing, MasterKey, RecordBinding, Sealer};
+pub use mbr_seal::{SecretString, masked_hint};
 use uuid::Uuid;
+
+/// The variables a master key may come from.
+pub const MASTER_KEY_VARS: &[&str] = &["MASTER_KEY", "MASTER_KEY_FILE", "MASTER_KEY_BASE64"];
 
 /// Where a sealed value lives: it opens only there.
 #[derive(Debug, Clone, Copy)]
@@ -47,10 +39,6 @@ impl Binding<'_> {
             user_id,
         }
     }
-
-    fn aad(&self) -> Vec<u8> {
-        format!("{}|{}|{}|1", self.table, self.kind, self.user_id).into_bytes()
-    }
 }
 
 /// Why a value could not be sealed or opened. Never carries the value or a key.
@@ -59,10 +47,10 @@ pub enum SealError {
     /// Not a blob this sealer wrote.
     Malformed,
     /// Sealed under a master key version this server does not hold.
-    UnknownKeyVersion(u32),
+    UnknownKeyVersion(u16),
     /// The bytes or the binding do not match what was sealed.
     Tampered,
-    /// Encryption itself failed.
+    /// Sealing itself failed.
     Failed,
 }
 
@@ -79,242 +67,101 @@ impl fmt::Display for SealError {
 
 impl std::error::Error for SealError {}
 
+impl From<mbr_seal::SealError> for SealError {
+    fn from(e: mbr_seal::SealError) -> Self {
+        match e {
+            mbr_seal::SealError::Tampered => SealError::Tampered,
+            mbr_seal::SealError::UnknownKeyVersion(v) => SealError::UnknownKeyVersion(v),
+            mbr_seal::SealError::Malformed(_) => SealError::Malformed,
+            _ => SealError::Failed,
+        }
+    }
+}
+
 /// Seals and opens credentials. One per process, built at start-up.
 pub trait SecretSealer: Send + Sync + fmt::Debug {
     fn seal(&self, binding: &Binding<'_>, value: &SecretString) -> Result<Vec<u8>, SealError>;
     fn open(&self, binding: &Binding<'_>, blob: &[u8]) -> Result<SecretString, SealError>;
     /// The master key version a blob was sealed under.
-    fn key_version(&self, blob: &[u8]) -> Result<u32, SealError>;
+    fn key_version(&self, blob: &[u8]) -> Result<u16, SealError>;
     /// The version new values are sealed under.
-    fn primary_version(&self) -> u32;
-    /// Re-wrap a blob's data key under the primary version. The value is
-    /// never re-encrypted.
+    fn primary_version(&self) -> u16;
+    /// Re-wrap a blob's data key under the primary version (FR-115). The
+    /// value is never re-encrypted.
     fn rewrap(&self, binding: &Binding<'_>, blob: &[u8]) -> Result<Vec<u8>, SealError>;
 }
 
-/// The master keys: the primary and any older versions still held.
-pub struct MasterKeys {
-    pub(crate) primary: u32,
-    keys: BTreeMap<u32, SecretBox<[u8; 32]>>,
+/// The adapter over `mbr-seal`.
+pub struct MbrSealer {
+    sealer: Sealer,
 }
 
-impl fmt::Debug for MasterKeys {
+impl fmt::Debug for MbrSealer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MasterKeys")
-            .field("primary", &self.primary)
-            .field("versions", &self.keys.keys().collect::<Vec<_>>())
-            .finish()
+        f.debug_struct("MbrSealer")
+            .field("primary_version", &self.sealer.ring().primary_version())
+            .finish_non_exhaustive()
     }
 }
 
-fn decode_hex(text: &str) -> Option<[u8; 32]> {
-    let text = text.trim();
-    if text.len() != 64 {
-        return None;
-    }
-    let mut out = [0u8; 32];
-    for (i, byte) in out.iter_mut().enumerate() {
-        *byte = u8::from_str_radix(text.get(i * 2..i * 2 + 2)?, 16).ok()?;
-    }
-    Some(out)
-}
-
-impl MasterKeys {
-    /// Read from the environment, as `mbr-seal`'s `KeyRing::from_env` does:
-    /// `MASTER_KEY` (64 hex characters), `MASTER_KEY_FILE` or
-    /// `MASTER_KEY_BASE64`; `MASTER_KEY_VERSION` (default 1); older keys as
-    /// `MASTER_KEY_V<n>`. `Ok(None)` when none is set.
-    pub fn from_env() -> Result<Option<Self>, String> {
-        Self::from_lookup(|k| std::env::var(k).ok().filter(|v| !v.trim().is_empty()))
-    }
-
-    pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
-        let primary_key = if let Some(hex) = get("MASTER_KEY") {
-            decode_hex(&hex).ok_or("MASTER_KEY must be 64 hex characters")?
-        } else if let Some(path) = get("MASTER_KEY_FILE") {
-            let text = std::fs::read_to_string(&path)
-                .map_err(|e| format!("MASTER_KEY_FILE could not be read: {}", e.kind()))?;
-            decode_hex(&text).ok_or("MASTER_KEY_FILE must hold 64 hex characters")?
-        } else if let Some(b64) = get("MASTER_KEY_BASE64") {
-            let bytes = base64::engine::general_purpose::STANDARD
-                .decode(b64.trim())
-                .map_err(|_| "MASTER_KEY_BASE64 is not base64")?;
-            <[u8; 32]>::try_from(bytes.as_slice())
-                .map_err(|_| "MASTER_KEY_BASE64 must decode to 32 bytes")?
-        } else {
-            return Ok(None);
-        };
-        let primary = match get("MASTER_KEY_VERSION") {
-            Some(v) => v
-                .trim()
-                .parse::<u32>()
-                .ok()
-                .filter(|v| *v > 0)
-                .ok_or("MASTER_KEY_VERSION must be a positive whole number")?,
-            None => 1,
-        };
-        let mut keys = BTreeMap::new();
-        keys.insert(primary, SecretBox::new(Box::new(primary_key)));
-        for older in 1..primary {
-            if let Some(hex) = get(&format!("MASTER_KEY_V{older}")) {
-                let key = decode_hex(&hex)
-                    .ok_or_else(|| format!("MASTER_KEY_V{older} must be 64 hex characters"))?;
-                keys.insert(older, SecretBox::new(Box::new(key)));
-            }
+impl MbrSealer {
+    pub fn new(ring: KeyRing) -> Self {
+        Self {
+            sealer: Sealer::builder(ring).build(),
         }
-        Ok(Some(Self { primary, keys }))
     }
 
-    fn key(&self, version: u32) -> Result<&[u8; 32], SealError> {
-        self.keys
-            .get(&version)
-            .map(|k| k.expose_secret())
-            .ok_or(SealError::UnknownKeyVersion(version))
-    }
-}
-
-const MAGIC: &[u8; 4] = b"tfs0";
-const NONCE: usize = 12;
-const WRAPPED: usize = 32 + 16;
-/// Magic and key version.
-pub(crate) const HEADER_LEN: usize = 8;
-/// Where the value's nonce and ciphertext begin: what a rewrap leaves alone.
-pub(crate) const BODY_START: usize = HEADER_LEN + NONCE + WRAPPED;
-
-/// The stopgap: AES-256-GCM envelope encryption (module docs).
-#[derive(Debug)]
-pub struct StopgapSealer {
-    keys: MasterKeys,
-}
-
-fn cipher(key: &[u8; 32]) -> Aes256Gcm {
-    Aes256Gcm::new_from_slice(key).expect("a 32-byte key")
-}
-
-fn nonce() -> [u8; NONCE] {
-    let mut n = [0u8; NONCE];
-    rand::rng().fill(&mut n);
-    n
-}
-
-struct Parts<'a> {
-    version: u32,
-    wrap_nonce: &'a [u8],
-    wrapped: &'a [u8],
-    body: &'a [u8],
-}
-
-fn parse(blob: &[u8]) -> Result<Parts<'_>, SealError> {
-    if blob.len() < BODY_START + NONCE + 16 || &blob[..4] != MAGIC {
-        return Err(SealError::Malformed);
-    }
-    let version = u32::from_be_bytes(blob[4..8].try_into().map_err(|_| SealError::Malformed)?);
-    Ok(Parts {
-        version,
-        wrap_nonce: &blob[HEADER_LEN..HEADER_LEN + NONCE],
-        wrapped: &blob[HEADER_LEN + NONCE..BODY_START],
-        body: &blob[BODY_START..],
-    })
-}
-
-impl StopgapSealer {
-    pub fn new(keys: MasterKeys) -> Self {
-        Self { keys }
+    /// One key, for tests and tools.
+    pub fn with_key(version: u16, key: [u8; 32]) -> Self {
+        Self::new(KeyRing::new(version, MasterKey::from_bytes(key)))
     }
 
-    fn wrap(&self, version: u32, dek: &[u8; 32], aad: &[u8]) -> Result<Vec<u8>, SealError> {
-        let n = nonce();
-        let wrapped = cipher(self.keys.key(version)?)
-            .encrypt(&Nonce::from(n), Payload { msg: dek, aad })
-            .map_err(|_| SealError::Failed)?;
-        let mut out = Vec::with_capacity(BODY_START);
-        out.extend_from_slice(MAGIC);
-        out.extend_from_slice(&version.to_be_bytes());
-        out.extend_from_slice(&n);
-        out.extend_from_slice(&wrapped);
-        Ok(out)
-    }
-
-    fn unwrap_dek(&self, parts: &Parts<'_>, aad: &[u8]) -> Result<SecretBox<[u8; 32]>, SealError> {
-        let n: [u8; NONCE] = parts
-            .wrap_nonce
-            .try_into()
-            .map_err(|_| SealError::Malformed)?;
-        let dek = cipher(self.keys.key(parts.version)?)
-            .decrypt(
-                &Nonce::from(n),
-                Payload {
-                    msg: parts.wrapped,
-                    aad,
-                },
-            )
-            .map_err(|_| SealError::Tampered)?;
-        let dek: [u8; 32] = dek.as_slice().try_into().map_err(|_| SealError::Tampered)?;
-        Ok(SecretBox::new(Box::new(dek)))
+    /// The sealer the environment configures, `Ok(None)` when no master key
+    /// is set: sessions cannot be stored then (research R8).
+    pub fn from_env() -> Result<Option<Arc<dyn SecretSealer>>, String> {
+        let set = MASTER_KEY_VARS
+            .iter()
+            .any(|v| std::env::var(v).is_ok_and(|s| !s.trim().is_empty()));
+        if !set {
+            return Ok(None);
+        }
+        let ring = KeyRing::from_env().map_err(|e| format!("the master key is unusable: {e}"))?;
+        Ok(Some(Arc::new(Self::new(ring))))
     }
 }
 
-impl SecretSealer for StopgapSealer {
+fn record<'a>(binding: &Binding<'a>, tenant: &'a str) -> RecordBinding<'a> {
+    RecordBinding {
+        table: binding.table,
+        id: binding.kind,
+        tenant: Some(tenant),
+        schema_version: 1,
+    }
+}
+
+impl SecretSealer for MbrSealer {
     fn seal(&self, binding: &Binding<'_>, value: &SecretString) -> Result<Vec<u8>, SealError> {
-        let aad = binding.aad();
-        let mut dek = [0u8; 32];
-        rand::rng().fill(&mut dek);
-        let dek = SecretBox::new(Box::new(dek));
-        let mut out = self.wrap(self.keys.primary, dek.expose_secret(), &aad)?;
-        let n = nonce();
-        let ct = cipher(dek.expose_secret())
-            .encrypt(
-                &Nonce::from(n),
-                Payload {
-                    msg: value.expose_secret().as_bytes(),
-                    aad: &aad,
-                },
-            )
-            .map_err(|_| SealError::Failed)?;
-        out.extend_from_slice(&n);
-        out.extend_from_slice(&ct);
-        Ok(out)
+        let tenant = binding.user_id.to_string();
+        Ok(self.sealer.seal_secret(&record(binding, &tenant), value)?)
     }
 
     fn open(&self, binding: &Binding<'_>, blob: &[u8]) -> Result<SecretString, SealError> {
-        let aad = binding.aad();
-        let parts = parse(blob)?;
-        let dek = self.unwrap_dek(&parts, &aad)?;
-        let (n, ct) = parts.body.split_at(NONCE);
-        let n: [u8; NONCE] = n.try_into().map_err(|_| SealError::Malformed)?;
-        let plain = cipher(dek.expose_secret())
-            .decrypt(&Nonce::from(n), Payload { msg: ct, aad: &aad })
-            .map_err(|_| SealError::Tampered)?;
-        let text = String::from_utf8(plain).map_err(|_| SealError::Tampered)?;
-        Ok(SecretString::from(text))
+        let tenant = binding.user_id.to_string();
+        Ok(self.sealer.open_secret(&record(binding, &tenant), blob)?)
     }
 
-    fn key_version(&self, blob: &[u8]) -> Result<u32, SealError> {
-        Ok(parse(blob)?.version)
+    fn key_version(&self, blob: &[u8]) -> Result<u16, SealError> {
+        Ok(Sealer::key_version(blob)?)
     }
 
-    fn primary_version(&self) -> u32 {
-        self.keys.primary
+    fn primary_version(&self) -> u16 {
+        self.sealer.ring().primary_version()
     }
 
     fn rewrap(&self, binding: &Binding<'_>, blob: &[u8]) -> Result<Vec<u8>, SealError> {
-        let aad = binding.aad();
-        let parts = parse(blob)?;
-        let dek = self.unwrap_dek(&parts, &aad)?;
-        let mut out = self.wrap(self.keys.primary, dek.expose_secret(), &aad)?;
-        out.extend_from_slice(parts.body);
-        Ok(out)
+        let tenant = binding.user_id.to_string();
+        Ok(self.sealer.rewrap(&record(binding, &tenant), blob)?)
     }
-}
-
-/// A masked hint for the Connections page: `••••` and at most the last 4
-/// characters, never more than a quarter of the value (as `mbr-seal`'s
-/// `masked_hint`).
-pub fn masked_hint(value: &SecretString) -> String {
-    let chars: Vec<char> = value.expose_secret().chars().collect();
-    let shown = (chars.len() / 4).min(4);
-    let tail: String = chars[chars.len() - shown..].iter().collect();
-    format!("••••{tail}")
 }
 
 #[cfg(test)]

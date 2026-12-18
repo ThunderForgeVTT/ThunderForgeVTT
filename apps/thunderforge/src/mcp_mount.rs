@@ -129,6 +129,12 @@ mod tests {
         // Spec 117: six light lore reads (by id, search, index, several,
         // a revision diff, a section) and the edit by quotes; `searchLore`
         // no longer a tool (-1); a link to look at a waiting picture.
-        assert_eq!(tools.len(), 152, "{tools:?}");
+        // Spec 118: D&D Beyond import under `characters:write`: a job, its
+        // review, an actor's jobs and its link read (4); an import started,
+        // accepted and cancelled, and the link set (4). Its US5 and US6: a
+        // sheet-import link (1); deleting an actor under `content:delete`
+        // (1); an actor's visibility, art lock, availability and player
+        // binding under `characters:write`, and its imports read (5).
+        assert_eq!(tools.len(), 167, "{tools:?}");
     }
 }

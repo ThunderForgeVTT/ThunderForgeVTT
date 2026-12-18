@@ -108,6 +108,8 @@
     "e2e:assistants:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=assistants",
     "e2e:connections": "pnpm run e2e:connections:integration",
     "e2e:connections:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=connections",
+    "e2e:dndbeyond-import": "pnpm run e2e:dndbeyond-import:integration",
+    "e2e:dndbeyond-import:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=dndbeyond-import",
     "e2e:image-generation": "pnpm run e2e:image-generation:integration",
     "e2e:image-generation:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=image-generation",
     "e2e:objectives": "pnpm run e2e:objectives:integration",

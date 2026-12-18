@@ -7,7 +7,7 @@ use secrecy::ExposeSecret as _;
 use uuid::Uuid;
 
 use super::*;
-use crate::secret_sealer::{MasterKeys, StopgapSealer};
+use crate::secret_sealer::MbrSealer;
 use crate::test_support::db_sync;
 use crate::test_support::pg::{
     insert_test_actor, insert_test_scene, insert_test_user, insert_test_world,
@@ -56,11 +56,8 @@ struct Table {
 fn table() -> Table {
     flags_on();
     let mut state = test_app_state();
-    let sealer: Arc<dyn crate::secret_sealer::SecretSealer> = Arc::new(StopgapSealer::new(
-        MasterKeys::from_lookup(|k| (k == "MASTER_KEY").then(|| "0a".repeat(32)))
-            .unwrap()
-            .unwrap(),
-    ));
+    let sealer: Arc<dyn crate::secret_sealer::SecretSealer> =
+        Arc::new(MbrSealer::with_key(1, [0x0a; 32]));
     state.dndbeyond = Arc::new(crate::dndbeyond::Hub::default().with_sealer(Some(sealer)));
     let mut db = test_db();
     let gm = insert_test_user(&mut db);

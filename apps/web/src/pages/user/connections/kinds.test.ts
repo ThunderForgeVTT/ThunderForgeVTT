@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   FEATURE_AI_ASSISTANTS,
+  FEATURE_DNDBEYOND_IMPORT,
   FEATURE_IMAGE_GENERATION,
 } from "@/api/featureFlags";
 import { CONNECTION_KINDS, connectionsHref, kindForAnchor } from "./kinds";
 
 describe("CONNECTION_KINDS (spec 114)", () => {
-  it("lists assistants, then local AI suites, each under its flag", () => {
+  it("lists assistants, local AI suites, then D&D Beyond, each under its flag", () => {
     expect(CONNECTION_KINDS.map((k) => [k.anchor, k.flag])).toEqual([
       ["assistants", FEATURE_AI_ASSISTANTS],
       ["local-ai", FEATURE_IMAGE_GENERATION],
+      ["dndbeyond", FEATURE_DNDBEYOND_IMPORT],
     ]);
   });
 
   it("has unique anchors and legacy paths", () => {
     const anchors = CONNECTION_KINDS.map((k) => k.anchor);
-    const legacy = CONNECTION_KINDS.map((k) => k.legacyPath);
+    const legacy = CONNECTION_KINDS.flatMap((k) =>
+      k.legacyPath ? [k.legacyPath] : [],
+    );
     expect(new Set(anchors).size).toBe(anchors.length);
     expect(new Set(legacy).size).toBe(legacy.length);
   });
