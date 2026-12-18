@@ -78,8 +78,10 @@ From the repository's folder:
    If a file does not match, it is deleted and the script says so; run it
    again.
 
-2. **Connect a generator.** In ThunderForge, open **Profile → Local AI
-   suite → Connect a generator**, name it (say, `desktop`) and copy the key.
+2. **Connect a generator.** In ThunderForge, choose **Connections** in the
+   header's **Menu** (or go to `/settings/connections#local-ai`). Under
+   **Local AI suites → Connect a generator**, name it (say, `desktop`) and
+   copy the key.
    It is shown once.
 
 3. **Tell the suite where to go.** Beside `compose.local-ai.yml`, make a file
@@ -98,7 +100,7 @@ From the repository's folder:
    ```
 
    The worker's log says `connected as desktop (FLUX.1 [schnell] fp8)`, and
-   **Profile → Local AI suite** shows the generator as connected.
+   **Profile → Connections** shows the generator as connected.
 
 The first build takes a while: it downloads ComfyUI and its Python
 libraries. After that, starting is quick.
@@ -137,8 +139,8 @@ your ComfyUI finds checkpoints.
 
 - `docker compose -f compose.local-ai.yml down` stops the suite. While it is
   stopped, **Generate** says to connect your local AI suite.
-- **Revoke** beside a generator in **Profile → Local AI suite** cuts it off at
-  once: the worker stops, and a picture it was making is abandoned.
+- **Disconnect** beside a generator in **Profile → Connections** cuts it off
+  at once: the worker stops, and a picture it was making is abandoned.
 
 ## Your privacy
 

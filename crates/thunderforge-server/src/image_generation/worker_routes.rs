@@ -83,7 +83,7 @@ async fn admit(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response
         Ok(None) => Err(refused(
             StatusCode::UNAUTHORIZED,
             protocol::KEY_UNKNOWN,
-            "This key is unknown or was revoked. Connect a new generator under Profile → Local AI suite.",
+            "This key is unknown or was revoked. Connect a new generator under Profile → Connections.",
         )),
         Err(_) => Err(server_error()),
     }

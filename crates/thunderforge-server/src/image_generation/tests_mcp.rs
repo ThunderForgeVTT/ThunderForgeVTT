@@ -180,7 +180,7 @@ fn an_assistant_asks_follows_and_uses_a_picture_as_its_person() {
         )
         .await
         .unwrap_err();
-        assert!(e.contains("Profile → Local AI suite"), "{e}");
+        assert!(e.contains("Profile → Connections"), "{e}");
 
         let (_, key) = connected_key(&t.state, t.gm).await;
         let asked = tool(

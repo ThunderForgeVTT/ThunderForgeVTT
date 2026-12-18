@@ -37,7 +37,7 @@ pub fn feature_off() -> Error {
     )
 }
 
-pub const NOT_CONNECTED_MESSAGE: &str = "No image generator is connected to your profile. Run ThunderForge's local AI suite and connect it under Profile → Local AI suite.";
+pub const NOT_CONNECTED_MESSAGE: &str = "No image generator is connected to your profile. Run ThunderForge's local AI suite and connect it under Profile → Connections.";
 
 /// Who asks.
 #[derive(Debug, Clone)]

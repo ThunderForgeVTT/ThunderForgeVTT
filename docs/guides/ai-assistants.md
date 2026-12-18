@@ -164,7 +164,7 @@ Your suite makes one picture at a time. If it is busy, the assistant is
 told how many seconds to wait. If no suite is connected, it is told:
 
 > No image generator is connected to your profile. Run ThunderForge's local
-> AI suite and connect it under Profile → Local AI suite.
+> AI suite and connect it under Profile → Connections.
 
 An assistant connected as a character makes pictures for that character
 only.
@@ -199,10 +199,12 @@ hand; that arrives like anything else you type.
 
 ## Your connected assistants
 
-**Connected assistants**, linked from your home page (`/settings/assistants`), lists every
-assistant you have connected: its worlds and perspectives, its permissions,
-when it was last used, its recent calls, and how much it has written (in
-all, and this month).
+The **Assistants** section of **Profile → Connections** (choose
+**Connections** in the header's **Menu**, or go to
+`/settings/connections#assistants`) lists every assistant you have
+connected: its worlds and perspectives, its permissions, when it was last
+used, its recent calls, and how much it has written (in all, and this
+month).
 
 **Disconnect** ends a connection at once. Connecting it again asks for your
 consent again.

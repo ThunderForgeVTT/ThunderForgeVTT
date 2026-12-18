@@ -383,11 +383,7 @@ fn admission_refuses_in_order_and_stores_nothing() {
             .await
             .unwrap_err();
         assert_eq!(code(&e), "NO_GENERATOR_CONNECTED");
-        assert!(
-            e.message.contains("Profile → Local AI suite"),
-            "{}",
-            e.message
-        );
+        assert!(e.message.contains("Profile → Connections"), "{}", e.message);
         assert_eq!(jobs_of(&t.state, t.gm).await, 0);
 
         // Connected: admitted, with the default shape for a portrait.

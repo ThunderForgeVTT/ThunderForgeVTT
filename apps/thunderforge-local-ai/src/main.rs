@@ -53,7 +53,7 @@ struct Options {
     /// The ThunderForge instance's public URL.
     #[arg(long = "server", env = "THUNDERFORGE_URL")]
     server: Url,
-    /// The worker key from Profile → Local AI suite.
+    /// The worker key from Profile → Connections.
     #[arg(
         long = "key",
         env = "THUNDERFORGE_LOCAL_AI_KEY",
@@ -123,7 +123,7 @@ impl Options {
                 .map_err(|e| format!("cannot read the key file: {e}"))?,
             (None, None) => {
                 return Err(
-                    "no worker key: set THUNDERFORGE_LOCAL_AI_KEY (make one under Profile → Local AI suite)"
+                    "no worker key: set THUNDERFORGE_LOCAL_AI_KEY (make one under Profile → Connections)"
                         .into(),
                 );
             }
@@ -220,7 +220,7 @@ async fn run(options: Options) -> Result<(), String> {
     match worker::run(config, generator, shutdown).await {
         Stopped::Shutdown => Ok(()),
         Stopped::KeyRefused => Err(
-            "the server refused the worker key (revoked or mistyped); make a new one under Profile → Local AI suite"
+            "the server refused the worker key (revoked or mistyped); make a new one under Profile → Connections"
                 .into(),
         ),
     }

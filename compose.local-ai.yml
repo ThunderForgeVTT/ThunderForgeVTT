@@ -18,7 +18,7 @@
 # # The .env beside this file
 #
 #   THUNDERFORGE_URL=https://your-instance.example
-#   THUNDERFORGE_LOCAL_AI_KEY=tfai_...   # Profile -> Local AI suite -> Connect a generator
+#   THUNDERFORGE_LOCAL_AI_KEY=tfai_...   # Profile -> Connections -> Local AI suites -> Connect a generator
 #
 # Never commit it. The key is shown once; revoking it in the profile stops
 # the worker.
@@ -67,7 +67,7 @@ services:
     restart: ${RESTART_POLICY:-no}
     environment:
       THUNDERFORGE_URL: ${THUNDERFORGE_URL:?set THUNDERFORGE_URL in .env to your instance's address}
-      THUNDERFORGE_LOCAL_AI_KEY: ${THUNDERFORGE_LOCAL_AI_KEY:?set THUNDERFORGE_LOCAL_AI_KEY in .env (Profile -> Local AI suite -> Connect a generator)}
+      THUNDERFORGE_LOCAL_AI_KEY: ${THUNDERFORGE_LOCAL_AI_KEY:?set THUNDERFORGE_LOCAL_AI_KEY in .env (Profile -> Connections -> Local AI suites -> Connect a generator)}
       COMFYUI_URL: http://comfyui:8188
       IMAGEGEN_WORKFLOW: ${IMAGEGEN_WORKFLOW:-workflows/flux1-schnell-fp8.api.json}
       IMAGEGEN_MODEL_LABEL: ${IMAGEGEN_MODEL_LABEL:-FLUX.1 [schnell] fp8}
