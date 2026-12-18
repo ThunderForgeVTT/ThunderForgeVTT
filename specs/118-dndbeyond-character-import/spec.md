@@ -1,0 +1,752 @@
+# Feature Specification: D&D Beyond Character Import and Assistant Actor Management
+
+**Feature Branch**: `118-dndbeyond-character-import`
+
+**Created**: 2026-12-18
+
+**Status**: Draft
+
+**Input**: Project owner (2026-12-18): "i want to expand the mcp to actor /
+character management and the ui the ability if not existing to import
+character pdfs from dndbeyond i want to fix my actors i added place holders but
+i want full imports of whats expected i also want a dndbeyond link importer if
+i give you this https://www.dndbeyond.com/characters/170033219 and my
+dndbeyond username in the connections panel the character pdf url becomes ->
+www.dndbeyond.com/sheet-pdfs/mbround18_170033219.pdf which is why you need the
+dndbeyond username in connections for character imports. this character is
+~Nothing~ which is the character sheet for Ex - Birdie which ex was the place
+holder text i did. this should be a full spec since its multiple connection
+points"
+
+## Context
+
+### What already exists, and is not respecified here
+
+Spec 048 (*Bringing a Character In*) built the D&D Beyond PDF importer, and
+everything below builds on it unchanged:
+
+- a game-neutral PDF crate, and a 5e reader of D&D Beyond exports built on it;
+- a **preview**: the sheet is read, mapped through the 5e game system's declared
+  mapping, and shown field by field as read, uncertain or unread, with what it
+  will overwrite, before anything is written;
+- an **apply** that re-reads the file on the server, refuses if the plan is not
+  the one reviewed, and lands completely or not at all;
+- **versioned imports** with the file kept, a re-import that shows differences
+  and leaves play state alone, and a Game Master's **rollback**;
+- **character-added content** staged in a compendium named for the player, with
+  adoption, decline and revisit by a Game Master or Trusted Player, withheld
+  from play until adopted;
+- the actor screen's "Bring a character in" entry, behind the runtime switch
+  `feature.sheet_import`.
+
+The import always lands on an **existing** actor, opened from that actor's own
+screen. The browser reads the file and the server reads it again on apply.
+
+### What is missing
+
+1. **A link instead of a file.** A player who plays on D&D Beyond has to export
+   the PDF, download it and upload it. D&D Beyond serves the same PDF at a
+   predictable address, `https://www.dndbeyond.com/sheet-pdfs/<username>_<id>.pdf`,
+   built from the character's id (in its link,
+   `https://www.dndbeyond.com/characters/<id>`) and the D&D Beyond username
+   of the account that holds it. ThunderForge does not know that username.
+2. **Somewhere to keep the username.** The Connections page (spec 114) gathers
+   what a person has connected to their account, and is built to take a new
+   kind of connection as one more section.
+3. **Filling a placeholder.** The owner made placeholder actors before the
+   sheets were ready. The case in point: in the world *The Apprentices*, the
+   actor labelled **"ex"** is claimed by the player **Birdie** and already has
+   a portrait and a token; its D&D Beyond sheet is the character
+   **"~Nothing~"**. Spec 048 can already import onto "ex", and its plan already
+   proposes the sheet's name as the actor's label. What it does not do is let
+   the person decide, per import, what happens to the placeholder's own name,
+   pictures and description, or start from a link, or start from anywhere but
+   that actor's screen.
+4. **Assistants cannot manage characters.** Spec 107 exposes GraphQL as
+   assistant (MCP) tools by tagging an operation with a scope. Actor tools
+   today: list, search and read actors and their sheets, system data, declared
+   values, conditions, abilities, inventory and images; create an actor;
+   update an actor; update its system data; set it unique; attach and detach
+   abilities; add and adjust inventory; request an image upload; remove an
+   image. There is no assistant tool for importing a sheet, reading an
+   actor's import history, showing or hiding an actor, locking its art,
+   offering it for claim, assigning it to a player, or removing an inventory
+   entry. Deleting an actor exists nowhere in the product, not even in the UI.
+
+### What a D&D Beyond sheet carries, against what spec 048 imports
+
+Measured against the 5e game system's declared mapping and the D&D Beyond reader on
+2026-12-18. Most of a sheet already lands in a field of its own (identity,
+classes and subclasses, abilities, saves, skills with expertise, armour,
+weapon, tool and language proficiencies, armour class, defences, speeds,
+senses, hit points, hit dice, death saves, coins, inspiration, spellcasting
+classes, spell slots and pact slots, persona and backstory, spells with their
+casting details, feats, class features, species traits, equipment with
+weight, quantity, equipped and attunement, attacks). The gaps:
+
+| # | On the sheet | Today | This spec |
+|---|---|---|---|
+| G1 | The character's portrait (and, where present, a faction symbol) | Not read | Offered as the actor's portrait, if the export carries it (FR-034). Needs confirmation that the export embeds the picture. |
+| G2 | Appearance (the details page's free text) | Read, but unmapped: lands in the actor's notes | A field of its own on the 5e actor (FR-031). |
+| G3 | The 2024 character sheet layout | The reader was built on the owner's seven exports; whether those cover the 2024 sheet D&D Beyond now produces is unrecorded | The "~Nothing~" sheet joins the reference corpus and reads to spec 048's SC-002 standard (FR-030). |
+| G4 | Weapon masteries (2024 rules) | Not read | Read and held, if the export carries them (FR-032). Needs confirmation. |
+| G5 | Equipment containers and the "other possessions" / treasure text | Not read as such | Read into the inventory or the notes, whichever the export allows (FR-033). Needs confirmation of what the export carries. |
+| G6 | Actions page, saving throw modifiers, additional notes | Land in the notes under their labels | Unchanged, by decision: free text stays text. |
+| G7 | Current conditions and exhaustion level | Not read | Out of scope: play state, owned by the table. |
+
+## Clarifications
+
+### Session 2026-12-18 (owner decisions)
+
+1. **One feature flag.** The whole D&D Beyond import, meaning the username
+   connection, the link importer and the assistant import tools, sits behind
+   one runtime switch, `feature.dndbeyond_import`, listed in spec 115's admin
+   Features section. FR-020.
+2. **A background job.** Downloading and importing run as a server-side
+   background job, never inside the request. The UI never fetches from
+   D&D Beyond and never sees the fetch; it only reads the job's state as it
+   moves: queued, downloading PDF, parsing, importing, then done (or failed
+   with a reason, or cancelled). FR-040 to FR-046.
+3. **Postgres jobs, not NATS.** A job is a row claimed with `SKIP LOCKED`,
+   the same pattern as spec 112's image generation
+   (`crates/thunderforge-server/src/image_generation/`, ADR-123). FR-041.
+4. **Live state over the existing subscription.** A job's state changes reach
+   the UI as events over the existing subscription (AGENTS.md's circular
+   flow), so the UI updates without polling; polling is only a fallback.
+   FR-044.
+5. **The pilot is the owner's own data.** Once shipped: the owner's D&D Beyond
+   username on Connections, then the character "~Nothing~"
+   (`https://www.dndbeyond.com/characters/170033219`) imported into the
+   existing placeholder actor "Ex" (the PC Birdie) in The Apprentices. User
+   Story 2 and SC-008 cover exactly that.
+
+**How decision 2 meets spec 048's review rule.** Spec 048 writes nothing until
+the person accepts what they were shown (FR-020). The job therefore pauses
+between parsing and importing: queued, downloading PDF, parsing, **ready for
+review**, then, once the person accepts, importing and done. Declining or
+leaving the review ends the job as cancelled. Nothing in decision 2 is
+weakened; the pause is the review.
+
+### Open questions
+
+Still the owner's, marked `[NEEDS CLARIFICATION]` in the requirements:
+FR-061 (who confirms an assistant's import), FR-066 (whether an assistant
+may assign an actor to a player) and FR-070 (actor deletion).
+
+## User Scenarios & Testing *(mandatory)*
+
+### User Story 1 - Bring a character in from its D&D Beyond link (Priority: P1)
+
+A player who keeps their character on D&D Beyond opens their actor, chooses
+to bring a character in, pastes the character's link, and sees the same
+review spec 048 shows for an uploaded file. They accept it and their
+character is complete.
+
+**Why this priority**: The heart of the request. It removes the export,
+download and upload, which is where people give up.
+
+**Independent Test**: With a D&D Beyond username saved on Connections, paste
+`https://www.dndbeyond.com/characters/170033219` on an actor's import screen.
+Within a minute the review shows the sheet "~Nothing~" read field by field;
+accepting writes it, and the import history shows it came from a link.
+
+**Acceptance Scenarios**:
+
+1. **Given** a person who may import onto an actor and has a D&D Beyond
+   username saved, **When** they paste a character link (with or without a
+   trailing name in it, with or without `www.`), **Then** an import job is
+   queued, the screen shows it move live through queued, downloading PDF and
+   parsing, and the review then shows what was read, exactly as for an
+   uploaded file.
+2. **Given** that review, **When** they accept, **Then** the job moves through
+   importing to done, the import is applied from the same file that was
+   reviewed, recorded as a version, and its record says it came from a D&D
+   Beyond link and which character id.
+3. **Given** that review, **When** they decline or leave, **Then** the job ends
+   cancelled, nothing is written and the fetched file is discarded.
+4. **Given** a person with no D&D Beyond username saved, **When** they open the
+   link field, **Then** it says a username is needed and links to the
+   Connections page section for it; uploading a file still works.
+5. **Given** a direct sheet address
+   (`https://www.dndbeyond.com/sheet-pdfs/<username>_<id>.pdf`), **When** it is
+   pasted, **Then** it is accepted as it is, without needing a saved username.
+6. **Given** any other address, **When** it is pasted, **Then** it is refused
+   before anything is fetched or queued, saying which links are accepted.
+7. **Given** a job in progress, **When** the person closes the page and comes
+   back, **Then** the actor's import screen shows the job where it now is.
+8. **Given** a job that fails (D&D Beyond refused, timed out, not a sheet),
+   **Then** the screen shows it failed with the reason in plain words, and
+   nothing was written.
+
+---
+
+### User Story 2 - Fill a placeholder actor from a sheet (Priority: P1)
+
+The Game Master made "ex" as a placeholder for Birdie's character. They import
+"~Nothing~" onto it and decide, in the review, what happens to the
+placeholder's name, pictures and description. This is the owner's pilot
+(Clarifications, decision 5): the owner saves their own D&D Beyond username
+on Connections, pastes `https://www.dndbeyond.com/characters/170033219` on
+"ex" in The Apprentices, and fills the placeholder with "~Nothing~".
+
+**Why this priority**: It is the owner's immediate need ("i want to fix my
+actors"), and without it an import onto a placeholder either keeps the
+placeholder name silently or throws away art the table already uses.
+
+**Independent Test**: On an actor labelled "ex", claimed by a player, with a
+portrait, a token and a placeholder description, import the "~Nothing~" sheet
+through a D&D Beyond link (against a stand-in in tests). The review offers the
+name "~Nothing~" against "ex", the sheet's portrait (if it has one) against
+the existing one, and the placeholder description; the person keeps the token,
+takes the new name, and clears the description; the result is exactly that,
+the claim is unchanged, and the staged content is under the claiming
+player's name.
+
+**Acceptance Scenarios**:
+
+1. **Given** an import onto an existing actor, **When** the review is shown,
+   **Then** the actor's name, its pictures and its description each appear as
+   their own decision: keep what the actor has, take the sheet's, or (for the
+   name) type another.
+2. **Given** the default choices, **When** the person accepts without
+   changing them, **Then** the name is the sheet's, pictures the actor already
+   has are kept, and the description is kept.
+3. **Given** an actor with no import yet, **When** it is imported onto, **Then**
+   the review calls it a first import onto an existing actor and lists every
+   current value that will be overwritten, as spec 048 already does.
+4. **Given** the actor is claimed by a player (as "ex" is by Birdie), **When**
+   the Game Master imports onto it, **Then** the claim, the actor's owner and
+   its permissions are unchanged, and the character-added content is staged
+   under the claiming player's name, not the Game Master's.
+5. **Given** a placeholder actor, **When** the person rolls back the first
+   import (Game Master), **Then** the actor returns to the placeholder,
+   including its name, pictures and description as they were.
+
+---
+
+### User Story 3 - Keep a D&D Beyond username on Connections (Priority: P1)
+
+A person opens Profile → Connections and finds a **D&D Beyond** section where
+they save, change or remove their D&D Beyond username.
+
+**Why this priority**: The link importer needs it, and it is the first piece of
+personal data stored about another service, so it has to be visible,
+removable and covered by export and deletion from the start.
+
+**Independent Test**: Save a username, see it listed with when it was saved;
+change it; remove it; export account data and find it; delete the account and
+find it gone.
+
+**Acceptance Scenarios**:
+
+1. **Given** the link importer is switched on, **When** a signed-in person
+   opens Connections, **Then** a D&D Beyond section explains in one sentence
+   what the username is used for and lets them save one.
+2. **Given** a username saved, **When** they change or remove it, **Then** the
+   next link import uses the new one, or asks for one.
+3. **Given** an entered value, **When** it is not a plausible D&D Beyond
+   username (empty, too long, or with characters D&D Beyond does not allow),
+   **Then** it is refused with the reason, and nothing is saved.
+4. **Given** the account's data export, **When** it is produced, **Then** it
+   includes the D&D Beyond username and when it was saved.
+5. **Given** the account is deleted, **Then** the username is deleted with it.
+6. **Given** the link importer is switched off, **Then** the section is absent,
+   and a saved username stays stored, unused, until it is switched back on or
+   removed.
+
+---
+
+### User Story 4 - The whole sheet arrives (Priority: P2)
+
+A character imported from D&D Beyond carries everything the sheet does that
+the 5e game system can hold, and what it cannot hold is in the notes, named.
+
+**Why this priority**: The owner asked for "full imports of what's expected".
+Spec 048 already imports most of a sheet; this story closes the gaps (G1-G5)
+and proves it on the owner's real sheet.
+
+**Independent Test**: Import "~Nothing~" and compare the actor with the sheet:
+every field of SC-002 is right; the appearance has its own field; the
+portrait, weapon masteries and containers are present where the export
+carries them; nothing on the sheet is missing from both the actor and its
+notes.
+
+**Acceptance Scenarios**:
+
+1. **Given** the "~Nothing~" sheet, **When** it is previewed, **Then** every
+   value spec 048's SC-002 names is read, and every unread field is listed.
+2. **Given** a sheet with an appearance text, **Then** it lands in the actor's
+   appearance field, not its notes.
+3. **Given** a sheet whose export carries a portrait, **Then** the review offers
+   it as the actor's portrait (User Story 2 decides whether it replaces one).
+4. **Given** any value the system cannot hold, **Then** it is in the notes under
+   the import heading, as today, never dropped.
+
+---
+
+### User Story 5 - An assistant helps a Game Master or player bring a character in (Priority: P2)
+
+A Game Master says to their assistant "bring Birdie's character in from this
+link onto ex". The assistant starts the import, shows what the sheet holds and
+what would change, and the import is applied once the human has accepted it.
+
+**Why this priority**: The owner asked to "expand the mcp to actor / character
+management". Imports are the largest piece of character work and the easiest
+to get wrong silently, so the assistant's path must keep the human review.
+
+**Independent Test**: Through an assistant connection with the characters
+scope, start an import from a link onto an actor the person may import onto,
+read the preview (fields, uncertain values, what is overwritten, content that
+would be staged), apply it under FR-061's rule, and see the record say an
+assistant acting for that person made it.
+
+**Acceptance Scenarios**:
+
+1. **Given** an assistant connection with the characters scope, **When** it
+   starts an import from a D&D Beyond link onto an actor its person may import
+   onto, **Then** it receives the same review a person sees, with an import id
+   and a plan fingerprint, and nothing is written.
+2. **Given** that review, **When** the import is applied under FR-061, **Then**
+   it lands exactly as reviewed, or is refused as changed if the actor or the
+   world's content changed in between.
+3. **Given** a person who wants to upload a PDF rather than use a link, **When**
+   their assistant is asked to import it, **Then** the assistant gives a
+   one-time link that opens the actor's import screen in the person's browser;
+   the assistant never handles the file.
+4. **Given** an actor the person may not import onto (a player and someone
+   else's character), **When** the assistant tries, **Then** it is refused,
+   exactly as the person would be.
+5. **Given** a new actor is wanted, **When** the assistant asks to import as a
+   new actor, **Then** the actor is created and imported onto in one step, with
+   the same review first.
+
+---
+
+### User Story 6 - An assistant manages actors for a Game Master (Priority: P3)
+
+The assistant can do the actor upkeep a Game Master does between sessions:
+rename and describe, show or hide from players, lock art, offer for claim,
+remove an inventory entry, read an actor's import history, and the
+assign and delete actions FR-066 and FR-070 settle.
+
+**Why this priority**: Useful upkeep, but each piece already works in the UI.
+
+**Independent Test**: For each new tool, call it through an assistant with and
+without the needed scope, as a Game Master and as a player, and check it is
+allowed or refused exactly as the same person in the UI.
+
+**Acceptance Scenarios**:
+
+1. **Given** an assistant with the characters scope connected as a Game
+   Master, **When** it shows or hides an actor, locks its art, or offers it for
+   claim, **Then** the change lands and every connected client sees it, as if
+   the Game Master had done it.
+2. **Given** an assistant connected as a player, **When** it asks for any of
+   those on an actor the player does not run, **Then** it is refused.
+3. **Given** any assistant, **When** it asks to roll back an import, or adopt
+   or decline staged content, **Then** there is no such tool: those are a Game
+   Master's judgement and stay in the UI.
+
+---
+
+### Edge Cases
+
+- **Link with a name slug, query string or fragment**
+  (`/characters/170033219/abc-name?x=1#y`): only the numeric id is kept.
+- **A link to another D&D Beyond page** (a campaign, a monster, the character
+  builder): refused before any fetch.
+- **No username saved**: the link import is refused with a pointer to
+  Connections; a direct `sheet-pdfs` address still works.
+- **The username is not the character's owner, or the character is private**:
+  D&D Beyond answers with an error page, a login page, or a redirect away
+  from the PDF. The import says plainly that D&D Beyond did not give a sheet
+  for that character and username, and suggests: check the username on
+  Connections, make the character public on D&D Beyond, or use D&D Beyond's
+  "Export to PDF" once and try again. Nothing is written.
+- **D&D Beyond has never generated the PDF**: treated as the case above.
+- **The answer is not a PDF, or is a PDF that is not a character sheet**:
+  refused with spec 048's own refusals (not a sheet, unreadable), nothing
+  written.
+- **Too large or too many pages**: refused at spec 048's bounds (10 MB, 20
+  pages), and the download stops at the byte limit rather than reading on.
+- **Slow or silent**: the fetch gives up after a bounded time and says D&D
+  Beyond did not answer in time.
+- **Redirects**: followed only while they stay on the exact allowed host and
+  path shape, and only a few times; any other redirect is refused.
+- **Many imports in a burst**: a person's link imports are rate limited, and the
+  refusal says when they may try again.
+- **Two people import the same character into two worlds**: two independent
+  imports; each world stages its own content (spec 048 decision 4).
+- **A fetched file waiting for review is never accepted**: it is discarded
+  after a short time and is never kept as an import version.
+- **A GM importing a player's D&D Beyond character**: the GM's own saved
+  username is used, which is right only if the character is in the GM's D&D
+  Beyond account; otherwise the GM pastes the direct sheet address, or the
+  player imports it. A player's saved username is never used for anyone else.
+- **Switched off mid-review**: an apply after the link importer or
+  `feature.sheet_import` is switched off is refused, nothing written.
+- **The system is not 5e**: a link import onto an actor of a system with no
+  D&D Beyond reader is refused, as spec 048 refuses an unmapped system.
+
+## Requirements *(mandatory)*
+
+### Functional Requirements
+
+**The D&D Beyond connection (US3)**
+
+- **FR-001**: The Connections page MUST gain a **D&D Beyond** section, as a new
+  connection kind in the page's one list (spec 114 FR-014), with its own
+  heading, one-sentence description, anchor (`#dndbeyond`), list, empty state
+  and remove control.
+- **FR-002**: A person MUST be able to save, change and remove one D&D Beyond
+  username for their account. The section MUST show it and when it was saved.
+- **FR-003**: A username MUST be checked before it is saved: not empty, of a
+  bounded length, and made only of the characters D&D Beyond usernames allow.
+  A failing value MUST be refused with the reason.
+- **FR-004**: The username MUST NOT be checked against D&D Beyond when saved;
+  it is first used, and found right or wrong, at the first link import.
+- **FR-005**: The username is personal data, though not a secret. It MUST be
+  visible only to its own person (never to a Game Master, other players or
+  assistants other than as FR-062 allows), MUST be included in the account's
+  data export, and MUST be deleted with the account.
+- **FR-006**: The section MUST be shown only while the link importer is
+  switched on (FR-020), following spec 114 FR-005 and FR-013.
+- **FR-007**: The Connections page section MUST be usable at 375 px wide and by
+  keyboard and screen reader, as spec 114 FR-010 and FR-011 require.
+
+**The link importer (US1)**
+
+- **FR-010**: The import screen MUST accept, beside a file, a D&D Beyond link
+  of the form `https://www.dndbeyond.com/characters/<id>` (optionally without
+  `www.`, optionally followed by a name slug, query or fragment), and the
+  direct form `https://www.dndbeyond.com/sheet-pdfs/<username>_<id>.pdf`.
+- **FR-011**: From a character link, the sheet's address MUST be built as
+  `https://www.dndbeyond.com/sheet-pdfs/<username>_<id>.pdf`, using the
+  importing person's own saved username. Nobody else's username MAY be used.
+- **FR-012**: The server MUST fetch only that exact host over HTTPS and only
+  that path shape (`/sheet-pdfs/` then a username and a numeric id, ending in
+  `.pdf`). It MUST refuse any other address before connecting, MUST NOT follow
+  a redirect to any other host or path shape, MUST follow at most three
+  redirects, MUST refuse to connect to a private, loopback or link-local
+  address whatever the name resolves to, and MUST NOT send the person's
+  cookies, credentials or any ThunderForge session with the request.
+- **FR-013**: A fetch MUST stop at spec 048's size bound (reading no further
+  than the bound plus one byte) and MUST give up after a bounded total time
+  (assumed 20 seconds), with a refusal that says which happened.
+- **FR-014**: What comes back MUST be checked as a PDF before it is read; a
+  login page, error page or empty answer MUST be refused with the
+  "D&D Beyond did not give a sheet" reason and the suggestions in Edge Cases.
+- **FR-015**: A fetched sheet MUST go through spec 048's pipeline unchanged:
+  read on the server with the system's reader, mapped, previewed, and applied
+  only after the person accepts the plan they saw. Nothing MAY be written
+  before acceptance (spec 048 FR-020).
+- **FR-016**: The fetched file MUST be held for the review only, for a bounded
+  time (assumed 30 minutes), reachable only by the person who started the job,
+  and discarded on decline, cancellation, expiry or once applied. On apply it
+  becomes the import's kept file, exactly as an uploaded one does (spec 048
+  FR-043).
+- **FR-017**: The import record MUST say the sheet came from a D&D Beyond link
+  and which character id, and MUST NOT store the username in the record.
+- **FR-018**: A person's link imports MUST be rate limited (assumed 10 fetches
+  per person per hour, and at most a few fetches at once across the instance).
+  A refusal MUST say when they may try again. A refused fetch MUST NOT count
+  as a D&D Beyond failure in the person's eyes.
+- **FR-019**: Who may import MUST stay spec 048's rule (FR-040 to FR-042): a
+  player onto an actor they hold, a Game Master onto any actor in their world,
+  nobody else. The link adds no permission.
+- **FR-020** (owner, 2026-12-18): The whole D&D Beyond import MUST sit behind
+  one runtime switch, `feature.dndbeyond_import`: the username connection on
+  Connections, the link importer, and the assistant import tools. It MUST be
+  listed in spec 115's admin Features section, changeable without a restart,
+  default **off**, and MUST also require `feature.sheet_import`. Switched off,
+  the Connections section, the link field and the assistant import tools MUST
+  be absent, the server MUST refuse a link import and new jobs, and jobs not
+  yet applied MUST end as cancelled. A saved username stays stored, unused.
+- **FR-021**: Telemetry MUST follow constitution Principle VII: link imports
+  MUST be counted by outcome (applied, declined, cancelled, failed) and
+  failure reason (bad link, no username, not found or private, not a PDF, too
+  large, timed out, rate limited, not a sheet), with time spent in each job
+  state. No username, character id, link, file content or name MAY be sent.
+
+**The import job (owner decisions 2 to 4)**
+
+- **FR-040**: A link import MUST run as a server-side background job, never
+  inside the request that starts it. Starting one MUST only check the link,
+  the username, the permission and the rate limit, queue the job and return
+  its id. The browser MUST never contact D&D Beyond and MUST never be given
+  the sheet's D&D Beyond address.
+- **FR-041**: Jobs MUST be rows in the database claimed by a worker with
+  `SKIP LOCKED`, following spec 112's image-generation jobs (ADR-123). No new
+  message broker MAY be introduced.
+- **FR-042**: A job MUST move through these states, in order: **queued**,
+  **downloading PDF**, **parsing**, **ready for review**, **importing**,
+  **done**; or end as **failed** (with a reason the person can read),
+  **cancelled** or **expired**. Ready for review is where spec 048's review
+  happens; the job reaches importing only when the person accepts.
+- **FR-043**: The person who started a job MUST be able to cancel it in any
+  state before importing. Cancelling MUST discard the fetched file and write
+  nothing.
+- **FR-044**: Every change of a job's state MUST reach the person who started
+  it as an event over the existing subscription, so the screen updates
+  without polling. Reading the job's state directly MUST also work, as the
+  fallback after a reconnect and for assistants (spec 107 exposes no
+  subscriptions as tools).
+- **FR-045**: A job's state and its events MUST be visible only to the person
+  who started it. Its review (ready for review) MUST carry the same plan the
+  person would see for an uploaded file.
+- **FR-046**: A job left in ready for review past the bound of FR-016 MUST end
+  as expired; a job whose worker stops mid-step MUST be picked up again or
+  failed after a bounded time, never left running forever, as spec 112's
+  sweep does for its jobs. One person MUST have at most a few jobs open at
+  once (assumed 3).
+
+**Filling an existing actor (US2)**
+
+- **FR-022**: The review of an import onto an existing actor MUST present the
+  actor's **name** as a decision: keep the current name, take the sheet's, or
+  type one. The default is the sheet's name.
+- **FR-023**: The review MUST present the actor's **description** as a
+  decision: keep it (default) or clear it. The sheet's backstory lands in its
+  own field either way.
+- **FR-024**: The review MUST present the actor's **pictures** as a decision
+  per kind (portrait, token): keep the actor's (default when it has one) or
+  take the sheet's portrait (FR-034), where the sheet has one. The token is
+  never replaced by the import unless the person chooses it.
+- **FR-025**: A Game Master importing onto a claimed or player-owned actor MUST
+  leave its claim, owner and permissions unchanged, and MUST stage
+  character-added content under the claiming or owning player's name, not the
+  Game Master's.
+- **FR-026**: A rollback (spec 048 FR-044) MUST restore the name, description
+  and pictures the import changed, as it restores the sheet.
+- **FR-027**: An import MUST be startable from the actor's screen, and, for a
+  Game Master, from the world's actor list onto a chosen actor, or as a new
+  actor created in the same step. Creating and importing together MUST either
+  both land or neither.
+
+**The whole sheet (US4)**
+
+- **FR-030**: The owner's "~Nothing~" sheet (and a redacted copy of its
+  layout as a committed fixture, per spec 048 FR-062) MUST join the reader's
+  reference corpus and read to spec 048's SC-002 standard. Any layout
+  difference it reveals (such as D&D Beyond's 2024 sheet) MUST be read, not
+  worked around.
+- **FR-031**: The 5e game system MUST hold the sheet's **appearance** text in a field
+  of its own, shown on the sheet, instead of in the notes.
+- **FR-032**: If the export carries **weapon masteries**, the reader MUST read
+  them and the 5e game system MUST hold them on the character. *(Needs confirmation:
+  whether D&D Beyond's PDF carries them.)*
+- **FR-033**: If the export carries **containers** or an **other possessions /
+  treasure** text, the reader MUST read them: containers into the inventory
+  with what they hold, the text into the notes under its label. *(Needs
+  confirmation: what the PDF carries.)*
+- **FR-034**: If the export embeds the character's **portrait**, the reader
+  MUST extract it and the review MUST offer it under FR-024. An extracted
+  picture MUST go through the same checks as an uploaded actor image, and is
+  uploaded content (spec 049 origin rules). *(Needs confirmation: whether the
+  PDF embeds the picture.)*
+- **FR-035**: Every value on the sheet MUST end in a field of the actor, its
+  content, or its notes under the import heading. A test over the corpus MUST
+  fail if a read value lands nowhere.
+
+**Assistant tools: imports (US5)**
+
+- **FR-050**: Assistant tools MUST be made the way spec 107 makes every tool:
+  from GraphQL operations, each classified with one scope, and the
+  classification test MUST cover each one.
+- **FR-051**: An assistant with `characters:write` MUST be able to start an
+  import job from a D&D Beyond link onto an actor its person may import onto,
+  read the job's state, cancel it, and, once it is ready for review, read the
+  review: fields with read, uncertain and unread states, what will be
+  overwritten, what play state is kept, content that would be staged, the
+  FR-022 to FR-024 decisions, and a plan fingerprint. The job is its
+  person's: it shows on that person's import screen too.
+- **FR-052**: The assistant MUST be able to pass corrections for uncertain
+  values and the FR-022 to FR-024 choices, and receive a new review.
+- **FR-053**: For a file the person holds, the assistant MUST be able to ask
+  for a one-time link that opens that actor's import screen in the person's
+  browser, working only for that person, once, for a short time, as spec 107
+  FR-034 does for source material. The assistant MUST never receive or send a
+  PDF.
+- **FR-054**: An assistant MUST be able to read an actor's import history (who,
+  when, from a file or a link, and what changed), as its person may.
+- **FR-055**: An assistant MUST NOT be able to roll an import back, or adopt,
+  decline or revisit staged content. These are a Game Master's judgement about
+  the table and stay human-only (spec 048 decision 2 and 4). They MUST be
+  classified as not exposed, with that reason.
+- **FR-056**: Every write an assistant makes MUST be recorded as made by that
+  assistant connection for its person, as spec 107 records its writes.
+- **FR-057**: A player's assistant MUST be bound by the world's assistant
+  capabilities (spec 107 FR-027): it may import onto the player's own character
+  only if players' assistants may write in that world.
+
+**Assistant tools: applying an import**
+
+- **FR-061**: Applying an import an assistant started MUST [NEEDS
+  CLARIFICATION: Who accepts an assistant-started import? (A) the assistant
+  applies it with the plan fingerprint once the person has seen the review in
+  the conversation; (B) the assistant's apply only queues it, and the person
+  accepts it on the review screen in ThunderForge; (C) A for a Game Master's
+  assistant, B for a player's.]
+
+**Assistant tools: the D&D Beyond connection**
+
+- **FR-062**: Saving, changing or removing the D&D Beyond username MUST stay in
+  the UI only. Spec 107 FR-029 keeps a person's connections out of assistants'
+  reach, and a username decides whose sheets a link fetches. An assistant MUST
+  be able to learn only **whether** its person has a username saved (so it can
+  say "add it on Profile → Connections"), never the username itself.
+
+**Assistant tools: actor management (US6)**
+
+- **FR-064**: With `characters:write`, an assistant MUST be able to show or
+  hide an actor from players, lock or unlock its art, offer it for claim or
+  withdraw that offer, and remove an inventory entry, each under exactly the
+  permission its person has in the UI.
+- **FR-065**: With `characters:write`, an assistant MUST be able to create an
+  actor and import onto it in one step (FR-027), under FR-061.
+- **FR-066**: Assigning an actor to a player (making them its owner or
+  claimant, or changing who may edit it) through an assistant MUST [NEEDS
+  CLARIFICATION: May an assistant assign or reassign an actor to a player?
+  (A) yes, Game Master's assistants only, under `characters:write`; (B) yes,
+  under a new scope of its own shown on the consent page; (C) no: who controls
+  a character is membership and roles, which spec 107 FR-029 keeps
+  human-only.]
+- **FR-067**: A player's assistant MUST NOT change an actor the player does not
+  hold, and MUST NOT change who holds any actor.
+- **FR-068**: None of these tools MAY run the table: no tool here moves a
+  token, rolls, applies damage or conditions in play, or speaks for anyone
+  (spec 107 FR-032, FR-033). Every tool's description MUST say it assists a
+  human Game Master.
+
+**Deleting an actor**
+
+- **FR-070**: Deleting an actor, which the product does not offer today, MUST
+  [NEEDS CLARIFICATION: Is actor deletion in this spec, and who may do it?
+  (A) yes: a Game Master in the UI, with confirmation; and an assistant under
+  `content:delete`, only for actors no player holds or claims; (B) yes, but UI
+  only, never an assistant; (C) not in this spec.]
+- **FR-071**: Whenever an actor is deleted, its kept sheet files and import
+  versions MUST go with it as spec 048 FR-043 requires, and the account's own
+  brought character (spec 048 FR-030b) MUST stay on the player's account.
+
+**The web UI (US1, US2, US3)**
+
+- **FR-080**: The actor's import screen MUST offer "Upload a PDF" and "Paste a
+  D&D Beyond link" side by side, the second only while FR-020's switch is on
+  and the actor's system has a D&D Beyond reader.
+- **FR-081**: While a job runs, the screen MUST show its state live (queued,
+  downloading PDF, parsing, ready for review, importing, done, or failed with
+  its reason), and MUST let the person cancel before importing. An actor with
+  a job open MUST show it when its import screen is reopened.
+- **FR-082**: The review MUST show the FR-022 to FR-024 decisions above the
+  field list, with the current and incoming name, description and pictures
+  side by side.
+- **FR-083**: The import history MUST show for each version whether it came
+  from a file or a D&D Beyond link.
+- **FR-084**: All new UI MUST work at a 375 px wide viewport and by keyboard
+  and screen reader, and MUST use the project's terms: "collection", never
+  "pack" or "bundle", for shareable content.
+
+**Proof**
+
+- **FR-090**: The feature MUST ship its own e2e slice (constitution Principle
+  VI), including the Connections section, a link import against a stand-in for
+  D&D Beyond (never the real site) with every job state seen live and a
+  cancelled and a failed job, a placeholder fill with each FR-022 to
+  FR-024 choice, and the assistant tools through a test connection.
+- **FR-091**: The fetch's safety rules (FR-012 to FR-014) MUST be proven by
+  tests against hostile answers: another host, a redirect off-host, a private
+  address, an oversized body, a slow body, an HTML page.
+- **FR-092**: Tests and e2e MUST NOT reach dndbeyond.com.
+
+### Key Entities
+
+- **D&D Beyond connection**: one per account; the username, when it was saved,
+  and by whom. Personal data, the person's own.
+- **Import job**: one link import in progress; who started it (and through
+  which assistant connection, if any), the target actor (or "a new actor"),
+  the character id, its state (FR-042) and when it entered it, a failure
+  reason, the fetched file while it waits for review and its fingerprint, and
+  when it expires. Never an import version until applied.
+- **Import record** (spec 048): gains its source (file or D&D Beyond link)
+  and the character id for a link, and the name, description and pictures it
+  changed, so a rollback can restore them.
+- **Placeholder decisions**: the person's choice, per import, for the actor's
+  name, description and each picture.
+- **Assistant import link**: a one-time, short-lived link opening an actor's
+  import screen for one person (as spec 107's source-material link).
+
+## Success Criteria *(mandatory)*
+
+### Measurable Outcomes
+
+- **SC-001**: A person with a username saved goes from a D&D Beyond character
+  link to an accepted import in under one minute, typing nothing but the link.
+- **SC-002**: The "~Nothing~" sheet imports onto "ex" with every value spec 048
+  SC-002 names read correctly, and with zero values that land neither on the
+  actor nor in its notes.
+- **SC-003**: Of the hostile-answer cases in FR-091, 100% are refused without
+  writing anything and without the server connecting anywhere but the allowed
+  host.
+- **SC-004**: A placeholder fill keeps 100% of the pictures and the description
+  the person chose to keep, and a rollback restores the placeholder exactly.
+- **SC-005**: Every new assistant tool is classified with one scope or as not
+  exposed with a reason; the classification test fails for any that is not.
+- **SC-006**: No telemetry record from this feature carries a username,
+  character id, link, name or sheet content (checked against the allow-list).
+- **SC-007**: A person saves, changes and removes their D&D Beyond username in
+  at most three interactions each, on a desktop and at 375 px.
+- **SC-008** (pilot): After release, the owner saves their own D&D Beyond
+  username, imports "~Nothing~" from
+  `https://www.dndbeyond.com/characters/170033219` into "Ex" (the PC Birdie)
+  in The Apprentices, and sees each job state arrive live; the actor ends
+  complete under SC-002, with Birdie's claim and the chosen pictures intact.
+- **SC-009**: A job's state change is on the person's screen within 2
+  seconds, without a reload, in at least 95% of changes.
+
+## Assumptions
+
+- **D&D Beyond serves the sheet PDF at the owner's stated address** without a
+  signed-in session, for a public character whose PDF has been generated. The
+  plan confirms this against the real character once, by hand, and records it;
+  automated tests use a stand-in. The plan also records D&D Beyond's terms on
+  fetching a person's own exported sheet.
+- **The username identifies the account holding the character.** A wrong one
+  shows up as "D&D Beyond did not give a sheet", never as someone else's
+  character, because the id is the character's.
+- **Bounds**: 20 seconds per fetch, 30 minutes for a pending review, 10 link
+  imports per person per hour, three redirects; the plan may tune them.
+- **Default off**: the link importer reaches out to a third-party site from the
+  operator's server, so a self-hosted operator opts in (self-hosted first).
+  Uploading a file keeps working without it.
+- **D&D 5e only**: the link importer is a D&D Beyond feature and 5e is its only
+  system; other systems keep spec 048's file import.
+- **Player characters are actors**: nothing here creates lore entries for
+  characters.
+- **Never an AI Game Master**: the assistant tools prepare and apply character
+  data for a human; judgement about the table (rollback, adoption) stays
+  human.
+- **Existing actor writes** (rename, visibility, art lock, claim offer) keep
+  their current permission rules; the tools add a caller, not a rule.
+
+## Out of Scope
+
+- Keeping a character in sync with D&D Beyond automatically; an import is an
+  act (spec 048).
+- Signing in to D&D Beyond, or any D&D Beyond API other than the sheet PDF.
+- Importing campaigns, monsters, homebrew or source books from D&D Beyond.
+- Importing current conditions, exhaustion or other play state (G7).
+- Changing spec 048's adoption, withholding, cheater report or rollback rules.
+
+## Dependencies
+
+- **Spec 048**: the importer, review, apply, versions, rollback and staging.
+- **Spec 114**: the Connections page and its list of connection kinds.
+- **Spec 107**: MCP tools from GraphQL, scopes, world capabilities, the
+  table-running list and the one-time import link.
+- **Spec 049**: content origin; an extracted portrait is uploaded content.
+- **Spec 115**: admin settings, whose Features section lists the switch.
+- **Spec 112 and ADR-123**: the Postgres job pattern (`SKIP LOCKED` claim,
+  sweep of stuck jobs) the import job follows.
+- **The existing subscription** (AGENTS.md): how job state reaches the UI.
+- **Constitution VII**: telemetry allow-list.
