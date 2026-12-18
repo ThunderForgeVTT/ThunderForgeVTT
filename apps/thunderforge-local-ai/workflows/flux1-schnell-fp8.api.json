@@ -1,4 +1,5 @@
 {
+  "_thunderforge": { "negativePrompt": "ignored", "why": "FLUX.1 [schnell] runs at guidance 1.0: it has no pass for a leave-out description, so ThunderForge does not offer one (spec 116)." },
   "1": {
     "class_type": "CheckpointLoaderSimple",
     "_meta": { "title": "FLUX.1 [schnell] fp8 (checkpoint with encoders and VAE)" },

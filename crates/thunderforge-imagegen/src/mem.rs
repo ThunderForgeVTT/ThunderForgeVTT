@@ -23,6 +23,7 @@ pub struct MemGenerator {
     delay: Duration,
     mode: Mode,
     model_label: String,
+    negative_prompt: Option<crate::protocol::NegativePromptSupport>,
     runs: Arc<AtomicUsize>,
 }
 
@@ -32,6 +33,7 @@ impl Default for MemGenerator {
             delay: Duration::ZERO,
             mode: Mode::Paint,
             model_label: "Test generator".to_owned(),
+            negative_prompt: None,
             runs: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -50,6 +52,16 @@ impl MemGenerator {
 
     pub fn with_model_label(mut self, label: impl Into<String>) -> Self {
         self.model_label = label.into();
+        self
+    }
+
+    /// What it says it does with a "leave out" description (spec 116), so
+    /// tests can play either kind of model. `None`: it does not say.
+    pub fn with_negative_prompt(
+        mut self,
+        support: Option<crate::protocol::NegativePromptSupport>,
+    ) -> Self {
+        self.negative_prompt = support;
         self
     }
 
@@ -93,6 +105,7 @@ impl ImageGenerator for MemGenerator {
             adapter: "mem",
             model_label: self.model_label.clone(),
             workflow_fingerprint: Some(crate::sha256_fingerprint(b"mem")),
+            negative_prompt: self.negative_prompt,
         }
     }
 

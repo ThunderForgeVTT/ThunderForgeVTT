@@ -31,6 +31,7 @@ impl ImageGenerator for TestGenerator {
             adapter: "test",
             model_label: "Test model".into(),
             workflow_fingerprint: Some("sha256:00".into()),
+            negative_prompt: Some(crate::protocol::NegativePromptSupport::Ignored),
         }
     }
     async fn health(&self) -> Result<(), GenerateError> {
@@ -217,6 +218,7 @@ async fn hello_claim_generate_upload_then_stop_on_401() {
     let hello = fake.hello_body.clone().unwrap();
     assert_eq!(hello["modelLabel"], "Test model");
     assert_eq!(hello["capabilities"], json!(["image_generation"]));
+    assert_eq!(hello["negativePrompt"], "ignored");
 }
 
 #[tokio::test]

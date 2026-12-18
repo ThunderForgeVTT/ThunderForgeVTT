@@ -1,4 +1,5 @@
 {
+  "_thunderforge": { "negativePrompt": "honoured", "why": "Qwen-Image runs at guidance 2.5 and uses the leave-out description (spec 116)." },
   "1": {
     "class_type": "UNETLoader",
     "_meta": { "title": "Qwen-Image fp8" },

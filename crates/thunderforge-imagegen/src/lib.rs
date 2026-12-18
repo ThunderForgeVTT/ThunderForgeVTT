@@ -39,6 +39,9 @@ pub struct GeneratorInfo {
     pub model_label: String,
     /// `sha256:<hex>` of the workflow file, when there is one.
     pub workflow_fingerprint: Option<String>,
+    /// Spec 116: what the model does with a "leave out" description; `None`
+    /// when nobody stated it.
+    pub negative_prompt: Option<protocol::NegativePromptSupport>,
 }
 
 /// One picture to make.

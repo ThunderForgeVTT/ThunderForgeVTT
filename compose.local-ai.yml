@@ -71,6 +71,8 @@ services:
       COMFYUI_URL: http://comfyui:8188
       IMAGEGEN_WORKFLOW: ${IMAGEGEN_WORKFLOW:-workflows/flux1-schnell-fp8.api.json}
       IMAGEGEN_MODEL_LABEL: ${IMAGEGEN_MODEL_LABEL:-FLUX.1 [schnell] fp8}
+      # Spec 116: empty keeps what the workflow states (honoured or ignored).
+      IMAGEGEN_NEGATIVE_PROMPT: ${IMAGEGEN_NEGATIVE_PROMPT:-}
       IMAGEGEN_CAPACITY: ${IMAGEGEN_CAPACITY:-1}
     depends_on:
       comfyui:

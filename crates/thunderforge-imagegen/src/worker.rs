@@ -182,6 +182,7 @@ async fn hello(
         model_label: info.model_label,
         workflow_fingerprint: info.workflow_fingerprint,
         capacity: config.capacity.clamp(1, protocol::MAX_CAPACITY),
+        negative_prompt: info.negative_prompt,
     };
     client
         .post(protocol::HELLO, &body)

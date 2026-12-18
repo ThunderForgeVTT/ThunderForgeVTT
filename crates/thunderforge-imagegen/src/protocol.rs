@@ -51,6 +51,45 @@ pub const FAIL_MESSAGE_MAX_CHARS: usize = 200;
 /// Most jobs at once one key may run.
 pub const MAX_CAPACITY: u8 = 4;
 
+/// Spec 116: what a model does with a "leave out" (negative) description.
+/// Not knowing is `None`, never a third value here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NegativePromptSupport {
+    /// The model uses it (Qwen-Image).
+    Honoured,
+    /// The model has no pass for it (FLUX.1 [schnell] at guidance 1.0).
+    Ignored,
+}
+
+impl NegativePromptSupport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Honoured => "honoured",
+            Self::Ignored => "ignored",
+        }
+    }
+
+    /// `honoured` or `ignored`, any case, trimmed; anything else is `None`.
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "honoured" => Some(Self::Honoured),
+            "ignored" => Some(Self::Ignored),
+            _ => None,
+        }
+    }
+}
+
+/// A value the server does not recognise reads as "not said", so a newer
+/// worker never fails an older server's hello, nor the reverse.
+fn lenient_support<'de, D>(de: D) -> Result<Option<NegativePromptSupport>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = serde_json::Value::deserialize(de)?;
+    Ok(raw.as_str().and_then(NegativePromptSupport::parse))
+}
+
 /// `POST /hello`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +102,13 @@ pub struct Hello {
     pub workflow_fingerprint: Option<String>,
     #[serde(default = "one")]
     pub capacity: u8,
+    /// Spec 116. Absent: the worker does not know (or predates it).
+    #[serde(
+        default,
+        deserialize_with = "lenient_support",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub negative_prompt: Option<NegativePromptSupport>,
 }
 
 fn one() -> u8 {
@@ -173,6 +219,59 @@ mod tests {
         assert_eq!(hello.capacity, 1);
         assert_eq!(hello.workflow_fingerprint, None);
         assert_eq!(hello.capabilities.len(), 2);
+    }
+
+    #[test]
+    fn a_hello_without_the_capability_is_unknown() {
+        let hello: Hello =
+            serde_json::from_str(r#"{"version":"0.1.0","modelLabel":"FLUX.1 [schnell] fp8"}"#)
+                .unwrap();
+        assert_eq!(hello.negative_prompt, None);
+    }
+
+    #[test]
+    fn a_hello_carries_the_capability_and_omits_it_when_unknown() {
+        let hello: Hello = serde_json::from_str(
+            r#"{"version":"0.2.0","modelLabel":"Qwen-Image fp8","negativePrompt":"honoured"}"#,
+        )
+        .unwrap();
+        assert_eq!(hello.negative_prompt, Some(NegativePromptSupport::Honoured));
+        let sent = serde_json::to_value(&hello).unwrap();
+        assert_eq!(sent["negativePrompt"], "honoured");
+        let unknown = Hello {
+            negative_prompt: None,
+            ..hello
+        };
+        let sent = serde_json::to_value(&unknown).unwrap();
+        assert!(sent.get("negativePrompt").is_none(), "{sent}");
+    }
+
+    #[test]
+    fn an_unrecognised_capability_reads_as_unknown_rather_than_refusing() {
+        let hello: Hello = serde_json::from_str(
+            r#"{"version":"9.0.0","modelLabel":"x","negativePrompt":"sometimes"}"#,
+        )
+        .unwrap();
+        assert_eq!(hello.negative_prompt, None);
+        let hello: Hello =
+            serde_json::from_str(r#"{"version":"9.0.0","modelLabel":"x","negativePrompt":7}"#)
+                .unwrap();
+        assert_eq!(hello.negative_prompt, None);
+    }
+
+    #[test]
+    fn negative_prompt_support_parses_its_two_words_only() {
+        assert_eq!(
+            NegativePromptSupport::parse("honoured"),
+            Some(NegativePromptSupport::Honoured)
+        );
+        assert_eq!(
+            NegativePromptSupport::parse(" Ignored "),
+            Some(NegativePromptSupport::Ignored)
+        );
+        assert_eq!(NegativePromptSupport::parse(""), None);
+        assert_eq!(NegativePromptSupport::parse("maybe"), None);
+        assert_eq!(NegativePromptSupport::Ignored.as_str(), "ignored");
     }
 
     #[test]

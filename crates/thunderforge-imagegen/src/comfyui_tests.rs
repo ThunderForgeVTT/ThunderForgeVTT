@@ -270,3 +270,24 @@ async fn cancel_of_a_queued_prompt_deletes_it_and_interrupts_nothing() {
         "{calls:?}"
     );
 }
+
+/// Spec 116: the workflow's statement is reported; the worker's setting wins.
+#[test]
+fn describe_reports_the_workflow_statement_unless_overridden() {
+    use crate::protocol::NegativePromptSupport::{Honoured, Ignored};
+    let base = Url::parse("http://127.0.0.1:9").unwrap();
+    let stated = FLOW.replacen(
+        '{',
+        r#"{"_thunderforge": {"negativePrompt": "ignored"},"#,
+        1,
+    );
+    let workflow = Workflow::load(stated.as_bytes(), None).unwrap();
+    let comfy = ComfyUi::new(base.clone(), workflow.clone(), "x");
+    assert_eq!(comfy.describe().negative_prompt, Some(Ignored));
+    let kept = ComfyUi::new(base.clone(), workflow.clone(), "x").with_negative_prompt(None);
+    assert_eq!(kept.describe().negative_prompt, Some(Ignored));
+    let overridden = ComfyUi::new(base.clone(), workflow, "x").with_negative_prompt(Some(Honoured));
+    assert_eq!(overridden.describe().negative_prompt, Some(Honoured));
+    let silent = ComfyUi::new(base, Workflow::load(FLOW.as_bytes(), None).unwrap(), "x");
+    assert_eq!(silent.describe().negative_prompt, None);
+}

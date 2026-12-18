@@ -8,7 +8,14 @@
 
 use serde_json::{Map, Value};
 
+use crate::protocol::NegativePromptSupport;
 use crate::sha256_fingerprint;
+
+/// Spec 116: the top-level entry where a workflow states what its model
+/// does with a "leave out" description:
+/// `"_thunderforge": {"negativePrompt": "honoured" | "ignored"}`. It is not
+/// a ComfyUI node and is removed before the workflow is filled.
+pub const STATEMENT: &str = "_thunderforge";
 
 pub const PROMPT: &str = "$prompt";
 pub const NEGATIVE_PROMPT: &str = "$negative_prompt";
@@ -35,6 +42,10 @@ pub enum WorkflowError {
     SeveralOutputNodes,
     #[error("the workflow has no node {0:?}")]
     UnknownOutputNode(String),
+    #[error(
+        "the workflow's \"_thunderforge\" entry is not understood ({0}); write {{\"negativePrompt\": \"honoured\"}} or {{\"negativePrompt\": \"ignored\"}}"
+    )]
+    BadStatement(String),
 }
 
 /// A loaded workflow, ready to fill.
@@ -43,6 +54,7 @@ pub struct Workflow {
     tree: Map<String, Value>,
     fingerprint: String,
     output_node: String,
+    negative_prompt: Option<NegativePromptSupport>,
 }
 
 /// The values a filled workflow takes.
@@ -60,8 +72,12 @@ impl Workflow {
     /// images are the result; without it, the one `SaveImage` node is.
     pub fn load(bytes: &[u8], output_node: Option<&str>) -> Result<Self, WorkflowError> {
         let value: Value = serde_json::from_slice(bytes).map_err(|_| WorkflowError::NotJson)?;
-        let Value::Object(tree) = value else {
+        let Value::Object(mut tree) = value else {
             return Err(WorkflowError::NotApiFormat("not an object of nodes".into()));
+        };
+        let negative_prompt = match tree.remove(STATEMENT) {
+            None => None,
+            Some(statement) => read_statement(&statement)?,
         };
         if tree.is_empty() {
             return Err(WorkflowError::NotApiFormat("no nodes".into()));
@@ -97,12 +113,19 @@ impl Workflow {
             tree,
             fingerprint: sha256_fingerprint(bytes),
             output_node,
+            negative_prompt,
         })
     }
 
     /// `sha256:<hex>` of the file.
     pub fn fingerprint(&self) -> &str {
         &self.fingerprint
+    }
+
+    /// What the workflow states its model does with a "leave out"
+    /// description; `None` when it states nothing.
+    pub fn negative_prompt(&self) -> Option<NegativePromptSupport> {
+        self.negative_prompt
     }
 
     /// The node whose images are the result.
@@ -115,6 +138,21 @@ impl Workflow {
         let mut tree = Value::Object(self.tree.clone());
         replace(&mut tree, values);
         tree
+    }
+}
+
+fn read_statement(statement: &Value) -> Result<Option<NegativePromptSupport>, WorkflowError> {
+    let Value::Object(entries) = statement else {
+        return Err(WorkflowError::BadStatement("not an object".into()));
+    };
+    match entries.get("negativePrompt") {
+        None => Ok(None),
+        Some(Value::String(word)) => NegativePromptSupport::parse(word)
+            .map(Some)
+            .ok_or_else(|| WorkflowError::BadStatement(format!("negativePrompt {word:?}"))),
+        Some(_) => Err(WorkflowError::BadStatement(
+            "negativePrompt is not a word".into(),
+        )),
     }
 }
 
@@ -149,6 +187,7 @@ fn replace(value: &mut Value, values: &Fill<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::NegativePromptSupport;
 
     const FLOW: &str = r#"{
       "3": {"class_type": "KSampler", "inputs": {"seed": "$seed", "steps": 4, "model": ["4", 0]}},
@@ -210,6 +249,56 @@ mod tests {
         // `$seed` inside a description is text, not a placeholder.
         let seed_only = flow.fill(&fill("$seed"));
         assert_eq!(seed_only["6"]["inputs"]["text"], "$seed");
+    }
+
+    fn with_statement(statement: &str) -> String {
+        FLOW.replacen('{', &format!("{{\n  \"_thunderforge\": {statement},"), 1)
+    }
+
+    #[test]
+    fn reads_and_strips_the_capability_statement() {
+        let flow = Workflow::load(
+            with_statement(r#"{"negativePrompt": "ignored"}"#).as_bytes(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(flow.negative_prompt(), Some(NegativePromptSupport::Ignored));
+        let filled = flow.fill(&fill("a crowned stag"));
+        assert!(filled.get(STATEMENT).is_none(), "ComfyUI never sees it");
+        assert_eq!(filled["6"]["inputs"]["text"], "a crowned stag");
+        let honoured = Workflow::load(
+            with_statement(r#"{"negativePrompt": "honoured"}"#).as_bytes(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            honoured.negative_prompt(),
+            Some(NegativePromptSupport::Honoured)
+        );
+    }
+
+    #[test]
+    fn no_statement_is_unknown() {
+        let flow = Workflow::load(FLOW.as_bytes(), None).unwrap();
+        assert_eq!(flow.negative_prompt(), None);
+        let empty = Workflow::load(with_statement("{}").as_bytes(), None).unwrap();
+        assert_eq!(empty.negative_prompt(), None);
+    }
+
+    #[test]
+    fn a_malformed_statement_is_refused_by_name() {
+        for bad in [
+            r#""ignored""#,
+            r#"{"negativePrompt": "sometimes"}"#,
+            r#"{"negativePrompt": 1}"#,
+        ] {
+            let err = Workflow::load(with_statement(bad).as_bytes(), None).unwrap_err();
+            assert!(
+                matches!(err, WorkflowError::BadStatement(_)),
+                "{bad}: {err:?}"
+            );
+            assert!(err.to_string().contains("_thunderforge"), "{err}");
+        }
     }
 
     #[test]

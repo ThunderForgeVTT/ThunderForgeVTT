@@ -27,6 +27,7 @@ pub struct ComfyUi {
     base: Url,
     workflow: Workflow,
     model_label: String,
+    negative_prompt: Option<crate::protocol::NegativePromptSupport>,
     http: reqwest::Client,
     poll_min: Duration,
     poll_max: Duration,
@@ -41,6 +42,7 @@ impl ComfyUi {
             .expect("an HTTP client builds");
         Self {
             base,
+            negative_prompt: workflow.negative_prompt(),
             workflow,
             model_label: model_label.into(),
             http,
@@ -291,6 +293,21 @@ fn execution_error(status: &Value) -> String {
     crate::protocol::bounded_fail_message(message.trim())
 }
 
+impl ComfyUi {
+    /// Overrides what the workflow states about "leave out" descriptions
+    /// (spec 116: the worker's `--negative-prompt`). `None` keeps the
+    /// workflow's statement.
+    pub fn with_negative_prompt(
+        mut self,
+        support: Option<crate::protocol::NegativePromptSupport>,
+    ) -> Self {
+        if support.is_some() {
+            self.negative_prompt = support;
+        }
+        self
+    }
+}
+
 #[async_trait::async_trait]
 impl ImageGenerator for ComfyUi {
     fn describe(&self) -> GeneratorInfo {
@@ -298,6 +315,7 @@ impl ImageGenerator for ComfyUi {
             adapter: "comfyui",
             model_label: self.model_label.clone(),
             workflow_fingerprint: Some(self.workflow.fingerprint().to_owned()),
+            negative_prompt: self.negative_prompt,
         }
     }
 

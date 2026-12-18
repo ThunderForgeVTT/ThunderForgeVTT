@@ -17,6 +17,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use thunderforge_imagegen::ImageGenerator;
 use thunderforge_imagegen::comfyui::ComfyUi;
 use thunderforge_imagegen::mem::MemGenerator;
+use thunderforge_imagegen::protocol::NegativePromptSupport;
 use thunderforge_imagegen::worker::{self, Stopped, WorkerConfig};
 use thunderforge_imagegen::workflow::Workflow;
 use tokio_util::sync::CancellationToken;
@@ -87,6 +88,10 @@ struct Options {
         default_value = "FLUX.1 [schnell] fp8"
     )]
     model_label: String,
+    /// What the model does with a "leave out" description: `honoured` or
+    /// `ignored`. Overrides the workflow's own statement; empty keeps it.
+    #[arg(long = "negative-prompt", env = "IMAGEGEN_NEGATIVE_PROMPT")]
+    negative_prompt: Option<String>,
     /// Jobs at once (the server caps it at 4).
     #[arg(long = "capacity", env = "IMAGEGEN_CAPACITY", default_value_t = 1)]
     capacity: u8,
@@ -108,6 +113,16 @@ struct Options {
     /// Log each job's description (off by default).
     #[arg(long = "log-prompts", env = "IMAGEGEN_LOG_PROMPTS")]
     log_prompts: bool,
+}
+
+/// The `--negative-prompt` setting: unset or empty is `None`.
+fn negative_prompt_setting(raw: Option<&str>) -> Result<Option<NegativePromptSupport>, String> {
+    match raw.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(word) => NegativePromptSupport::parse(word).map(Some).ok_or_else(|| {
+            format!("IMAGEGEN_NEGATIVE_PROMPT is {word:?}; it takes honoured or ignored")
+        }),
+    }
 }
 
 /// Whether the test generator may be chosen here.
@@ -136,6 +151,7 @@ impl Options {
     }
 
     fn generator(&self) -> Result<Arc<dyn ImageGenerator>, String> {
+        let negative_prompt = negative_prompt_setting(self.negative_prompt.as_deref())?;
         match self.generator {
             GeneratorKind::Mem if !test_generator_allowed() => Err(
                 "the test generator is only for debug builds and test stacks (THUNDERFORGE_TEST_STACK=1)"
@@ -144,7 +160,8 @@ impl Options {
             GeneratorKind::Mem => Ok(Arc::new(
                 MemGenerator::new()
                     .with_delay(Duration::from_millis(self.mem_delay_ms))
-                    .with_model_label("Test generator"),
+                    .with_model_label("Test generator")
+                    .with_negative_prompt(negative_prompt),
             )),
             GeneratorKind::Comfyui => {
                 let bytes = std::fs::read(&self.workflow).map_err(|e| {
@@ -152,11 +169,10 @@ impl Options {
                 })?;
                 let workflow = Workflow::load(&bytes, self.output_node.as_deref())
                     .map_err(|e| format!("workflow {}: {e}", self.workflow.display()))?;
-                Ok(Arc::new(ComfyUi::new(
-                    self.comfyui.clone(),
-                    workflow,
-                    self.model_label.clone(),
-                )))
+                Ok(Arc::new(
+                    ComfyUi::new(self.comfyui.clone(), workflow, self.model_label.clone())
+                        .with_negative_prompt(negative_prompt),
+                ))
             }
         }
     }
@@ -232,10 +248,79 @@ async fn check(options: Options) -> Result<(), String> {
     let config = options.config()?;
     let generator = options.generator()?;
     let answer = worker::check(&config, generator.as_ref()).await?;
+    let info = generator.describe();
     println!(
-        "ok: connected as {} ({})",
+        "ok: connected as {} ({}; leave out: {})",
         answer.key_name,
-        generator.describe().model_label
+        info.model_label,
+        info.negative_prompt
+            .map_or("not stated", NegativePromptSupport::as_str)
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use thunderforge_imagegen::protocol::NegativePromptSupport::{Honoured, Ignored};
+
+    #[test]
+    fn the_leave_out_setting_reads_two_words_and_treats_empty_as_unset() {
+        assert_eq!(negative_prompt_setting(None), Ok(None));
+        assert_eq!(negative_prompt_setting(Some("")), Ok(None));
+        assert_eq!(negative_prompt_setting(Some("  ")), Ok(None));
+        assert_eq!(negative_prompt_setting(Some("ignored")), Ok(Some(Ignored)));
+        assert_eq!(
+            negative_prompt_setting(Some("Honoured")),
+            Ok(Some(Honoured))
+        );
+        let err = negative_prompt_setting(Some("yes")).unwrap_err();
+        assert!(err.contains("IMAGEGEN_NEGATIVE_PROMPT"), "{err}");
+    }
+
+    fn options(args: &[&str]) -> Options {
+        let mut argv = vec![
+            "thunderforge-local-ai",
+            "run",
+            "--server",
+            "http://127.0.0.1:9",
+            "--key",
+            "tfai_x",
+        ];
+        argv.extend_from_slice(args);
+        match Cli::try_parse_from(argv).unwrap().command {
+            Command::Run(o) | Command::Check(o) => o,
+        }
+    }
+
+    #[test]
+    fn the_setting_overrides_the_workflow_and_unset_keeps_it() {
+        let flux = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/workflows/flux1-schnell-fp8.api.json"
+        );
+        let kept = options(&["--workflow", flux, "--negative-prompt", ""]);
+        assert_eq!(
+            kept.generator().unwrap().describe().negative_prompt,
+            Some(Ignored)
+        );
+        let over = options(&["--workflow", flux, "--negative-prompt", "honoured"]);
+        assert_eq!(
+            over.generator().unwrap().describe().negative_prompt,
+            Some(Honoured)
+        );
+        let bad = options(&["--workflow", flux, "--negative-prompt", "maybe"]);
+        assert!(bad.generator().is_err());
+    }
+
+    #[test]
+    fn the_test_generator_says_nothing_unless_told() {
+        let silent = options(&["--generator", "mem"]);
+        assert_eq!(silent.generator().unwrap().describe().negative_prompt, None);
+        let told = options(&["--generator", "mem", "--negative-prompt", "ignored"]);
+        assert_eq!(
+            told.generator().unwrap().describe().negative_prompt,
+            Some(Ignored)
+        );
+    }
 }

@@ -1,6 +1,7 @@
 //! The workflows the local AI suite ships load, and fill, with the loader the
 //! worker uses (spec 112, T049).
 
+use thunderforge_imagegen::protocol::NegativePromptSupport;
 use thunderforge_imagegen::workflow::{Fill, Workflow};
 
 const FLUX: &[u8] =
@@ -53,4 +54,17 @@ fn flux1_schnell_fp8_loads_and_fills() {
 #[test]
 fn qwen_image_fp8_loads_and_fills() {
     check(QWEN, "10", "5", "8", "7");
+}
+
+/// Spec 116: FLUX.1 [schnell] runs at guidance 1.0, so it has no pass for a
+/// "leave out" description; Qwen-Image runs at 2.5 and uses one.
+#[test]
+fn the_shipped_workflows_state_what_they_do_with_leave_out_text() {
+    let flux = Workflow::load(FLUX, None).unwrap();
+    assert_eq!(flux.negative_prompt(), Some(NegativePromptSupport::Ignored));
+    let qwen = Workflow::load(QWEN, None).unwrap();
+    assert_eq!(
+        qwen.negative_prompt(),
+        Some(NegativePromptSupport::Honoured)
+    );
 }
