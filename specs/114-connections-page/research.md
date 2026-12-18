@@ -66,9 +66,13 @@ the decisions the design rests on.
 
 ## R6. The menu entry and the welcome card
 
-- **Decision**: add `{ label: "Connections", icon: "link" (or the nearest
-  existing icon), onSelect: navigate("/settings/connections") }` after "Your
-  account" in `AppHeader`'s `menuItems`. Not in the demo build: the menu's
+- **Decision**: add `{ label: "Connections", icon: "connections",
+  onSelect: navigate("/settings/connections") }` directly above "Your
+  account" in `AppHeader`'s `menuItems` (owner, 2026-12-17: "above the Your
+  Account item ... with a nice connections logo"). The icon is a new
+  `connections` name in `@thunderforge/ui`'s `FantasyIcon` set, mapped to
+  lucide's `Cable` (two plugs joined), the library the menu's other icons
+  already come from. `link` was rejected: it reads as a hyperlink. Not in the demo build: the menu's
   signed-in items are already absent there. The welcome page's two cards
   become one Connections card linking to the page, always shown to a
   signed-in person (FR-008). The page explains when no kind is offered.

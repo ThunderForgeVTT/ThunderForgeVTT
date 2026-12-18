@@ -115,8 +115,9 @@ Disconnect removes each.
   `RequireAuthenticated`, loading text "Loading your connections".
 - [ ] T009 [US1] Add the **Connections** entry to the header menu in
   `W/components/navigation/AppHeader.tsx`:
-  - after "Your account", navigating to `/settings/connections`;
-  - use an existing `@thunderforge/ui` icon name (check the icon set);
+  - directly above "Your account" (owner, 2026-12-17; spec Clarifications),
+    navigating to `/settings/connections`;
+  - the `connections` icon from T028;
   - signed-in only, so absent in the demo build like Sign out.
 - [ ] T010 [US1] Scroll and focus in `W/pages/user/ConnectionsPage.tsx`:
   - on mount, once the target section has rendered, and on `hashchange`,
@@ -265,6 +266,42 @@ only `CONNECTION_KINDS` and that sections are independent.
 
 ---
 
+## Phase 8: Owner addition 2026-12-17 - the menu entry and its icon (US1)
+
+**Goal**: the user menu (top right) has **Connections** directly above
+**Your account**, with a clear connections icon, usable by keyboard, screen
+reader and touch (spec Clarifications, FR-001).
+
+**Independent Test**: open the menu with the keyboard, arrow to
+Connections (the item just above Your account), press Enter, and land on
+`/settings/connections`; the same by tap at 375 px.
+
+- [ ] T028 [P] [US1] Add a `connections` name to `FantasyIconName` in
+  `packages/ui/src/fantasy-icon/FantasyIcon.tsx`, mapped to lucide's
+  `Cable` (two plugs joined), and show it in `FantasyIcon.fixtures.tsx` if
+  the fixtures list every icon.
+- [ ] T029 [US1] Move the header menu's item list out of `AppHeader` into a
+  pure `W/components/navigation/userMenu.ts` (`userMenuItems({...})`), so
+  its order is testable, and use it from `AppHeader`. Behaviour unchanged
+  apart from the new entry.
+- [ ] T030 [P] [US1] Vitest `W/components/navigation/userMenu.test.ts`:
+  - signed in: labels in order, Connections directly above Your account,
+    with the `connections` icon, and selecting it navigates to
+    `/settings/connections`;
+  - administrator: the same placement;
+  - signed out: no Connections;
+  - demo build: no Connections and no Sign out.
+- [ ] T031 [US1] Extend `E/connections-page.spec.ts`:
+  - desktop: the menu's items, read as `menuitem` roles, have Connections
+    immediately before Your account, and its icon is an `svg` inside the
+    item;
+  - keyboard: focus the Menu button, open it with Enter, arrow down to
+    Connections, press Enter, and land on `/settings/connections`;
+  - 375 × 812: the item is visible, at least as tall as Your account, and a
+    tap opens the page.
+
+---
+
 ## Dependencies & Execution Order
 
 - **Setup (T001–T002)** first. T002 is independent.
@@ -274,6 +311,8 @@ only `CONNECTION_KINDS` and that sections are independent.
 - **US2 (T012–T019)** needs US1's page and route. T013–T017 are parallel.
 - **US3 (T020–T021)** needs US1.
 - **US4 (T022–T023)** needs US1 and T010.
+- **Owner addition (T028–T031)**: T028 before T009; T029 with T009; T030
+  after T029; T031 with T011.
 - **Polish** last.
 
 ## Parallel Examples

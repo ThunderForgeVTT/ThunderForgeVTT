@@ -21,8 +21,8 @@ The signed-in menu, in order:
 
 1. Open welcome hall (or Open admin command center)
 2. World archive
-3. Your account
-4. **Connections** (new)
+3. **Connections** (new; connections icon, a cable with two plugs)
+4. Your account
 5. the demo, where offered
 6. Sign out
 
@@ -58,7 +58,7 @@ link to it shows `connections-kind-off`.
 
 | Where | Words |
 | --- | --- |
-| Menu entry | "Connections" |
+| Menu entry | "Connections", directly above "Your account", with the `connections` icon |
 | Page heading | "Connections" |
 | Page lead | "Everything outside ThunderForge that you have connected to your account. Disconnecting one stops it at once." |
 | Assistants description | "AI assistants you have connected act for you: they reach only the worlds you chose, and only what you may see there. One unused for 90 days is disconnected by itself." |

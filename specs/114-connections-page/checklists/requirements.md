@@ -39,6 +39,9 @@
   user-facing performance rule carried over from the pages it replaces.
 - No clarifications were needed: the owner's request fixed scope (both kinds,
   room for more, redirects, phone, flags hidden when off). Defaults taken are
-  in Assumptions: Connections goes after "Your account"; one welcome card;
+  in Assumptions: one welcome card;
   hidden sections stay hidden even with connections left, since the server
   refuses them while off.
+- Clarified 2026-12-17 (owner): the menu entry sits directly above "Your
+  account" with a connections icon (spec Clarifications, FR-001). Every item
+  above still passes.

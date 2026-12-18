@@ -40,6 +40,18 @@ AI in ThunderForge assists a human Game Master and never replaces one. This
 page lists and controls what a person has connected; it adds no new kind of
 AI and suggests none.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: Where does the Connections entry sit in the header menu, and how is it
+  marked? → A: The owner: "there's a menu button in the upper right hand
+  corner above the Your Account item; can we get a Connections [item] which
+  takes us to the new connections page, with a nice connections logo." So the
+  entry sits directly above "Your account" (not after it), opens
+  `/settings/connections`, and carries a clear connections icon (a cable with
+  two plugs) from the menu's own icon set, beside the other entries' icons.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - One place for everything connected (Priority: P1)
@@ -61,7 +73,9 @@ appear with their details and Disconnect works for each.
 **Acceptance Scenarios**:
 
 1. **Given** a signed-in person, **When** they open the header menu, **Then**
-   it has a Connections entry, and choosing it opens the Connections page.
+   it has a Connections entry with a connections icon directly above "Your
+   account", and choosing it, by pointer or by keyboard, opens the
+   Connections page.
 2. **Given** a person with assistant connections and local AI keys, **When**
    they open the Connections page, **Then** they see an Assistants section and
    a Local AI suites section, each listing its connections with every detail
@@ -206,7 +220,12 @@ that list.
 
 - **FR-001**: The header menu MUST offer a **Connections** entry to every
   signed-in person (not in the demo build), leading to the Connections page.
-  The menu's existing entries stay.
+  It MUST sit directly above "Your account", MUST carry a connections icon
+  from the menu's icon set (decorative: the entry's accessible name is its
+  label "Connections"), and MUST be reachable and chosen with the keyboard
+  (arrow keys and Enter), announced as a menu item by a screen reader, and
+  usable by touch on a phone. The menu's existing entries stay, in their
+  order.
 - **FR-002**: The Connections page MUST be at `/settings/connections`, require
   sign-in, and show one section per kind of outside connection the instance
   offers: **Assistants** and **Local AI suites**.
@@ -305,7 +324,8 @@ that list.
   them; the other settings pages (account, security, storage, feedback,
   standing) are not regrouped by this spec.
 - **Menu**: the header menu keeps its current entries and order, with
-  Connections added after "Your account". A wider redesign of the menu or a
+  Connections added directly above "Your account" (owner, 2026-12-17). A
+  wider redesign of the menu or a
   settings navigation shared by every settings page is out of scope; this
   spec adds the entry and the page.
 - **Flags**: the web hides a section whose flag is off, as spec 112's owner
