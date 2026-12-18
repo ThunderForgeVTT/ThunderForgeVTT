@@ -17,13 +17,13 @@ Paths are from the repository root. `S` = `crates/thunderforge-server/src`.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `similar` (the version in `Cargo.lock`, 3.3) as a direct dependency in `crates/thunderforge-server/Cargo.toml` (research R7)
-- [ ] T002 Add `specs/117-lore-assistant-tools/**` to the `assistants` slice's `paths` in `scripts/e2e/slices.json`; the e2e-slices check of `pnpm verify` must pass
+- [X] T001 Add `similar` (the version in `Cargo.lock`, 3.3) as a direct dependency in `crates/thunderforge-server/Cargo.toml` (research R7)
+- [X] T002 Add `specs/117-lore-assistant-tools/**` to the `assistants` slice's `paths` in `scripts/e2e/slices.json`; the e2e-slices check of `pnpm verify` must pass
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 [P] Test first: in `crates/thunderforge-mcp/src/selection_tests.rs`, a field marked `@mcpBody` is selected on a query tool's root type (object and list item) and left out one level down and in every mutation answer; unmarked fields are unchanged
-- [ ] T004 Declare `@mcpBody` (`FieldDefinition`) and a reader for it in `crates/thunderforge-mcp/src/directive.rs`; give `default_selection` in `crates/thunderforge-mcp/src/selection.rs` the operation kind and apply the rule; pass it from `crates/thunderforge-mcp/src/surface.rs` (research R1)
+- [X] T003 [P] Test first: in `crates/thunderforge-mcp/src/selection_tests.rs`, a field marked `@mcpBody` is selected on a query tool's root type (object and list item) and left out one level down and in every mutation answer; unmarked fields are unchanged
+- [X] T004 Declare `@mcpBody` (`FieldDefinition`) and a reader for it in `crates/thunderforge-mcp/src/directive.rs`; give `default_selection` in `crates/thunderforge-mcp/src/selection.rs` the operation kind and apply the rule; pass it from `crates/thunderforge-mcp/src/surface.rs` (research R1)
 - [ ] T005 [P] Test first: in `S/mcp/reach_tests.rs`, an argument listed in `TOOL_NOT_REACHING` for its tool is not collected (neither known nor unknown), and the same name on another tool still is
 - [ ] T006 Add `TOOL_NOT_REACHING` to `S/mcp/reach.rs` and honour it in `walk`; teach the id check in `S/graphql/mcp_surface_tests.rs` to accept those pairs (research R3)
 - [ ] T007 Create `S/graphql/lore_assistant.rs` with empty `LoreAssistantQuery` and `S/graphql/lore_assistant_edit.rs` with empty `LoreAssistantMutation`, declare them in `S/graphql.rs` and merge them into `QueryRoot` and `MutationRoot`; shared light types (`LoreEntrySummary`, `LoreEntrySummaryPage`) in `lore_assistant.rs` per contracts/graphql.md

@@ -70,3 +70,70 @@ fn an_interface_selects_like_an_object() {
         Some("{ id name owner { id displayName } }")
     );
 }
+
+/// Spec 117 (research R1): a body is selected only on the type a read
+/// tool returns, never one level down and never in a write's answer.
+const BODIES: &str = r#"
+directive @mcpBody on FIELD_DEFINITION
+scalar UUID
+type Entry {
+  id: UUID!
+  title: String!
+  content: String! @mcpBody
+  renderedHtml: String! @mcpBody
+  other: Entry
+}
+type Hit {
+  excerpt: String!
+  entry: Entry!
+}
+type Page {
+  nodes: [Entry!]!
+  nextCursor: String
+}
+"#;
+
+fn select_for(ty: &str, operation: OperationKind) -> Option<String> {
+    let index = SchemaIndex::parse(BODIES).expect("sdl parses");
+    default_selection_for(&index, ty, operation)
+}
+
+#[test]
+fn a_read_keeps_the_bodies_of_what_it_returns() {
+    let full = Some("{ id title content renderedHtml other { id title } }".to_owned());
+    assert_eq!(select_for("Entry", OperationKind::Query), full);
+    assert_eq!(select_for("[Entry!]!", OperationKind::Query), full);
+}
+
+#[test]
+fn a_body_one_level_down_is_left_out() {
+    assert_eq!(
+        select_for("Hit", OperationKind::Query).as_deref(),
+        Some("{ excerpt entry { id title } }")
+    );
+    assert_eq!(
+        select_for("Page", OperationKind::Query).as_deref(),
+        Some("{ nodes { id title } nextCursor }")
+    );
+}
+
+#[test]
+fn a_write_answers_without_bodies() {
+    assert_eq!(
+        select_for("Entry!", OperationKind::Mutation).as_deref(),
+        Some("{ id title other { id title } }")
+    );
+    assert_eq!(
+        select_for("Hit", OperationKind::Mutation).as_deref(),
+        Some("{ excerpt entry { id title } }")
+    );
+}
+
+#[test]
+fn the_plain_selection_is_a_reads() {
+    let index = SchemaIndex::parse(BODIES).expect("sdl parses");
+    assert_eq!(
+        default_selection(&index, "Entry"),
+        select_for("Entry", OperationKind::Query)
+    );
+}

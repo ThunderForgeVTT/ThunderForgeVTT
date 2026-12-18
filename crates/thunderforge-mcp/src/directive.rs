@@ -25,6 +25,30 @@ pub const DIRECTIVE_NAME: &str = "mcp";
 #[async_graphql::TypeDirective(location = "FieldDefinition")]
 pub fn mcp(scope: String, writes: Option<String>) {}
 
+/// The `@mcpBody` field directive (spec 117): marks a field holding a whole
+/// body (an entry's text, its rendered HTML). A tool's default selection
+/// takes it only on the type a read returns ([`crate::selection`]).
+///
+/// ```ignore
+/// #[graphql(directive = thunderforge_mcp::directive::mcp_body::apply())]
+/// async fn content(&self) -> String { .. }
+/// ```
+#[allow(non_camel_case_types)]
+#[async_graphql::TypeDirective(name = "mcpBody", location = "FieldDefinition")]
+pub fn mcp_body() {}
+
+/// The `@mcpBody` directive's name as it appears in SDL.
+pub const BODY_DIRECTIVE_NAME: &str = "mcpBody";
+
+/// Whether `field` is marked `@mcpBody`.
+#[must_use]
+pub fn is_body(field: &async_graphql::parser::types::FieldDefinition) -> bool {
+    field
+        .directives
+        .iter()
+        .any(|d| d.node.name.node.as_str() == BODY_DIRECTIVE_NAME)
+}
+
 /// One `@mcp` invocation read from SDL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpDirective {

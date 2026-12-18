@@ -260,7 +260,8 @@
         }
       ],
       "paths": [
-        "specs/107-mcp-from-graphql/**"
+        "specs/107-mcp-from-graphql/**",
+        "specs/117-lore-assistant-tools/**"
       ]
     },
     {

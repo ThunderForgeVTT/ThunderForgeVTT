@@ -4,15 +4,33 @@
 //! level down. Fields that need arguments are skipped, and a list selects
 //! the same as its item. Paged results therefore come back as their page
 //! (`{ nodes { .. } nextCursor }`), never expanded further.
+//!
+//! Spec 117 (research R1): a field marked `@mcpBody` (an entry's whole
+//! text, its rendered HTML) is selected only on the type a read returns.
+//! One level down, and anywhere in a write's answer, it is left out, so a
+//! list of related entries or a write's echo stays small.
 
 use async_graphql::parser::types::{FieldDefinition, TypeKind};
 
-use crate::surface::{SchemaIndex, base_name};
+use crate::directive::is_body;
+use crate::surface::{OperationKind, SchemaIndex, base_name};
 
-/// The selection for a field returning `type_text` (`[LoreEntry!]!`), or
+/// The selection for a read returning `type_text` (`[LoreEntry!]!`), or
 /// `None` when the type is a scalar or an enum and takes none.
 #[must_use]
 pub fn default_selection(index: &SchemaIndex, type_text: &str) -> Option<String> {
+    default_selection_for(index, type_text, OperationKind::Query)
+}
+
+/// [`default_selection`] for a tool of `operation`: a write's answer
+/// selects no `@mcpBody` field, even on the type it returns.
+#[must_use]
+pub fn default_selection_for(
+    index: &SchemaIndex,
+    type_text: &str,
+    operation: OperationKind,
+) -> Option<String> {
+    let root_bodies = operation == OperationKind::Query;
     let name =
         type_text.trim_matches(|c: char| c == '[' || c == ']' || c == '!' || c.is_whitespace());
     let kind = &index.get(name)?.kind;
@@ -23,6 +41,7 @@ pub fn default_selection(index: &SchemaIndex, type_text: &str) -> Option<String>
                 .iter()
                 .map(|f| &f.node)
                 .filter(|f| !needs_arguments(f))
+                .filter(|f| root_bodies || !is_body(f))
                 .filter_map(|f| {
                     let field = f.name.node.as_str();
                     let ty = base_name(&f.ty.node);
@@ -56,7 +75,7 @@ fn leaves(index: &SchemaIndex, type_name: &str) -> Option<String> {
         .fields(type_name)
         .iter()
         .map(|f| &f.node)
-        .filter(|f| !needs_arguments(f) && is_leaf(index, base_name(&f.ty.node)))
+        .filter(|f| !needs_arguments(f) && !is_body(f) && is_leaf(index, base_name(&f.ty.node)))
         .map(|f| f.name.node.as_str())
         .collect();
     (!names.is_empty()).then(|| format!("{{ {} }}", names.join(" ")))

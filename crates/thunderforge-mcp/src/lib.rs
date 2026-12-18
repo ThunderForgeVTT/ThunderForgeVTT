@@ -28,7 +28,7 @@ mod test_fixture;
 pub use directive::{McpDirective, mcp};
 pub use json_schema::{SchemaError, field_input_schema};
 pub use request::{GraphQlRequest, RequestError, build_request};
-pub use selection::default_selection;
+pub use selection::{default_selection, default_selection_for};
 pub use server::{
     AllTools, GraphQlToolServer, InstructionsProvider, ToolCall, ToolError, ToolExecutor,
     ToolFilter, render_within,

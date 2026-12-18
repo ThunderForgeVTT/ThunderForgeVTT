@@ -159,6 +159,9 @@ webp = "0.3.1"
 # must not reach the host's font directory or its disk.
 resvg = { version = "0.47.0", default-features = false }
 comrak = "0.54.0"
+# Spec 117: unified diffs of lore Markdown for assistants (a dry run, a
+# revision compared). Already in the tree through `mbr-mcp-testkit`.
+similar = "3.3.0"
 ammonia = "4.1.4"
 slug = "0.1.6"
 regex = "1.13.1"

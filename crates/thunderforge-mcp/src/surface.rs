@@ -20,7 +20,7 @@ use rmcp::model::{JsonObject, Tool, ToolAnnotations};
 use crate::MAX_BYTES_ARGUMENT;
 use crate::directive::read_mcp_directive;
 use crate::json_schema::field_input_schema;
-use crate::selection::default_selection;
+use crate::selection::default_selection_for;
 
 /// Which root a tool's field lives on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -385,7 +385,7 @@ fn describe(
     }
     let input_schema = field_input_schema(index, field).map_err(|e| unexposable(e.to_string()))?;
     let return_type = field.ty.node.to_string();
-    let selection = default_selection(index, &return_type);
+    let selection = default_selection_for(index, &return_type, operation);
     Ok(ToolDescriptor {
         description: field.description.as_ref().map(|d| d.node.clone()),
         name,
