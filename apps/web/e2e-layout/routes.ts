@@ -219,6 +219,8 @@ export const ROUTES: RouteEntry[] = [
   // Spec 107: the connected assistants, and the consent page an assistant
   // sends its person to (any request id: the mock answers it).
   player("/settings/assistants"),
+  // Spec 112: the person's own local AI suite keys.
+  player("/settings/local-ai"),
   player("/connect/assistant", false, `/connect/assistant?request=${ANY}`),
   player("*", false, "/no-such-page"),
   {
