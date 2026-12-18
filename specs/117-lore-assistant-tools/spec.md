@@ -446,7 +446,8 @@ by anchor.
   partial file.
 - **A picture job whose requester's connection was revoked**: links already
   issued stop working.
-- **A heading in a code block or a block fence**: not a heading.
+- **A heading in a code block**: not a heading. A heading inside a block
+  fence the caller sees (a letter, a secret they may see) is one.
 - **Rate limits**: the new tools draw on the ordinary allowance of 60 calls
   a minute (spec 107 FR-032), not the import allowance of spec 113 FR-040.
   Fetching a picture link is not a tool call and does not draw on it.
@@ -561,9 +562,11 @@ by anchor.
     be cut or skipped in its own answer.
   - **C3. Entries nested in other answers**: `loreEntryRelationships`
     (`other`), `loreUnlinkedMentions` (`sourceEntry`), `loreUpkeep`
-    (`orphans`, `staleDrafts`) and `loreImportSource` carry a full entry per
-    item. A rule that a nested entry comes back light would fix them all
-    at once.
+    (`orphans`, `staleDrafts`), `importLorePage` (`entry`) and the
+    backlinks under `loreEntry` carry a full entry per item. A rule that a
+    nested entry comes back light would fix them all at once.
+    (`loreImportSource` was listed here first, but it answers with the one
+    entry it is asked about, as `loreEntry` does, so it keeps its body.)
   - **C4. Revisions**: `loreEntryRevisions` returns every revision's
     Markdown and rendered HTML. A light list (id, author, time, restored
     from) would go with story 8's comparison.
@@ -575,12 +578,12 @@ by anchor.
   which are unpaged but not the pattern reported; and any change to the
   size cap or its default.
 - **FR-042** (C2): Every lore write listed under C2 MUST answer an
-  assistant with a light entry (the light lore item of story 5 plus the
-  current revision id), never the body or rendered HTML. The web app's
+  assistant with a light entry: every field of the entry but its body and
+  rendered HTML (so its id and current revision id among them). The web app's
   answers from the same writes MUST NOT change.
 - **FR-043** (C3): An entry nested inside another tool's answer
   (`loreEntryRelationships`, `loreUnlinkedMentions`, `loreUpkeep`,
-  `loreImportSource`) MUST come back to an assistant as a light entry, with
+  `importLorePage`, an entry's backlinks) MUST come back to an assistant as a light entry, with
   the id the assistant needs to read it in full (story 1). The web app's
   answers MUST NOT change.
 
@@ -663,7 +666,8 @@ by anchor.
 - **FR-092**: A heading that is not found MUST be answered with the entry's
   headings (text, level, anchor); a heading text that occurs more than once
   MUST be refused as ambiguous with the matching anchors. Headings inside
-  code, block fences or secrets the caller may not see MUST NOT count.
+  code or in secrets the caller may not see MUST NOT count; headings in a
+  block the caller sees count, as they get anchors on the rendered page.
 
 ### Key Entities
 
