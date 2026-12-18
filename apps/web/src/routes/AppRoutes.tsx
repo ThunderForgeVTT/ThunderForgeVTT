@@ -8,6 +8,8 @@ import { usePlayPauseRedirect } from "@/hooks/usePlayPauseRedirect";
 import { MainLayout } from "@/layouts/main-layout/MainLayout";
 import type { SetupStatus } from "@/types/auth";
 import { ADMIN_SECTIONS } from "@/pages/admin/components/adminSections";
+import { ADMIN_REDIRECTS } from "./adminRedirects";
+import { ConfigurationRedirect } from "./ConfigurationRedirect";
 import { pageLoaders } from "./pageLoaders";
 import { retryImport } from "@thunderforge/ui/lazy-boundary/retryImport.ts";
 
@@ -212,16 +214,6 @@ function RequireAdmin({ children }: { children: ReactNode }) {
  * with a just-completed login/register) gets bounced to `authenticatedHome`
  * unconditionally, silently dropping the invite code they were mid-way
  * through redeeming. */
-/** Spec 115: GitHub applications went to Integrations, the rest to Sign-in. */
-function ConfigurationRedirect() {
-  const { hash } = useLocation();
-  return hash === "#github-applications" ? (
-    <Navigate to="/admin/integrations#github-applications" replace />
-  ) : (
-    <Navigate to="/admin/sign-in" replace />
-  );
-}
-
 function returnToFromSearch(search: string): string | null {
   const params = new URLSearchParams(search);
   const returnTo = params.get("returnTo");
@@ -480,38 +472,13 @@ export default function AppRoutes({
           )}
         </Route>
         {/* Spec 115: old addresses land where their content moved. */}
-        <Route
-          path="/admin/welcome"
-          element={<Navigate to="/admin" replace />}
-        />
-        <Route
-          path="/admin/settings"
-          element={<Navigate to="/admin" replace />}
-        />
-        <Route
-          path="/admin/analytics"
-          element={<Navigate to="/admin" replace />}
-        />
-        <Route
-          path="/admin/readiness"
-          element={<Navigate to="/admin#readiness" replace />}
-        />
-        <Route
-          path="/admin/oauth"
-          element={<Navigate to="/admin/sign-in" replace />}
-        />
-        <Route
-          path="/admin/system"
-          element={<Navigate to="/admin/sign-in" replace />}
-        />
-        <Route
-          path="/admin/security"
-          element={<Navigate to="/admin/sign-in" replace />}
-        />
-        <Route
-          path="/admin/access"
-          element={<Navigate to="/admin/sign-in" replace />}
-        />
+        {ADMIN_REDIRECTS.map(({ from, to }) => (
+          <Route
+            key={from}
+            path={from}
+            element={<Navigate to={to} replace />}
+          />
+        ))}
         <Route
           path="/admin/configuration"
           element={<ConfigurationRedirect />}

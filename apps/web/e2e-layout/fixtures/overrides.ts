@@ -12,4 +12,10 @@ export const overrides: Overrides = {
   // flag on, as it did when the generator made up the keys.
   "AppQueryRoot.featureFlags": (ctx: MockContext) =>
     (ctx.flags ?? []).map((key) => ({ key, on: true })),
+  // Spec 115: the admin's feature cards. A card whose feature is off hides
+  // its sections, so a route that names flags has every card on and every
+  // section is measured. The mock cannot tell one card's switch from
+  // another's, so it is all or none; every other route sees whatever the
+  // generator makes up, as before.
+  "AdminFeature.on": (ctx: MockContext) => (ctx.flags ?? []).length > 0,
 };

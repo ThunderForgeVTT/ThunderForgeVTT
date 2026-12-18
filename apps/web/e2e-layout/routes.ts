@@ -52,6 +52,21 @@ const ANY = "0190aaaa-0000-7000-8000-000000000001";
 /** The flags that offer spec 114's two kinds of connection. */
 const CONNECTION_FLAGS = ["feature.ai_assistants", "feature.image_generation"];
 
+/**
+ * Every switch on the admin's Features section (spec 115): with them on, each
+ * of /admin's fourteen sections shows and is measured.
+ */
+const ADMIN_FEATURE_FLAGS = [
+  "feature.image_generation",
+  "feature.ai_assistants",
+  "feature.book_import",
+  "feature.sheet_import",
+  "feature.demo",
+  "feature.download_in_parts",
+  "mail.enabled",
+  "telemetry.enabled",
+];
+
 /** Pages on the web host's mock, signed in as a player. */
 const player = (path: string, quick = false, url?: string): CoveredRoute => ({
   path,
@@ -122,6 +137,7 @@ export const ROUTES: RouteEntry[] = [
     roles: ["operator"],
     stream: true,
     quick: true,
+    flags: ADMIN_FEATURE_FLAGS,
   },
   {
     path: "/admin/configuration",
