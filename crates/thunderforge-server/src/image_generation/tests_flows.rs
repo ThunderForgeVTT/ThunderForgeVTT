@@ -461,9 +461,7 @@ fn a_copy_keeps_the_record_and_the_record_outlives_the_account() {
 
         // Another player's account goes with a picture waiting to be used and
         // one still asked for: the waiting one ends, the made one's object is
-        // left to the sweep, and both records stay, by name. (An account that
-        // already put images on someone else's world cannot be deleted at all
-        // today: the image tables keep their uploader. That predates spec 112.)
+        // left to the sweep, and both records stay, by name.
         let leaving = insert_test_user(&mut db);
         insert_test_world_member(&mut db, t.world, leaving, "Player");
         let (_, leaving_key) = connected_key(&t.state, leaving).await;
@@ -505,6 +503,36 @@ fn a_copy_keeps_the_record_and_the_record_outlives_the_account() {
             ("finished", Some(true))
         );
         assert_eq!(after[1].state, "cancelled");
+
+        // The player who put the lantern on the scene deletes their account
+        // too. The picture is the world's now: it stays on the scene, held by
+        // the world's owner, and its record outlives them.
+        crate::users::delete_user_data_on_pg(&mut conn, player)
+            .await
+            .expect("an account that used a picture on someone's world can go");
+        let kept = sqlx::query!(
+            "SELECT owner_user_id, created_by, updated_by FROM canvas_image_assets
+             WHERE asset_id = $1",
+            used.asset_id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            (kept.owner_user_id, kept.created_by, kept.updated_by),
+            (t.gm, t.gm, t.gm)
+        );
+        let record = sqlx::query!(
+            "SELECT requested_by, state FROM image_generation_jobs WHERE id = $1",
+            job.id
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(
+            (record.requested_by, record.state.as_str()),
+            (None, "accepted")
+        );
     });
 }
 

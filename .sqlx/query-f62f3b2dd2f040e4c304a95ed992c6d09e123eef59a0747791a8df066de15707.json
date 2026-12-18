@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE canvas_image_assets AS a\n         SET owner_user_id = CASE WHEN a.owner_user_id = $1 THEN w.created_by\n                                  ELSE a.owner_user_id END,\n             created_by = CASE WHEN a.created_by = $1 THEN w.created_by\n                               ELSE a.created_by END,\n             updated_by = CASE WHEN a.updated_by = $1 THEN w.created_by\n                               ELSE a.updated_by END\n         FROM worlds AS w\n         WHERE w.id = a.world_id\n           AND $1 IN (a.owner_user_id, a.created_by, a.updated_by)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f62f3b2dd2f040e4c304a95ed992c6d09e123eef59a0747791a8df066de15707"
+}

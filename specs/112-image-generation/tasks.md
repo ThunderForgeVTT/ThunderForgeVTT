@@ -285,10 +285,16 @@ the owner can run it for real, then US2 and US3 for the five deities.
 - **Account deletion** (T059): the person's waiting and running jobs are
   cancelled (not counted) and their unused candidates are made due for the
   sweep; every row keeps the requester's name with `requested_by` null.
-  Found, not fixed (predates spec 112): an account that has put any image
-  on somebody else's world cannot be deleted, because the image tables
-  (`canvas_image_assets.owner_user_id`, the lore and actor image
-  `uploaded_by`/`created_by`) reference `users` without `ON DELETE`.
+  Found, predating spec 112: an account that had put an image on somebody
+  else's board could not be deleted, because `canvas_image_assets`
+  (`owner_user_id`, `created_by`, `updated_by`) references `users` without
+  `ON DELETE`. Fixed in `users/deletion_pg.rs`: those images stay as the
+  world's content, handed to the world's owner (a background is not a
+  scribble, so not deleted like a drawing). Still open, and wider than
+  this spec: most world content (lore entries and their images, actor and
+  world images, chat, rolls, objectives…) references its author the same
+  way, so an account that authored any of it in a world it did not create
+  still cannot be deleted.
 - **Copies** (T059): collection copies carry actor and scene images, so
   they carry their records (`collections/copy_pg.rs`,
   `collections/scene_copy_pg.rs`). Actor shares copy no images; item and

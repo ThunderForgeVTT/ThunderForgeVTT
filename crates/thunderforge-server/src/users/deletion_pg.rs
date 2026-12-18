@@ -46,6 +46,30 @@ pub(crate) async fn delete_user_data_on_pg(
     // goes, or its foreign keys refuse the deletion.
     summary.shapes_deleted += shape_cleanup::forget_shapes_of_pg(&mut tx, user_id).await?;
 
+    // Their images on boards of worlds that remain (pasted, imported or a
+    // used generated picture). `owner_user_id`, `created_by` and
+    // `updated_by` reference the user with no `ON DELETE`, so before this an
+    // account that had put one on somebody else's world could not be
+    // deleted. Unlike a drawing, an image can be a scene's or a level's
+    // background, so it is the world's content: it stays, held by the
+    // world's owner, as an edited shape goes back to its creator. Their own
+    // worlds' images went with the worlds above.
+    sqlx::query!(
+        "UPDATE canvas_image_assets AS a
+         SET owner_user_id = CASE WHEN a.owner_user_id = $1 THEN w.created_by
+                                  ELSE a.owner_user_id END,
+             created_by = CASE WHEN a.created_by = $1 THEN w.created_by
+                               ELSE a.created_by END,
+             updated_by = CASE WHEN a.updated_by = $1 THEN w.created_by
+                               ELSE a.updated_by END
+         FROM worlds AS w
+         WHERE w.id = a.world_id
+           AND $1 IN (a.owner_user_id, a.created_by, a.updated_by)",
+        user_id
+    )
+    .execute(&mut *tx)
+    .await?;
+
     // Spec 048 T085: the sheets the account brought go with it; the files
     // are deleted by the caller once this commits.
     let sheets = crate::sheet_import::account::forget_sheets_of(&mut tx, user_id).await?;
