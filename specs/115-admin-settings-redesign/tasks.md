@@ -183,8 +183,15 @@ at `ed3fc71f` (spec 114), against this checkout's own e2e stack.
   focusable (axe scrollable-region-focusable at 320 px). Its two
   known-problem entries went stale with the wrapping fix and were
   removed. The quick tier then passed 12 of 12 with a clean teardown.
-- **SC-009** (how fast the overview first appears): measured on vtt-dev
-  at deploy, before and after, by the coordinator.
+- **SC-009** (how fast the overview first appears): a timed run on
+  vtt-dev needs an admin session the coordinator does not hold, so the
+  measure is the code the admin page must load before it can draw. Both
+  builds were made with `vite build` on 2026-12-18. Counting the static
+  imports from the admin route's page chunk, main `60e8704a` loads 19
+  files, 548 KiB raw or 180 KiB gzip. This branch loads the same 19
+  files, 548 KiB raw or 181 KiB gzip. The sections load lazily, so the
+  first screen carries no more code than before. The owner may confirm
+  by eye on vtt-dev.
 
 ## Dependencies
 
