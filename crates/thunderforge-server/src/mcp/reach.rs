@@ -51,6 +51,8 @@ pub enum IdKind {
     ActorAbility,
     /// Spec 112: a picture job.
     ImageJob,
+    /// Spec 118: a D&D Beyond import job.
+    DndBeyondJob,
     /// Spec 112: `generateImage`'s target, a lore entry, actor, world or
     /// scene by its id. Reach finds its world; the resolver checks it is the
     /// kind named.
@@ -135,6 +137,11 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("detachAbilityFromActor", "entryId", IdKind::ActorAbility),
     // Spec 112: `input.target.id`.
     ("generateImage", "id", IdKind::ImageTarget),
+    // Spec 118: a `jobId` is a D&D Beyond import to these, not a picture.
+    ("dndBeyondImportJob", "jobId", IdKind::DndBeyondJob),
+    ("dndBeyondImportReview", "jobId", IdKind::DndBeyondJob),
+    ("acceptDndBeyondImport", "jobId", IdKind::DndBeyondJob),
+    ("cancelDndBeyondImport", "jobId", IdKind::DndBeyondJob),
 ];
 
 /// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.
@@ -467,6 +474,14 @@ pub async fn world_of(
         IdKind::ImageJob => {
             sqlx::query_scalar!(
                 "SELECT world_id FROM image_generation_jobs WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::DndBeyondJob => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM dndbeyond_import_jobs WHERE id = $1",
                 id
             )
             .fetch_optional(&mut *conn)

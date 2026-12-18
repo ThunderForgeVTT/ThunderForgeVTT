@@ -383,6 +383,28 @@ fn a_tools_own_id_names_count_for_that_tool_alone() {
     assert_eq!(tool_kind_of("createLoreEntry", "effectId"), None);
 }
 
+/// Spec 118: a `jobId` is a D&D Beyond import to its four tools, and still
+/// a picture job everywhere else.
+#[test]
+fn a_dndbeyond_job_id_is_not_a_picture_job() {
+    for tool in [
+        "dndBeyondImportJob",
+        "dndBeyondImportReview",
+        "acceptDndBeyondImport",
+        "cancelDndBeyondImport",
+    ] {
+        assert_eq!(
+            tool_kind_of(tool, "jobId"),
+            Some(IdKind::DndBeyondJob),
+            "{tool}"
+        );
+    }
+    assert_eq!(
+        tool_kind_of("cancelImageGeneration", "jobId"),
+        Some(IdKind::ImageJob)
+    );
+}
+
 /// A revision or an effect leads to the world of its entry or its parent.
 #[tokio::test]
 async fn revisions_and_effects_lead_to_their_parents_world() {
