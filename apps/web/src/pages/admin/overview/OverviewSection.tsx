@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
@@ -9,7 +9,12 @@ import {
   type AttentionItem,
   type HealthPart,
 } from "@/api/adminOverview";
+import type { AdminSettingsData } from "@/types/admin";
 import { ADMIN_SECTIONS } from "../components/adminSections";
+import { AfterSetupCard } from "../components/AfterSetupCard";
+import { MetricsCard } from "../components/MetricsCard";
+import { ReadinessPanel } from "../components/ReadinessPanel";
+import { AdminData } from "../sections/AdminData";
 
 /**
  * Spec 115 US1: the overview, in the owner's order: what needs you, whether
@@ -148,22 +153,10 @@ export function HealthList() {
   );
 }
 
-interface OverviewSectionProps {
-  /** Today's usage counts, drawn by the page that holds their query. */
-  usage: ReactNode;
-  /** The capability detail readiness used to show on its own page. */
-  readiness: ReactNode;
-  before?: ReactNode;
-}
-
-export function OverviewSection({
-  usage,
-  readiness,
-  before,
-}: OverviewSectionProps) {
+export function OverviewSection() {
   return (
     <div className="grid gap-4" data-testid="admin-overview">
-      {before}
+      <AfterSetupCard />
       <Card surface="parchment" className="grid gap-3 p-5">
         <h3 className="text-lg font-semibold">Needs attention</h3>
         <AttentionList />
@@ -179,15 +172,70 @@ export function OverviewSection({
           <h4 id="overview-readiness" className="font-semibold">
             What this instance can do
           </h4>
-          {readiness}
+          <ReadinessPanel />
         </section>
       </Card>
       <section className="grid gap-3" aria-labelledby="overview-usage">
         <h3 id="overview-usage" className="text-lg font-semibold">
           Usage
         </h3>
-        {usage}
+        <AdminData>
+          {(data) => (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {metricItems(data).map((item) => (
+                <MetricsCard key={item.title} {...item} />
+              ))}
+            </div>
+          )}
+        </AdminData>
       </section>
     </div>
   );
+}
+
+function metricItems(data: AdminSettingsData) {
+  return [
+    {
+      title: "Users",
+      value: data.adminStats.totalUsers.toLocaleString(),
+      subtitle: "Total accounts recorded in persisted auth state.",
+      icon: "actors" as const,
+      emphasis: "gold" as const,
+    },
+    {
+      title: "Worlds",
+      value: data.adminStats.totalWorlds.toLocaleString(),
+      subtitle: "Durable worlds currently tracked in PostgreSQL.",
+      icon: "worlds" as const,
+      emphasis: "violet" as const,
+    },
+    {
+      title: "Tokens",
+      value: data.adminStats.totalWorldTokens.toLocaleString(),
+      subtitle: "Every token row in the database, across all worlds.",
+      icon: "tokens" as const,
+      emphasis: "forest" as const,
+    },
+    {
+      title: "Events",
+      value: data.adminStats.totalWorldEvents.toLocaleString(),
+      subtitle: "Every world event ever recorded, not a live rate.",
+      icon: "spark" as const,
+      emphasis: "gold" as const,
+    },
+    {
+      title: "Policies",
+      value: data.adminStats.totalPolicies.toLocaleString(),
+      subtitle: "Permission rules currently stored in policy tables.",
+      icon: "shield" as const,
+      emphasis: "violet" as const,
+    },
+    {
+      title: "Storage",
+      value: `${(data.adminStats.diskUsageBytes / (1024 * 1024)).toFixed(1)} MB`,
+      subtitle: "Approximate footprint under the configured data root.",
+      icon: "inventory" as const,
+      emphasis: "forest" as const,
+    },
+  ];
 }
