@@ -252,7 +252,7 @@ test.describe("Spec 040 US1: from an empty database to a contactable instance", 
     await expect(afterSetup).toContainText("invite your players");
     await expect(page.getByTestId("after-setup-invite-link")).toHaveAttribute(
       "href",
-      "/admin/access",
+      "/admin/sign-in",
     );
     // Dismissing it is permanent for this landing: the parameter that showed
     // it is gone from the address, so a reload does not bring it back.

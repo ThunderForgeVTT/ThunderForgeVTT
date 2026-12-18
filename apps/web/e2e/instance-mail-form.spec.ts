@@ -122,7 +122,8 @@ test.describe("Spec 088 US7: the mail settings form", () => {
       "1 unsaved change",
     );
 
-    const readiness = admin.getByTestId("admin-nav-readiness");
+    // Spec 115: readiness moved onto the overview; any other section will do.
+    const readiness = admin.getByTestId("admin-nav-overview");
 
     // Stay: the page and the draft are kept.
     admin.once("dialog", (dialog) => {

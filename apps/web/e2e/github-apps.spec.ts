@@ -397,7 +397,7 @@ test.describe("Spec 040 US5: GitHub credentials at two scales", () => {
 
     // And the screen says it, which is where an operator will actually meet
     // this. FR-021 is about being told, not about the field existing.
-    await admin.goto("/admin/configuration");
+    await admin.goto("/admin/integrations");
     const panel = admin.getByTestId("github-apps-panel");
     await expect(panel).toBeVisible({ timeout: 20_000 });
     await expect(
@@ -479,7 +479,7 @@ test.describe("Spec 040 US5: GitHub credentials at two scales", () => {
 
     // The screen, too — a masked preview is the tempting version of this
     // mistake and it renders rather than serialises.
-    await admin.goto("/admin/configuration");
+    await admin.goto("/admin/integrations");
     await expect(admin.getByTestId("github-apps-panel")).toBeVisible({
       timeout: 20_000,
     });

@@ -11,6 +11,7 @@ const loaders = {
   privacyPolicy: () => import("@/pages/legal/PrivacyPolicyPage"),
   adminWelcome: () => import("@/pages/admin/AdminWelcomePage"),
   adminSettings: () => import("@/pages/admin/SettingsPage"),
+  instanceGroupRedirect: () => import("@/pages/admin/InstanceGroupRedirect"),
   setup: () => import("@/pages/setup/SetupPage"),
   setupCallback: () => import("@/pages/setup/SetupCallbackPage"),
   welcome: () => import("@/pages/user/WelcomePage"),

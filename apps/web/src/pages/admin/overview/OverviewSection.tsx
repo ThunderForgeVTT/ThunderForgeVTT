@@ -1,0 +1,193 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { Card } from "@thunderforge/ui/card/Card.tsx";
+import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
+import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
+import {
+  fetchAdminAttention,
+  fetchAdminHealth,
+  type AttentionItem,
+  type HealthPart,
+} from "@/api/adminOverview";
+import { ADMIN_SECTIONS } from "../components/adminSections";
+
+/**
+ * Spec 115 US1: the overview, in the owner's order: what needs you, whether
+ * the parts are well, then usage (owner answer 3). Each reads on its own, so
+ * a slow health check never holds the list above it (FR-008). State is said
+ * in words beside its colour, never by colour alone.
+ */
+
+function useLoad<T>(load: () => Promise<T>) {
+  const [value, setValue] = useState<T | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    load()
+      .then((next) => active && setValue(next))
+      .catch(() => active && setFailed(true));
+    return () => {
+      active = false;
+    };
+  }, [load]);
+  return { value, failed };
+}
+
+function sectionHref(item: AttentionItem): string {
+  const to =
+    ADMIN_SECTIONS.find((section) => section.id === item.section)?.to ??
+    "/admin/all-settings";
+  return item.anchor ? `${to}#${anchorId(item)}` : to;
+}
+
+function anchorId(item: AttentionItem): string {
+  return item.kind === "CAPABILITY_GAP"
+    ? `setting-${item.anchor}`
+    : `${item.anchor}`;
+}
+
+function deadline(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function AttentionList() {
+  const { value, failed } = useLoad(fetchAdminAttention);
+  if (failed) {
+    return (
+      <StatusBadge variant="danger">
+        What needs attention could not be read.
+      </StatusBadge>
+    );
+  }
+  if (!value) return <Loader label="Checking what needs attention" />;
+  if (value.length === 0) {
+    return (
+      <p data-testid="attention-empty" className="text-muted-foreground">
+        Everything is in order.
+      </p>
+    );
+  }
+  return (
+    <ul className="grid gap-2" data-testid="attention-list">
+      {value.map((item) => (
+        <li
+          key={`${item.kind}-${item.anchor ?? item.section}`}
+          className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg border border-border p-3"
+          data-testid={`attention-${item.kind}`}
+        >
+          <span>
+            {item.sentence}
+            {item.earliestDeadline ? (
+              <strong className="ml-1">
+                (by {deadline(item.earliestDeadline)})
+              </strong>
+            ) : null}
+          </span>
+          <Link className="text-sm underline" to={sectionHref(item)}>
+            Open
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const HEALTH_WORDS: Record<string, string> = {
+  OK: "Working",
+  FAILING: "Failing",
+  OFF: "Off",
+  TIMED_OUT: "Not answering",
+};
+
+const PART_NAMES: Record<string, string> = {
+  DATABASE: "Database",
+  STORAGE: "File storage",
+  MAIL: "Mail",
+  TELEMETRY: "Telemetry",
+};
+
+function variantOf(state: string) {
+  if (state === "OK") return "success" as const;
+  if (state === "OFF") return "info" as const;
+  return "danger" as const;
+}
+
+export function HealthList() {
+  const { value, failed } = useLoad(fetchAdminHealth);
+  if (failed) {
+    return (
+      <StatusBadge variant="danger">Health could not be read.</StatusBadge>
+    );
+  }
+  if (!value) return <Loader label="Checking health" />;
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2" data-testid="health-list">
+      {value.map((part: HealthPart) => (
+        <li
+          key={part.part}
+          className="grid gap-1 rounded-lg border border-border p-3"
+          data-testid={`health-${part.part}`}
+          data-state={part.state}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">
+              {PART_NAMES[part.part] ?? part.part}
+            </span>
+            <StatusBadge variant={variantOf(part.state)}>
+              {HEALTH_WORDS[part.state] ?? part.state}
+            </StatusBadge>
+          </div>
+          <p className="text-sm text-muted-foreground">{part.sentence}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+interface OverviewSectionProps {
+  /** Today's usage counts, drawn by the page that holds their query. */
+  usage: ReactNode;
+  /** The capability detail readiness used to show on its own page. */
+  readiness: ReactNode;
+  before?: ReactNode;
+}
+
+export function OverviewSection({
+  usage,
+  readiness,
+  before,
+}: OverviewSectionProps) {
+  return (
+    <div className="grid gap-4" data-testid="admin-overview">
+      {before}
+      <Card surface="parchment" className="grid gap-3 p-5">
+        <h3 className="text-lg font-semibold">Needs attention</h3>
+        <AttentionList />
+      </Card>
+      <Card surface="stone" className="grid gap-3 p-5">
+        <h3 className="text-lg font-semibold">Health</h3>
+        <HealthList />
+        <section
+          id="readiness"
+          className="grid scroll-mt-32 gap-2"
+          aria-labelledby="overview-readiness"
+        >
+          <h4 id="overview-readiness" className="font-semibold">
+            What this instance can do
+          </h4>
+          {readiness}
+        </section>
+      </Card>
+      <section className="grid gap-3" aria-labelledby="overview-usage">
+        <h3 id="overview-usage" className="text-lg font-semibold">
+          Usage
+        </h3>
+        {usage}
+      </section>
+    </div>
+  );
+}

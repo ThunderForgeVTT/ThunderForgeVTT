@@ -19,6 +19,7 @@ const TermsOfServicePage = lazy(pageLoaders.termsOfService);
 const PrivacyPolicyPage = lazy(pageLoaders.privacyPolicy);
 const OperatorResponsibilitiesPage = lazy(pageLoaders.operatorResponsibilities);
 const AdminSettingsPage = lazy(pageLoaders.adminSettings);
+const InstanceGroupRedirect = lazy(pageLoaders.instanceGroupRedirect);
 const SetupPage = lazy(pageLoaders.setup);
 const SetupCallbackPage = lazy(pageLoaders.setupCallback);
 const WelcomePage = lazy(pageLoaders.welcome);
@@ -211,6 +212,16 @@ function RequireAdmin({ children }: { children: ReactNode }) {
  * with a just-completed login/register) gets bounced to `authenticatedHome`
  * unconditionally, silently dropping the invite code they were mid-way
  * through redeeming. */
+/** Spec 115: GitHub applications went to Integrations, the rest to Sign-in. */
+function ConfigurationRedirect() {
+  const { hash } = useLocation();
+  return hash === "#github-applications" ? (
+    <Navigate to="/admin/integrations#github-applications" replace />
+  ) : (
+    <Navigate to="/admin/sign-in" replace />
+  );
+}
+
 function returnToFromSearch(search: string): string | null {
   const params = new URLSearchParams(search);
   const returnTo = params.get("returnTo");
@@ -468,6 +479,7 @@ export default function AppRoutes({
             ),
           )}
         </Route>
+        {/* Spec 115: old addresses land where their content moved. */}
         <Route
           path="/admin/welcome"
           element={<Navigate to="/admin" replace />}
@@ -478,15 +490,42 @@ export default function AppRoutes({
         />
         <Route
           path="/admin/analytics"
-          element={<Navigate to="/admin/storage" replace />}
+          element={<Navigate to="/admin" replace />}
+        />
+        <Route
+          path="/admin/readiness"
+          element={<Navigate to="/admin#readiness" replace />}
         />
         <Route
           path="/admin/oauth"
-          element={<Navigate to="/admin/configuration" replace />}
+          element={<Navigate to="/admin/sign-in" replace />}
         />
         <Route
           path="/admin/system"
-          element={<Navigate to="/admin/security" replace />}
+          element={<Navigate to="/admin/sign-in" replace />}
+        />
+        <Route
+          path="/admin/security"
+          element={<Navigate to="/admin/sign-in" replace />}
+        />
+        <Route
+          path="/admin/access"
+          element={<Navigate to="/admin/sign-in" replace />}
+        />
+        <Route
+          path="/admin/configuration"
+          element={<ConfigurationRedirect />}
+        />
+        <Route
+          path="/admin/instance"
+          element={
+            <RequireAdmin>
+              {renderLazyPage(
+                <InstanceGroupRedirect />,
+                "Finding that setting",
+              )}
+            </RequireAdmin>
+          }
         />
         <Route
           path="/welcome"

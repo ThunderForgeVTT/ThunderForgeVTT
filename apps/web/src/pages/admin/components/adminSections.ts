@@ -15,7 +15,7 @@ import type { FantasyIconName } from "@thunderforge/ui/fantasy-icon/FantasyIcon.
  * edit in three files.
  */
 export interface AdminSection {
-  /** The section's id in the admin stream. */
+  /** The section's id in the admin stream, and the server's section id. */
   id: string;
   label: string;
   description: string;
@@ -23,106 +23,118 @@ export interface AdminSection {
   to: string;
   icon: FantasyIconName;
   testId: string;
+  /**
+   * Shown only when it has something in it: `other` collects settings whose
+   * group no section claims yet, and is empty on a current build.
+   */
+  conditional?: boolean;
 }
 
+/**
+ * Spec 115 (contracts/admin-routes.md): one section per job. Which of them a
+ * feature owns, and so hides while it is off, comes from the server's feature
+ * cards (`adminFeatures`), never from this list (FR-013).
+ */
+const section = (
+  id: string,
+  label: string,
+  description: string,
+  icon: FantasyIconName,
+  extra: Partial<AdminSection> = {},
+): AdminSection => ({
+  id,
+  label,
+  description,
+  to: id === "overview" ? "/admin" : `/admin/${id}`,
+  icon,
+  testId: `admin-nav-${id}`,
+  ...extra,
+});
+
 export const ADMIN_SECTIONS: readonly AdminSection[] = [
-  {
-    id: "overview",
-    label: "Overview",
-    description: "System analytics and live counts",
-    to: "/admin",
-    icon: "scene",
-    testId: "admin-nav-overview",
-  },
-  {
-    id: "configuration",
-    label: "Configuration",
-    description: "OAuth providers and manifest editing",
-    to: "/admin/configuration",
-    icon: "wand",
-    testId: "admin-nav-configuration",
-  },
-  /* Spec 040 US3/US6/US4: the three operator-facing halves of instance
-     setup. They are separate sections rather than three more cards under
-     Configuration because they answer different questions — what is set, what
-     that lets the instance do, and whether mail actually leaves the building —
-     and because a person sent here to fix a copyright-notice address should
-     not have to scroll past OAuth to find it. */
-  {
-    id: "instance",
-    label: "Instance",
-    description: "Every setting, where it came from, and who changed it",
-    to: "/admin/instance",
-    icon: "settings",
-    testId: "admin-nav-instance",
-  },
-  {
-    id: "readiness",
-    label: "Readiness",
-    description: "What this instance can and cannot do yet",
-    to: "/admin/readiness",
-    icon: "compass",
-    testId: "admin-nav-readiness",
-  },
-  {
-    id: "mail",
-    label: "Mail",
-    description: "Delivery settings, a test message, and the outbox",
-    to: "/admin/mail",
-    icon: "rune",
-    testId: "admin-nav-mail",
-  },
-  {
-    id: "storage",
-    label: "Storage",
-    description: "Disk posture and persisted footprint",
-    to: "/admin/storage",
-    icon: "inventory",
-    testId: "admin-nav-storage",
-  },
-  {
-    id: "security",
-    label: "Security",
-    description: "2FA enforcement and bootstrap record",
-    to: "/admin/security",
-    icon: "shield",
-    testId: "admin-nav-security",
-  },
-  {
-    id: "access",
-    label: "Access",
-    description: "Who may create an account, and invitations",
-    to: "/admin/access",
-    icon: "shield",
-    testId: "admin-nav-access",
-  },
-  {
-    id: "legal",
-    label: "Legal",
-    description: "Terms disputes and privacy requests",
-    to: "/admin/legal",
-    icon: "quill",
-    testId: "admin-nav-legal",
-  },
-  {
-    id: "moderation",
-    label: "Moderation",
-    description: "Takedown cases and repeat-infringer flags",
-    to: "/admin/moderation",
-    icon: "quill",
-    testId: "admin-nav-moderation",
-  },
-  /* Spec 051: pausing a world's play. Its own section rather than a card under
-     Moderation because it acts on a live table, not on content, and an
-     operator reaching for it may have seconds rather than a case to read. */
-  {
-    id: "play-pauses",
-    label: "Play pauses",
-    description: "Pause a world's live play, and the pauses in force",
-    to: "/admin/play-pauses",
-    icon: "shield",
-    testId: "admin-nav-play-pauses",
-  },
+  section("overview", "Overview", "What needs you, health, and usage", "scene"),
+  section("features", "Features", "Turn features on and off", "spark"),
+  section(
+    "identity",
+    "Instance identity",
+    "Who runs this instance and how to reach them",
+    "crown",
+  ),
+  section(
+    "sign-in",
+    "Sign-in & access",
+    "Who may sign in, with what, and how",
+    "shield",
+  ),
+  section(
+    "mail",
+    "Mail",
+    "Delivery settings, a test message, and the outbox",
+    "rune",
+  ),
+  section(
+    "storage",
+    "File storage",
+    "Where files live and how much disk they use",
+    "inventory",
+  ),
+  section(
+    "image-generation",
+    "Image generation",
+    "Limits, providers and generated pictures",
+    "wand",
+  ),
+  section(
+    "assistants",
+    "AI assistants",
+    "What assistants wrote, per account",
+    "spells",
+  ),
+  section(
+    "legal",
+    "Legal & notices",
+    "Notices, policies, and enquiries to answer",
+    "quill",
+  ),
+  section(
+    "moderation",
+    "Moderation",
+    "Takedown cases and repeat-infringer flags",
+    "quill",
+  ),
+  section(
+    "play-pauses",
+    "Play pauses",
+    "Pause a world's live play, and the pauses in force",
+    "shield",
+  ),
+  section(
+    "integrations",
+    "Integrations",
+    "GitHub applications and the system manifest",
+    "link",
+  ),
+  section(
+    "telemetry",
+    "Telemetry",
+    "What this instance sends, and where",
+    "compass",
+  ),
+  section(
+    "all-settings",
+    "All settings",
+    "Every setting, its source and its history",
+    "settings",
+  ),
+  section(
+    "other",
+    "Other settings",
+    "Settings no section claims yet",
+    "settings",
+    {
+      conditional: true,
+    },
+  ),
 ];
 
 /**

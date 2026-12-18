@@ -14,16 +14,20 @@ describe("admin sections", () => {
   it("covers every admin route the app mounts", () => {
     expect(ADMIN_SECTIONS.map((section) => section.to)).toEqual([
       "/admin",
-      "/admin/configuration",
-      "/admin/instance",
-      "/admin/readiness",
+      "/admin/features",
+      "/admin/identity",
+      "/admin/sign-in",
       "/admin/mail",
       "/admin/storage",
-      "/admin/security",
-      "/admin/access",
+      "/admin/image-generation",
+      "/admin/assistants",
       "/admin/legal",
       "/admin/moderation",
       "/admin/play-pauses",
+      "/admin/integrations",
+      "/admin/telemetry",
+      "/admin/all-settings",
+      "/admin/other",
     ]);
   });
 
@@ -35,18 +39,31 @@ describe("admin sections", () => {
   });
 
   it("resolves a path to exactly the section being shown", () => {
-    expect(adminSectionForPath("/admin/storage")?.label).toBe("Storage");
+    expect(adminSectionForPath("/admin/storage")?.label).toBe("File storage");
     expect(adminSectionForPath("/admin")?.label).toBe("Overview");
-    expect(adminSectionForPath("/admin/instance")?.label).toBe("Instance");
-    expect(adminSectionForPath("/admin/readiness")?.label).toBe("Readiness");
+    expect(adminSectionForPath("/admin/all-settings")?.label).toBe(
+      "All settings",
+    );
+    expect(adminSectionForPath("/admin/image-generation")?.label).toBe(
+      "Image generation",
+    );
     expect(adminSectionForPath("/admin/mail")?.label).toBe("Mail");
-    expect(adminSectionForPath("/admin/legal")?.label).toBe("Legal");
+    expect(adminSectionForPath("/admin/legal")?.label).toBe("Legal & notices");
+    // Old addresses redirect; they are not sections.
+    expect(adminSectionForPath("/admin/instance")).toBeNull();
+    expect(adminSectionForPath("/admin/readiness")).toBeNull();
   });
 
   it("does not treat /admin as the active section on every admin page", () => {
     // The failure a `startsWith` match would produce: two links lit at
     // once, and the rail no longer saying where you are.
     expect(adminSectionForPath("/admin/moderation")?.label).toBe("Moderation");
+  });
+
+  it("marks only Other settings as shown when it has something in it", () => {
+    expect(
+      ADMIN_SECTIONS.filter((section) => section.conditional).map((s) => s.id),
+    ).toEqual(["other"]);
   });
 
   it("has no section for a path outside the admin area", () => {

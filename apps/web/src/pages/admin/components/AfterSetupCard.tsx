@@ -132,7 +132,7 @@ export function AfterSetupCard() {
       </p>
       <div className="flex flex-wrap gap-3">
         <Button asChild icon="actors">
-          <Link to="/admin/access" data-testid="after-setup-invite-link">
+          <Link to="/admin/sign-in" data-testid="after-setup-invite-link">
             {policy === "CLOSED" ? "Open Access" : "Invite players"}
           </Link>
         </Button>

@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Navigate, useLocation } from "react-router-dom";
 import {
   getAdminSettingsData,
   recalculateDiskUsage,
@@ -39,6 +40,10 @@ import type { SeoConfig } from "@/types/seo";
 import { AfterSetupCard } from "./components/AfterSetupCard";
 import { ADMIN_SECTIONS } from "./components/adminSections";
 import { MetricsCard } from "./components/MetricsCard";
+import { hiddenSections, type AdminFeature } from "@/api/adminFeatures";
+import { FeatureSwitch } from "./features/FeatureSwitch";
+import { useAdminFeatures } from "./features/useAdminFeatures";
+import { useInstanceSettings } from "./useInstanceSettings";
 
 // Every section that reads its own data is also its own download, fetched
 // only when the stream comes near it. The four that share the page's one
@@ -104,34 +109,65 @@ const ModerationReview = lazy(
   retryImport(() => import("./ModerationReviewPage")),
 );
 const PlayPauses = lazy(retryImport(() => import("./PlayPausesPage")));
+// Spec 115: the new sections' own bodies.
+const OverviewSection = lazyNamed(
+  () => import("./overview/OverviewSection"),
+  "OverviewSection",
+);
+const FeaturesSection = lazyNamed(
+  () => import("./features/FeaturesSection"),
+  "FeaturesSection",
+);
+const SectionSettings = lazyNamed(
+  () => import("./sections/SectionSettings"),
+  "SectionSettings",
+);
 
 export const settingsPageSeo: SeoConfig = {
   title: "Instance administration",
   description:
-    "Run this ThunderForge instance: analytics, configuration, mail, storage, security, access and moderation.",
+    "Run this ThunderForge instance: what needs attention, features, sign-in, mail, storage, legal duties and moderation.",
   canonicalPath: "/admin",
   noindex: true,
 };
 
 /** What each section says under its name. */
 const DESCRIPTIONS: Record<string, string> = {
-  overview: "Live counts from what this instance has stored.",
-  configuration:
-    "Who people can sign in with, GitHub applications, and the manifest.",
-  instance:
-    "Every setting this instance declares, where its value came from, and who changed it. The group you pick is in the address, so a link can point somebody at the setting you mean.",
-  readiness:
-    "What this instance can and cannot do, derived from how it is configured on every read. Each gap links to where it is fixed.",
+  overview:
+    "What needs you first, then whether every part is working, then how much this instance holds.",
+  features:
+    "Each feature, on or off. Turning one off hides its sections and stops new use; its settings and content are kept.",
+  identity:
+    "Who runs this instance, what it is called, and how people reach you.",
+  "sign-in":
+    "Who may create an account, which providers people sign in with, and who has to prove who they are.",
   mail: "Set up mail, then prove it works.",
-  storage: "How much disk this instance uses, and where.",
-  security: "Who has to prove who they are.",
-  access: "Who may create an account, and the invitations that let them.",
+  storage: "Where files are kept, and how much disk this instance uses.",
+  "image-generation": "Daily limits, providers, and the pictures people made.",
+  assistants: "What AI assistants wrote, per account.",
   legal:
-    "Everything a person outside this instance sends its operator, in one queue.",
+    "Who notices are served on, your policies, and everything a person outside this instance sent its operator.",
   moderation: "Takedown cases and repeat-infringer flags.",
   "play-pauses":
     "Pausing a world ends every live session in it at once, on every scene, and keeps it from being played until an operator lifts the pause. Nothing in the world is changed or removed.",
+  integrations:
+    "Which GitHub application each subsystem acts as, and the system manifest.",
+  telemetry:
+    "What this instance sends, where it goes, and the switch that stops it.",
+  "all-settings":
+    "Every setting, where its value came from, and who changed it. Filter it, or follow a setting to the section it lives in.",
+  other: "Settings no section claims yet.",
 };
+
+/** The switch of the feature a section belongs to, drawn at its top. */
+function switchFor(
+  features: readonly AdminFeature[] | null,
+  section: string,
+): AdminFeature | undefined {
+  return features?.find(
+    (feature) => feature.sections.includes(section) || feature.id === section,
+  );
+}
 
 /**
  * `/admin` and every `/admin/<section>`: the instance's administration, one
@@ -240,23 +276,40 @@ export default function SettingsPage() {
     [data, loadError],
   );
 
+  const usage = useCallback(
+    () =>
+      withData((loaded) => (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {metricItems(loaded).map((item) => (
+            <MetricsCard key={item.title} {...item} />
+          ))}
+        </div>
+      )),
+    [withData],
+  );
+
   const bodies = useMemo<Record<string, () => ReactNode>>(
     () => ({
       overview: () => (
-        <div className="grid gap-4">
-          {/* Renders nothing except on the landing setup navigates to. */}
-          <AfterSetupCard />
-          {withData((loaded) => (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {metricItems(loaded).map((item) => (
-                <MetricsCard key={item.title} {...item} />
-              ))}
-            </div>
-          ))}
-        </div>
+        <OverviewSection
+          before={<AfterSetupCard />}
+          usage={usage()}
+          readiness={<ReadinessPanel />}
+        />
       ),
-      configuration: () => (
+      features: () => <FeaturesSection />,
+      identity: () => (
+        <Card surface="parchment" className="grid gap-4 p-6">
+          <SectionSettings section="identity" />
+        </Card>
+      ),
+      "sign-in": () => (
         <div className="grid gap-4">
+          <Card surface="parchment" className="grid gap-4 p-6">
+            <h3 className="text-lg font-semibold">Who may create an account</h3>
+            <AccessSection />
+            <SectionSettings section="sign-in" />
+          </Card>
           <Card surface="parchment" className="grid gap-4 p-6">
             <div className="grid gap-1">
               <h3 className="text-lg font-semibold">OAuth providers</h3>
@@ -273,8 +326,103 @@ export default function SettingsPage() {
               />
             ))}
           </Card>
-          {/* Spec 040 US5 / ADR-090: reads its own data; only this surface
-              needs the resolution. */}
+          {withData((loaded) => (
+            <Card surface="stone" className="grid gap-4 p-6">
+              <SecurityPanel
+                settings={loaded.authSecuritySettings}
+                bootstrapSettings={
+                  loaded.adminBootstrapSettings as AdminBootstrapSettings | null
+                }
+                coverage={loaded.twoFactorCoverage}
+                onUpdate={updateSecurity}
+              />
+            </Card>
+          ))}
+        </div>
+      ),
+      mail: () => (
+        <Card surface="stone" className="grid gap-4 p-6">
+          <MailPanel />
+        </Card>
+      ),
+      storage: () => (
+        <div className="grid gap-4">
+          <Card surface="parchment" className="grid gap-4 p-6">
+            <SectionSettings section="storage" />
+          </Card>
+          {withData((loaded) => (
+            <Card surface="stone" className="grid gap-4 p-6">
+              <DiskUsageChart
+                usage={loaded.adminStats.diskUsage}
+                onRefresh={refreshDiskUsage}
+                isRefreshing={isRefreshingDisk}
+              />
+            </Card>
+          ))}
+        </div>
+      ),
+      "image-generation": () => (
+        <div className="grid gap-4">
+          <Card surface="parchment" className="grid gap-4 p-6">
+            <SectionSettings
+              section="image-generation"
+              except={["feature.image_generation"]}
+            />
+          </Card>
+          {/* Spec 112: what people generated. */}
+          <Card surface="stone" className="grid gap-4 p-6">
+            <ImageGenerationPanel />
+          </Card>
+        </div>
+      ),
+      assistants: () => (
+        <Card surface="stone" className="grid gap-4 p-6">
+          {/* Spec 107 T083 (SC-010): assistants' writing, per account. */}
+          <AssistantsUsagePanel />
+        </Card>
+      ),
+      legal: () => (
+        <div className="grid gap-4">
+          <Card surface="parchment" className="grid gap-4 p-6">
+            <SectionSettings section="legal" />
+          </Card>
+          <Card
+            id="enquiries"
+            surface="parchment"
+            className="grid scroll-mt-32 gap-4 p-6"
+          >
+            <p className="max-w-[70ch] text-muted-foreground">
+              Terms disputes come from the terms of service page and privacy
+              requests from the privacy policy page; both reach this screen
+              without the sender needing an account. Work each one down and mark
+              it closed.
+            </p>
+            <LegalEnquiriesPanel />
+          </Card>
+          {/* Spec 037 FR-021: the same job, things people sent this instance
+              that an operator has to act on. */}
+          <Card
+            id="feedback"
+            surface="stone"
+            className="grid scroll-mt-32 gap-4 p-6"
+          >
+            <div className="grid gap-1">
+              <h3 className="text-lg font-semibold">
+                Feedback waiting to be sent on
+              </h3>
+              <p className="text-muted-foreground">
+                Received and kept. Sending it on is separate and can fail.
+              </p>
+            </div>
+            <UndeliveredFeedbackPanel />
+          </Card>
+        </div>
+      ),
+      moderation: () => <ModerationReview />,
+      "play-pauses": () => <PlayPauses />,
+      integrations: () => (
+        <div className="grid gap-4">
+          {/* Spec 040 US5 / ADR-090: reads its own data. */}
           <Card
             id="github-applications"
             surface="parchment"
@@ -306,92 +454,32 @@ export default function SettingsPage() {
           </Card>
         </div>
       ),
-      instance: () => (
+      // Spec 086 FR-035.4 and Constitution VII: the disclosure is here
+      // whether telemetry is on or off, so this section is never hidden.
+      telemetry: () => (
+        <Card
+          id="telemetry-disclosure"
+          surface="parchment"
+          className="grid gap-4 p-6"
+        >
+          <TelemetryPanel />
+          <SectionSettings section="telemetry" except={["telemetry.enabled"]} />
+        </Card>
+      ),
+      "all-settings": () => (
         <Card surface="parchment" className="grid gap-4 p-6">
           <InstanceSettingsPanel />
         </Card>
       ),
-      readiness: () => (
-        <div className="grid gap-4">
-          <Card surface="stone" className="grid gap-4 p-6">
-            <ReadinessPanel />
-          </Card>
-          {/* Spec 086 FR-035.4: where telemetry goes is fixed by the
-              environment, so it is read here and changed there. */}
-          <Card
-            id="telemetry"
-            surface="parchment"
-            className="grid scroll-mt-32 gap-4 p-6"
-          >
-            <h3 className="text-lg font-semibold">Telemetry</h3>
-            <TelemetryPanel />
-          </Card>
-        </div>
-      ),
-      mail: () => (
-        <Card surface="stone" className="grid gap-4 p-6">
-          <MailPanel />
+      other: () => (
+        <Card surface="parchment" className="grid gap-4 p-6">
+          <SectionSettings section="other" />
         </Card>
       ),
-      storage: () =>
-        withData((loaded) => (
-          <Card surface="stone" className="grid gap-4 p-6">
-            <DiskUsageChart
-              usage={loaded.adminStats.diskUsage}
-              onRefresh={refreshDiskUsage}
-              isRefreshing={isRefreshingDisk}
-            />
-            {/* Spec 107 T083 (SC-010): assistants' writing, per account. */}
-            <AssistantsUsagePanel />
-            {/* Spec 112: what people generated, beside what assistants wrote. */}
-            <ImageGenerationPanel />
-          </Card>
-        )),
-      security: () =>
-        withData((loaded) => (
-          <Card surface="stone" className="grid gap-4 p-6">
-            <SecurityPanel
-              settings={loaded.authSecuritySettings}
-              bootstrapSettings={
-                loaded.adminBootstrapSettings as AdminBootstrapSettings | null
-              }
-              coverage={loaded.twoFactorCoverage}
-              onUpdate={updateSecurity}
-            />
-          </Card>
-        )),
-      access: () => <AccessSection />,
-      legal: () => (
-        <div className="grid gap-4">
-          <Card surface="parchment" className="grid gap-4 p-6">
-            <p className="max-w-[70ch] text-muted-foreground">
-              Terms disputes come from the terms of service page and privacy
-              requests from the privacy policy page; both reach this screen
-              without the sender needing an account. Work each one down and mark
-              it closed.
-            </p>
-            <LegalEnquiriesPanel />
-          </Card>
-          {/* Spec 037 FR-021: the same job, things people sent this instance
-              that an operator has to act on. */}
-          <Card surface="stone" className="grid gap-4 p-6">
-            <div className="grid gap-1">
-              <h3 className="text-lg font-semibold">
-                Feedback waiting to be sent on
-              </h3>
-              <p className="text-muted-foreground">
-                Received and kept. Sending it on is separate and can fail.
-              </p>
-            </div>
-            <UndeliveredFeedbackPanel />
-          </Card>
-        </div>
-      ),
-      moderation: () => <ModerationReview />,
-      "play-pauses": () => <PlayPauses />,
     }),
     [
       withData,
+      usage,
       updateProvider,
       updateManifest,
       refreshDiskUsage,
@@ -400,19 +488,48 @@ export default function SettingsPage() {
     ],
   );
 
+  const { features } = useAdminFeatures();
+  const { settings } = useInstanceSettings();
+  const hidden = useMemo(() => hiddenSections(features), [features]);
+  const hasOther = Boolean(settings?.some((s) => s.section === "other"));
+
   const sections = useMemo<StreamSection[]>(
     () =>
-      ADMIN_SECTIONS.map((section) => ({
-        id: section.id,
-        href: section.to,
-        label: section.label,
-        icon: section.icon,
-        navTestId: section.testId,
-        description: DESCRIPTIONS[section.id],
-        render: bodies[section.id] ?? (() => null),
-      })),
-    [bodies],
+      ADMIN_SECTIONS.filter(
+        (section) =>
+          !hidden.has(section.id) && (!section.conditional || hasOther),
+      ).map((section) => {
+        const body = bodies[section.id] ?? (() => null);
+        const feature = switchFor(features, section.id);
+        return {
+          id: section.id,
+          href: section.to,
+          label: section.label,
+          icon: section.icon,
+          navTestId: section.testId,
+          description: DESCRIPTIONS[section.id],
+          // FR-017a: a feature's switch is also where its settings are.
+          render: feature
+            ? () => (
+                <div className="grid gap-4">
+                  <FeatureSwitch feature={feature} />
+                  {body()}
+                </div>
+              )
+            : body,
+        };
+      }),
+    [bodies, features, hidden, hasOther],
   );
+
+  // A section whose feature is off has no address of its own: it lands on
+  // the feature's card, which says so (contracts/admin-routes.md).
+  const location = useLocation();
+  const here = location.pathname.replace(/^\/admin\/?/, "");
+  const hiddenBy = here ? hidden.get(here) : undefined;
+  if (hiddenBy) {
+    return <Navigate to={`/admin/features?off=${hiddenBy}`} replace />;
+  }
 
   return (
     <>

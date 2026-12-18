@@ -123,6 +123,18 @@ export const ROUTES: RouteEntry[] = [
     stream: true,
     quick: true,
   },
+  {
+    path: "/admin/configuration",
+    status: "excluded",
+    reason:
+      "Spec 115 redirect: lands on Sign-in & access, or Integrations for its GitHub-applications anchor; both are sections of /admin.",
+  },
+  {
+    path: "/admin/instance",
+    status: "excluded",
+    reason:
+      "Spec 115 redirect: reads ?group= and lands on the section that group lives in, a section of /admin.",
+  },
   player("/welcome", true),
   player("/worlds", true),
   player("/library", true),

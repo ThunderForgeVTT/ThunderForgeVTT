@@ -81,8 +81,13 @@ test.describe("Spec 040: the instance is configurable by a person", () => {
     await admin.goto("/admin");
 
     for (const [testId, path, panel] of [
-      ["admin-nav-instance", "/admin/instance", "instance-settings-panel"],
-      ["admin-nav-readiness", "/admin/readiness", "readiness-panel"],
+      // Spec 115: All settings replaced Instance; readiness is on the overview.
+      [
+        "admin-nav-all-settings",
+        "/admin/all-settings",
+        "instance-settings-panel",
+      ],
+      ["admin-nav-overview", "/admin", "readiness-panel"],
       ["admin-nav-mail", "/admin/mail", "mail-panel"],
     ] as const) {
       await admin.goto("/admin");
@@ -95,10 +100,9 @@ test.describe("Spec 040: the instance is configurable by a person", () => {
   test("a setting edited on the screen is the value the server then resolves", async () => {
     const written = `Notice Contact ${Date.now()}`;
 
+    // Spec 115: the old address lands on the section the group lives in.
     await admin.goto(`/admin/instance?group=${NOTICE_GROUP}`);
-    await expect(admin.getByTestId("instance-settings-panel")).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(admin).toHaveURL(/\/admin\/legal/, { timeout: 20_000 });
 
     const field = admin.getByTestId(`setup-setting-${NOTICE_NAME}`);
     await expect(field).toBeVisible();
@@ -226,12 +230,14 @@ test.describe("Spec 040: the instance is configurable by a person", () => {
    */
   test("every admin screen this spec covers is free of WCAG 2.2 AA violations", async () => {
     const screens = [
-      "/admin/configuration",
-      "/admin/instance",
-      "/admin/readiness",
+      // Spec 115's sections that hold what these screens held.
+      "/admin",
+      "/admin/features",
+      "/admin/sign-in",
+      "/admin/all-settings",
       "/admin/mail",
       "/admin/legal",
-      "/admin/security",
+      "/admin/integrations",
     ];
 
     for (const width of [1440, 375]) {

@@ -21,11 +21,14 @@ test("an administrator sees Telemetry off, both rows and the install id", async 
 }) => {
   const admin = await openAdminPage(browser);
   try {
-    await admin.goto("/admin/readiness");
-    const card = admin.locator("#telemetry");
-    await expect(card.getByRole("heading", { name: "Telemetry" })).toBeVisible({
-      timeout: 20_000,
-    });
+    // Spec 115: Telemetry is its own section.
+    await admin.goto("/admin/telemetry");
+    const card = admin.getByTestId("telemetry-panel");
+    await expect(
+      admin
+        .getByTestId("stream-section-telemetry")
+        .getByRole("heading", { name: "Telemetry" }),
+    ).toBeVisible({ timeout: 20_000 });
     await expect(card.getByTestId("telemetry-summary")).toHaveText(
       "Telemetry is off. Nothing is sent anywhere.",
     );
@@ -36,8 +39,21 @@ test("an administrator sees Telemetry off, both rows and the install id", async 
     await expect(card.getByTestId("telemetry-install-id")).toHaveText(
       /^Install id: [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
-    // Read-only: the change is made in the environment, not here.
+    // Read-only: where it goes is changed in the environment, not here.
     await expect(card.locator("input, button, select")).toHaveCount(0);
+
+    // Spec 115 (FR-010a): the admin switch, locked off by the environment
+    // this suite runs with, and naming the variable that locks it.
+    const toggle = admin.getByTestId("feature-switch-telemetry");
+    await expect(toggle).toHaveAttribute("data-state", "locked");
+    await expect(toggle).toContainText("TELEMETRY=false");
+    await expect(
+      admin.getByTestId("feature-switch-telemetry-toggle"),
+    ).toHaveCount(0);
+    const served = await admin.evaluate(async () =>
+      (await fetch("/telemetry.json")).json(),
+    );
+    expect(served).toEqual({ enabled: false });
   } finally {
     await admin.context().close();
   }
@@ -53,6 +69,6 @@ test("a non-administrator cannot read it", async ({ page }) => {
   expect(result.errors?.[0]?.message).toContain("Admin privileges required");
   expect(result.data?.telemetryStatus).toBeFalsy();
 
-  await page.goto("/admin/readiness");
-  await expect(page.locator("#telemetry")).toHaveCount(0);
+  await page.goto("/admin/telemetry");
+  await expect(page.getByTestId("telemetry-panel")).toHaveCount(0);
 });

@@ -131,15 +131,16 @@ test.describe("Spec 068: a feature the instance can switch off", () => {
 
   test("the administrator who flips it sees it take without loading the app again", async () => {
     await writeSettingOrThrow(admin, FLAG, "true");
-    await admin.goto("/admin/instance?group=features");
-    const box = admin.getByTestId(`setup-setting-${FLAG}`);
-    await expect(box).toBeChecked();
+    // Spec 115: the flag is a card in Features, switched with a confirm.
+    await admin.goto("/admin/features");
+    const card = admin.getByTestId("feature-switch-book-import");
+    await expect(card).toHaveAttribute("data-state", "on", { timeout: 20_000 });
 
-    await box.uncheck();
-    await admin.getByTestId(`instance-setting-save-${FLAG}`).click();
-    await expect(
-      admin.getByTestId(`instance-setting-source-${FLAG}`),
-    ).toContainText(/instance/i);
+    await admin.getByTestId("feature-switch-book-import-toggle").click();
+    await admin.getByTestId("feature-switch-book-import-apply").click();
+    await expect(card).toHaveAttribute("data-state", "off", {
+      timeout: 20_000,
+    });
 
     await walkToLibrary(admin);
     await expect(admin.getByTestId("new-collection")).toBeVisible();

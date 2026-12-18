@@ -47,6 +47,7 @@ function setting(overrides: Partial<ResolvedSetting> = {}): ResolvedSetting {
     capability: null,
     whatToSet: "The name of the person or body that runs this instance.",
     group: "Operator",
+    section: "identity",
     undecryptable: false,
     ...overrides,
   };
@@ -61,6 +62,7 @@ function change(overrides: Partial<SettingChange> = {}): SettingChange {
     changedBy: "01a0-admin",
     changedAt: "2026-09-08T09:00:00Z",
     source: "ADMIN",
+    changeSetId: null,
     ...overrides,
   };
 }

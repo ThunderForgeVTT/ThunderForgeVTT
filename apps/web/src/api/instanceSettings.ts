@@ -58,6 +58,11 @@ export interface ResolvedSetting {
   capability: string | null;
   whatToSet: string;
   group: string;
+  /**
+   * Spec 115: the admin section this setting lives in, from the server's
+   * group-to-section map. `other` for a group no section claims yet.
+   */
+  section: string;
   /** The stored value could not be read back — the instance secret rotated. */
   undecryptable: boolean;
 }
@@ -71,6 +76,8 @@ export interface SettingChange {
   changedBy: string | null;
   changedAt: string;
   source: string;
+  /** Shared by every change one Apply made (spec 115); null for one-key saves. */
+  changeSetId: string | null;
 }
 
 export interface ReadinessGap {
@@ -113,8 +120,11 @@ const SETTING_FIELDS = `
   capability
   whatToSet
   group
+  section
   undecryptable
 `;
+
+export { SETTING_FIELDS };
 
 export async function fetchInstanceSettings(): Promise<ResolvedSetting[]> {
   const data = await postGraphQL<{ instanceSettings: ResolvedSetting[] }>(
@@ -124,9 +134,8 @@ export async function fetchInstanceSettings(): Promise<ResolvedSetting[]> {
 }
 
 /**
- * One key, one write. There is deliberately no bulk form on the server, so
- * there is none here: a screen that saved thirty keys at once would have one
- * refusal reason for thirty possible refusals.
+ * One key, one write. A guided setup's several values go through
+ * `applyInstanceSettings` (spec 115) instead, which refuses per key.
  *
  * `value: null` clears the stored value and the setting falls back to its
  * default; the change record shows that transition.
@@ -151,7 +160,7 @@ export async function fetchSettingChanges(
   const data = await postGraphQL<{ instanceSettingChanges: SettingChange[] }>(
     `query InstanceSettingChanges($key: String!, $limit: Int) {
       instanceSettingChanges(key: $key, limit: $limit) {
-        key previousValue newValue redacted changedBy changedAt source
+        key previousValue newValue redacted changedBy changedAt source changeSetId
       }
     }`,
     { key, limit },

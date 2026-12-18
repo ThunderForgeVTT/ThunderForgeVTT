@@ -454,7 +454,7 @@ export function MailPanel() {
             the instance is set in{" "}
             <Link
               className="underline underline-offset-4 hover:text-foreground"
-              to="/admin/instance?group=operator"
+              to="/admin/identity#group-operator"
             >
               Operator
             </Link>

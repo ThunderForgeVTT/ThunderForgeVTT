@@ -99,18 +99,18 @@ function destinationFor(
   // an application is resolved whole, and offering its keys one at a time is
   // the field-at-a-time write FR-021 forbids. So a link to their group there
   // would land on a group that is not rendered; Configuration is where they
-  // actually are.
+  // actually are (Integrations, since spec 115).
   if (
     group === "GitHub applications" ||
     gap.settingKey.startsWith("github_app")
   ) {
     return {
-      href: "/admin/configuration#github-applications",
-      label: "Set it up in Configuration",
+      href: "/admin/integrations#github-applications",
+      label: "Set it up in Integrations",
     };
   }
   if (!group) {
-    return { href: "/admin/instance", label: "Set it in Instance settings" };
+    return { href: "/admin/all-settings", label: "Set it in All settings" };
   }
   return {
     href: `${instanceGroupPath(group)}#setting-${gap.settingKey}`,
