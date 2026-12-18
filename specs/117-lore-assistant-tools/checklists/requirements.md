@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -34,10 +34,6 @@
 - The spec names GraphQL, scopes and existing tool names (`searchLore`,
   `updateLoreEntry`, `max_bytes`). They are the product surface an
   assistant uses, as in specs 107 and 113, not implementation choices.
-- Three [NEEDS CLARIFICATION] markers remain (FR-014: light search beside or
-  in place of `searchLore`; FR-040: which audit candidates are in scope;
-  FR-051: how the picture link is offered). Clarify recorded five open
-  questions. Widened the same day with six more stories (US4-US9); the
-  long-body question is now answered by the section read (US9).
-  All are the owner's to decide; the implementing agent may not ask the
-  owner directly, so they are carried into clarify and reported.
+- All five clarify questions were answered by the owner on 2026-12-17
+  (the recommended option each time) and recorded in the spec; no markers
+  remain. The long-body question is answered by the section read (US9).

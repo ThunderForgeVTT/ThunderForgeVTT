@@ -81,28 +81,24 @@ world.
 
 ### Session 2026-12-17
 
-No answers yet: the owner was not reachable in the session that wrote this
-spec. Five questions are open, each with a recommendation; three of them
-stand as open markers in the text (FR-014, FR-040,
-FR-051). The answers go here as `Q → A` lines before planning.
+The owner answered all five on 2026-12-17, each time choosing the
+recommended option.
 
-- Open Q1 (FR-014): Should the light search be a new tool beside
-  `searchLore`, or should `searchLore` itself become light and paged?
-  Recommended: a new light, paged tool; `searchLore` keeps serving the web
-  app but is no longer offered to assistants.
-- Open Q2 (FR-040): Which of the remaining audit candidates does this
-  feature take on? Recommended: C2 and C3 (light write answers, light
-  nested entries); C4 and C5 later.
-- Open Q3 (FR-051): Should the picture link come from a new tool that mints
-  it on request, or appear on every answer about the job, and should it
-  also cover a smaller preview? Recommended: a new tool, minted on request,
-  for the full picture only.
-- Open Q4 (FR-073, FR-080): In what form should a dry run and a revision
-  comparison show what changed? Recommended: a unified line diff of the
-  Markdown, which assistants read natively.
-- Open Q5 (FR-091): Should a section read include the sub-sections under
-  its heading? Recommended: yes; a section runs to the next heading of the
-  same or a higher level.
+- Q: Should the light search be a new tool beside `searchLore`, or should
+  `searchLore` itself become light and paged? → A: A new light, paged tool;
+  `searchLore` is no longer offered to assistants, and the web app is
+  untouched.
+- Q: Which of the remaining audit candidates does this feature take on? →
+  A: C2 and C3: light answers from lore writes, and light entries nested in
+  other answers. C4 and C5 are left for later.
+- Q: Should the picture link come from a new tool that mints it on request,
+  or appear on every answer about the job, and should it also cover a
+  smaller preview? → A: A new tool that mints a link to the full picture on
+  request: one fetch, 10 minutes, the requester only. No preview.
+- Q: In what form should a dry run and a revision comparison show what
+  changed? → A: A unified line diff of the Markdown.
+- Q: Should a section read include the sub-sections under its heading? →
+  A: Yes: a section runs to the next heading of the same or a higher level.
 
 ## User Scenarios & Testing _(mandatory)_
 
@@ -496,10 +492,10 @@ by anchor.
   hit, and excerpts never draw on such secrets. Paging MUST reach every
   match, not only the first 50 the existing search stops at.
 - **FR-013**: The web app's existing search MUST keep working unchanged.
-- **FR-014**: How the light search relates to the existing `searchLore` tool
-  is [NEEDS CLARIFICATION: a new light tool beside `searchLore` (and
-  `searchLore` no longer offered to assistants), or `searchLore` itself made
-  light and paged for every caller, web app included?]
+- **FR-014**: The light search MUST be a new tool beside `searchLore`.
+  `searchLore` MUST no longer be offered to assistants (it is listed as not
+  exposed, with the reason that the light search replaces it), and it MUST
+  keep serving the web app unchanged.
 
 **Edit in place (US3)**
 
@@ -553,9 +549,8 @@ by anchor.
 **Audit candidates**
 
 - **FR-040**: The audit of the lore and assistant tools found the items
-  below. C1 is taken on by story 5. Which of the rest this feature takes on
-  is [NEEDS CLARIFICATION: none, the lighter write answers and nested
-  entries (C2 and C3), or all of C2-C5?]
+  below. C1 is taken on by story 5; C2 and C3 are taken on by FR-042 and
+  FR-043; C4 and C5 are left for later.
   - **C1. Light lore index**: `worldLoreEntries` returns every entry in the
     world, unpaged, each with body and rendered HTML. Covered by story 5.
   - **C2. Light answers from lore writes**: `createLoreEntry`,
@@ -575,10 +570,19 @@ by anchor.
   - **C5. The graph's nodes**: `worldLoreGraph` nodes carry only their
     kind, because the entry sits two levels down and is dropped, so an
     assistant cannot tell which node is which.
-- **FR-041**: Out of scope whatever the answer above: the non-lore lists
+- **FR-041**: Out of scope: C4, C5, the non-lore lists
   (`worldActors`, `worldItems`, `worldAbilities`, `worldSessionRecaps`),
   which are unpaged but not the pattern reported; and any change to the
   size cap or its default.
+- **FR-042** (C2): Every lore write listed under C2 MUST answer an
+  assistant with a light entry (the light lore item of story 5 plus the
+  current revision id), never the body or rendered HTML. The web app's
+  answers from the same writes MUST NOT change.
+- **FR-043** (C3): An entry nested inside another tool's answer
+  (`loreEntryRelationships`, `loreUnlinkedMentions`, `loreUpkeep`,
+  `loreImportSource`) MUST come back to an assistant as a light entry, with
+  the id the assistant needs to read it in full (story 1). The web app's
+  answers MUST NOT change.
 
 **Picture preview link (US4)**
 
@@ -587,9 +591,9 @@ by anchor.
   fetched with no other credential. The link MUST be good for 10 minutes
   and for one successful fetch, and its secret MUST be stored only as a
   hash and never written to traces or logs, as upload links are (spec 110).
-- **FR-051**: How the link is offered is [NEEDS CLARIFICATION: a new tool
-  that mints a link on request, or a link on every answer about the job;
-  and whether it also covers a smaller preview of the picture?]
+- **FR-051**: The link MUST come from a new tool that takes the job's id
+  and mints one link per call, to the full picture. The job's own answers
+  MUST NOT carry such a link, and there is no smaller preview.
 - **FR-052**: A link MUST be refused, and none issued, unless the job has a
   candidate that is still waiting (not accepted, discarded or expired) and
   the caller is the person who asked for it. Anyone else, the Game Master
@@ -632,8 +636,7 @@ by anchor.
   pause, base revision, each replacement) and MUST NOT save a revision,
   send an event, write provenance or mark anything AI-assisted.
 - **FR-073**: A dry run that would succeed MUST answer with what would
-  change, in the form decided by [Open Q4: recommended a unified line diff
-  of the Markdown as the caller sees it], and with each link in the
+  change as a unified line diff of the Markdown as the caller sees it, and with each link in the
   resulting text that the change touches, resolved to its entry (id and
   title) or reported as broken, as the reader would see it.
 - **FR-074**: A dry run that would be refused MUST be refused exactly as the
@@ -656,8 +659,7 @@ by anchor.
   id the rendered page gives it), getting that section's Markdown, the
   heading, its anchor and the entry's current revision id.
 - **FR-091**: A section MUST begin at its heading and end before the next
-  heading of the same or a higher level, sub-sections included, unless
-  Open Q5 decides otherwise.
+  heading of the same or a higher level, sub-sections included.
 - **FR-092**: A heading that is not found MUST be answered with the entry's
   headings (text, level, anchor); a heading text that occurs more than once
   MUST be refused as ambiguous with the matching anchors. Headings inside
