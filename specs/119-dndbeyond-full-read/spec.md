@@ -46,7 +46,7 @@ the work below fixes what is really missing.
 | M2 | Other feature choices (`\| Protector •` under *Divine Order*) | Land in "activation" | Read as the feature's choice (FR-002) |
 | M3 | Uses and recharge (`\| 5 / Long Rest • 1 Action`) | Read for 3 of the 4 features that print them | All four; a use line that names a sub-feature first (`\| Arcane Abeyance : 1 / Short Rest • Special`, `\| Reactive Spell: 1 Reaction`) is read too (FR-003) |
 | M4 | Source references ("PHB-2024 165", "EGtW", "BR 31", the spell PAGE column) | Already read for every feature, feat, species trait and spell | Kept, and pinned by tests (FR-005) |
-| M5 | Level-prefixed features ("8: Ability Score Improvement") | Name keeps the prefix | Prefix read as the level it was taken at (FR-004) |
+| M5 | Level-prefixed features ("8: Ability Score Improvement") | Name keeps the prefix | Prefix removed (FR-004) |
 | M6 | Text that runs from one features column into the next ("initiative" / "rolls.") | Joined with a line break mid-sentence | Joined as one sentence (FR-006) |
 | M7 | "[R]" after a spell name | Stays in the name | A ritual mark (FR-010) |
 | M8 | "Concentration, up to 1 minute" in a spell's duration | Text only | A concentration mark as well (FR-011) |
@@ -119,7 +119,7 @@ sentence split across columns) and check the reading.
 5. **Given** `| Reactive Spell: 1 Reaction` under *War Caster*, **Then** the
    feat records the sub-feature "Reactive Spell" with activation "1 Reaction".
 6. **Given** "8: Ability Score Improvement", **Then** the name is "Ability
-   Score Improvement" and the level it was taken at is 8.
+   Score Improvement".
 
 ---
 
@@ -283,7 +283,7 @@ fingerprint; as another player's assistant, be refused.
 - A spell named with brackets other than "[R]" ("Wall of Light (XGtE)"):
   kept as printed.
 - A sheet where some prepared cells say "P" and others "O": "P" is prepared,
-  "O" is not said.
+  "O" is not prepared (the sheet marks preparation).
 - Current hit points printed as a number: that number, as today.
 - "(Milestone)" with a number elsewhere: milestone wins; the number is kept
   in the notes.
@@ -309,7 +309,8 @@ fingerprint; as another player's assistant, be refused.
   activation. A leading name that differs from the feature's own MUST be kept
   as the sub-feature the use belongs to.
 - **FR-004**: A "<level>: " prefix on a feature name MUST be removed from the
-  name and kept as the level the feature was taken at.
+  name, so the feature matches its unprefixed self (its effect is already in
+  the character's scores).
 - **FR-005**: Every feature, feat, species trait and spell MUST keep its
   printed source reference.
 - **FR-006**: A description that continues from one features column into the
@@ -322,9 +323,11 @@ fingerprint; as another player's assistant, be refused.
   and recorded as a ritual mark.
 - **FR-011**: A duration that begins "Concentration" MUST add a concentration
   mark; the printed duration is kept.
-- **FR-012**: A prepared cell holding "O" MUST be read as "not said". Only "P"
-  (or a filled mark) is prepared. On a re-import, a spell whose prepared state
-  the sheet does not say MUST keep the table's prepared state.
+- **FR-012**: On a sheet where no spell is marked "P", a prepared cell
+  holding "O" MUST be read as "not said" (the export then records no
+  preparation). On a sheet where some spell is marked "P", "P" is prepared and
+  "O" is not. On a re-import, a spell whose prepared state the sheet does not
+  say MUST keep the table's prepared state.
 - **FR-013**: A save-or-hit cell MUST be read into a save (ability and DC), an
   attack bonus, or both; anything else is kept as printed.
 - **FR-014**: The casting time codes A, BA, R, m and h MUST be written out
@@ -420,7 +423,7 @@ fingerprint; as another player's assistant, be refused.
 ### Key Entities
 
 - **Reading** (spec 048's neutral character): gains a class's subclass from
-  its choice, a feature's choice, sub-feature and level taken, a spell's
+  its choice, a feature's choice and sub-feature, a spell's
   ritual and concentration marks and split save/attack, the advancement mode,
   and saving throw modifiers.
 - **Saving throw modifier**: mode (advantage, disadvantage, bonus with an
