@@ -8,8 +8,8 @@ use thunderforge_sheet_import::{ContentLink, Field, ImportedCharacter, NamedCont
 
 use crate::fields::{DAMAGE_TYPES, Entry, Sheet, parse_int};
 use crate::text::{
-    MAY_BE_CUT, casting_time_words, collapse_spaces, ends_a_sentence, looks_cut, split_save_hit,
-    strip_level_prefix,
+    MAY_BE_CUT, casting_time_words, collapse_spaces, ends_a_sentence, looks_cut,
+    ritual_casting_time, split_save_hit, strip_level_prefix,
 };
 
 /// "=== CANTRIPS ===" is 0, "=== 3rd LEVEL ===" is 3.
@@ -402,10 +402,17 @@ fn spells(sheet: &Sheet) -> Vec<NamedContent> {
                 if let Some(bonus) = save_hit.attack_bonus {
                     spell.fields.insert("attack_bonus".into(), json!(bonus));
                 }
+                // The spell's own casting time; a ritual is `ritual: true`.
+                let time = cell("CastingTime");
+                let time = if ritual {
+                    ritual_casting_time(&time)
+                } else {
+                    time
+                };
                 put(
                     &mut spell.fields,
                     "casting_time",
-                    &casting_time_words(&cell("CastingTime")),
+                    &casting_time_words(&time),
                 );
                 if ritual {
                     spell.fields.insert("ritual".into(), json!(true));

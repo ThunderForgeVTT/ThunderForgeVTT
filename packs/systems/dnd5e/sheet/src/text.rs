@@ -49,6 +49,28 @@ pub fn strip_level_prefix(name: &str) -> &str {
     }
 }
 
+/// A ritual's casting time as the spell prints it, without the ritual's ten
+/// minutes (spec 119, T087). D&D Beyond folds them into some rituals' cells
+/// and not others: "11m" (1 minute + 10), "1A + 10m", "1h + 10m", beside a
+/// plain "1A" or "1m" for other rituals on the same sheet. The ritual itself
+/// is carried by `ritual: true`. A minute count of ten or less is left as
+/// printed, since no ritual casts in under a minute plus ten.
+pub fn ritual_casting_time(code: &str) -> String {
+    let code = code.trim();
+    if let Some((head, tail)) = code.rsplit_once('+')
+        && tail.trim() == "10m"
+        && !head.trim().is_empty()
+    {
+        return head.trim().to_string();
+    }
+    if let Some(minutes) = code.strip_suffix('m').and_then(|n| n.parse::<u32>().ok())
+        && minutes > 10
+    {
+        return format!("{}m", minutes - 10);
+    }
+    code.to_string()
+}
+
 /// D&D Beyond's casting time codes in words: "1A" is "1 action",
 /// "1h + 10m" is "1 hour + 10 minutes". Text in no known shape is kept as
 /// printed.
@@ -165,6 +187,28 @@ mod tests {
             strip_level_prefix("Reactive Spell: 1 Reaction"),
             "Reactive Spell: 1 Reaction"
         );
+    }
+
+    /// T087: a ritual's folded ten minutes come off; what is left is the
+    /// spell's own casting time.
+    #[test]
+    fn ritual_casting_times_drop_the_ritual_s_ten_minutes() {
+        for (code, plain) in [
+            ("11m", "1m"),
+            ("20m", "10m"),
+            ("1A + 10m", "1A"),
+            ("1h + 10m", "1h"),
+            ("1h  +  10m", "1h"),
+            ("1A", "1A"),
+            ("1m", "1m"),
+            ("10m", "10m"),
+            ("1h", "1h"),
+            ("+ 10m", "+ 10m"),
+            ("Special", "Special"),
+            ("", ""),
+        ] {
+            assert_eq!(ritual_casting_time(code), plain, "{code:?}");
+        }
     }
 
     #[test]

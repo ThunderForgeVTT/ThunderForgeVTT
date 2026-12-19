@@ -191,7 +191,9 @@ fn wizard11_spells() {
     let c = read(WIZ);
     let alarm = named(&c, "spell", "Alarm");
     assert_eq!(alarm.fields["ritual"], json!(true));
-    assert_eq!(alarm.fields["casting_time"], json!("11 minutes"));
+    // A ritual's casting time is the spell's own; the ritual's ten minutes
+    // D&D Beyond folds into some cells come off (T087).
+    assert_eq!(alarm.fields["casting_time"], json!("1 minute"));
     assert!(!alarm.fields.contains_key("concentration"));
     let detect = named(&c, "spell", "Detect Magic");
     assert_eq!(detect.fields["ritual"], json!(true));
@@ -200,10 +202,7 @@ fn wizard11_spells() {
         detect.fields["duration"],
         json!("Concentration, up to 10 minutes")
     );
-    assert_eq!(
-        detect.fields["casting_time"],
-        json!("1 action + 10 minutes")
-    );
+    assert_eq!(detect.fields["casting_time"], json!("1 action"));
     assert!(!names(&c, "spell").iter().any(|n| n.contains("[R]")));
 
     let touch = named(&c, "spell", "Vampiric Touch");
@@ -227,10 +226,13 @@ fn wizard11_spells() {
         ("Fire Bolt", "1 action"),
         ("Misty Step", "1 bonus action"),
         ("Shield", "1 reaction"),
+        // Rituals, printed plain ("1m") and folded ("11m", "1h + 10m",
+        // "1A + 10m"): each is the spell's own casting time (T087).
         ("Identify", "1 minute"),
-        ("Alarm", "11 minutes"),
+        ("Alarm", "1 minute"),
         ("Find Familiar", "1 hour"),
-        ("Detect Magic", "1 action + 10 minutes"),
+        ("Detect Magic", "1 action"),
+        // Not a ritual: read as printed.
         ("Contingency", "1 hour + 10 minutes"),
     ] {
         assert_eq!(

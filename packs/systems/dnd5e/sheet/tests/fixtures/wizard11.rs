@@ -251,7 +251,7 @@ Libraries and their keepers open their doors to you, provided you return what yo
                         "Find Familiar [R]",
                         "Wizard",
                         "--",
-                        "1h",
+                        "1h + 10m",
                         "10 ft.",
                         "Instantaneous",
                         "PHB-2024 271",
