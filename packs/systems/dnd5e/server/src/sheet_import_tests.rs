@@ -276,6 +276,64 @@ fn hit_dice_fold_into_the_legacy_string_largest_first() {
     assert_eq!(new(&plan, "resource_data.hit_dice_used"), json!(0));
 }
 
+fn field<'a>(plan: &'a ImportPlan, target: &str) -> &'a thunderforge_sheet_import::FieldChange {
+    plan.fields
+        .iter()
+        .find(|f| f.target == target)
+        .unwrap_or_else(|| panic!("{target} is planned"))
+}
+
+/// T086: the sheet never records spent hit dice. On a first import none
+/// used is an assumption to check, as full hit points are; the dice
+/// themselves are read.
+#[test]
+fn a_first_import_assumes_no_hit_dice_used() {
+    let plan = planned("wizard11-cleric1.pdf");
+    for target in [
+        "resource_data.hit_dice_used",
+        "resource_data.hit_dice_pools",
+    ] {
+        let change = field(&plan, target);
+        assert_eq!(change.certainty, PlanCertainty::Uncertain, "{target}");
+        assert_eq!(
+            change.reason.as_deref(),
+            Some(super::ASSUMED_NONE_USED),
+            "{target}"
+        );
+    }
+    assert_eq!(new(&plan, "resource_data.hit_dice_used"), json!(0));
+    let folded = field(&plan, "resource_data.hit_dice");
+    assert_eq!(folded.certainty, PlanCertainty::Read);
+    assert_eq!(folded.reason, None);
+}
+
+/// T086: on a re-import spent hit dice are the table's play state, and
+/// nothing is assumed about them.
+#[test]
+fn a_reimport_assumes_nothing_about_used_hit_dice() {
+    let mut current = ActorSnapshot {
+        is_reimport: true,
+        ..ActorSnapshot::default()
+    };
+    current.values.insert(
+        "resource_data.hit_dice_pools".to_string(),
+        json!([
+            { "die": "d10", "total": 3, "used": 1 },
+            { "die": "d6", "total": 2, "used": 0 }
+        ]),
+    );
+    let plan = plan_onto(&reading("fighter3-wizard2.pdf"), &current);
+    for change in plan.fields.iter().filter(|f| f.target.contains("hit_dice")) {
+        assert_ne!(
+            change.reason.as_deref(),
+            Some(super::ASSUMED_NONE_USED),
+            "{}",
+            change.target
+        );
+    }
+    assert_eq!(new(&plan, "resource_data.hit_dice_used"), json!(1));
+}
+
 #[test]
 fn used_hit_dice_are_the_table_s_and_carry_over() {
     let mut current = ActorSnapshot {

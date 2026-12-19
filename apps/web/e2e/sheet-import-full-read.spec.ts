@@ -55,6 +55,13 @@ test.describe("Spec 119: the whole sheet, read in", () => {
       const hp = player.getByTestId("sheet-import-field-resources.hp_current");
       await expect(hp).toHaveAttribute("data-certainty", "uncertain");
       await expect(hp).toContainText("Assumed full");
+      // Spent hit dice are not on the sheet either: none used, to check.
+      // Every hit dice row shares the "resources.hit_dice" path.
+      const spent = player
+        .getByTestId("sheet-import-field-resources.hit_dice")
+        .filter({ hasText: "Assumed none used" })
+        .first();
+      await expect(spent).toHaveAttribute("data-certainty", "uncertain");
       const personality = player.getByTestId(
         "sheet-import-field-persona.personality_traits",
       );

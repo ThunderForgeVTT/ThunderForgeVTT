@@ -211,8 +211,15 @@ fn classes(current: &ActorSnapshot, plan: &mut ImportPlan) {
     }
 }
 
+/// The reason spent hit dice are planned as none (spec 119, T086).
+pub const ASSUMED_NONE_USED: &str = "Assumed none used: the sheet doesn't record spent hit dice.";
+
 /// Rule 2: the pools take the pack's die names, used dice are the table's,
 /// and the pools fold into the sheet's string, largest die first.
+///
+/// Spec 119 T086: D&D Beyond prints no spent hit dice. A die the table holds
+/// keeps its used count (play state); one it does not is planned as none
+/// used, an assumption shown as uncertain, as FR-031's full hit points are.
 fn hit_dice(current: &ActorSnapshot, plan: &mut ImportPlan) {
     let target = "resource_data.hit_dice_pools";
     let Some(mut change) = plan.take_field(target) else {
@@ -230,6 +237,7 @@ fn hit_dice(current: &ActorSnapshot, plan: &mut ImportPlan) {
             .find(|pool| pool["die"] == die)
             .and_then(|pool| pool["used"].as_i64())
     };
+    let mut assumed = false;
     if let Some(Value::Array(pools)) = change.new.as_mut() {
         for pool in pools.iter_mut() {
             if let Some(sides) = pool.get("die").and_then(Value::as_i64) {
@@ -241,12 +249,22 @@ fn hit_dice(current: &ActorSnapshot, plan: &mut ImportPlan) {
             let used = match (current.is_reimport, used_before(&die), printed) {
                 (true, Some(table), _) => table,
                 (_, _, Some(printed)) => printed,
-                (_, table, None) => table.unwrap_or(0),
+                (_, Some(table), None) => table,
+                (_, None, None) => {
+                    assumed = true;
+                    0
+                }
             };
             pool["used"] = json!(used);
         }
     }
     let pools = change.new.clone();
+    // The dice are as sure as the sheet; the spent count is the assumption.
+    let read_dice = change.clone();
+    if assumed && change.certainty == PlanCertainty::Read {
+        change.certainty = PlanCertainty::Uncertain;
+        change.reason = Some(ASSUMED_NONE_USED.to_string());
+    }
     plan.set_field(current, change.clone());
     let Some(Value::Array(pools)) = pools else {
         return;
@@ -267,7 +285,11 @@ fn hit_dice(current: &ActorSnapshot, plan: &mut ImportPlan) {
     let used: i64 = pools.iter().filter_map(|p| p["used"].as_i64()).sum();
     plan.set_field(
         current,
-        alongside(&change, "resource_data.hit_dice", json!(folded.join(" + "))),
+        alongside(
+            &read_dice,
+            "resource_data.hit_dice",
+            json!(folded.join(" + ")),
+        ),
     );
     plan.set_field(
         current,
