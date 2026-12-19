@@ -91,3 +91,33 @@ and never replace one.
   constant, not a setting.
 - While the authorisation server stays local, the instance carries OAuth code it would
   rather share. The upstream proposal is the way out.
+
+## Note (2026-12-19): one fix, both surfaces, and where they still differ
+
+The owner's intent in binding the two is that the web app and assistants share one API, so
+a defect is fixed once. That holds for everything a resolver does: its reads, its writes,
+its validation and its permission checks run unchanged for both, because an assistant's
+call is a GraphQL request through the same schema (Decision 3). Spec 119's import fixes
+(proficiency shape, re-import link matching, ritual casting times, hit dice) each changed
+the reader, planner or apply step once, and the review page and the assistant tools both
+had the fix.
+
+What an assistant gets can still differ from the app in four places, all on the MCP side
+and all deliberate. A defect in one of them is assistant-only, and its fix is MCP-only:
+
+- **Exposure.** A field is a tool only when tagged (Decision 1). A query the app uses may
+  have no tool yet: in spec 119 the assistant saw an imported character as empty until
+  `actorStagedLinks` and `stagedContent` were tagged.
+- **The default selection.** The app writes its own queries, while a tool selects the
+  return type's leaves and its object fields one level down (`selection.rs`). Deeper fields
+  are dropped unless marked: `@mcpBody` keeps a whole text out of lists and write answers,
+  and `@mcpExpand` (spec 119 T085) selects one more level where an assistant needs it, as
+  the import plan's per-row `link` (quantity, uses, choice).
+- **The gate before the resolver.** The instance switch, the rate limit, the scope and the
+  reach check (Decision 3 and 4) run only for assistants. They can refuse what the app
+  allows, never allow what the resolver refuses.
+- **What the tool says.** Its description and argument names come from the schema's doc
+  comments, so wording written for developers reaches the assistant as written.
+
+So a review of an assistant-visible defect first asks which side it is on: a resolver
+fix, or one of these four.
