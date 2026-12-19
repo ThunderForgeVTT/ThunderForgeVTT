@@ -98,7 +98,8 @@ test.describe("Spec 048: the sheet import flag", () => {
 
       await test.step("off: nobody is offered the button", async () => {
         for (const page of [player, gm]) {
-          await page.goto(view);
+          // Edit mode, where Upload sheet would be (spec 120).
+          await page.goto(view.replace(/\/view$/, "/edit"));
           await expect(page.getByTestId("import-history")).toBeVisible({
             timeout: 15_000,
           });
@@ -135,7 +136,8 @@ test.describe("Spec 048: the sheet import flag", () => {
       await writeSettingOrThrow(admin, SHEET_IMPORT_FLAG, "true");
 
       await test.step("on again: the button is back", async () => {
-        await player.goto(view);
+        // Spec 120: Upload sheet lives in edit mode.
+        await player.goto(view.replace(/\/view$/, "/edit"));
         await expect(player.getByTestId("actor-bring-in-sheet")).toBeVisible({
           timeout: 15_000,
         });

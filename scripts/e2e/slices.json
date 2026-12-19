@@ -332,6 +332,36 @@
       ]
     },
     {
+      "name": "character-modes",
+      "summary": "The character page's view and edit modes: read-first view with Markdown rendered, edit mode with Upload sheet, the import's counts, fitting 360 to 2560 wide, and replacing a character whose sheet names someone else (specs/120-character-view-edit-modes). No standalone half: every story needs the server.",
+      "own": ["actor-modes-"],
+      "neighbours": [
+        { "spec": "actor-detail-routes.spec.ts", "seam": "the view and edit addresses the mode switch moves between" },
+        { "spec": "actor-layout-widths.spec.ts", "seam": "the page's two columns at every width" },
+        { "spec": "actor-claim.spec.ts", "seam": "the Game Master's claim switches, now in one panel" },
+        { "spec": "actor-ownership.spec.ts", "seam": "the ownership block, shown in edit mode" },
+        { "spec": "dnd5e-sheet.spec.ts", "seam": "the 5e sheet reads without inputs and leaves out empty regions" },
+        { "spec": "sheet-import-player.spec.ts", "seam": "Upload sheet opens the player's import, from edit mode" },
+        { "spec": "sheet-import-flag.spec.ts", "seam": "the Sheet panel follows the sheet-import switch" },
+        { "spec": "sheet-import-second-system.spec.ts", "seam": "a second system's sheet comes in from edit mode" },
+        { "spec": "sheet-import-refusals.spec.ts", "seam": "who may see Upload sheet" },
+        { "spec": "sheet-import-rollback.spec.ts", "seam": "the sheet history that undoes a replacement" },
+        { "spec": "sheet-import-reimport.spec.ts", "seam": "a re-upload of the same character is not asked about" },
+        { "spec": "sheet-import-adopt.spec.ts", "seam": "different sheets onto fresh characters are not asked about" },
+        { "spec": "dndbeyond-import-resync.spec.ts", "seam": "the D&D Beyond controls moved into the Sheet panel" },
+        { "spec": "system-roll-for-shoes.spec.ts", "seam": "the Roll for Shoes description renders as Markdown" }
+      ],
+      "paths": [
+        "apps/web/src/components/markdown/**",
+        "apps/web/src/pages/world/actor/{ActorDetailPage,ActorGameMasterPanel,CharacterHeader,CharacterPassage,ImportNotice,ModeSwitch,SheetSourcePanel}.tsx",
+        "apps/web/src/pages/world/actor/{characterPage,characterPassage}.ts",
+        "apps/web/src/pages/world/actor/import/{ImportSummary,ReplaceCharacterDialog}.tsx",
+        "apps/web/src/pages/world/actor/import/{importSummary,replacement}.ts",
+        "packs/systems/dnd5e/web/src/sheet/emptyRegions.ts",
+        "apps/web/e2e/fixtures/characterModes.ts"
+      ]
+    },
+    {
       "name": "collections",
       "summary": "Content collections, the account library, sharing and access links (specs/026-content-collections, specs/027-unified-access-links, specs/039-sharing-attestation, specs/040-instance-setup, specs/050-the-account-library)",
       "own": [

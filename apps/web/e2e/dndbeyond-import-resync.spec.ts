@@ -49,7 +49,8 @@ test("the link is kept, Resync shows what changed, and clearing the link removes
       timeout: 60_000,
     });
 
-    // The link is on the character.
+    // The link is on the character, in its edit mode's Sheet panel (spec 120).
+    await player.goto(`/world/${worldId}/actor/${actorId}/edit`);
     await expect(player.getByTestId("actor-dndbeyond-link")).toHaveText(
       characterLink(STUB.fighter),
       { timeout: 15_000 },
@@ -74,6 +75,7 @@ test("the link is kept, Resync shows what changed, and clearing the link removes
     expect(await importsOf(player, actorId)).toHaveLength(2);
 
     // Cleared: no link, no Resync.
+    await player.goto(`/world/${worldId}/actor/${actorId}/edit`);
     await player.getByTestId("actor-dndbeyond-link-clear").click();
     await expect(player.getByTestId("actor-dndbeyond-link")).toHaveCount(0);
     await expect(player.getByTestId("actor-dndbeyond-resync")).toHaveCount(0);

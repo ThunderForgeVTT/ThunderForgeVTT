@@ -67,7 +67,8 @@ test("a player brings a cleric in from her sheet and casts her domain spell", as
     const view = `/world/${table.worldId}/actor/${actorId}/view`;
 
     await test.step("Aubrel's player brings her sheet in from the actor screen", async () => {
-      await aubrel.page.goto(view);
+      // Spec 120: Upload sheet lives in edit mode.
+      await aubrel.page.goto(view.replace(/\/view$/, "/edit"));
       await aubrel.page.getByTestId("actor-bring-in-sheet").click();
       await expect(aubrel.page).toHaveURL(
         new RegExp(`/world/${table.worldId}/actor/${actorId}/import$`),

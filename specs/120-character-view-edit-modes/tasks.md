@@ -10,30 +10,30 @@ first for the pure logic, Playwright for each story.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add the `character-modes` slice (own `actor-modes-`, neighbours
+- [X] T001 Add the `character-modes` slice (own `actor-modes-`, neighbours
   from plan.md, paths for the new files) to `scripts/e2e/slices.json`, and
   `e2e:character-modes` / `e2e:character-modes:integration` scripts to the
   root `package.json`
 
 ## Phase 2: Foundational (blocks all stories)
 
-- [ ] T002 [P] Write failing tests for `renderSheetMarkdown` (headings,
+- [X] T002 [P] Write failing tests for `renderSheetMarkdown` (headings,
   emphasis, lists; `<script>`, `<img onerror>` and inline HTML escaped;
   `javascript:` and `data:` links dropped; http/https/mailto kept with
   `target="_blank" rel="noopener noreferrer"`; images become links; long
   words survive) in
   `apps/web/src/components/markdown/__tests__/sheetMarkdown.test.ts`
-- [ ] T003 Implement `renderSheetMarkdown` in
+- [X] T003 Implement `renderSheetMarkdown` in
   `apps/web/src/components/markdown/sheetMarkdown.ts` (marked with HTML
   escaped, link/image filtering, DOMPurify when a DOM exists)
-- [ ] T004 Implement `SheetMarkdownBody` (the rendered block, lore Markdown
+- [X] T004 Implement `SheetMarkdownBody` (the rendered block, lore Markdown
   styles, `[overflow-wrap:anywhere]`) in
   `apps/web/src/components/markdown/SheetMarkdownBody.tsx` and the lazy
   `SheetMarkdown` wrapper with a plain-text fallback in
   `apps/web/src/components/markdown/SheetMarkdown.tsx`
-- [ ] T005 Export `SheetMarkdown` as `Markdown` from
+- [X] T005 Export `SheetMarkdown` as `Markdown` from
   `apps/web/src/host/index.ts`
-- [ ] T006 [P] Write failing tests for `characterPageOffers` in
+- [X] T006 [P] Write failing tests for `characterPageOffers` in
   `apps/web/src/pages/world/actor/__tests__/characterPage.test.ts`, then
   implement it in `apps/web/src/pages/world/actor/characterPage.ts`
   (data-model.md)
@@ -46,23 +46,23 @@ the character's content in view mode; fits 360–2560 px.
 **Independent test**: `actor-modes-gm.spec.ts` (view half) and
 `actor-modes-widths.spec.ts`.
 
-- [ ] T007 [P] [US1] Write failing tests for `emptyRegions` in
+- [X] T007 [P] [US1] Write failing tests for `emptyRegions` in
   `apps/web/src/pages/world/actor/__tests__/dnd5eEmptyRegions.test.ts`, then
   implement it in `packs/systems/dnd5e/web/src/sheet/emptyRegions.ts`
-- [ ] T008 [US1] 5e sheet: blurbs only when editing; in view mode leave out
+- [X] T008 [US1] 5e sheet: blurbs only when editing; in view mode leave out
   empty regions and name them in `dnd5e-empty-regions`, in
   `packs/systems/dnd5e/web/src/ActorSheet.tsx`
-- [ ] T009 [P] [US1] 5e notes and long persona fields render through
+- [X] T009 [P] [US1] 5e notes and long persona fields render through
   `Markdown` in view mode, in
   `packs/systems/dnd5e/web/src/sheet/NotesRegion.tsx` and
   `packs/systems/dnd5e/web/src/sheet/PersonaSection.tsx`
-- [ ] T010 [P] [US1] Move the Game Master's switches and their handlers into
+- [X] T010 [P] [US1] Move the Game Master's switches and their handlers into
   one panel (`actor-gm-panel`, existing block ids kept) in
   `apps/web/src/pages/world/actor/ActorGameMasterPanel.tsx`
-- [ ] T011 [P] [US1] Header: name (no eyebrow), meta line (kind, played by,
+- [X] T011 [P] [US1] Header: name (no eyebrow), meta line (kind, played by,
   system title), AI-assisted tag, mode control slot, actions, in
   `apps/web/src/pages/world/actor/CharacterHeader.tsx`
-- [ ] T012 [US1] Reorganise `apps/web/src/pages/world/actor/ActorDetailPage.tsx`:
+- [X] T012 [US1] Reorganise `apps/web/src/pages/world/actor/ActorDetailPage.tsx`:
   header; rail (imagery, about, history, Game Master panel); main column
   (sheet, checks, inventory beside abilities from `5xl`, NPC panel, rolls,
   lore beside log from `5xl`, linked-from)
@@ -81,17 +81,17 @@ D&D Beyond link in edit mode only.
 
 **Independent test**: `actor-modes-gm.spec.ts` (edit half).
 
-- [ ] T015 [P] [US2] `ModeSwitch` (two buttons, `aria-pressed`, keeps
+- [X] T015 [P] [US2] `ModeSwitch` (two buttons, `aria-pressed`, keeps
   `?from=players`) in `apps/web/src/pages/world/actor/ModeSwitch.tsx`
-- [ ] T016 [P] [US2] `BringInSheetButton` takes a `label`; `SheetSourcePanel`
+- [X] T016 [P] [US2] `BringInSheetButton` takes a `label`; `SheetSourcePanel`
   (gates on the import switch and the system reading sheets; Upload sheet;
   `DndBeyondActorLink`; what a re-upload does) in
   `apps/web/src/pages/world/actor/import/BringInSheetButton.tsx` and
   `apps/web/src/pages/world/actor/SheetSourcePanel.tsx`
-- [ ] T017 [US2] Wire the mode control into the header and the Sheet panel
+- [X] T017 [US2] Wire the mode control into the header and the Sheet panel
   into the rail in edit mode; remove the view-mode upload and D&D Beyond
   controls, in `apps/web/src/pages/world/actor/ActorDetailPage.tsx`
-- [ ] T018 [US2] Move existing specs that click Upload or the D&D Beyond link
+- [X] T018 [US2] Move existing specs that click Upload or the D&D Beyond link
   on `/view` to `/edit`: `apps/web/e2e/sheet-import-player.spec.ts`,
   `sheet-import-flag.spec.ts`, `sheet-import-second-system.spec.ts`,
   `dndbeyond-import-resync.spec.ts`, `apps/web/playtest/bring-a-character.playtest.ts`
@@ -105,13 +105,13 @@ D&D Beyond link in edit mode only.
 
 **Independent test**: `actor-modes-player.spec.ts`.
 
-- [ ] T020 [P] [US3] Write failing tests for `summarizePlan` and
+- [X] T020 [P] [US3] Write failing tests for `summarizePlan` and
   `summaryText` in
   `apps/web/src/pages/world/actor/import/__tests__/importSummary.test.ts`,
   then implement them in `apps/web/src/pages/world/actor/import/importSummary.ts`
-- [ ] T021 [US3] On accept, pass the summary in router state, in
+- [X] T021 [US3] On accept, pass the summary in router state, in
   `apps/web/src/pages/world/actor/import/SheetImportPage.tsx`
-- [ ] T022 [US3] `ImportNotice` (dismissible, clears the state) in
+- [X] T022 [US3] `ImportNotice` (dismissible, clears the state) in
   `apps/web/src/pages/world/actor/ImportNotice.tsx`, mounted under the header
   in `ActorDetailPage.tsx`
 - [ ] T023 [US3] e2e: the holder goes Edit → Upload sheet → accept → view with
@@ -120,13 +120,13 @@ D&D Beyond link in edit mode only.
 
 ## Phase 6: User Story 4 - the review's summary (P2)
 
-- [ ] T024 [US4] `ImportSummary` line (`sheet-import-summary`) above the
+- [X] T024 [US4] `ImportSummary` line (`sheet-import-summary`) above the
   review's fields in `apps/web/src/pages/world/actor/import/ImportSummary.tsx`
   and `SheetImportPage.tsx`; asserted in `actor-modes-player.spec.ts`
 
 ## Phase 7: User Story 5 - every system keeps working (P2)
 
-- [ ] T025 [US5] Roll for Shoes description through `Markdown` in view mode
+- [X] T025 [US5] Roll for Shoes description through `Markdown` in view mode
   (empty: quiet hint) in `packs/systems/roll_for_shoes/web/src/ActorSheet.tsx`;
   covered by `actor-modes-widths.spec.ts`
 
@@ -138,28 +138,28 @@ the old character back.
 
 **Independent test**: `actor-modes-replace.spec.ts`.
 
-- [ ] T026 [P] [US6] Write failing tests for `replacementFor` (case and
+- [X] T026 [P] [US6] Write failing tests for `replacementFor` (case and
   space normalisation; placeholder with no history and < 3 held values is
   not asked; re-import with another name is asked; hand-made character with
   ≥ 3 held values is asked; kept-name correction is not asked;
   `overwriteAll` lists every kept play value) in
   `apps/web/src/pages/world/actor/import/__tests__/replacement.test.ts`,
   then implement in `apps/web/src/pages/world/actor/import/replacement.ts`
-- [ ] T027 [P] [US6] Passage timings by motion preference, tested, in
+- [X] T027 [P] [US6] Passage timings by motion preference, tested, in
   `apps/web/src/pages/world/actor/characterPassage.ts` and
   `apps/web/src/pages/world/actor/__tests__/characterPassage.test.ts`
-- [ ] T028 [US6] `ReplaceCharacterDialog` (alertdialog, spec FR-026 copy,
+- [X] T028 [US6] `ReplaceCharacterDialog` (alertdialog, spec FR-026 copy,
   Cancel focused, Escape cancels) in
   `apps/web/src/pages/world/actor/import/ReplaceCharacterDialog.tsx`
-- [ ] T029 [US6] `CharacterPassage` (out: black over the old name; in: black
+- [X] T029 [US6] `CharacterPassage` (out: black over the old name; in: black
   lifting from the new name; reduced: 150 ms cross-fade; pointer-events none
   while lifting) in `apps/web/src/pages/world/actor/CharacterPassage.tsx`
-- [ ] T030 [US6] Wire into `SheetImportPage.tsx`: Accept asks when
+- [X] T030 [US6] Wire into `SheetImportPage.tsx`: Accept asks when
   `replacementFor(...).ask`; Replace applies with `overwriteAll` and clears
   the description (job: `clearDescription`; file: `updateActor` after); on
   success play the out-passage then navigate with `passage` state; the job
   path waits for DONE before the passage; nothing plays on failure
-- [ ] T031 [US6] Mount the in-passage on `ActorDetailPage.tsx` from router
+- [X] T031 [US6] Mount the in-passage on `ActorDetailPage.tsx` from router
   state, cleared after it plays
 - [ ] T032 [US6] e2e: bring in `fighter3-wizard2.pdf` (placeholder: no
   question), then `fighter-5.pdf` (another name): question names both;
@@ -170,10 +170,10 @@ the old character back.
 
 ## Phase 9: Polish & proof
 
-- [ ] T033 apps/web `tsc` and eslint, the impeccable detector over the
+- [X] T033 apps/web `tsc` and eslint, the impeccable detector over the
   changed UI files, a copy check (no "pack" or "bundle" for user content,
   FR-023); fix findings
-- [ ] T034 Unit tests for the touched areas (`vitest run` on
+- [X] T034 Unit tests for the touched areas (`vitest run` on
   `src/components/markdown`, `src/pages/world/actor`)
 - [ ] T035 Run each new e2e file (`actor-modes-gm`, `-player`, `-widths`,
   `-replace`), then the neighbours (plan.md slice list),

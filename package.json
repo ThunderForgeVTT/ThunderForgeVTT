@@ -34,6 +34,8 @@
     "e2e:book-import:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=book-import",
     "e2e:canvas": "pnpm run e2e:canvas:integration",
     "e2e:canvas:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=canvas",
+    "e2e:character-modes": "pnpm run e2e:character-modes:integration",
+    "e2e:character-modes:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=character-modes",
     "e2e:collections": "pnpm run e2e:collections:integration",
     "e2e:collections:integration": "node ./scripts/e2e-parallel.mjs --shards=1 --slice=collections",
     "e2e:combat": "pnpm run e2e:combat:integration",

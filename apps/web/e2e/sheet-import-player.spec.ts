@@ -166,7 +166,8 @@ test.describe("Spec 048: a player brings a character in from a sheet", () => {
 
       // The GM brings the same sheet onto an NPC.
       const npcId = await createNpc(gm, worldId, "dnd5e");
-      await gm.goto(`/world/${worldId}/actor/${npcId}/view`);
+      // Spec 120: Upload sheet lives in edit mode.
+      await gm.goto(`/world/${worldId}/actor/${npcId}/edit`);
       await gm.getByTestId("actor-bring-in-sheet").click();
       await review(gm);
       await gm.getByTestId("sheet-import-accept").click();

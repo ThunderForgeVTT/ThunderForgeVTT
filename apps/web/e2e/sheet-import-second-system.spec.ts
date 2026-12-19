@@ -76,7 +76,8 @@ test.describe("Spec 048: a second system brings a character in", () => {
       worldId,
     );
     try {
-      await player.goto(`/world/${worldId}/actor/${wren}/view`);
+      // Spec 120: Upload sheet lives in edit mode.
+      await player.goto(`/world/${worldId}/actor/${wren}/edit`);
       await player.getByTestId("actor-bring-in-sheet").click();
       await review(player, "wren-4.pdf", SYSTEM);
       await expect(
