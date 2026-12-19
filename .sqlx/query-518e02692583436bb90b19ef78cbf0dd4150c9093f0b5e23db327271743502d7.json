@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,\n                     ability_name_snapshot = $4, prepared = $5, granted_by = $6,\n                     uses_max = $7, recharge = $8, updated_at = $9\n                 WHERE id = $1\n                 RETURNING id",
+  "query": "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,\n                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n                 RETURNING id",
   "describe": {
     "columns": [
       {
@@ -25,12 +25,12 @@
         "Varchar",
         "Int2",
         "Varchar",
-        "Timestamp"
+        "Varchar"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "7725e53fba8d6cfa1d04caeac9339ca919608a452ba8c79157bb199399a9a12f"
+  "hash": "518e02692583436bb90b19ef78cbf0dd4150c9093f0b5e23db327271743502d7"
 }

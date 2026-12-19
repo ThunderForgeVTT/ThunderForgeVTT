@@ -53,6 +53,10 @@ const PINNED: &[(&str, &str)] = &[
         "92c3992794b3f8bb3137a60b61557a1279c7572ebdd103a67b2136349cfc9622",
     ),
     (
+        "wizard11-cleric1.pdf",
+        "0e407efc7180a98f54457461d83122583dab3b5c09ed2d50379ce57aa74c708b",
+    ),
+    (
         "not-a-ddb-sheet.pdf",
         "5b79f2ae7c900abcad6a61c16074315f2a57c19a5925f66b1477589c93997f8f",
     ),

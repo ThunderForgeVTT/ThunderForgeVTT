@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE dndbeyond_import_jobs SET state = 'parsing' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "879d711c3e94331ef4b2679fa893c4b298daddde0c3c35859fd50d4d97730ac2"
+}

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT prepared, choice FROM world_actor_abilities\n             WHERE actor_id = $1 AND ability_name_snapshot = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "prepared",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "prepared"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "choice",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "choice"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "6960c60493fc595158e0ebcd16d2552d31d86e5aa1d7ded96f13350e6f96fc7a"
+}

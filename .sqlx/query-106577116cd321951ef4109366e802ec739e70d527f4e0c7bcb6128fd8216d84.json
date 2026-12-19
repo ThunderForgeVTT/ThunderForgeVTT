@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT equipped FROM world_actor_inventory\n             WHERE actor_id = $1 AND item_name_snapshot = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "equipped",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "equipped"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "106577116cd321951ef4109366e802ec739e70d527f4e0c7bcb6128fd8216d84"
+}

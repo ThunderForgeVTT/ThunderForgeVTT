@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_abilities SET prepared = true\n             WHERE actor_id = $1 AND ability_name_snapshot = 'Shield'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a31cc0f13d431b6980268b3e8bf0d2e4f3e96ef00c997cc20375a879b301332c"
+}

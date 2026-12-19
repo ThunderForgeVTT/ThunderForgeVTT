@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_inventory SET equipped = true\n             WHERE actor_id = $1 AND item_name_snapshot = 'Dagger'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ad54e3cd4cb92f8c4cbca5a1642ea558b21dcc5b68f33c91d5bdc8ca34cbe082"
+}

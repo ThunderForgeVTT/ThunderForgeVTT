@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_abilities SET choice = 'Thaumaturge'\n             WHERE actor_id = $1 AND ability_name_snapshot = 'Divine Order'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d2100fff1cb26de7e10cbf6d97f07159502f673aae3682537642c03cdbfa1529"
+}

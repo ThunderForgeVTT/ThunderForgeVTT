@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,\n                  l.granted_by, l.uses_max, l.uses_used, l.recharge,\n                  COALESCE(a.classification, s.kind) AS \"vocabulary?\"\n           FROM world_actor_abilities AS l\n           LEFT JOIN world_abilities AS a ON a.id = l.ability_id\n           LEFT JOIN world_staged_content AS s ON s.id = l.staged_id\n           WHERE l.actor_id = $1\n           ORDER BY l.created_at ASC, l.id ASC",
+  "query": "SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,\n                  l.granted_by, l.uses_max, l.uses_used, l.recharge,\n                  COALESCE(a.classification, s.kind) AS \"vocabulary?\", l.choice\n           FROM world_actor_abilities AS l\n           LEFT JOIN world_abilities AS a ON a.id = l.ability_id\n           LEFT JOIN world_staged_content AS s ON s.id = l.staged_id\n           WHERE l.actor_id = $1\n           ORDER BY l.created_at ASC, l.id ASC",
   "describe": {
     "columns": [
       {
@@ -107,6 +107,17 @@
         "name": "vocabulary?",
         "type_info": "Varchar",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 10,
+        "name": "choice",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "choice"
+          }
+        }
       }
     ],
     "parameters": {
@@ -124,8 +135,9 @@
       true,
       true,
       true,
-      null
+      null,
+      true
     ]
   },
-  "hash": "aaba617a9a170851afbde962743ee00b35b73faf959e61798830d64fc6b4659d"
+  "hash": "21e24e665ad6055614a432c7df3a59b9d8e7967994b8c5706b924e9aabae2ba9"
 }

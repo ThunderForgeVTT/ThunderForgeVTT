@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO world_actor_abilities (actor_id, ability_id, ability_name_snapshot)\n             VALUES ($1, $2, $3)\n             ON CONFLICT (actor_id, ability_id) DO NOTHING\n             RETURNING id, actor_id, ability_id, ability_name_snapshot, created_at, updated_at,\n                       staged_id, prepared, granted_by, uses_max, uses_used, recharge",
+  "query": "SELECT aa.id, aa.actor_id, aa.ability_id, aa.ability_name_snapshot, aa.created_at,\n                  aa.updated_at, aa.staged_id, aa.prepared, aa.granted_by, aa.uses_max,\n                  aa.uses_used, aa.recharge, aa.choice,\n                  ab.classification AS \"classification?\", ab.gm_only AS \"gm_only?\"\n           FROM world_actor_abilities aa\n           LEFT JOIN world_abilities ab ON aa.ability_id = ab.id\n           WHERE aa.actor_id = $1 AND aa.staged_id IS NULL\n           ORDER BY aa.ability_name_snapshot ASC",
   "describe": {
     "columns": [
       {
@@ -134,13 +134,44 @@
             "name": "recharge"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "choice",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "choice"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "classification?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "classification"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "gm_only?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "gm_only"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Uuid",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -155,8 +186,11 @@
       true,
       true,
       true,
-      true
+      true,
+      true,
+      false,
+      false
     ]
   },
-  "hash": "cbe09a4cd79f79d739d31fd8ed7516a6727aa8848b1cc2151357666f75f2e3cd"
+  "hash": "b20926565b6d4156b3076b61ca51a3c331e7885398e25c282ec7381bdc9d53d1"
 }

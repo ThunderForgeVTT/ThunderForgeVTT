@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,\n                            updated_at, staged_id, prepared, granted_by, uses_max, uses_used,\n                            recharge\n                     FROM world_actor_abilities\n                     WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
+  "query": "INSERT INTO world_actor_abilities (actor_id, ability_id, ability_name_snapshot)\n             VALUES ($1, $2, $3)\n             ON CONFLICT (actor_id, ability_id) DO NOTHING\n             RETURNING id, actor_id, ability_id, ability_name_snapshot, created_at, updated_at,\n                       staged_id, prepared, granted_by, uses_max, uses_used, recharge, choice",
   "describe": {
     "columns": [
       {
@@ -134,12 +134,24 @@
             "name": "recharge"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "choice",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "choice"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
@@ -154,8 +166,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "8233a56bb9fafb1e639ffaaa98675274891a26484e79ab2c2cfa889bf650f221"
+  "hash": "2cb116a3bfe255096c484caac1584a4d18b03c79ba0daee58085b5262d44824e"
 }

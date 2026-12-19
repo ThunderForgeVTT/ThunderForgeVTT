@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT aa.id, aa.actor_id, aa.ability_id, aa.ability_name_snapshot, aa.created_at,\n                  aa.updated_at, aa.staged_id, aa.prepared, aa.granted_by, aa.uses_max,\n                  aa.uses_used, aa.recharge,\n                  ab.classification AS \"classification?\", ab.gm_only AS \"gm_only?\"\n           FROM world_actor_abilities aa\n           LEFT JOIN world_abilities ab ON aa.ability_id = ab.id\n           WHERE aa.actor_id = $1 AND aa.staged_id IS NULL\n           ORDER BY aa.ability_name_snapshot ASC",
+  "query": "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,\n                            updated_at, staged_id, prepared, granted_by, uses_max, uses_used,\n                            recharge, choice\n                     FROM world_actor_abilities\n                     WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -137,29 +137,19 @@
       },
       {
         "ordinal": 12,
-        "name": "classification?",
+        "name": "choice",
         "type_info": "Varchar",
         "origin": {
           "Table": {
-            "table": "world_abilities",
-            "name": "classification"
-          }
-        }
-      },
-      {
-        "ordinal": 13,
-        "name": "gm_only?",
-        "type_info": "Bool",
-        "origin": {
-          "Table": {
-            "table": "world_abilities",
-            "name": "gm_only"
+            "table": "world_actor_abilities",
+            "name": "choice"
           }
         }
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -176,9 +166,8 @@
       true,
       true,
       true,
-      false,
-      false
+      true
     ]
   },
-  "hash": "5b161ad7a0f402ba0ccdf91e449bd3b7c3edbb809631f86b0d43a3414465d9b2"
+  "hash": "ffd5f25fbb1ec7c7da3c2206ecfa38effb729ff7c2dea813a6c97b66145e056c"
 }
