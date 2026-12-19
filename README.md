@@ -73,7 +73,8 @@ Useful afterwards:
 dependency stack (`compose.dev.yml`, on the standard 5432/9000/1025/8025
 ports). `make container` builds the app image without starting it.
 See `docs/CONTRIBUTING.md` for the test suites and `AGENTS.md` for the
-architecture.
+architecture. [docs/architecture/](docs/architecture/README.md) has diagrams of
+each feature area.
 
 ## Current Objective
 
