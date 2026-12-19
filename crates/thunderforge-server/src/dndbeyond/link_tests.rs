@@ -3,18 +3,18 @@ use super::*;
 #[test]
 fn a_character_link_names_its_id() {
     for link in [
-        "https://www.dndbeyond.com/characters/170033219",
-        "https://www.dndbeyond.com/characters/170033219/",
-        "https://dndbeyond.com/characters/170033219",
-        "https://www.dndbeyond.com/characters/170033219/aBcD-name",
-        "https://www.dndbeyond.com/characters/170033219?x=1#frag",
-        "  https://www.dndbeyond.com/characters/170033219  ",
-        "www.dndbeyond.com/characters/170033219",
-        "http://www.dndbeyond.com/characters/170033219",
+        "https://www.dndbeyond.com/characters/987654321",
+        "https://www.dndbeyond.com/characters/987654321/",
+        "https://dndbeyond.com/characters/987654321",
+        "https://www.dndbeyond.com/characters/987654321/aBcD-name",
+        "https://www.dndbeyond.com/characters/987654321?x=1#frag",
+        "  https://www.dndbeyond.com/characters/987654321  ",
+        "www.dndbeyond.com/characters/987654321",
+        "http://www.dndbeyond.com/characters/987654321",
     ] {
         assert_eq!(
             parse_link(link),
-            Ok(Link::Character { id: 170033219 }),
+            Ok(Link::Character { id: 987654321 }),
             "{link}"
         );
     }
@@ -23,10 +23,10 @@ fn a_character_link_names_its_id() {
 #[test]
 fn a_direct_sheet_link_names_its_owner_and_id() {
     assert_eq!(
-        parse_link("https://www.dndbeyond.com/sheet-pdfs/mbround18_170033219.pdf"),
+        parse_link("https://www.dndbeyond.com/sheet-pdfs/example_player_987654321.pdf"),
         Ok(Link::Sheet {
-            username: "mbround18".into(),
-            id: 170033219
+            username: "example_player".into(),
+            id: 987654321
         })
     );
     // A username with an underscore splits at the last one.
@@ -50,7 +50,7 @@ fn every_other_address_is_refused() {
         "https://www.dndbeyond.com/characters/builder",
         "https://www.dndbeyond.com/characters/",
         "https://www.dndbeyond.com/characters/12345678901234",
-        "https://evil.example/characters/170033219",
+        "https://evil.example/characters/987654321",
         "https://www.dndbeyond.com.evil.example/characters/1",
         "https://user:pw@www.dndbeyond.com/characters/1",
         "https://www.dndbeyond.com:8443/characters/1",
@@ -69,12 +69,12 @@ fn every_other_address_is_refused() {
 #[test]
 fn the_canonical_link_and_the_sheet_address() {
     assert_eq!(
-        canonical_link(170033219),
-        "https://www.dndbeyond.com/characters/170033219"
+        canonical_link(987654321),
+        "https://www.dndbeyond.com/characters/987654321"
     );
     assert_eq!(
-        sheet_path("mbround18", 170033219).unwrap(),
-        "/sheet-pdfs/mbround18_170033219.pdf"
+        sheet_path("example_player", 987654321).unwrap(),
+        "/sheet-pdfs/example_player_987654321.pdf"
     );
     assert!(sheet_path("bad name", 1).is_err());
     assert!(sheet_path("", 1).is_err());
@@ -92,9 +92,9 @@ fn usernames_are_checked() {
 
 #[test]
 fn a_sheet_path_is_recognised_exactly() {
-    assert!(is_sheet_path("/sheet-pdfs/mbround18_170033219.pdf"));
-    assert!(!is_sheet_path("/sheet-pdfs/mbround18_170033219.pdf/x"));
-    assert!(!is_sheet_path("/sheet-pdfs/mbround18-170033219.pdf"));
-    assert!(!is_sheet_path("/characters/170033219"));
+    assert!(is_sheet_path("/sheet-pdfs/example_player_987654321.pdf"));
+    assert!(!is_sheet_path("/sheet-pdfs/example_player_987654321.pdf/x"));
+    assert!(!is_sheet_path("/sheet-pdfs/example_player-987654321.pdf"));
+    assert!(!is_sheet_path("/characters/987654321"));
     assert!(!is_sheet_path("/sheet-pdfs/a_1.PDF"));
 }

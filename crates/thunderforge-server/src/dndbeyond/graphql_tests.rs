@@ -170,7 +170,7 @@ fn connection_of(user: Uuid) -> Uuid {
     })
 }
 
-const LINK: &str = "https://www.dndbeyond.com/characters/170033219";
+const LINK: &str = "https://www.dndbeyond.com/characters/987654321";
 
 #[tokio::test]
 async fn a_character_link_needs_a_username_and_uses_it() {
@@ -181,7 +181,7 @@ async fn a_character_link_needs_a_username_and_uses_it() {
     let job = t.start(t.gm, Some(LINK), false).await.unwrap();
     assert_eq!(
         (job.sheet_owner.as_str(), job.character_id),
-        ("gm_name", 170033219)
+        ("gm_name", 987654321)
     );
     assert_eq!(job.state, jobs::QUEUED);
 
@@ -217,7 +217,7 @@ async fn bad_links_and_resync_without_a_link_are_refused() {
     .await
     .unwrap();
     let resync = t.start(t.gm, None, false).await.unwrap();
-    assert_eq!(resync.character_id, 170033219);
+    assert_eq!(resync.character_id, 987654321);
 }
 
 #[tokio::test]

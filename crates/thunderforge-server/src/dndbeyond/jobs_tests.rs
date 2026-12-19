@@ -33,7 +33,7 @@ fn new_job(f: &Fixture) -> NewJob {
         world_id: f.world,
         actor_id: Some(f.actor),
         new_actor_label: None,
-        character_id: 170033219,
+        character_id: 987654321,
         sheet_owner: "someone".into(),
         assistant_connection_id: None,
         assistant_client: None,

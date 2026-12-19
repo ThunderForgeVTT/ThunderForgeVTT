@@ -56,7 +56,7 @@ session, a failed and a cancelled job, and the assistant tools.
 1. Admin → Features: switch on Character sheet import and D&D Beyond import.
 2. Profile → Connections → D&D Beyond: save `mbround18`.
 3. The Apprentices → "ex" → Bring a character in → Paste a D&D Beyond link:
-   `https://www.dndbeyond.com/characters/170033219`.
+   `https://www.dndbeyond.com/characters/987654321`.
 4. Watch queued → downloading PDF → parsing → ready for review; choose the
    name, keep the description or clear it; accept; done.
 5. "ex" is now "~Nothing~", claimed by Birdie, pictures unchanged, with the

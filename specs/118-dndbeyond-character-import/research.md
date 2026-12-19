@@ -9,7 +9,7 @@ scratchpad (never committed):
 
 | Request | Answer |
 |---|---|
-| `GET https://www.dndbeyond.com/sheet-pdfs/mbround18_170033219.pdf` | `200`, `content-type: application/pdf`, 1,259,716 bytes, `server: AmazonS3`, no redirect, no cookie |
+| `GET https://www.dndbeyond.com/sheet-pdfs/example_player_987654321.pdf` | `200`, `content-type: application/pdf`, 1,259,716 bytes, `server: AmazonS3`, no redirect, no cookie |
 | the same, character id `1` | `403`, `content-type: application/xml` (S3 AccessDenied) |
 | `http://www.dndbeyond.com/...` | `301` to `https://www.dndbeyond.com/...` |
 | `https://dndbeyond.com/...` | `301` to `https://www.dndbeyond.com/...` |

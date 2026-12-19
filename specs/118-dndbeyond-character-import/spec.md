@@ -10,9 +10,9 @@
 character management and the ui the ability if not existing to import
 character pdfs from dndbeyond i want to fix my actors i added place holders but
 i want full imports of whats expected i also want a dndbeyond link importer if
-i give you this https://www.dndbeyond.com/characters/170033219 and my
+i give you this https://www.dndbeyond.com/characters/987654321 and my
 dndbeyond username in the connections panel the character pdf url becomes ->
-www.dndbeyond.com/sheet-pdfs/mbround18_170033219.pdf which is why you need the
+www.dndbeyond.com/sheet-pdfs/example_player_987654321.pdf which is why you need the
 dndbeyond username in connections for character imports. this character is
 ~Nothing~ which is the character sheet for Ex - Birdie which ex was the place
 holder text i did. this should be a full spec since its multiple connection
@@ -116,7 +116,7 @@ weight, quantity, equipped and attunement, attacks). The gaps:
    FR-044.
 5. **The pilot is the owner's own data.** Once shipped: the owner's D&D Beyond
    username on Connections, then the character "~Nothing~"
-   (`https://www.dndbeyond.com/characters/170033219`) imported into the
+   (`https://www.dndbeyond.com/characters/987654321`) imported into the
    existing placeholder actor "Ex" (the PC Birdie) in The Apprentices. User
    Story 2 and SC-008 cover exactly that.
 
@@ -199,7 +199,7 @@ character is complete.
 download and upload, which is where people give up.
 
 **Independent Test**: With a D&D Beyond username saved on Connections, paste
-`https://www.dndbeyond.com/characters/170033219` on an actor's import screen.
+`https://www.dndbeyond.com/characters/987654321` on an actor's import screen.
 Within a minute the review shows the sheet "~Nothing~" read field by field;
 accepting writes it, and the import history shows it came from a link.
 
@@ -239,7 +239,7 @@ The Game Master made "ex" as a placeholder for Birdie's character. They import
 "~Nothing~" onto it and decide, in the review, what happens to the
 placeholder's name, pictures and description. This is the owner's pilot
 (Clarifications, decision 5): the owner saves their own D&D Beyond username
-on Connections, pastes `https://www.dndbeyond.com/characters/170033219` on
+on Connections, pastes `https://www.dndbeyond.com/characters/987654321` on
 "ex" in The Apprentices, and fills the placeholder with "~Nothing~".
 
 **Why this priority**: It is the owner's immediate need ("i want to fix my
@@ -528,7 +528,7 @@ does not.
   load; every other kind's card and status is unaffected.
 
 - **Link with a name slug, query string or fragment**
-  (`/characters/170033219/abc-name?x=1#y`): only the numeric id is kept.
+  (`/characters/987654321/abc-name?x=1#y`): only the numeric id is kept.
 - **A link to another D&D Beyond page** (a campaign, a monster, the character
   builder): refused before any fetch.
 - **No username saved**: the link import is refused with a pointer to
@@ -1026,7 +1026,7 @@ does not.
   at most three interactions each, on a desktop and at 375 px.
 - **SC-008** (pilot): After release, the owner saves their own D&D Beyond
   username, imports "~Nothing~" from
-  `https://www.dndbeyond.com/characters/170033219` into "Ex" (the PC Birdie)
+  `https://www.dndbeyond.com/characters/987654321` into "Ex" (the PC Birdie)
   in The Apprentices, and sees each job state arrive live; the actor ends
   complete under SC-002, with Birdie's claim and the chosen pictures intact.
 - **SC-009**: A job's state change is on the person's screen within 2
