@@ -6,14 +6,20 @@
  * Spec 118: or from a D&D Beyond link. The server downloads and reads the
  * sheet as a job; the page follows the job and shows the same review.
  */
-import { useEffect, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from "react";
 import {
   Link,
   useNavigate,
   useParams,
   useSearchParams,
 } from "react-router-dom";
-import { getActor } from "@/api/actors";
+import { getActor, updateActor } from "@/api/actors";
 import {
   acceptDndBeyondImport,
   cancelDndBeyondImport,
@@ -48,6 +54,11 @@ import { ContentRow } from "./ContentRow";
 import { DndBeyondLinkPanel } from "./DndBeyondLinkPanel";
 import { JobProgress } from "./JobProgress";
 import { PlaceholderDecisions } from "./PlaceholderDecisions";
+import { ImportSummary } from "./ImportSummary";
+import { summarizePlan, type ImportSummaryCounts } from "./importSummary";
+import { ReplaceCharacterDialog } from "./ReplaceCharacterDialog";
+import { replacementFor } from "./replacement";
+import { PassageOut } from "@/pages/world/actor/CharacterPassage";
 import { FieldRow } from "./FieldRow";
 import { CrossChecks, KeptInPlayList, UnmappedList } from "./PlanNotes";
 import { refusalProblem, SheetRefused, type Problem } from "./refusal";
@@ -96,6 +107,23 @@ export default function SheetImportPage() {
   const linkToken = search.get("link");
   const [job, setJob] = useState<DndBeyondImportJob | null>(null);
   const [savedLink, setSavedLink] = useState<string | null>(null);
+  // Spec 120 US6: the replacement question is open; then, once a
+  // replacement is written, the passage plays before leaving.
+  const [asking, setAsking] = useState(false);
+  const [leaving, setLeaving] = useState<{
+    state: {
+      imported: ImportSummaryCounts;
+      passage?: { from: string; to: string };
+    };
+  } | null>(null);
+  // What a job's DONE should carry to the character page (set on accept).
+  const pendingLeave = useRef<{
+    imported: ImportSummaryCounts;
+    passage?: { from: string; to: string };
+  } | null>(null);
+  const leaveForCharacter = useCallback(() => {
+    if (leaving) navigate(viewPath, { state: leaving.state });
+  }, [leaving, navigate, viewPath]);
 
   useResetOnChange(`${worldId}|${actorId}`, () => {
     setIsLoading(true);
@@ -104,6 +132,9 @@ export default function SheetImportPage() {
     setFilter("all");
     setJob(null);
     setSavedLink(null);
+    setAsking(false);
+    setLeaving(null);
+    pendingLeave.current = null;
   });
 
   // Spec 118: an open job on this character (started here before, or by an
@@ -173,7 +204,10 @@ export default function SheetImportPage() {
           .catch((err: unknown) => live && setProblem(refusalProblem(err)));
       } else if (next.state === "DONE") {
         recordStep("applied");
-        navigate(viewPath);
+        const carry = pendingLeave.current;
+        pendingLeave.current = null;
+        if (carry?.passage) setLeaving({ state: carry });
+        else navigate(viewPath, carry ? { state: carry } : undefined);
       } else if (hasEnded(next)) {
         if (next.state === "FAILED") {
           recordStep("failed", next.reasonCode ?? undefined);
@@ -288,29 +322,47 @@ export default function SheetImportPage() {
     setStep({ ...step, overwrite: on ? [...rest, target] : rest });
   };
 
-  const onAccept = async () => {
+  /**
+   * Accepting, or replacing (spec 120 US6). A replacement overwrites every
+   * play value and clears the description; it is written exactly as an
+   * import is, so the sheet history can roll it back.
+   */
+  const accept = async ({ replace }: { replace: boolean }) => {
     if (step.kind !== "review" || step.busy) return;
     const review: Review = step;
+    const replacement = replacementFor(actor.label, review.plan);
+    const overwrite = replace ? replacement.overwriteAll : review.overwrite;
+    const clearDescription = replace || review.clearDescription;
+    const carry = {
+      imported: summarizePlan(review.plan, overwrite),
+      ...(replace && replacement.sheetName
+        ? { passage: { from: actor.label, to: replacement.sheetName } }
+        : {}),
+    };
     recordStep("reviewed");
     setProblem(null);
     setStep({ ...review, kind: "applying", sent: 0 });
     if (review.source.kind === "job") {
       try {
         // The job applies it; its state brings the page to the character.
+        pendingLeave.current = carry;
         setJob(
           await acceptDndBeyondImport({
             jobId: review.source.jobId,
             planHash: review.plan.planHash,
             corrections: review.corrections,
-            overwritePlayState: review.overwrite,
-            clearDescription: review.clearDescription,
+            overwritePlayState: overwrite,
+            clearDescription,
           }),
         );
       } catch (err) {
+        pendingLeave.current = null;
         const problem = refusalProblem(err);
         recordStep("failed", problem.code);
         setProblem(problem);
         setStep({ ...review, kind: "review", busy: false });
+      } finally {
+        setAsking(false);
       }
       return;
     }
@@ -319,7 +371,7 @@ export default function SheetImportPage() {
       await apply({
         file,
         corrections: review.corrections,
-        overwritePlayState: review.overwrite,
+        overwritePlayState: overwrite,
         planHash: review.plan.planHash,
         onProgress: (sent, total) =>
           setStep({
@@ -328,14 +380,39 @@ export default function SheetImportPage() {
             sent: total > 0 ? Math.round((sent / total) * 100) : 0,
           }),
       });
+      // A file's apply has no description switch (spec 120 research R10):
+      // the description is cleared straight after. The import's snapshot
+      // was taken before the apply, so a rollback restores it as well.
+      if (replace && actor.description?.trim()) {
+        const fresh = await getActor(worldId, actorId).catch(() => null);
+        await updateActor({
+          actorId,
+          label: fresh?.label ?? replacement.sheetName ?? actor.label,
+          isNpc: fresh?.isNpc ?? actor.isNpc,
+          description: "",
+        }).catch(() => undefined);
+      }
       recordStep("applied");
-      navigate(viewPath);
+      setAsking(false);
+      if (carry.passage) setLeaving({ state: carry });
+      else navigate(viewPath, { state: carry });
     } catch (err) {
       const problem = refusalProblem(err);
       recordStep("failed", problem.code);
       setProblem(problem);
+      setAsking(false);
       setStep({ ...review, kind: "review", busy: false });
     }
+  };
+
+  /** Accept asks first when the sheet names a different character. */
+  const onAccept = () => {
+    if (step.kind !== "review" || step.busy) return;
+    if (replacementFor(actor.label, step.plan).ask) {
+      setAsking(true);
+      return;
+    }
+    void accept({ replace: false });
   };
 
   const onDecline = () => {
@@ -435,6 +512,9 @@ export default function SheetImportPage() {
 
         {plan ? (
           <>
+            <ImportSummary
+              summary={summarizePlan(plan, review?.overwrite ?? [])}
+            />
             <Card className="grid gap-2 p-4">
               <h2 className="font-semibold">
                 {plan.isReimport ? "What changes" : "What the sheet writes"}
@@ -516,7 +596,7 @@ export default function SheetImportPage() {
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                onClick={() => void onAccept()}
+                onClick={onAccept}
                 disabled={locked}
                 data-testid="sheet-import-accept"
               >
@@ -536,6 +616,21 @@ export default function SheetImportPage() {
               </Button>
             </div>
           </>
+        ) : null}
+        {asking && review ? (
+          <ReplaceCharacterDialog
+            oldName={actor.label}
+            newName={replacementFor(actor.label, review.plan).sheetName ?? ""}
+            busy={step.kind === "applying"}
+            onReplace={() => void accept({ replace: true })}
+            onCancel={() => setAsking(false)}
+          />
+        ) : null}
+        {leaving?.state.passage ? (
+          <PassageOut
+            name={leaving.state.passage.from}
+            onDone={leaveForCharacter}
+          />
         ) : null}
       </Container>
     </WorldAppearance>

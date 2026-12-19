@@ -57,11 +57,14 @@ export function BringInSheetButton({
   actor,
   testId = "actor-bring-in-sheet",
   size = "md",
+  label = "Bring in a sheet",
 }: {
   worldId: string;
   actor: Pick<WorldActorRecord, "id" | "gameSystemId" | "myPermissionLevel">;
   testId?: string;
   size?: "sm" | "md";
+  /** Spec 120: "Upload sheet" on the character page's Sheet panel. */
+  label?: string;
 }) {
   const navigate = useNavigate();
   const flagOn = useFeatureFlag("feature.sheet_import");
@@ -74,7 +77,7 @@ export function BringInSheetButton({
       onClick={() => navigate(`/world/${worldId}/actor/${actor.id}/import`)}
       data-testid={testId}
     >
-      Bring in a sheet
+      {label}
     </Button>
   );
 }
