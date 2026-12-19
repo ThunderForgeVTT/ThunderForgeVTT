@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   GraphQLRequestError,
   Input,
+  Markdown,
   StatusBadge,
   postGraphQL,
   useActorSystemData,
@@ -618,9 +619,16 @@ export function ActorSheet({ actor, canEdit }: ActorSheetProps) {
             onChange={(event) => setDescription(event.target.value)}
             onBlur={(event) => void saveDescription(event.target.value)}
           />
+        ) : storedDescription.trim() ? (
+          // Spec 120 FR-009: who they are, read as Markdown.
+          <Markdown
+            text={storedDescription}
+            testId="rfs-description"
+            className="mt-2"
+          />
         ) : (
           <p data-testid="rfs-description" className={`${hintClass} mt-2`}>
-            {storedDescription}
+            Nothing written yet.
           </p>
         )}
       </div>

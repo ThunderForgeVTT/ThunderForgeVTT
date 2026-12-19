@@ -26,6 +26,7 @@ import ProficienciesSection from "./sheet/ProficienciesSection";
 import SkillsSection from "./sheet/SkillsSection";
 import SpellcastingSection from "./sheet/SpellcastingSection";
 import StagedLinks from "./sheet/StagedLinks";
+import { emptyRegionKinds } from "./sheet/emptyRegions";
 import {
   classesPatch,
   readClasses,
@@ -501,6 +502,26 @@ export default function DnD5eActorSheet({
     }
   };
 
+  // Spec 120 FR-013: reading, a region with nothing in it is left out and
+  // named below, so a fighter's sheet is not
+  // a column of empty cards. Editing,
+  // every region is drawn: an empty one is where something gets written.
+  const emptyKinds = canEdit
+    ? new Set<string>()
+    : emptyRegionKinds({
+        traitData,
+        resourceData,
+        proficiencyData,
+        spellData,
+        spellAbility,
+      });
+  const shownRegions = DND5E_SHEET_REGIONS.filter(
+    (region) => !emptyKinds.has(region.kind),
+  );
+  const leftOut = DND5E_SHEET_REGIONS.filter((region) =>
+    emptyKinds.has(region.kind),
+  );
+
   return (
     <div className="@container">
       <div
@@ -518,7 +539,7 @@ export default function DnD5eActorSheet({
             {error}
           </p>
         ) : null}
-        {DND5E_SHEET_REGIONS.map((region) => (
+        {shownRegions.map((region) => (
           <section
             key={region.id}
             aria-labelledby={`dnd5e-region-${region.id}`}
@@ -534,11 +555,22 @@ export default function DnD5eActorSheet({
               >
                 {region.title}
               </h2>
-              <p className={hintClass}>{region.blurb}</p>
+              {/* Spec 120 FR-012: how to fill a region in is said while
+                  editing, not while reading. */}
+              {canEdit ? <p className={hintClass}>{region.blurb}</p> : null}
             </header>
             {regionBody(region)}
           </section>
         ))}
+        {leftOut.length > 0 ? (
+          <p
+            className={`${hintClass} @md:col-span-2 @xl:col-span-3 @7xl:col-span-4`}
+            data-testid="dnd5e-empty-regions"
+          >
+            Nothing recorded for:{" "}
+            {leftOut.map((region) => region.title).join(", ")}.
+          </p>
+        ) : null}
       </div>
       <StagedLinks actorId={actor.id} worldId={actor.worldId} />
     </div>

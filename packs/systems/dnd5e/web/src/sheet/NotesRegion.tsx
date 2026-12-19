@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button } from "@thunderforge/host";
+import { Button, Markdown } from "@thunderforge/host";
 import { hintClass, textareaClass } from "../components/styles";
 
 /**
@@ -22,10 +22,9 @@ export default function NotesRegion({
   const [draft, setDraft] = useState(notes);
 
   if (!canEdit) {
-    return notes ? (
-      <p className="text-sm whitespace-pre-wrap" data-testid="dnd5e-notes">
-        {notes}
-      </p>
+    // Spec 120 FR-009: read as Markdown, raw HTML shown as text.
+    return notes.trim() ? (
+      <Markdown text={notes} testId="dnd5e-notes" />
     ) : (
       <p className={hintClass} data-testid="dnd5e-notes">
         No notes.

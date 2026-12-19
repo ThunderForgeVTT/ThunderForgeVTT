@@ -130,6 +130,14 @@ export { getActorInventory } from "@/api/inventory";
 export { useResetOnChange } from "@/hooks/useResetOnChange";
 
 /**
+ * A sheet's own words as Markdown (spec 120): notes, backstory, a
+ * description. Raw HTML is shown as text, only web and mail links are kept,
+ * and pictures are links. A presentational primitive like the card above;
+ * the renderer loads the first time it is drawn.
+ */
+export { SheetMarkdown as Markdown } from "@/components/markdown/SheetMarkdown";
+
+/**
  * The actor's links to staged pieces (spec 048), which the ability and
  * inventory reads withhold, so a sheet can mark them "awaiting the GM".
  */

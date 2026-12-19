@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Markdown } from "@thunderforge/host";
 import {
   PERSONA_LONG,
   PERSONA_LONG_MAX,
@@ -28,7 +29,7 @@ export default function PersonaSection({
   disabled: boolean;
   onSave: (key: string, value: string) => void;
 }) {
-  const shown = (key: string) => canEdit || persona[key] !== "";
+  const shown = (key: string) => canEdit || persona[key].trim() !== "";
   const short = PERSONA_SHORT.filter(({ key }) => shown(key));
   const long = PERSONA_LONG.filter(({ key }) => shown(key));
   if (short.length === 0 && long.length === 0) {
@@ -91,12 +92,8 @@ export default function PersonaSection({
               onCommit={(value) => onSave(key, value)}
             />
           ) : (
-            <p
-              className="text-sm whitespace-pre-wrap break-words"
-              data-testid={`dnd5e-${key}`}
-            >
-              {persona[key]}
-            </p>
+            // Spec 120 FR-009: a player's paragraphs read as Markdown.
+            <Markdown text={persona[key]} testId={`dnd5e-${key}`} />
           )}
         </div>
       ))}

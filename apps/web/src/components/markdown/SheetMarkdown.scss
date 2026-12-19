@@ -1,0 +1,39 @@
+@reference "../../styles/globals.css";
+
+// Spec 120: a sheet's own words, inside a sheet region. The lore styles
+// (`.lore-markdown`) give the rhythm; this sizes them for a card and makes
+// links read as links without colour alone (WCAG 1.4.1).
+.sheet-markdown {
+  @apply text-sm;
+
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply text-sm font-semibold text-foreground;
+  }
+
+  h3 {
+    @apply text-base;
+  }
+
+  a {
+    @apply underline underline-offset-2;
+  }
+
+  table {
+    @apply block max-w-full overflow-x-auto;
+  }
+
+  ul:has(.sheet-md-task) {
+    @apply list-none pl-1;
+  }
+
+  .sheet-md-task {
+    @apply mr-1.5 inline-block size-3.5 rounded-sm border border-muted-foreground align-[-0.15em];
+
+    &[data-checked="true"] {
+      @apply border-primary bg-primary;
+    }
+  }
+}
