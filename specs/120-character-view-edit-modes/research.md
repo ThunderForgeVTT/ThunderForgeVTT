@@ -71,3 +71,43 @@
 - **Rationale**: at 1920–2560 px the main column holds 1500–2100 px; one
   long stack wastes it. Container queries keep the pairs single-column in
   narrower main columns (1280 px), where the rail takes its share.
+
+## R9. When a sheet is "a different character" (US6)
+
+- **Decision**: compare the review's name field (`actor.label`, its new value
+  after any correction) with the actor's name, lower-cased with spaces
+  trimmed and collapsed. Ask only when they differ and the actor was filled
+  in: the plan says it is a re-import, or at least three of the plan's
+  fields (the name aside) hold a value today.
+- **Rationale**: the plan already carries both facts (`isReimport`, each
+  field's `old`), so the rule needs no server change and is a pure function.
+  A placeholder (spec 118's "ex") has nothing recorded and no history.
+- **Alternatives**: asking the server for import history (a second request
+  for what `isReimport` already says); a fixed share of fields (unstable
+  across systems with few fields, such as Roll for Shoes).
+
+## R10. Clearing the description on a file Replace (US6)
+
+- **Decision**: the D&D Beyond job path uses its existing `clearDescription`;
+  the file path calls `updateActor` with an empty description after the
+  apply succeeds.
+- **Rationale**: `applySheetImport` has no such argument; adding one is a
+  schema and server change for one field. The import snapshot is taken
+  before the apply and includes the description, so a rollback restores it
+  either way.
+- **Alternatives**: a new `clearDescription` argument on `applySheetImport`
+  (cleaner, one write; deferred as a follow-up, not needed for the owner's
+  behaviour).
+
+## R11. The passage (US6)
+
+- **Decision**: on success the review page lays a black layer over itself
+  with the old name (about 700 ms), then navigates to the character with a
+  `passage` in router state; the character page starts under the black
+  layer showing the new name, which fades out (about 900 ms). The layer
+  ignores pointer events while it fades out. With `prefers-reduced-motion:
+  reduce`, no fade to black: the navigation is immediate and the character
+  page cross-fades in 150 ms.
+- **Rationale**: the death is the review's last moment, the birth the
+  character page's first; the router state keeps it local to the person who
+  replaced (FR-030) and survives no reload.

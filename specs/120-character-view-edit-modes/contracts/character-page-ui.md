@@ -58,3 +58,15 @@ images as links. Shows the plain text while the renderer loads.
 ## Roll for Shoes
 
 `rfs-description`: Markdown in view, textarea in edit (unchanged id).
+
+## Replacing a character (US6)
+
+| Test id                        | What                                              |
+|--------------------------------|---------------------------------------------------|
+| `sheet-import-replace-dialog`  | the question (`role="alertdialog"`)               |
+| `sheet-import-replace-confirm` | "Replace {old name}"                              |
+| `sheet-import-replace-cancel`  | "Cancel" (focused on open)                        |
+| `character-passage-out`        | the review's fade to black (`data-motion`)        |
+| `character-passage-in`         | the character page's fade in (`data-motion`)      |
+
+`data-motion` is `full` or `reduced`.

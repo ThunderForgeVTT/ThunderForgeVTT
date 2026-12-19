@@ -18,6 +18,14 @@ sanitised Markdown in view mode through a lazily loaded component the host
 offers packs. The 5e sheet hides its editing hints and collapses empty
 regions (named in one line) in view mode.
 
+User Story 6 (owner, added 2026-12-19): accepting a sheet that names a
+different character asks a replacement question first (`replacement.ts`
+decides when, `ReplaceCharacterDialog` asks). Replace applies with every kept
+play value overwritten and the description cleared, then a short
+death-and-birth passage plays: the review fades to black over the old name,
+and the character page fades in from black (`CharacterPassage`), honouring
+reduced motion. The server's apply and rollback are unchanged.
+
 Web only. No schema, server or engine change.
 
 ## Technical Context
@@ -58,7 +66,7 @@ may import only from `@thunderforge/host`.
 - **VI. Every feature is proven by its own slice**: new slice
   `character-modes` (`pnpm e2e:character-modes`), owning
   `actor-modes-*.spec.ts` (GM view/edit, player view/edit with upload,
-  widths). Neighbours that cross the seams this changes:
+  widths, replacing a character). Neighbours that cross the seams this changes:
   `actor-detail-routes` (the page's routes), `actor-layout-widths` (the
   page's grid), `actor-claim` (the claim block moves into the Game Master
   panel), `actor-ownership` (the Edit control), `dnd5e-sheet` (view-mode
@@ -66,6 +74,8 @@ may import only from `@thunderforge/host`.
   `sheet-import-second-system`, `sheet-import-refusals` (the upload moves to
   edit mode), `sheet-import-rollback` (history placement),
   `dndbeyond-import-resync` (the link moves to edit mode),
+  `sheet-import-reimport` and `sheet-import-adopt` (accept now may ask the
+  replacement question),
   `system-roll-for-shoes` (the Roll for Shoes description). No standalone
   half: every story needs the server. Not cross-cutting.
 - **VII. Telemetry**: no new events. The import flow keeps its own
@@ -108,11 +118,16 @@ apps/web/src/
 │   ├── ModeSwitch.tsx             # View | Edit
 │   ├── SheetSourcePanel.tsx       # edit mode: Upload sheet, D&D Beyond, words
 │   ├── ImportNotice.tsx           # one-time notice after an import
+│   ├── CharacterPassage.tsx       # US6: fade to black / fade in, reduced motion
+│   ├── characterPassage.ts        # US6: timings by motion preference
 │   ├── ActorGameMasterPanel.tsx   # the GM's table switches, one panel
 │   ├── __tests__/characterPage.test.ts
 │   └── import/
 │       ├── importSummary.ts       # counts from a plan
 │       ├── ImportSummary.tsx      # the review's summary line
+│       ├── replacement.ts         # US6: different character? never filled in?
+│       ├── ReplaceCharacterDialog.tsx # US6: the question
+│       ├── __tests__/replacement.test.ts
 │       ├── BringInSheetButton.tsx # + label prop ("Upload sheet")
 │       ├── SheetImportPage.tsx    # summary; summary in navigate state
 │       └── __tests__/importSummary.test.ts

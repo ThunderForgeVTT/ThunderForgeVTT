@@ -29,3 +29,21 @@ From a `SheetImportPlan` and the play values chosen to overwrite.
 
 Text: zero counts are left out; "Nothing changes" when all are zero. A first
 import reads "The sheet writes …"; a re-import "This upload changes …".
+
+## Replacement (derived, `replacement.ts`, US6)
+
+Input: the actor's name, the plan (fields with `target`, `old`, `new`;
+`isReimport`).
+
+| Field          | Rule                                                        |
+|----------------|-------------------------------------------------------------|
+| `sheetName`    | the `actor.label` field's new value, or null                |
+| `differs`      | `sheetName` and normalised names differ (case, spaces)      |
+| `filledIn`     | `isReimport`, or ≥ 3 non-name fields with a present `old`   |
+| `ask`          | `differs` and `filledIn`                                    |
+| `overwriteAll` | every `keptInPlay` target                                   |
+
+## Passage (router state, US6)
+
+`{ from: string; to: string }`, set by the review on a successful Replace,
+read once by the character page.

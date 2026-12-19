@@ -202,6 +202,65 @@ reads sheets.
 2. **Given** a Roll for Shoes character in view mode, **When** the holder
    rolls a skill, **Then** the roll works as before.
 
+---
+
+### User Story 6 - A character dies, and a new one takes their place (Priority: P1)
+
+*Added by the owner on 2026-12-19:* "If the player chooses to upload a PDF and
+the names don't match, we should ask them: do they really wish to overwrite
+this whole character? If yes, the old character fades to black before being
+replaced by the new character. It handles the death of one PC and the birth
+of a new one in games where a PC dies."
+
+A player's character has died. They upload the sheet of their new character
+onto the same seat. Because the sheet names someone else, the review stops
+before writing and asks, plainly, whether this sheet replaces the old
+character entirely. If they replace, everything is overwritten, play state
+included, the old character fades to black, and the new character
+fades in. If they cancel, nothing changes. The Game Master can still roll the
+replacement back and the old character returns.
+
+**Why this priority**: the owner asked for it directly; without it a re-upload
+of a different character silently blends two people (the new sheet's values
+with the old one's hit points and spent uses).
+
+**Independent Test**: a character brought in from one sheet; upload a sheet
+naming someone else; the confirmation names both; Cancel leaves the
+character unchanged; Replace overwrites every value including play state,
+and the Game Master's rollback brings the old character back.
+
+**Acceptance Scenarios**:
+
+1. **Given** a character brought in from a sheet as "Isolde Maraven", **When**
+   a sheet naming "Brannoc Vell" is accepted, **Then** before anything is
+   written the page asks the replacement question naming both, and the
+   focused action is **Cancel**, not Replace.
+2. **Given** that question, **When** the person chooses Cancel, **Then**
+   nothing is written and the review stays open.
+3. **Given** that question, **When** the person chooses Replace, **Then** the
+   import is applied with every play value overwritten (hit points, spent
+   uses and hit dice, spell slots spent), content from the old sheet that is
+   not on the new one is removed, the name becomes the new sheet's, and the
+   old description is cleared.
+4. **Given** a replacement applied, **When** it succeeds, **Then** the old
+   character fades to black and the new character's page fades in (about two
+   seconds in all, never blocking for longer); **When** the person prefers
+   reduced motion, **Then** the page switches with no fade beyond a brief
+   cross-fade; **When** the apply fails, **Then** no fade plays and the
+   failure is shown in the review.
+5. **Given** a replacement applied, **When** the Game Master rolls back to
+   before it, **Then** the old character's name, values and play state return.
+6. **Given** a character that was never filled in (no sheet brought in before
+   and almost nothing recorded, such as a placeholder named "ex"), **When** a
+   sheet with another name is accepted, **Then** no replacement question is
+   asked: the review's name choice applies as today.
+7. **Given** names that differ only in letter case or spacing ("ex" and
+   " EX "), **When** a sheet is accepted, **Then** they count as the same
+   name.
+8. **Given** the review's own name choice set to keep the current name,
+   **When** the sheet is accepted, **Then** no replacement question is asked:
+   the person has said it is the same character.
+
 ### Edge Cases
 
 - A Game Master's table switches (visible to players, unique, lock the look,
@@ -244,10 +303,12 @@ reads sheets.
 **Layout**
 
 - **FR-006**: The page MUST be organised as: a header (name, kind, who plays
-  it, system, AI-assisted mark, mode control, the page's actions); an
-  identity rail (portrait and token, description, and in edit mode the Sheet
-  panel); the system sheet; the character's inventory and abilities; then its
-  links, log and history; then the Game Master panel.
+  it, system, AI-assisted mark, mode control, the page's actions); a rail
+  (portrait and token, description, in edit mode the Sheet panel, the sheet
+  history, then the Game Master panel); and a main column (the system sheet,
+  the character's checks, inventory and abilities, then its rolls, lore, log
+  and links). Below the wide layout's breakpoint the rail comes first and the
+  main column follows.
 - **FR-007**: The page MUST NOT scroll sideways at any width from 360 to 2560
   pixels, and every region MUST remain visible (not clipped) at those widths.
 - **FR-008**: The Game Master's table switches MUST be grouped in one panel
@@ -309,6 +370,44 @@ reads sheets.
 - **FR-023**: User-facing text MUST say "collection", never "pack" or
   "bundle", wherever such content is named.
 
+**Replacing a character (User Story 6)**
+
+- **FR-024**: When a sheet is accepted (from a file or a D&D Beyond link) and
+  the name it would give the character differs from the character's current
+  name, compared without regard to letter case or surrounding and repeated
+  spaces, the system MUST ask the replacement question before writing,
+  unless the character was never filled in (FR-025).
+- **FR-025**: A character counts as never filled in when no sheet has been
+  brought onto it before and fewer than three of the values the sheet would
+  write hold anything today (the name aside).
+- **FR-026**: The question MUST name both characters, say what replacing
+  does, offer **Replace** and **Cancel**, and focus Cancel when it opens.
+  Copy:
+  - Title: "A different character"
+  - Body: "This sheet is for **{new name}**, not {old name}. Replace
+    {old name} entirely?"
+  - What happens: "Every value on the sheet is overwritten. Play state starts
+    fresh: hit points, spent uses, hit dice and spell slots. Spells, features
+    and items from {old name}'s sheet that are not on this one are removed.
+    The description is cleared."
+  - Reassurance: "{old name} is not lost: the Game Master can roll this back
+    from the sheet history."
+  - Actions: "Replace {old name}" and "Cancel".
+- **FR-027**: Replace MUST apply the import with every play value the review
+  lists as kept chosen for overwrite, and clear the description.
+- **FR-028**: Cancel MUST write nothing and return to the review.
+- **FR-029**: After a successful replacement, the person who replaced MUST see
+  the old character fade to black (the screen darkens over their name and
+  the words "{old name}'s story has ended."), then the new character's page
+  fade in with "{new name} joins the
+  table.", taking no more than about two seconds and never stopping them
+  from using the page afterwards. With reduced motion preferred, the switch
+  MUST be immediate or a brief cross-fade. Nothing plays on a failure.
+- **FR-030**: Other people watching the character (the Game Master's open
+  page) MUST see it update as on any import, without the fade.
+- **FR-031**: The replacement MUST be recorded in the sheet history like any
+  import, so the Game Master's rollback restores the old character.
+
 ### Key Entities
 
 - **Character page mode**: View or Edit; part of the page address.
@@ -331,6 +430,9 @@ reads sheets.
   actions from the character page (Edit, Upload sheet).
 - **SC-005**: Every existing sheet-import, D&D Beyond import and character
   page end-to-end check that this spec touches passes after the change.
+- **SC-006**: Accepting a sheet that names a different character writes
+  nothing until Replace is chosen (Cancel leaves zero changes), and a
+  rollback after Replace restores the old character's name and hit points.
 
 ## Assumptions
 
@@ -360,3 +462,23 @@ Decisions taken in place of owner answers (the owner could not be asked):
   region so there is somewhere to write.
 - **The notice after an import** is shown to the person who accepted it, once,
   and is not stored.
+- **"Never filled in" (User Story 6)** is: no sheet brought in before, and
+  fewer than three of the sheet's values held today. A placeholder such as
+  spec 118's "ex" has none; a hand-made character with class, level and
+  scores has many and gets the question. The threshold is the decision; it
+  can move if play shows otherwise.
+- **The question is asked on the person's side**, before the apply call; the
+  server's apply is unchanged and still checks permissions. An assistant's
+  import (spec 118) is not asked.
+- **Clearing the description on Replace**: a D&D Beyond job clears it in the
+  same write (spec 118's switch). A file upload has no such switch, so the
+  page clears it with an ordinary update straight after the apply; the import
+  snapshot was taken before, so a rollback restores the description too.
+- **Content on a character that never had a sheet** (attached by hand) is not
+  removed by a replacement: only what came from the old sheet is, because
+  that is what the import tracks. The copy says so.
+- **The fade is local** to whoever replaced. Other clients learn of an import
+  through the same sheet-changed event as any import, which does not say it
+  was a replacement; they update without the fade.
+- **The Players screen's own import way in** gets the same question, since it
+  opens the same review.

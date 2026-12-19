@@ -20,6 +20,7 @@ counts match a plan with added, changed, removed, staged and kept pieces.
 THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node scripts/e2e-parallel.mjs --shards=1 --only=actor-modes-gm
 THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node scripts/e2e-parallel.mjs --shards=1 --only=actor-modes-player
 THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node scripts/e2e-parallel.mjs --shards=1 --only=actor-modes-widths
+THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node scripts/e2e-parallel.mjs --shards=1 --only=actor-modes-replace
 ```
 
 Or the slice: `pnpm e2e:character-modes`.
@@ -34,5 +35,9 @@ Or the slice: `pnpm e2e:character-modes`.
 - **Widths**: 390, 768, 1280, 1920, 2560 px, both modes, a 5e and a Roll for
   Shoes character: no sideways scroll, header, rail and sheet visible.
   With `SPEC120_SHOTS=<dir>` set, screenshots are written there.
+- **Replace**: a sheet naming someone else asks first; Cancel writes
+  nothing; Replace overwrites name, play state and description and plays the
+  passage; the Game Master's rollback restores the old character; reduced
+  motion gets the short passage.
 
 Then the neighbours listed in plan.md's slice.
