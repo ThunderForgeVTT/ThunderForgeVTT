@@ -297,12 +297,44 @@ fn hit_dice(current: &ActorSnapshot, plan: &mut ImportPlan) {
     );
 }
 
-/// A mark becomes proficiency, and expertise its own list. Half proficiency
-/// (Jack of All Trades) is not held: it is a note, and the feature that
-/// grants it arrives as content. A mark the reader could not tell keeps what
-/// the actor has, and invents nothing.
+/// The ids the actor holds proficiency in at `target`: a list of ids, the
+/// shape the sheet, the stat blocks and the rules use, or the object of
+/// booleans an import before spec 119 T089 wrote, read as the ids marked
+/// true.
+fn held_ids(current: &ActorSnapshot, target: &str) -> BTreeSet<String> {
+    match current.values.get(target) {
+        Some(Value::Array(list)) => list
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_string)
+            .collect(),
+        Some(Value::Object(flags)) => flags
+            .iter()
+            .filter(|(_, held)| held.as_bool() == Some(true))
+            .map(|(id, _)| id.clone())
+            .collect(),
+        _ => BTreeSet::new(),
+    }
+}
+
+/// `ids` as the list the actor keeps. The same ids the actor already holds
+/// as a list are its own list, in its own order, so a re-import that
+/// changes nothing shows nothing; otherwise they are sorted.
+fn id_list(current: &ActorSnapshot, target: &str, ids: BTreeSet<String>) -> Value {
+    match current.values.get(target) {
+        Some(held @ Value::Array(_)) if held_ids(current, target) == ids => held.clone(),
+        _ => json!(ids.into_iter().collect::<Vec<_>>()),
+    }
+}
+
+/// A mark becomes proficiency, and expertise its own list; both are lists
+/// of skill ids (spec 119 T089). Half proficiency (Jack of All Trades) is
+/// not held: it is a note, and the feature that grants it arrives as
+/// content. A mark the reader could not tell keeps what the actor has, and
+/// invents nothing.
 fn skills(current: &ActorSnapshot, plan: &mut ImportPlan) {
     let target = "proficiency_data.skill_proficiencies";
+    let expertise_target = "proficiency_data.skill_expertise";
     let Some(mut change) = plan.take_field(target) else {
         return;
     };
@@ -310,26 +342,14 @@ fn skills(current: &ActorSnapshot, plan: &mut ImportPlan) {
         plan.set_field(current, change);
         return;
     };
-    let before = current_object(current, target);
-    let expert_before: BTreeSet<String> = current
-        .values
-        .get("proficiency_data.skill_expertise")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    let before = held_ids(current, target);
+    let expert_before = held_ids(current, expertise_target);
 
-    let mut skills = Map::new();
+    let mut skills = BTreeSet::new();
     let mut expertise = BTreeSet::new();
     for (skill, mark) in marks {
         match mark.as_str() {
-            Some("none") => {
-                skills.insert(skill, json!(false));
-            }
+            Some("none") => {}
             Some("half") => {
                 let label = format!("Half proficiency: {}", skill.replace('_', " "));
                 note(
@@ -338,18 +358,17 @@ fn skills(current: &ActorSnapshot, plan: &mut ImportPlan) {
                     label,
                     json!("half"),
                 );
-                skills.insert(skill, json!(false));
             }
             Some("proficient") => {
-                skills.insert(skill, json!(true));
+                skills.insert(skill);
             }
             Some("expertise") => {
-                skills.insert(skill.clone(), json!(true));
+                skills.insert(skill.clone());
                 expertise.insert(skill);
             }
             _ => {
-                if let Some(held) = before.get(&skill) {
-                    skills.insert(skill.clone(), held.clone());
+                if before.contains(&skill) {
+                    skills.insert(skill.clone());
                 }
                 if expert_before.contains(&skill) {
                     expertise.insert(skill);
@@ -357,37 +376,37 @@ fn skills(current: &ActorSnapshot, plan: &mut ImportPlan) {
             }
         }
     }
-    change.new = Some(Value::Object(skills));
+    change.new = Some(id_list(current, target, skills));
     plan.set_field(current, change.clone());
-    let expertise: Vec<String> = expertise.into_iter().collect();
-    plan.set_field(
-        current,
-        alongside(
-            &change,
-            "proficiency_data.skill_expertise",
-            json!(expertise),
-        ),
-    );
+    let expertise = id_list(current, expertise_target, expertise);
+    plan.set_field(current, alongside(&change, expertise_target, expertise));
 }
 
-/// Saves under the pack's ability names. A mark the reader could not tell
-/// keeps what the actor has.
+/// Saves as the list of the pack's ability names the actor is proficient
+/// in (spec 119 T089). A mark the reader could not tell keeps what the
+/// actor has.
 fn saves(current: &ActorSnapshot, plan: &mut ImportPlan) {
-    let Some(mut change) = plan.take_field("proficiency_data.saving_throw_proficiencies") else {
+    let target = "proficiency_data.saving_throw_proficiencies";
+    let Some(mut change) = plan.take_field(target) else {
         return;
     };
     if let Some(Value::Object(marks)) = change.new.as_ref() {
-        let mut saves: Map<String, Value> = marks
-            .iter()
-            .filter(|(key, _)| ABILITIES.iter().any(|(_, full)| full == key))
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
+        let before = held_ids(current, target);
+        let mut saves = BTreeSet::new();
         for (short, full) in ABILITIES {
-            if let Some(mark) = marks.get(short).filter(|v| v.is_boolean()) {
-                saves.insert(full.to_string(), mark.clone());
+            let mark = marks
+                .get(short)
+                .or_else(|| marks.get(full))
+                .and_then(Value::as_bool);
+            let held = match mark {
+                Some(proficient) => proficient,
+                None => before.contains(full),
+            };
+            if held {
+                saves.insert(full.to_string());
             }
         }
-        change.new = Some(Value::Object(saves));
+        change.new = Some(id_list(current, target, saves));
     }
     plan.set_field(current, change);
 }

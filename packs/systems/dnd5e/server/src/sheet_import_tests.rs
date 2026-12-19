@@ -9,6 +9,9 @@ use crate::validators::{
 };
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
+use thunderforge_canvas_core::system_rules::{
+    DeclaredValue, DeclaredValueKind, DeclaredValues, Origin, SystemRules,
+};
 use thunderforge_pdf::Document;
 use thunderforge_sheet_import::{
     plan, ActorSnapshot, ContentChange, ContentIndex, ContentTarget, Corrections, Field,
@@ -187,17 +190,17 @@ fn a_fighter_lands_on_every_target_in_the_table() {
         new(&plan, target);
     }
 
-    // Saves under the pack's own ability names, skills as yes or no.
-    let saves = new(&plan, "proficiency_data.saving_throw_proficiencies");
-    let saves = saves.as_object().expect("an object");
-    assert_eq!(saves.len(), 6);
-    assert!(saves.keys().all(|k| k.len() > 3), "{saves:?}");
-    let skills = new(&plan, "proficiency_data.skill_proficiencies");
-    assert!(skills
-        .as_object()
-        .expect("an object")
-        .values()
-        .all(Value::is_boolean));
+    // Saves under the pack's own ability names, and skills, each as the list
+    // of ids the actor is proficient in: the shape the sheet, the stat
+    // blocks and the rules read (spec 119 T089).
+    assert_eq!(
+        new(&plan, "proficiency_data.saving_throw_proficiencies"),
+        json!(["constitution", "strength"])
+    );
+    assert_eq!(
+        new(&plan, "proficiency_data.skill_proficiencies"),
+        json!(["athletics", "intimidation", "perception", "survival"])
+    );
 
     // The export leaves current hit points blank: on a first import that is
     // full health, as an assumption to check (spec 119 FR-031).
@@ -496,10 +499,10 @@ fn a_spell_two_classes_grant_is_one_change() {
 #[test]
 fn expertise_is_its_own_list_and_half_proficiency_is_a_note() {
     let plan = planned("rogue-4.pdf");
-    let skills = new(&plan, "proficiency_data.skill_proficiencies");
-    assert_eq!(skills["stealth"], json!(true));
-    assert_eq!(skills["acrobatics"], json!(true));
-    assert_eq!(skills["athletics"], json!(false));
+    let skills = ids(&new(&plan, "proficiency_data.skill_proficiencies"));
+    assert!(skills.contains("stealth"), "{skills:?}");
+    assert!(skills.contains("acrobatics"), "{skills:?}");
+    assert!(!skills.contains("athletics"), "{skills:?}");
     assert_eq!(
         new(&plan, "proficiency_data.skill_expertise"),
         json!(["sleight_of_hand", "stealth"])
@@ -511,10 +514,7 @@ fn expertise_is_its_own_list_and_half_proficiency_is_a_note() {
         .skills
         .insert("history".to_string(), Field::read(SkillMark::Half, None));
     let plan = plan_onto(&bard, &ActorSnapshot::default());
-    assert_eq!(
-        new(&plan, "proficiency_data.skill_proficiencies")["history"],
-        json!(false)
-    );
+    assert!(!ids(&new(&plan, "proficiency_data.skill_proficiencies")).contains("history"));
     let half = plan
         .unmapped
         .iter()
@@ -537,7 +537,183 @@ fn a_smudged_mark_is_uncertain_and_nothing_is_invented() {
         .as_deref()
         .is_some_and(|r| r.contains("Athletics")));
     let value = skills.new.as_ref().expect("the other skills are read");
-    assert!(value.get("athletics").is_none(), "{value}");
+    assert!(!ids(value).contains("athletics"), "{value}");
+}
+
+/// The ids in a planned list. Anything but a list of strings fails.
+fn ids(value: &Value) -> BTreeSet<String> {
+    value
+        .as_array()
+        .unwrap_or_else(|| panic!("a list of ids, not {value}"))
+        .iter()
+        .map(|id| id.as_str().expect("an id").to_string())
+        .collect()
+}
+
+/// An actor that already holds proficiencies, in `skills` and `saves`.
+fn holding(skills: Value, saves: Value) -> ActorSnapshot {
+    let mut current = ActorSnapshot {
+        is_reimport: true,
+        ..ActorSnapshot::default()
+    };
+    current
+        .values
+        .insert("proficiency_data.skill_proficiencies".to_string(), skills);
+    current.values.insert(
+        "proficiency_data.saving_throw_proficiencies".to_string(),
+        saves,
+    );
+    current
+}
+
+/// Spec 119 T089: a mark the reader could not tell keeps what the actor
+/// holds, whether it holds a list or the object an earlier import wrote.
+#[test]
+fn a_smudged_mark_keeps_what_the_actor_holds_in_either_shape() {
+    for held in [
+        json!(["athletics"]),
+        json!({ "athletics": true, "stealth": false }),
+    ] {
+        let current = holding(held.clone(), json!([]));
+        let plan = plan_onto(&reading("uncertain-mark.pdf"), &current);
+        let skills = new(&plan, "proficiency_data.skill_proficiencies");
+        assert!(ids(&skills).contains("athletics"), "{held} -> {skills}");
+    }
+}
+
+/// Spec 119 T089: an actor an earlier import gave the object form is given
+/// the list on a re-import, and the review shows that as a change.
+#[test]
+fn a_reimport_over_the_object_form_plans_the_list() {
+    let current = holding(
+        json!({ "athletics": true, "intimidation": true, "perception": true,
+                "survival": true, "stealth": false }),
+        json!({ "strength": true, "constitution": true, "wisdom": false }),
+    );
+    let plan = plan_onto(&reading("fighter-5.pdf"), &current);
+    for (target, list) in [
+        (
+            "proficiency_data.skill_proficiencies",
+            json!(["athletics", "intimidation", "perception", "survival"]),
+        ),
+        (
+            "proficiency_data.saving_throw_proficiencies",
+            json!(["constitution", "strength"]),
+        ),
+    ] {
+        let change = field(&plan, target);
+        assert_eq!(change.new.as_ref(), Some(&list), "{target}");
+        assert_eq!(change.old.as_ref(), current.values.get(target), "{target}");
+    }
+}
+
+/// Spec 119 T089: the same proficiencies in another order are the same
+/// proficiencies, not a change to review.
+#[test]
+fn a_reimport_holding_the_same_ids_in_another_order_is_identical() {
+    let current = holding(
+        json!(["survival", "perception", "intimidation", "athletics"]),
+        json!(["strength", "constitution"]),
+    );
+    let plan = plan_onto(&reading("fighter-5.pdf"), &current);
+    for target in [
+        "proficiency_data.skill_proficiencies",
+        "proficiency_data.saving_throw_proficiencies",
+    ] {
+        assert!(
+            plan.fields.iter().all(|f| f.target != target),
+            "{target} is planned as a change"
+        );
+    }
+}
+
+/// What `declared_values.rs` hands a rule from one actor's slots: numbers,
+/// text, booleans and lists of strings, and no JSON object.
+fn stored_values(slots: &Map<String, Value>) -> DeclaredValues {
+    let mut values = Vec::new();
+    for slot in slots.values() {
+        for (field, raw) in slot.as_object().into_iter().flatten() {
+            let value = match raw {
+                Value::Bool(b) => DeclaredValueKind::Boolean(*b),
+                Value::String(s) => DeclaredValueKind::Text(s.clone()),
+                Value::Number(n) => match n.as_i64().and_then(|v| i32::try_from(v).ok()) {
+                    Some(int) => DeclaredValueKind::Integer(int),
+                    None => continue,
+                },
+                Value::Array(items) => DeclaredValueKind::List(
+                    items
+                        .iter()
+                        .filter_map(|i| i.as_str().map(str::to_string))
+                        .collect(),
+                ),
+                _ => continue,
+            };
+            values.push(DeclaredValue {
+                id: field.clone(),
+                label: field.clone(),
+                abbreviation: None,
+                value,
+                group: None,
+                group_label: None,
+                headline: false,
+                origin: Origin::Stored,
+            });
+        }
+    }
+    DeclaredValues::new(values)
+}
+
+/// Spec 119 T089, the pilot's defect: an imported Wizard 11 / Cleric 1
+/// (proficiency +4, Intelligence 20) derived an Intelligence save of +5 and
+/// left Perception unproficient, because the import wrote proficiencies in a
+/// shape the rules never see. Derived from what an apply writes, each save
+/// and skill is now the number the sheet printed.
+#[test]
+fn an_imported_actor_derives_its_saves_and_skills_with_proficiency() {
+    let rules = crate::rules::DnD5eRules::from_manifest(&manifest());
+    for file in ["wizard11-cleric1.pdf", "rogue-4.pdf", "fighter-5.pdf"] {
+        let sheet = reading(file);
+        let derived = rules.derive(&stored_values(&written(&planned(file))));
+        let value = |id: &str| {
+            derived
+                .iter()
+                .find(|v| v.id == id)
+                .and_then(|v| v.value.as_integer())
+                .unwrap_or_else(|| panic!("{file}: no {id}"))
+        };
+        let mut compared = 0;
+        for (key, printed) in &sheet.derived {
+            let Some(printed) = printed.value else {
+                continue;
+            };
+            let id = if let Some(ability) = key.strip_prefix("save.") {
+                let full = super::ability_name(ability).expect("a save's ability");
+                format!("save{}{}", full[..1].to_uppercase(), &full[1..])
+            } else if let Some(skill) = key.strip_prefix("skill.") {
+                skill.split('_').fold(String::from("skill"), |id, word| {
+                    id + &word[..1].to_uppercase() + &word[1..]
+                })
+            } else if key == "passive.perception" {
+                "passivePerception".to_string()
+            } else {
+                continue;
+            };
+            assert_eq!(value(&id), printed, "{file}: {id}");
+            compared += 1;
+        }
+        assert!(compared >= 6 + 18, "{file}: only {compared} compared");
+    }
+    // The pilot's own numbers, by name.
+    let wizard = rules.derive(&stored_values(&written(&planned("wizard11-cleric1.pdf"))));
+    let of = |id: &str| {
+        wizard
+            .iter()
+            .find(|v| v.id == id)
+            .and_then(|v| v.value.as_integer())
+    };
+    assert_eq!(of("saveIntelligence"), Some(9));
+    assert_eq!(of("skillArcana"), Some(9));
+    assert_eq!(of("skillHistory"), Some(13), "expertise doubles");
 }
 
 /// The fixture the review e2e reads (T051): a misprinted score to correct,

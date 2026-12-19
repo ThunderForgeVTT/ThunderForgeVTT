@@ -94,6 +94,17 @@ test.describe("Spec 119: the whole sheet, read in", () => {
         "Advantage on Constitution saves to maintain Concentration",
         { timeout: 15_000 },
       );
+      // Proficiency and expertise count (spec 119 T089): Intelligence 20
+      // and +4 make a +9 save and Arcana, and History's expertise +13.
+      await expect(
+        player.getByTestId("dnd5e-save-intelligence-bonus"),
+      ).toHaveText("+9");
+      await expect(player.getByTestId("dnd5e-skill-arcana-bonus")).toHaveText(
+        "+9",
+      );
+      await expect(
+        player.getByTestId("dnd5e-skill-history-bonus"),
+      ).toHaveText("+13");
       expect(await importsOf(gm, actorId)).toHaveLength(1);
     } finally {
       await player.context().close();

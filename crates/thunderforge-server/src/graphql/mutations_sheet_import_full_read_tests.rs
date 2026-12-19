@@ -116,3 +116,41 @@ async fn a_dagger_listed_twice_is_one_entry_of_two() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].quantity, 2);
 }
+
+/// Spec 119 T089, the pilot's defect: an import wrote proficiencies as an
+/// object of booleans, which the rules never see, so the imported Wizard 11
+/// / Cleric 1 derived an Intelligence save of +5. What an apply stores now
+/// derives the save, the skill and the expertise the sheet printed.
+#[tokio::test]
+async fn an_imported_character_derives_with_its_proficiencies() {
+    use crate::declared_values::{ActorSlots, declared_values_for_actor};
+    let t = table();
+    let player = t.claimant().await;
+    t.bring(player, WIZARD_CLERIC, &[]).await;
+    let row = sqlx::query!(
+        "SELECT ability_data, resource_data, proficiency_data, trait_data
+         FROM world_actor_system_data WHERE actor_id = $1",
+        t.actor,
+    )
+    .fetch_one(&t.state.pg)
+    .await
+    .expect("the sheet is stored");
+    let slots = ActorSlots {
+        ability_data: row.ability_data,
+        resource_data: row.resource_data,
+        proficiency_data: row.proficiency_data,
+        trait_data: row.trait_data,
+    };
+    let values = declared_values_for_actor(&systems_dir(), "dnd5e", &slots);
+    let of = |id: &str| {
+        values
+            .iter()
+            .find(|v| v.id == id)
+            .and_then(|v| v.value.as_integer())
+    };
+    assert_eq!(of("saveIntelligence"), Some(9), "proficient: 5 + 4");
+    assert_eq!(of("saveWisdom"), Some(4), "proficient: 0 + 4");
+    assert_eq!(of("skillArcana"), Some(9), "proficient");
+    assert_eq!(of("skillHistory"), Some(13), "expertise: 5 + 8");
+    assert_eq!(of("passivePerception"), Some(10), "not proficient");
+}

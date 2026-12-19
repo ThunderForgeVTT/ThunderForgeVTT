@@ -663,63 +663,30 @@
       "description": "Skill proficiencies and saving throw proficiencies",
       "properties": {
         "skill_proficiencies": {
-          "type": "object",
-          "description": "Skill proficiency flags (true = proficient)",
-          "properties": {
-            "acrobatics": {
-              "type": "boolean"
-            },
-            "animal_handling": {
-              "type": "boolean"
-            },
-            "arcana": {
-              "type": "boolean"
-            },
-            "athletics": {
-              "type": "boolean"
-            },
-            "deception": {
-              "type": "boolean"
-            },
-            "history": {
-              "type": "boolean"
-            },
-            "insight": {
-              "type": "boolean"
-            },
-            "intimidation": {
-              "type": "boolean"
-            },
-            "investigation": {
-              "type": "boolean"
-            },
-            "medicine": {
-              "type": "boolean"
-            },
-            "nature": {
-              "type": "boolean"
-            },
-            "perception": {
-              "type": "boolean"
-            },
-            "performance": {
-              "type": "boolean"
-            },
-            "persuasion": {
-              "type": "boolean"
-            },
-            "religion": {
-              "type": "boolean"
-            },
-            "sleight_of_hand": {
-              "type": "boolean"
-            },
-            "stealth": {
-              "type": "boolean"
-            },
-            "survival": {
-              "type": "boolean"
-            }
+          "type": "array",
+          "description": "Ids of the skills the character is proficient in",
+          "items": {
+            "type": "string",
+            "enum": [
+              "acrobatics",
+              "animal_handling",
+              "arcana",
+              "athletics",
+              "deception",
+              "history",
+              "insight",
+              "intimidation",
+              "investigation",
+              "medicine",
+              "nature",
+              "perception",
+              "performance",
+              "persuasion",
+              "religion",
+              "sleight_of_hand",
+              "stealth",
+              "survival"
+            ]
           }
         },
         "skill_expertise": {
@@ -761,27 +728,18 @@
           }
         },
         "saving_throw_proficiencies": {
-          "type": "object",
-          "description": "Saving throw proficiency flags",
-          "properties": {
-            "strength": {
-              "type": "boolean"
-            },
-            "dexterity": {
-              "type": "boolean"
-            },
-            "constitution": {
-              "type": "boolean"
-            },
-            "intelligence": {
-              "type": "boolean"
-            },
-            "wisdom": {
-              "type": "boolean"
-            },
-            "charisma": {
-              "type": "boolean"
-            }
+          "type": "array",
+          "description": "Ids of the abilities whose saving throws the character is proficient in",
+          "items": {
+            "type": "string",
+            "enum": [
+              "strength",
+              "dexterity",
+              "constitution",
+              "intelligence",
+              "wisdom",
+              "charisma"
+            ]
           }
         },
           "armor": {

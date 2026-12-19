@@ -47,7 +47,10 @@ async function abilityNames(page: Page, actorId: string): Promise<string[]> {
   return actorAbilities.map((entry) => entry.abilityName);
 }
 
-async function proficiencies(page: Page, actorId: string): Promise<string> {
+async function proficiencies(
+  page: Page,
+  actorId: string,
+): Promise<Record<string, unknown>> {
   const { actorSystemData } = await must<{
     actorSystemData: { proficiencyData: unknown } | null;
   }>(
@@ -57,7 +60,11 @@ async function proficiencies(page: Page, actorId: string): Promise<string> {
     }`,
     { actorId },
   );
-  return JSON.stringify(actorSystemData?.proficiencyData ?? null);
+  const data = actorSystemData?.proficiencyData ?? {};
+  return (typeof data === "string" ? JSON.parse(data) : data) as Record<
+    string,
+    unknown
+  >;
 }
 
 /** Pick the invented fighter-wizard and wait for the review. */
@@ -127,7 +134,13 @@ test.describe("Spec 048: a player brings a character in from a sheet", () => {
       ).toContainText("16");
       await expect(player.getByTestId("dnd5e-hit-points")).toContainText("38");
       await expect(player.getByTestId("dnd5e-coins-gp")).toHaveText("1215");
-      expect(await proficiencies(player, actorId)).toContain("arcana");
+      // Proficiencies are lists of ids, the shape the rules read (spec 119
+      // T089), never an object of booleans.
+      const held = await proficiencies(player, actorId);
+      expect(held.skill_proficiencies).toEqual(
+        expect.arrayContaining(["arcana", "history"]),
+      );
+      expect(Array.isArray(held.saving_throw_proficiencies)).toBe(true);
 
       // Spells the world lacks are on the sheet, awaiting the GM, and absent
       // from what play reads.
