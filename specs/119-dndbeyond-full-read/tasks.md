@@ -180,6 +180,22 @@ built, and nothing below is a pending task. FR-070 to FR-075 are out of scope wi
 
 ---
 
+## Phase 10: Pilot follow-up
+
+Three defects from the first real pilot (2026-12-19), each fixed test first.
+
+- [x] T085 [US6] The assistant's plan shows each content row's `link`. The plan tool's default selection took leaves one level down only, so `content { kind name .. }` came back without `link` (two levels down) and an assistant could not show quantities, uses or choices before accepting. An opt-in field directive `@mcpExpand` (`crates/thunderforge-mcp/src/directive.rs`, beside `@mcpBody`) marks an object field that a one-level-down selection takes with its own leaves, and nothing deeper (`src/selection.rs`); it sits on `SheetContentChange.link` (`crates/thunderforge-server/src/graphql/mutations_sheet_import.rs`). The SDL gains only the directive; the tool count stays 168
+  - Proof: `selection_tests.rs` `an_expanded_field_one_level_down_brings_its_leaves`, `an_expanded_field_is_judged_where_it_sits`, `without_the_directive_the_selection_is_unchanged`; `mcp_surface_tests.rs` `the_dnd_beyond_plan_answers_each_content_row_s_link` and `mcp_expand_changes_no_other_tool_s_selection` (with the directive stripped from the server's SDL, only `dndBeyondImportPlan` selects differently); `dndbeyond-import-assistant.spec.ts` checks every row carries `link` and one has a quantity above 1
+- [x] T086 [US4] Spent hit dice are an assumption, as current hit points are (FR-031). The sheet records no spent hit dice, yet a first import planned `resource_data.hit_dice_used` and `hit_dice_pools[].used` as a firm read 0. Now a die the table does not hold is planned as none used, uncertain, with "Assumed none used: the sheet doesn't record spent hit dice." (`ASSUMED_NONE_USED` in `packs/systems/dnd5e/server/src/sheet_import.rs`); the folded `resource_data.hit_dice` string stays as sure as the sheet; a die the table holds keeps its used count (play state, as before)
+  - Proof: `sheet_import_tests.rs` `a_first_import_assumes_no_hit_dice_used` and `a_reimport_assumes_nothing_about_used_hit_dice`; `sheet-import-full-read.spec.ts` checks the hit dice row is uncertain with that reason
+- [x] T087 [US2] A ritual's casting time is the spell's own. D&D Beyond folds the ritual's ten minutes into some rituals' cells ("11m", "1A + 10m", "1h + 10m") and not others ("1A", "1m") on the same sheet, and the reader wrote them out as printed. `ritual_casting_time` (`packs/systems/dnd5e/sheet/src/text.rs`) drops a trailing "+ 10m" and takes ten from a minute count over ten, for `[R]` spells only (`content.rs`); the ritual stays `ritual: true`. The fixture's Find Familiar now prints the folded "1h + 10m" (beside Alarm "11m", Detect Magic "1A + 10m", Identify "1m"), and `wizard11-cleric1.pdf` is re-pinned. Checked locally on the pilot's sheet: all nine rituals read their plain casting times
+  - Proof: `text.rs` `ritual_casting_times_drop_the_ritual_s_ten_minutes`; `read_full.rs` `wizard11_spells` (folded and plain rituals read as the spell's own time, the non-ritual "1h + 10m" as printed)
+- [x] T088 Proof for T085 to T087, one step at a time under the watchdog
+  - Results, 2026-12-19: `thunderforge-mcp` 58, `thunderforge-system-dnd5e-sheet` 40, `thunderforge-sheet-import` 50, `thunderforge-system-dnd5e --lib` 132, server `--lib` filtered to sheet_import, dndbeyond, mcp::, graphql::mcp_surface 208, `thunderforge` bin `mcp_mount` 2 (168 tools): all passed. `check-graphql-contract.mjs --schema` (after `--fix` added the directive to `apps/thunderforge/schema.graphql`), `make lint-host`, `make lint-wasm`, `apps/web` `tsc` and `eslint` on the two specs: clean. e2e, one file at a time on one shard: `sheet-import-full-read` 1 passed, `dndbeyond-import-assistant` 1 passed. `pnpm verify`: all 22 checks passed.
+  - Not run: the rest of the `sheet-import`, `dndbeyond-import` and `assistants` slices, the full e2e suite, and `make ci` (the coordinator runs it).
+
+---
+
 ## Dependencies & Execution Order
 
 - Phase 1 → Phase 2 → stories. T004 (writing the fixture) is a heavy run.
