@@ -578,6 +578,58 @@ enum LinkTarget {
     Staged(Uuid),
 }
 
+impl LinkTarget {
+    fn id(&self) -> Uuid {
+        match self {
+            LinkTarget::World(id) | LinkTarget::Staged(id) => *id,
+        }
+    }
+}
+
+/// The existing link a change writes over: the one pointing at the piece
+/// it links (or at the piece it differs from), else the one of its name.
+/// By piece first, so a link read back under another name is updated
+/// rather than joined by a second link to the same piece (spec 119 T092).
+fn existing_link<'a>(
+    links: impl Iterator<Item = (Uuid, [Option<Uuid>; 2], &'a str)> + Clone,
+    change: &ContentChange,
+    target: &LinkTarget,
+) -> Option<Uuid> {
+    let before = match &change.resolution {
+        Resolution::Differs { id } => Uuid::parse_str(id).ok(),
+        _ => None,
+    };
+    let points = |ids: [Option<Uuid>; 2]| {
+        ids.into_iter()
+            .flatten()
+            .any(|id| id == target.id() || Some(id) == before)
+    };
+    links
+        .clone()
+        .find(|(_, ids, _)| points(*ids))
+        .or_else(|| {
+            links
+                .clone()
+                .find(|(_, _, name)| normalise_name(name) == change.normalised)
+        })
+        .map(|(id, _, _)| id)
+}
+
+/// The piece a change leaving the sheet unlinks, unless a change this plan
+/// writes links that same piece: a removal never deletes a link the same
+/// apply wrote (spec 119 T092).
+fn unlink_target(
+    change: &ContentChange,
+    item: bool,
+    written: &BTreeSet<(bool, Uuid)>,
+) -> Result<Option<Uuid>, SheetImportError> {
+    let id = match &change.resolution {
+        Resolution::World { id } | Resolution::StagedExisting { id } => parse_id(id)?,
+        _ => return Ok(None),
+    };
+    Ok((!written.contains(&(item, id))).then_some(id))
+}
+
 /// The staged piece for a change, upserted by its unique key. A piece that
 /// was adopted since points at what it became.
 async fn staged_piece(
@@ -634,6 +686,8 @@ async fn write_links(
 ) -> Result<(Vec<Uuid>, Vec<Uuid>), SheetImportError> {
     let mut links = Vec::new();
     let mut staged = Vec::new();
+    let mut written = BTreeSet::new();
+    let mut leaving = Vec::new();
     for change in &planned.plan.content {
         let item = match change.target {
             ContentTarget::Item => true,
@@ -641,7 +695,7 @@ async fn write_links(
             ContentTarget::Refine => continue,
         };
         if change.removed {
-            remove_link(conn, planned, change, item).await?;
+            leaving.push((change, item));
             continue;
         }
         let target = match &change.resolution {
@@ -657,6 +711,7 @@ async fn write_links(
         {
             staged.push(*id);
         }
+        written.insert((item, target.id()));
         let link = if item {
             write_item_link(conn, user_id, planned, change, &target).await?
         } else {
@@ -664,19 +719,22 @@ async fn write_links(
         };
         links.push(link);
     }
+    // What leaves goes after what stays is written, and never takes a link
+    // this apply wrote.
+    for (change, item) in leaving {
+        if let Some(id) = unlink_target(change, item, &written)? {
+            remove_link(conn, planned, id, item).await?;
+        }
+    }
     Ok((links, staged))
 }
 
 async fn remove_link(
     conn: &mut sqlx::PgConnection,
     planned: &Planned,
-    change: &ContentChange,
+    id: Uuid,
     item: bool,
 ) -> Result<(), SheetImportError> {
-    let id = match &change.resolution {
-        Resolution::World { id } | Resolution::StagedExisting { id } => parse_id(id)?,
-        _ => return Ok(()),
-    };
     let actor = planned.ctx.actor.id;
     if item {
         sqlx::query!(
@@ -716,13 +774,16 @@ async fn write_ability_link(
     let recharge = change.link.recharge.as_deref().map(|r| truncate(r, 16));
     let uses_max = change.link.uses.map(|u| u.clamp(0, i16::MAX as i32) as i16);
     let choice = change.link.choice.as_deref().map(|c| truncate(c, 200));
-    let existing = planned
-        .ctx
-        .state
-        .abilities
-        .iter()
-        .find(|link| normalise_name(&link.name) == change.normalised)
-        .map(|link| link.id);
+    let existing = existing_link(
+        planned
+            .ctx
+            .state
+            .abilities
+            .iter()
+            .map(|l| (l.id, [l.ability_id, l.staged_id], l.name.as_str())),
+        change,
+        target,
+    );
     let now = Utc::now().naive_utc();
     match existing {
         Some(id) => {
@@ -788,13 +849,16 @@ async fn write_item_link(
     // whether it is equipped, and a new one starts unequipped (FR-024).
     let equipped = change.link.equipped;
     let attuned = change.link.attuned.unwrap_or(false);
-    let existing = planned
-        .ctx
-        .state
-        .inventory
-        .iter()
-        .find(|link| normalise_name(&link.name) == change.normalised)
-        .map(|link| link.id);
+    let existing = existing_link(
+        planned
+            .ctx
+            .state
+            .inventory
+            .iter()
+            .map(|l| (l.id, [l.item_id, l.staged_id], l.name.as_str())),
+        change,
+        target,
+    );
     let now = Utc::now().naive_utc();
     match existing {
         Some(id) => {

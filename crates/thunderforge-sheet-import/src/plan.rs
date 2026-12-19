@@ -437,6 +437,10 @@ pub fn plan_with(
         }
     }
 
+    if current.is_reimport {
+        match_links_by_piece(&mut out.content);
+    }
+
     // A kind the declaration hands to the pack, which the pack left
     // undecided, is kept in the notes rather than dropped.
     let (undecided, decided): (Vec<_>, Vec<_>) = std::mem::take(&mut out.content)
@@ -739,6 +743,53 @@ fn plan_content(
         }
     }
     out.content.extend(by_key.into_values());
+}
+
+/// The piece a change points at: whether it is an item, and its id. None
+/// for content new to the world.
+fn piece(change: &ContentChange) -> Option<(bool, &str)> {
+    let id = match &change.resolution {
+        Resolution::World { id }
+        | Resolution::StagedExisting { id }
+        | Resolution::Differs { id } => id.as_str(),
+        Resolution::StagedNew => return None,
+    };
+    Some((change.target == ContentTarget::Item, id))
+}
+
+/// A link the actor holds is the sheet's row for the piece it points at,
+/// whatever kind or name it reads back as (spec 119 T092). An attack with
+/// nothing to ride on is staged as a feature, so its link reads back as a
+/// feature, and matching by kind and name alone planned it as leaving: the
+/// apply then deleted the link it had just written. When a row on the sheet
+/// and a link leaving resolve to the same piece, the link is the row's: the
+/// row is linked already, and nothing leaves.
+fn match_links_by_piece(content: &mut Vec<ContentChange>) {
+    let on_sheet: BTreeSet<(bool, String)> = content
+        .iter()
+        .filter(|c| !c.removed)
+        .filter_map(piece)
+        .map(|(item, id)| (item, id.to_string()))
+        .collect();
+    let kept: BTreeSet<(bool, String)> = content
+        .iter()
+        .filter(|c| c.removed)
+        .filter_map(piece)
+        .map(|(item, id)| (item, id.to_string()))
+        .filter(|key| on_sheet.contains(key))
+        .collect();
+    if kept.is_empty() {
+        return;
+    }
+    let held = |c: &ContentChange| {
+        piece(c).is_some_and(|(item, id)| kept.contains(&(item, id.to_string())))
+    };
+    content.retain(|c| !(c.removed && held(c)));
+    for change in content.iter_mut() {
+        if held(change) {
+            change.linked = true;
+        }
+    }
 }
 
 /// Where a piece of content stands in the world: there already, staged the

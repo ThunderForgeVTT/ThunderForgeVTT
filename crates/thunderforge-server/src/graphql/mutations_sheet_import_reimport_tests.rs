@@ -276,6 +276,45 @@ async fn content_adopted_since_uses_the_world_s_and_what_left_the_sheet_goes_on_
     assert!(after.iter().any(|l| l == "Shield"));
 }
 
+/// Spec 119 T092: an attack with nothing to ride on is staged as a feature,
+/// and its link reads back as a feature. Brought in again, the sheet's
+/// attack row is that link: it stays, and nothing is planned to leave.
+#[tokio::test]
+async fn a_reimport_keeps_an_attack_s_link() {
+    const FIGHTER_FIVE: &[u8] =
+        include_bytes!("../../../../packs/systems/dnd5e/sheet/tests/fixtures/fighter-5.pdf");
+    let t = table();
+    let player = t.claimant().await;
+    t.bring(player, FIGHTER_FIVE, &[]).await;
+    let before = t.ability_links();
+    assert!(
+        before.iter().any(|l| l == "Unarmed Strike"),
+        "the attack is linked: {before:?}"
+    );
+
+    let plan = t.plan_of(player, FIGHTER_FIVE, None).await.expect("a plan");
+    let unarmed: Vec<_> = plan
+        .content
+        .iter()
+        .filter(|c| c.name == "Unarmed Strike")
+        .collect();
+    assert_eq!(unarmed.len(), 1, "one row: {unarmed:#?}");
+    assert!(unarmed[0].linked && !unarmed[0].removed, "{unarmed:#?}");
+    let removed: Vec<&str> = plan
+        .content
+        .iter()
+        .filter(|c| c.removed)
+        .map(|c| c.name.as_str())
+        .collect();
+    assert!(
+        removed.is_empty(),
+        "nothing leaves the same sheet: {removed:?}"
+    );
+
+    t.bring(player, FIGHTER_FIVE, &[]).await;
+    assert_eq!(t.ability_links(), before, "every link survives");
+}
+
 #[path = "mutations_sheet_import_full_read_tests.rs"]
 mod full_read;
 #[path = "mutations_sheet_import_rollback_tests.rs"]
