@@ -236,3 +236,49 @@ character service apply different rules. From the sources in R1:
   the server link the same crate, so they move together; a plan reviewed
   against "1" is refused as a reader mismatch, which spec 048 already
   handles by reading again.
+
+## R8. The pilot, read with version 2 (T082, 2026-12-18)
+
+Run locally on the owner's pilot PDF; nothing from it is committed. Counts
+only.
+
+- **`measure_corpus`**: 1 sheet read, 0 refused. 238 fields read, 2
+  uncertain (the personality traits and the backstory, both "may have cut
+  this off"), 5 unread (the Cleric's subclass, which a level 1 Cleric does
+  not have yet; experience points, the sheet says milestone; current hit
+  points, blank; 2 hit dice "used" boxes, blank). 107 content rows, all
+  read.
+- **SC-001 holds**, gap by gap:
+  - M1/M2: the Wizard's subclass is the choice under *Wizard Subclass*; 2
+    features carry a choice (that one and *Divine Order*); 0 choices left in
+    an activation.
+  - M3: 4 features with uses; M5: 0 level prefixes left; M6: 0
+    descriptions broken mid-sentence.
+  - M7: 9 rituals, 0 "[R]" left in names; M8: 19 concentration spells;
+    M9: 63 of 63 spells "not said" for prepared; M10: 14 saves and 4 attack
+    bonuses split out, 0 cells still "a / b"; M11: 0 casting time codes
+    left.
+  - M12: oil 1 lb. each, and quantity × weight over every item comes to the
+    68 lb. the sheet prints; M13: 0 double spaces; M14: Dagger quantity 2,
+    0 item names on two rows; M16: equipped said on 0 items.
+  - M17: advancement "milestone", experience unread; M18: current hit
+    points unread and maximum read, so the 5e plan assumes full; M19: 1
+    saving throw modifier (advantage, Constitution, with a condition); M20:
+    the personality traits flagged.
+- **SC-002 holds**: a field-by-field comparison of the version 1 and
+  version 2 readings finds only these differences, each one this spec makes:
+  - Fields: the subclass (M1), `identity.advancement` and
+    `proficiencies.save_modifiers` (new), the reason on experience points
+    (M17), the reasons on the two persona boxes (M20), the reader version.
+  - Content: 110 rows become 107, the 3 item rows listed twice merging
+    (M14); 9 spell keys change, every one the same name without "[R]" and
+    now a ritual (M7); 1 feature key loses its "8: " prefix (M5) and is now
+    the second Wizard *Ability Score Improvement*, which the planner merges
+    by name.
+  - Matched entries: 54 casting times in words (M11); 54 prepared values
+    become "not said" (M9; the other 9 are the renamed rituals); 17
+    concentration marks, 14 save abilities and DCs, 4 attack bonuses added
+    (M8, M10); 2 choices, 1 use count and 1 recharge added, 2 activations
+    removed and 1 changed (M2, M3); 3 feature or feat descriptions joined
+    across columns (M6); 3 item quantities added, 1 weight per item, 1
+    name's spaces collapsed (M12 to M14).

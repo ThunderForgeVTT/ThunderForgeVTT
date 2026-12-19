@@ -27,16 +27,16 @@ web paths under `apps/web/`.
 
 ## Phase 1: Setup
 
-- [ ] T001 Add `packs/systems/dnd5e/sheet/src/text.rs` (declared in `src/lib.rs`) with empty, documented signatures: `collapse_spaces`, `ends_a_sentence`, `casting_time_words`, `split_save_hit`, so the tests below compile and fail on behaviour, not on missing names
+- [x] T001 Add `packs/systems/dnd5e/sheet/src/text.rs` (declared in `src/lib.rs`) with empty, documented signatures: `collapse_spaces`, `ends_a_sentence`, `casting_time_words`, `split_save_hit`, so the tests below compile and fail on behaviour, not on missing names
 
 ---
 
 ## Phase 2: Foundational (blocking every story)
 
-- [ ] T002 Extend the neutral reading in `crates/thunderforge-sheet-import/src/character.rs` per data-model.md: `Identity.advancement: Field<String>`, `ContentLink.choice: Option<String>`, `SaveModifier { mode, amount, ability, condition }`, `Proficiencies.save_modifiers: Field<Vec<SaveModifier>>`; all `#[serde(default)]`, still `deny_unknown_fields`
-- [ ] T003 Extend the fixture generator `packs/systems/dnd5e/sheet/tests/fixtures/gen.rs` so a `Character` can print a blank current hit point box and more than 26 equipment rows (whatever the pilot layout needs that the generator cannot print yet), then write `wizard11_cleric1()` in `packs/systems/dnd5e/sheet/tests/fixtures/wizard11.rs` (characters.rs is at the file-length limit): invented names and our own words, with every shape in contracts/reading-v2.md (two class sections with a subclass choice and a `| Choice •` line, the four use-line forms and a non-numeric count, a level-prefixed feature, a sentence split across two features columns, ritual and concentration spells, `CON 17 / +9`, `WIS 12`, `+4`, `--`, every casting time code, "O" in every prepared cell, two identical rows, a row of 10 at a total weight, two rows of one name with different weights, a double-spaced name, an attuned row that is also an equipment row, "(Milestone)", a saving throw modifier sentence, a personality box ending mid-sentence); add it to `all()`
-- [ ] T004 Pin the new fixture in `packs/systems/dnd5e/sheet/tests/fixtures.rs` and write `packs/systems/dnd5e/sheet/tests/fixtures/wizard11-cleric1.pdf` (`THUNDERFORGE_WRITE_FIXTURES=1 cargo test -p thunderforge-system-dnd5e-sheet --test fixtures`, heavy)
-- [ ] T005 Bump `VERSION` to `"2"` in `packs/systems/dnd5e/sheet/src/lib.rs`, and update any test that pins the reader version (`grep -rn '"ddb-pdf"' packs crates apps/web/src`)
+- [x] T002 Extend the neutral reading in `crates/thunderforge-sheet-import/src/character.rs` per data-model.md: `Identity.advancement: Field<String>`, `ContentLink.choice: Option<String>`, `SaveModifier { mode, amount, ability, condition }`, `Proficiencies.save_modifiers: Field<Vec<SaveModifier>>`; all `#[serde(default)]`, still `deny_unknown_fields`
+- [x] T003 Extend the fixture generator `packs/systems/dnd5e/sheet/tests/fixtures/gen.rs` so a `Character` can print a blank current hit point box and more than 26 equipment rows (whatever the pilot layout needs that the generator cannot print yet), then write `wizard11_cleric1()` in `packs/systems/dnd5e/sheet/tests/fixtures/wizard11.rs` (characters.rs is at the file-length limit): invented names and our own words, with every shape in contracts/reading-v2.md (two class sections with a subclass choice and a `| Choice •` line, the four use-line forms and a non-numeric count, a level-prefixed feature, a sentence split across two features columns, ritual and concentration spells, `CON 17 / +9`, `WIS 12`, `+4`, `--`, every casting time code, "O" in every prepared cell, two identical rows, a row of 10 at a total weight, two rows of one name with different weights, a double-spaced name, an attuned row that is also an equipment row, "(Milestone)", a saving throw modifier sentence, a personality box ending mid-sentence); add it to `all()`
+- [x] T004 Pin the new fixture in `packs/systems/dnd5e/sheet/tests/fixtures.rs` and write `packs/systems/dnd5e/sheet/tests/fixtures/wizard11-cleric1.pdf` (`THUNDERFORGE_WRITE_FIXTURES=1 cargo test -p thunderforge-system-dnd5e-sheet --test fixtures`, heavy)
+- [x] T005 Bump `VERSION` to `"2"` in `packs/systems/dnd5e/sheet/src/lib.rs`, and update any test that pins the reader version (`grep -rn '"ddb-pdf"' packs crates apps/web/src`)
 
 **Checkpoint**: the fixture exists and reads as today; every story's tests can be written against it.
 
@@ -50,19 +50,19 @@ web paths under `apps/web/`.
 
 ### Tests (write first, must fail)
 
-- [ ] T010 [P] [US1] In `packs/systems/dnd5e/sheet/tests/read_full.rs`, add `wizard11_subclass_and_choices`: Wizard's subclass is the choice text, the Cleric's *Divine Order* has `link.choice` "Protector" and no activation, a "<Class> Subclass" feature with no choice line leaves the subclass unread (fighter_5 unchanged)
-- [ ] T011 [P] [US1] In `tests/read_full.rs`, add `wizard11_use_lines`: the four forms of contracts/reading-v2.md give uses, recharge and activation; the non-numeric count keeps activation text and no uses
-- [ ] T012 [P] [US1] In `tests/read_full.rs`, add `wizard11_names_sources_and_columns`: "8: Ability Score Improvement" reads without its prefix, a double-spaced name is collapsed, a sentence split across columns is one paragraph, and every feature, feat and species trait keeps `fields.source`
-- [ ] T013 [P] [US1] In `src/text.rs` unit tests: `collapse_spaces`, `ends_a_sentence` (`. ! ? … " ” ' ’ ) ]`)
+- [x] T010 [P] [US1] In `packs/systems/dnd5e/sheet/tests/read_full.rs`, add `wizard11_subclass_and_choices`: Wizard's subclass is the choice text, the Cleric's *Divine Order* has `link.choice` "Protector" and no activation, a "<Class> Subclass" feature with no choice line leaves the subclass unread (fighter_5 unchanged)
+- [x] T011 [P] [US1] In `tests/read_full.rs`, add `wizard11_use_lines`: the four forms of contracts/reading-v2.md give uses, recharge and activation; the non-numeric count keeps activation text and no uses
+- [x] T012 [P] [US1] In `tests/read_full.rs`, add `wizard11_names_sources_and_columns`: "8: Ability Score Improvement" reads without its prefix, a double-spaced name is collapsed, a sentence split across columns is one paragraph, and every feature, feat and species trait keeps `fields.source`
+- [x] T013 [P] [US1] In `src/text.rs` unit tests: `collapse_spaces`, `ends_a_sentence` (`. ! ? … " ” ' ’ ) ]`)
 
 ### Implementation
 
-- [ ] T014 [US1] Implement `collapse_spaces` and `ends_a_sentence` in `packs/systems/dnd5e/sheet/src/text.rs`
-- [ ] T015 [US1] Rewrite the `|` line handling in `packs/systems/dnd5e/sheet/src/content.rs` (`usage`): optional `Label :` prefix, use count, activation words, otherwise a choice (trailing "•" dropped); a label other than the feature's name prefixes the activation (research R3)
-- [ ] T016 [US1] In `content.rs` `features`: strip a `<n>: ` name prefix, collapse spaces in names, join a column that ends mid-sentence to the next column's first line with a space
-- [ ] T017 [US1] In `packs/systems/dnd5e/sheet/src/lib.rs` (after `read_content`), set each class's `subclass` from the choice of the "<Class> Subclass" feature granted by that class, with the choice line's source
-- [ ] T018 [US1] Map `ContentLink.choice` through the server: migration `crates/thunderforge-server/migrations/202612211000000000_actor_ability_choice.{up,down}.sql` (`choice varchar(200)` on `world_actor_abilities`), write it in `src/sheet_import/apply.rs` `write_ability_link`, keep it in `src/sheet_import/snapshot.rs` `AbilityLink` and restore it in `src/sheet_import/rollback.rs`, expose `choice` on the actor ability type in `src/graphql/mutations_actor_abilities.rs`
-- [ ] T019 [US1] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: a feature with a choice is linked with it, and a rollback restores the previous choice (heavy, after `make sqlx-prepare`)
+- [x] T014 [US1] Implement `collapse_spaces` and `ends_a_sentence` in `packs/systems/dnd5e/sheet/src/text.rs`
+- [x] T015 [US1] Rewrite the `|` line handling in `packs/systems/dnd5e/sheet/src/content.rs` (`usage`): optional `Label :` prefix, use count, activation words, otherwise a choice (trailing "•" dropped); a label other than the feature's name prefixes the activation (research R3)
+- [x] T016 [US1] In `content.rs` `features`: strip a `<n>: ` name prefix, collapse spaces in names, join a column that ends mid-sentence to the next column's first line with a space
+- [x] T017 [US1] In `packs/systems/dnd5e/sheet/src/lib.rs` (after `read_content`), set each class's `subclass` from the choice of the "<Class> Subclass" feature granted by that class, with the choice line's source
+- [x] T018 [US1] Map `ContentLink.choice` through the server: migration `crates/thunderforge-server/migrations/202612211000000000_actor_ability_choice.{up,down}.sql` (`choice varchar(200)` on `world_actor_abilities`), write it in `src/sheet_import/apply.rs` `write_ability_link`, keep it in `src/sheet_import/snapshot.rs` `AbilityLink` and restore it in `src/sheet_import/rollback.rs`, expose `choice` on the actor ability type in `src/graphql/mutations_actor_abilities.rs`
+- [x] T019 [US1] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: a feature with a choice is linked with it, and a rollback restores the previous choice (heavy, after `make sqlx-prepare`)
 
 **Checkpoint**: US1's reader tests pass; spec 048's `read.rs` tests pass unchanged.
 
@@ -76,15 +76,15 @@ web paths under `apps/web/`.
 
 ### Tests (write first, must fail)
 
-- [ ] T020 [P] [US2] In `tests/read_full.rs`, add `wizard11_spells`: "[R]" names become clean names with `fields.ritual`, concentration durations set `fields.concentration`, `CON 17 / +9` splits, every casting time code reads in words, and with "O" in every cell no spell has `link.prepared`; `cleric_prepared_marks_domain_spells_and_slots_to_four` (P/O mixed) still reads "O" as `Some(false)`
-- [ ] T021 [P] [US2] In `src/text.rs` unit tests: `casting_time_words` and `split_save_hit` per contracts/reading-v2.md
-- [ ] T022 [P] [US2] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: on a re-import, a spell planned with `prepared: None` keeps the link's prepared value (heavy)
+- [x] T020 [P] [US2] In `tests/read_full.rs`, add `wizard11_spells`: "[R]" names become clean names with `fields.ritual`, concentration durations set `fields.concentration`, `CON 17 / +9` splits, every casting time code reads in words, and with "O" in every cell no spell has `link.prepared`; `cleric_prepared_marks_domain_spells_and_slots_to_four` (P/O mixed) still reads "O" as `Some(false)`
+- [x] T021 [P] [US2] In `src/text.rs` unit tests: `casting_time_words` and `split_save_hit` per contracts/reading-v2.md
+- [x] T022 [P] [US2] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: on a re-import, a spell planned with `prepared: None` keeps the link's prepared value (heavy)
 
 ### Implementation
 
-- [ ] T023 [US2] Implement `casting_time_words` and `split_save_hit` in `src/text.rs`
-- [ ] T024 [US2] In `content.rs` `spells`: strip "[R]" into `ritual`, set `concentration`, write `casting_time` in words, add `save_ability`/`save_dc`/`attack_bonus` beside `save_hit`, and apply the sheet-level prepared rule (any "P" on the sheet → "O" is false; none → "O" is unsaid)
-- [ ] T025 [US2] In `crates/thunderforge-server/src/sheet_import/apply.rs` `write_ability_link` update: `prepared = COALESCE($5, prepared)`; run `make sqlx-prepare` (heavy)
+- [x] T023 [US2] Implement `casting_time_words` and `split_save_hit` in `src/text.rs`
+- [x] T024 [US2] In `content.rs` `spells`: strip "[R]" into `ritual`, set `concentration`, write `casting_time` in words, add `save_ability`/`save_dc`/`attack_bonus` beside `save_hit`, and apply the sheet-level prepared rule (any "P" on the sheet → "O" is false; none → "O" is unsaid)
+- [x] T025 [US2] In `crates/thunderforge-server/src/sheet_import/apply.rs` `write_ability_link` update: `prepared = COALESCE($5, prepared)`; run `make sqlx-prepare` (heavy)
 
 ---
 
@@ -96,15 +96,15 @@ web paths under `apps/web/`.
 
 ### Tests (write first, must fail)
 
-- [ ] T030 [P] [US3] In `tests/read_full.rs`, add `wizard11_items`: two identical rows are one item of quantity 2; the row of 10 weighs 1.0 each; "--" is no weight; two rows of one name with different weights are one item with an uncertain name naming both weights; the attuned row is the same entry, attuned; `equipped` is `None`; update `fighter_5`'s equipment expectations for per-item weight (Crossbow Bolts 20 at 1.5 lb. → 0.075, Rations 10 at 20 lb. → 2.0)
-- [ ] T031 [P] [US3] In `crates/thunderforge-sheet-import/src/plan.rs` tests (or its `_tests.rs`): two `item` contents of one name plan as one change with quantities added; two spells keep today's merge
-- [ ] T032 [P] [US3] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: on a re-import, an item planned with `equipped: None` keeps the inventory's equipped value (heavy)
+- [x] T030 [P] [US3] In `tests/read_full.rs`, add `wizard11_items`: two identical rows are one item of quantity 2; the row of 10 weighs 1.0 each; "--" is no weight; two rows of one name with different weights are one item with an uncertain name naming both weights; the attuned row is the same entry, attuned; `equipped` is `None`; update `fighter_5`'s equipment expectations for per-item weight (Crossbow Bolts 20 at 1.5 lb. → 0.075, Rations 10 at 20 lb. → 2.0)
+- [x] T031 [P] [US3] In `crates/thunderforge-sheet-import/src/plan.rs` tests (or its `_tests.rs`): two `item` contents of one name plan as one change with quantities added; two spells keep today's merge
+- [x] T032 [P] [US3] In `crates/thunderforge-server/src/graphql/mutations_sheet_import_full_read_tests.rs`: on a re-import, an item planned with `equipped: None` keeps the inventory's equipped value (heavy)
 
 ### Implementation
 
-- [ ] T033 [US3] In `content.rs` `equipment`: collapse names, merge rows by normalised name with summed quantity, divide row weight by quantity (three decimals), and mark disagreeing weights uncertain
-- [ ] T034 [US3] In `crates/thunderforge-sheet-import/src/plan.rs` `merge_link`: add item quantities; take `kind` into account (pass it in)
-- [ ] T035 [US3] In `crates/thunderforge-server/src/sheet_import/apply.rs` `write_item_link` update: `equipped = COALESCE($new, equipped)` with `link.equipped` passed as `Option<bool>`; run `make sqlx-prepare` (heavy)
+- [x] T033 [US3] In `content.rs` `equipment`: collapse names, merge rows by normalised name with summed quantity, divide row weight by quantity (three decimals), and mark disagreeing weights uncertain
+- [x] T034 [US3] In `crates/thunderforge-sheet-import/src/plan.rs` `merge_link`: add item quantities; take `kind` into account (pass it in)
+- [x] T035 [US3] In `crates/thunderforge-server/src/sheet_import/apply.rs` `write_item_link` update: `equipped = COALESCE($new, equipped)` with `link.equipped` passed as `Option<bool>`; run `make sqlx-prepare` (heavy)
 
 ---
 
@@ -116,16 +116,16 @@ web paths under `apps/web/`.
 
 ### Tests (write first, must fail)
 
-- [ ] T040 [P] [US4] In `tests/read_full.rs`, add `wizard11_state`: "(Milestone)" gives `advancement "milestone"` and an unread `xp`; a numeric XP sheet (fighter_5) gives `advancement "xp"`; current HP is unread; the saving throw sentence gives one modifier and stays in the notes; cleric_7's "Advantage on saves against poison" gives no modifier; the personality box is uncertain with FR-040's reason, and a box ending in "." is read
-- [ ] T041 [P] [US4] In `packs/systems/dnd5e/server/src/sheet_import_tests.rs`: a first import with max HP 75 and current unread plans current 75 as uncertain with the "Assumed full" reason; a re-import does not; save modifiers' abilities become the pack's names; `identity.advancement` lands in `trait_data.advancement`
-- [ ] T042 [P] [US4] In `apps/web/src/pages/world/actor/__tests__/dnd5eSaveModifiers.test.tsx` (where the 5e sheet's vitest lives): saving throw modifiers render as one plain line each under the saves ("Advantage on Constitution saves to maintain Concentration")
+- [x] T040 [P] [US4] In `tests/read_full.rs`, add `wizard11_state`: "(Milestone)" gives `advancement "milestone"` and an unread `xp`; a numeric XP sheet (fighter_5) gives `advancement "xp"`; current HP is unread; the saving throw sentence gives one modifier and stays in the notes; cleric_7's "Advantage on saves against poison" gives no modifier; the personality box is uncertain with FR-040's reason, and a box ending in "." is read
+- [x] T041 [P] [US4] In `packs/systems/dnd5e/server/src/sheet_import_tests.rs`: a first import with max HP 75 and current unread plans current 75 as uncertain with the "Assumed full" reason; a re-import does not; save modifiers' abilities become the pack's names; `identity.advancement` lands in `trait_data.advancement`
+- [x] T042 [P] [US4] In `apps/web/src/pages/world/actor/__tests__/dnd5eSaveModifiers.test.tsx` (where the 5e sheet's vitest lives): saving throw modifiers render as one plain line each under the saves ("Advantage on Constitution saves to maintain Concentration")
 
 ### Implementation
 
-- [ ] T043 [US4] In `packs/systems/dnd5e/sheet/src/fields.rs`: `advancement` and unread `xp` for milestone; parse `SaveModifiers` into `proficiencies.save_modifiers` (FR-032 forms) while keeping the note; flag FR-040's boxes with `ends_a_sentence`, and the last filled `FeaturesTraits` column through the last feature's description in `content.rs`
-- [ ] T044 [US4] In `packs/systems/dnd5e/system.json`: `trait_data.advancement` (enum `xp`, `milestone`, label "Levelling"), `proficiency_data.saving_throw_modifiers` (array of `{mode, ability, amount, condition}`), and `sheetImport.fields` entries `identity.advancement` → `trait_data.advancement`, `proficiencies.save_modifiers` → `proficiency_data.saving_throw_modifiers`; check the pack validators accept the new fields (`packs/systems/dnd5e/server/src/validators*.rs`)
-- [ ] T045 [US4] In `packs/systems/dnd5e/server/src/sheet_import.rs` `refine`: `current_hp` on a first import, and the save modifiers' ability renaming
-- [ ] T046 [US4] In `packs/systems/dnd5e/web/src/sheet/AbilitiesSection.tsx`: the modifiers line, in plain words, read-only
+- [x] T043 [US4] In `packs/systems/dnd5e/sheet/src/fields.rs`: `advancement` and unread `xp` for milestone; parse `SaveModifiers` into `proficiencies.save_modifiers` (FR-032 forms) while keeping the note; flag FR-040's boxes with `ends_a_sentence`, and the last filled `FeaturesTraits` column through the last feature's description in `content.rs`
+- [x] T044 [US4] In `packs/systems/dnd5e/system.json`: `trait_data.advancement` (enum `xp`, `milestone`, label "Levelling"), `proficiency_data.saving_throw_modifiers` (array of `{mode, ability, amount, condition}`), and `sheetImport.fields` entries `identity.advancement` → `trait_data.advancement`, `proficiencies.save_modifiers` → `proficiency_data.saving_throw_modifiers`; check the pack validators accept the new fields (`packs/systems/dnd5e/server/src/validators*.rs`)
+- [x] T045 [US4] In `packs/systems/dnd5e/server/src/sheet_import.rs` `refine`: `current_hp` on a first import, and the save modifiers' ability renaming
+- [x] T046 [US4] In `packs/systems/dnd5e/web/src/sheet/AbilitiesSection.tsx`: the modifiers line, in plain words, read-only
 
 ---
 
@@ -137,17 +137,17 @@ web paths under `apps/web/`.
 
 ### Tests (write first, must fail)
 
-- [ ] T050 [P] [US6] In `crates/thunderforge-server/src/dndbeyond/graphql_tests.rs`: the plan of a ready job equals `sheetImportPreview` for its reading (same `planHash`), with and without corrections; another user's job is `NOT_FOUND`; a job not ready is `NOT_READY` (heavy)
-- [ ] T051 [P] [US6] In `crates/thunderforge-server/src/mcp/reach_tests.rs` (`dndBeyondImportPlan`'s `jobId` is a D&D Beyond job) and `src/dndbeyond/graphql_tests.rs` (a player's assistant reads only its own claimed character's plan; FR-061a is enforced there, not in `player_leak_tests.rs`) (heavy)
-- [ ] T052 [P] [US6] In `apps/web/src/pages/world/actor/import/__tests__/rows.test.tsx`: a content row's detail line ("×2, 1 lb. each", "2 / long rest · 1 Reaction", "Choice: Protector", "Ritual · Concentration")
+- [x] T050 [P] [US6] In `crates/thunderforge-server/src/dndbeyond/graphql_tests.rs`: the plan of a ready job equals `sheetImportPreview` for its reading (same `planHash`), with and without corrections; another user's job is `NOT_FOUND`; a job not ready is `NOT_READY` (heavy)
+- [x] T051 [P] [US6] In `crates/thunderforge-server/src/mcp/reach_tests.rs` (`dndBeyondImportPlan`'s `jobId` is a D&D Beyond job) and `src/dndbeyond/graphql_tests.rs` (a player's assistant reads only its own claimed character's plan; FR-061a is enforced there, not in `player_leak_tests.rs`) (heavy)
+- [x] T052 [P] [US6] In `apps/web/src/pages/world/actor/import/__tests__/rows.test.tsx`: a content row's detail line ("×2, 1 lb. each", "2 / long rest · 1 Reaction", "Choice: Protector", "Ritual · Concentration")
 
 ### Implementation
 
-- [ ] T053 [US6] Add `SheetContentLink` and `link`/`fields` to `GraphQLSheetContentChange` in `crates/thunderforge-server/src/graphql/mutations_sheet_import.rs`
-- [ ] T054 [US6] Add `dnd_beyond_import_plan` to `DndBeyondQuery` in `crates/thunderforge-server/src/dndbeyond/graphql.rs`, tagged `characters:write`, through `sheet_import::preview` with the job's reading; change `dnd_beyond_import_review`'s and `DndBeyondImportReview`'s descriptions to name it
-- [ ] T055 [US6] Add `("dndBeyondImportPlan", "jobId", IdKind::DndBeyondJob)` to `crates/thunderforge-server/src/mcp/reach.rs`; set the tool count to 168 in `apps/thunderforge/src/mcp_mount.rs` and wherever `assistants-guard.spec.ts` counts; regenerate `apps/thunderforge/schema.graphql` (`node scripts/check-graphql-contract.mjs --schema --fix`)
-- [ ] T056 [US6] Fetch `link` and `fields` in `apps/web/src/api/sheetImport.ts`, add `contentDetails()` to `apps/web/src/pages/world/actor/import/rows.ts`, render it in `ContentRow.tsx`
-- [ ] T057 [US6] In `apps/web/e2e/dndbeyond-import-assistant.spec.ts`: the assistant reads the plan, accepts with its `planHash`, and another player's assistant is refused
+- [x] T053 [US6] Add `SheetContentLink` and `link`/`fields` to `GraphQLSheetContentChange` in `crates/thunderforge-server/src/graphql/mutations_sheet_import.rs`
+- [x] T054 [US6] Add `dnd_beyond_import_plan` to `DndBeyondQuery` in `crates/thunderforge-server/src/dndbeyond/graphql.rs`, tagged `characters:write`, through `sheet_import::preview` with the job's reading; change `dnd_beyond_import_review`'s and `DndBeyondImportReview`'s descriptions to name it
+- [x] T055 [US6] Add `("dndBeyondImportPlan", "jobId", IdKind::DndBeyondJob)` to `crates/thunderforge-server/src/mcp/reach.rs`; set the tool count to 168 in `apps/thunderforge/src/mcp_mount.rs` and wherever `assistants-guard.spec.ts` counts; regenerate `apps/thunderforge/schema.graphql` (`node scripts/check-graphql-contract.mjs --schema --fix`)
+- [x] T056 [US6] Fetch `link` and `fields` in `apps/web/src/api/sheetImport.ts`, add `contentDetails()` to `apps/web/src/pages/world/actor/import/rows.ts`, render it in `ContentRow.tsx`
+- [x] T057 [US6] In `apps/web/e2e/dndbeyond-import-assistant.spec.ts`: the assistant reads the plan, accepts with its `planHash`, and another player's assistant is refused
 
 ---
 
@@ -168,11 +168,15 @@ built, and nothing below is a pending task. FR-070 to FR-075 are out of scope wi
 
 ## Phase 9: Polish and proof
 
-- [ ] T080 Write `apps/web/e2e/sheet-import-full-read.spec.ts`: upload `wizard11-cleric1.pdf` onto a new character, check the review's subclass, choice, uses, ritual, quantities, milestone and the "Assumed full" and "may have cut this off" rows, accept, and check the 5e sheet's subclass, levelling and saving throw modifier line
-- [ ] T081 Update `docs/guides/bringing-a-character-in.md` and `docs/guides/dndbeyond-import.md` (what is read, what the PDF never says: prepared spells on most exports, equipped items, uncut text), and `specs/048-bringing-a-character-in/contracts/sheet-mapping-5e.md` for the two new fields
-- [ ] T082 Locally only: run `measure_corpus` on the owner's pilot PDF with reader v2, and compare it field by field with the v1 reading already in the scratchpad (`reading.json`): every difference must be one this spec makes on purpose (SC-002). Record in research.md, as counts and never as text, that SC-001 and SC-002 hold
-- [ ] T083 Checks: `cargo check --target wasm32-unknown-unknown -p thunderforge-system-dnd5e-sheet --features wasm`; `cargo clippy` on the touched crates (host and wasm, `make lint` targets); `tsc` and eslint for `apps/web` and `packs/systems/dnd5e/web`
-- [ ] T084 Proof, one file at a time: `sheet-import-full-read.spec.ts`, `sheet-import-review.spec.ts`, `sheet-import-reimport.spec.ts`, `sheet-import-rollback.spec.ts`, `dndbeyond-import-assistant.spec.ts`, `assistants-guard.spec.ts`; then `pnpm verify`. Record the results here. Slices touched: `sheet-import` (standalone half: `pnpm -F @thunderforge/dnd5e test:sheet-reader`), `dndbeyond-import`, `assistants`
+- [x] T080 Write `apps/web/e2e/sheet-import-full-read.spec.ts`: upload `wizard11-cleric1.pdf` onto a new character, check the review's subclass, choice, uses, ritual, quantities, milestone and the "Assumed full" and "may have cut this off" rows, accept, and check the 5e sheet's subclass, levelling and saving throw modifier line
+- [x] T081 Update `docs/guides/bringing-a-character-in.md` and `docs/guides/dndbeyond-import.md` (what is read, what the PDF never says: prepared spells on most exports, equipped items, uncut text), and `specs/048-bringing-a-character-in/contracts/sheet-mapping-5e.md` for the two new fields
+- [x] T082 Locally only: run `measure_corpus` on the owner's pilot PDF with reader v2, and compare it field by field with the v1 reading already in the scratchpad (`reading.json`): every difference must be one this spec makes on purpose (SC-002). Record in research.md, as counts and never as text, that SC-001 and SC-002 hold
+- [x] T083 Checks: `cargo check --target wasm32-unknown-unknown -p thunderforge-system-dnd5e-sheet --features wasm`; `cargo clippy` on the touched crates (host and wasm, `make lint` targets); `tsc` and eslint for `apps/web` and `packs/systems/dnd5e/web`
+  - Results, 2026-12-18: the wasm clippy of the sheet reader, `make lint-host` and `make lint-wasm` are clean; `apps/web` `tsc` (which type-checks the 5e pack's `src` through its `@thunderforge/host` alias) and `eslint` are clean. The pack's own `type-check` and `lint` scripts do not run on their own (no `@thunderforge/host` alias, no ESLint config) and `pnpm verify` does not use them; the pack files this spec changed lint clean under `apps/web`'s config, which reports only 2 unused variables at `ActorSheet.tsx:255`, from 2026-10.
+- [x] T084 Proof, one file at a time: `sheet-import-full-read.spec.ts`, `sheet-import-review.spec.ts`, `sheet-import-reimport.spec.ts`, `sheet-import-rollback.spec.ts`, `dndbeyond-import-assistant.spec.ts`, `assistants-guard.spec.ts`; then `pnpm verify`. Record the results here. Slices touched: `sheet-import` (standalone half: `pnpm -F @thunderforge/dnd5e test:sheet-reader`), `dndbeyond-import`, `assistants`
+  - Results, 2026-12-18, one file at a time (`e2e-parallel.mjs --shards=1`): `sheet-import-full-read` 1 passed (after one fix: every class row shares the `classes` path, so the test picks the subclass row by its label), `sheet-import-review` 1 passed, `sheet-import-reimport` 1 passed, `sheet-import-rollback` 1 passed, `dndbeyond-import-assistant` 1 passed, `assistants-guard` 1 passed. `pnpm verify`: all 22 checks passed. `pnpm -F @thunderforge/dnd5e test:sheet-reader`: 5 cargo and 13 Playwright tests passed.
+  - Rust: `thunderforge-system-dnd5e-sheet` (39), `thunderforge-sheet-import` (50), `thunderforge-system-dnd5e --lib` (130), server `--lib` filtered to sheet_import, dndbeyond, mcp::reach, actor_abilities (111) and to mcp::, mcp_surface, sheet_import_preview (121), `thunderforge` bin `mcp_mount` (2, 168 tools): all passed. `make sqlx-prepare`, `check-graphql-contract.mjs --schema`, `make lint-host`, `make lint-wasm` and the wasm clippy of the sheet reader: clean.
+  - Not run: the `dndbeyond-import` and `assistants` slices beyond the files above, the full e2e suite, and `make ci` (the coordinator runs it).
 
 ---
 

@@ -39,9 +39,12 @@ test.describe("Spec 119: the whole sheet, read in", () => {
       await openImport(player, worldId, actorId);
       await review(player, "wizard11-cleric1.pdf");
 
-      // The subclass is the choice under "Wizard Subclass".
+      // The subclass is the choice under "Wizard Subclass". Every class
+      // row shares the "classes" path, so pick the subclass row by its label.
       await expect(
-        player.getByTestId("sheet-import-field-classes"),
+        player
+          .getByTestId("sheet-import-field-classes")
+          .filter({ hasText: /^subclass/ }),
       ).toContainText("Chronurgy Magic (EGtW)");
       // Milestone levelling, and experience points left alone.
       await expect(
