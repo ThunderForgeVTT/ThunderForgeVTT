@@ -2874,14 +2874,17 @@ type AppQueryRoot {
 	actorImports(actorId: UUID!): [ActorImportRecord!]! @mcp(scope: "world:read")
 	"""
 	The actor's links to staged pieces, which the play reads withhold:
-	the sheet marks them "awaiting the GM" or "declined by the GM".
+	the sheet marks them "awaiting the GM" or "declined by the GM". An
+	imported character's spells, features and gear are links like these
+	until the Game Master takes them into the world.
 	"""
-	actorStagedLinks(actorId: UUID!): [ActorStagedLink!]!
+	actorStagedLinks(actorId: UUID!): [ActorStagedLink!]! @mcp(scope: "world:read")
 	"""
 	What players brought into the world. The GM and a Trusted Player
-	see everything; a Player sees only their own.
+	see everything; a Player sees only their own. Taking a piece in or
+	declining it is the Game Master's decision, in the app.
 	"""
-	stagedContent(worldId: UUID!, state: StagedState, playerId: UUID): [StagedContent!]!
+	stagedContent(worldId: UUID!, state: StagedState, playerId: UUID): [StagedContent!]! @mcp(scope: "world:read")
 	"""
 	Worlds whose name contains `search`, or whose id it is, for an
 	operator deciding what to pause.

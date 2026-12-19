@@ -92,6 +92,12 @@ assistant may do that only for that player's own claimed character. An
 import an assistant applied is marked as AI-assisted, and can be rolled back
 like any other. Assistants never see or set your D&D Beyond sign-in.
 
+Spells, features and gear new to the world arrive staged, awaiting the Game
+Master. An assistant reads them too: a character's staged links, and the
+pieces waiting in the world (a player's assistant sees only what that player
+brought). Taking a piece into the world or declining it stays the Game
+Master's decision, in the app; no assistant can make it.
+
 ## D&D Beyond's terms and your privacy
 
 D&D Beyond's terms limit automated access to their site. ThunderForge

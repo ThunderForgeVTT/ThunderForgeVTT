@@ -395,12 +395,18 @@ pub async fn list(
     state: Option<StagedState>,
     player: Option<Uuid>,
 ) -> Result<Vec<StagedContent>, SheetImportError> {
-    let only_own = match require_manages_content_pg(conn, world_id, viewer).await {
-        Ok(_) => false,
-        Err(ManagesContentError::NotPermitted) => true,
+    let manages = match require_manages_content_pg(conn, world_id, viewer).await {
+        Ok(_) => true,
+        Err(ManagesContentError::NotPermitted) => false,
         Err(other) => return Err(refused(other)),
     };
-    sqlx::query_as!(
+    // A Game Master's assistant connected as their character reads the
+    // queue as that character's player would (spec 107 R6): what they
+    // brought onto that character, and nothing a Game Master staged
+    // elsewhere (spec 119 T090).
+    let character = crate::auth::viewer::reading_as_character();
+    let only_own = !manages || character.is_some();
+    let pieces = sqlx::query_as!(
         StagedContent,
         r#"SELECT id, world_id, player_user_id, kind, name, normalized_name, content_hash,
                   field_values, origin AS "origin: ContentOrigin", state AS "state: StagedState",
@@ -419,7 +425,21 @@ pub async fn list(
     )
     .fetch_all(&mut *conn)
     .await
-    .map_err(db)
+    .map_err(db)?;
+    let Some(character) = character else {
+        return Ok(pieces);
+    };
+    let mut mine = Vec::with_capacity(pieces.len());
+    for piece in pieces {
+        if linked_actors(conn, piece.id)
+            .await
+            .map_err(db)?
+            .contains(&character)
+        {
+            mine.push(piece);
+        }
+    }
+    Ok(mine)
 }
 
 /// A piece with the people and actors the queue names.

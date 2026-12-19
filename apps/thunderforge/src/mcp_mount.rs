@@ -135,6 +135,22 @@ mod tests {
         // sheet-import link (1); deleting an actor under `content:delete`
         // (1); an actor's visibility, art lock, availability and player
         // binding under `characters:write`, and its imports read (5).
-        assert_eq!(tools.len(), 168, "{tools:?}");
+        // Spec 119 T090: an actor's staged links and the staged content
+        // queue, under `world:read` (2).
+        for read in ["actorStagedLinks", "stagedContent"] {
+            assert!(tools.iter().any(|t| t == read), "{read} is a tool");
+        }
+        for decision in [
+            "adoptStagedContent",
+            "adoptAllStagedContent",
+            "declineStagedContent",
+            "revisitStagedContent",
+        ] {
+            assert!(
+                tools.iter().all(|t| t != decision),
+                "{decision} is the Game Master's, in the app"
+            );
+        }
+        assert_eq!(tools.len(), 170, "{tools:?}");
     }
 }

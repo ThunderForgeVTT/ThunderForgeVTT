@@ -143,6 +143,9 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     ("dndBeyondImportPlan", "jobId", IdKind::DndBeyondJob),
     ("acceptDndBeyondImport", "jobId", IdKind::DndBeyondJob),
     ("cancelDndBeyondImport", "jobId", IdKind::DndBeyondJob),
+    // Spec 119 T090: a filter on the queue of the world `worldId` reaches.
+    // It names a person, and `decide::list` keeps a Player to their own.
+    ("stagedContent", "playerId", IdKind::AccountScoped),
 ];
 
 /// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.

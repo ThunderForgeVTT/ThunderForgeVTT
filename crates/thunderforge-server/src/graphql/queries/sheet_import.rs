@@ -107,7 +107,12 @@ impl SheetImportQuery {
     }
 
     /// The actor's links to staged pieces, which the play reads withhold:
-    /// the sheet marks them "awaiting the GM" or "declined by the GM".
+    /// the sheet marks them "awaiting the GM" or "declined by the GM". An
+    /// imported character's spells, features and gear are links like these
+    /// until the Game Master takes them into the world.
+    // Spec 119 T090: an assistant reads them too, or an imported character
+    // reads as empty.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn actor_staged_links(
         &self,
         ctx: &Context<'_>,

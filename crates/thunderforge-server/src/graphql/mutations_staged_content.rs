@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::mutations_sheet_import::GraphQLUserSummary;
 use super::queries::sheet_import::GraphQLStagedState;
 use super::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::sheet_import::error::SheetImportError;
 use crate::staged_content::StagedState;
 use crate::staged_content::decide::{self, StagedView};
@@ -94,7 +95,10 @@ pub struct StagedContentQuery;
 #[Object]
 impl StagedContentQuery {
     /// What players brought into the world. The GM and a Trusted Player
-    /// see everything; a Player sees only their own.
+    /// see everything; a Player sees only their own. Taking a piece in or
+    /// declining it is the Game Master's decision, in the app.
+    // Spec 119 T090: a read for assistants; the decisions below are not.
+    #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn staged_content(
         &self,
         ctx: &Context<'_>,

@@ -347,7 +347,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     // Imports, sharing, sync, staging and rollback are the person's decisions, made in the app.
     ("acceptLoreIncomingChange", R8),
     ("acknowledgeLoreSyncNotice", R8),
-    ("actorStagedLinks", R8),
     ("adoptAllStagedContent", R8),
     ("adoptStagedContent", R8),
     ("applySheetImport", R8),
@@ -377,7 +376,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("sheetImportPreview", R8),
     ("shelfCollectionVersionEntries", R8),
     ("shelfCollectionVersions", R8),
-    ("stagedContent", R8),
     ("switchOffCompendium", R8),
     ("switchOnCompendium", R8),
     ("syncBackToCollection", R8),

@@ -406,6 +406,26 @@ fn a_dndbeyond_job_id_is_not_a_picture_job() {
     );
 }
 
+/// Spec 119 T090: `stagedContent`'s `playerId` filters the queue of the
+/// world its `worldId` reaches; it reaches no world itself, and the
+/// resolver keeps a Player to their own pieces. Anywhere else it is unknown.
+#[test]
+fn a_staged_content_player_id_reaches_no_world() {
+    let (world, player) = (Uuid::new_v4(), Uuid::new_v4());
+    let ids = collect_tool_ids(
+        "stagedContent",
+        &json!({ "worldId": world.to_string(), "playerId": player.to_string() }),
+    );
+    assert!(ids.unknown.is_empty(), "{ids:?}");
+    assert!(ids.known.contains(&(IdKind::World, world)));
+    assert!(ids.known.contains(&(IdKind::AccountScoped, player)));
+    assert!(
+        collect_tool_ids("worldActors", &json!({ "playerId": player.to_string() }))
+            .unknown
+            .contains("playerId")
+    );
+}
+
 /// A revision or an effect leads to the world of its entry or its parent.
 #[tokio::test]
 async fn revisions_and_effects_lead_to_their_parents_world() {

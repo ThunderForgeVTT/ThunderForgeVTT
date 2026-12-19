@@ -51,4 +51,7 @@ dndBeyondImportPlan(jobId: UUID!, corrections: JSON): SheetImportPlan!
 - `dndBeyondImportReview`'s description: "The server's reading of a sheet
   waiting for review. Ask dndBeyondImportPlan for the plan and its
   fingerprint."
-- Tool count of the merged schema: 168.
+- Tool count of the merged schema: 168; 170 after T090 adds
+  `actorStagedLinks` and `stagedContent` as `world:read` tools (with
+  `("stagedContent", "playerId", IdKind::AccountScoped)` in reach). The
+  staged-content decisions stay app-only.

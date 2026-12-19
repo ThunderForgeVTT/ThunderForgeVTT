@@ -51,6 +51,8 @@ struct Secrets {
     /// Candidate values per argument name.
     args: BTreeMap<&'static str, Vec<Value>>,
     gms_character: Uuid,
+    /// The name of the piece the player brought.
+    brought: String,
 }
 
 async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
@@ -196,6 +198,15 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
     let gms_character = insert_test_actor(&mut db, t.world_id, t.scene_id, t.gm);
     let item = insert_test_item(&mut db, t.world_id, t.gm);
 
+    // Spec 119 T090: staged content. The Game Master brought a piece onto
+    // the hidden goblin; the player brought one onto their own character,
+    // which their assistant may read.
+    let hidden_piece = stage(pg, t, t.gm, &marker("STAGED")).await;
+    let hidden_link = link(pg, t.goblin_actor, hidden_piece, &marker("STAGED")).await;
+    let brought = format!("Brought{tag}");
+    let players_piece = stage(pg, t, t.player, &brought).await;
+    link(pg, t.aria_actor, players_piece, &brought).await;
+
     let ids = |v: &[Uuid]| v.iter().map(|id| json!(id.to_string())).collect::<Vec<_>>();
     Secrets {
         markers: [
@@ -206,6 +217,7 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             "REWARD",
             "ABILITY",
             "FIELD",
+            "STAGED",
         ]
         .iter()
         .map(|m| marker(m))
@@ -218,6 +230,8 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             hidden_task,
             reward,
             ability,
+            hidden_piece,
+            hidden_link,
         ]),
         args: BTreeMap::from([
             ("worldId", ids(&[t.world_id])),
@@ -235,9 +249,52 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
             ("itemId", ids(&[item])),
             ("query", vec![json!("LEAK"), json!("")]),
             ("search", vec![json!("LEAK")]),
+            // `stagedContent`'s filter: the Game Master's pieces and the
+            // player's own.
+            ("playerId", ids(&[t.gm, t.player])),
         ]),
         gms_character,
+        brought,
     }
+}
+
+/// A pending piece `by` brought into the world, named `name`.
+async fn stage(pg: &mut sqlx::PgConnection, t: &FightTable, by: Uuid, name: &str) -> Uuid {
+    let hash = format!("{:0>64}", Uuid::now_v7().simple());
+    sqlx::query_scalar!(
+        "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,
+             normalized_name, content_hash, field_values, origin, differs_from,
+             first_actor_id, created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, NULL, $2, $2)
+         RETURNING id",
+        t.world_id,
+        by,
+        "spell",
+        name,
+        name.to_lowercase(),
+        hash,
+        json!({}),
+        crate::compendium::origin::ContentOrigin::Uploaded
+            as crate::compendium::origin::ContentOrigin,
+    )
+    .fetch_one(&mut *pg)
+    .await
+    .unwrap()
+}
+
+/// `actor` holds the staged piece as an ability link.
+async fn link(pg: &mut sqlx::PgConnection, actor: Uuid, staged: Uuid, name: &str) -> Uuid {
+    sqlx::query_scalar!(
+        "INSERT INTO world_actor_abilities (actor_id, staged_id, ability_name_snapshot)
+         VALUES ($1, $2, $3)
+         RETURNING id",
+        actor,
+        staged,
+        name,
+    )
+    .fetch_one(&mut *pg)
+    .await
+    .unwrap()
 }
 
 /// The calls to make: one per combination of the tool's candidate values.
@@ -434,5 +491,47 @@ async fn a_game_masters_own_assistant_sees_them() {
             seen.contains(marker.as_str()),
             "the Game Master never saw {marker}"
         );
+    }
+}
+
+/// Spec 119 T090: after an import every content link is to a staged piece,
+/// so a player's assistant reads what the player brought, on their
+/// character's links and in the world's queue, or the character reads as
+/// empty.
+#[tokio::test]
+async fn a_players_assistant_reads_what_the_player_brought() {
+    let (t, s, _) = setup().await;
+    let grant = grant(&t, t.player, t.aria_actor);
+    let schema = schema();
+    let surface = McpSurface::from_sdl(&schema.sdl()).unwrap();
+    let executor = ThunderForgeExecutor::new(test_app_state(), schema).with_switch(true);
+    for (name, arguments) in [
+        (
+            "actorStagedLinks",
+            json!({ "actorId": t.aria_actor.to_string() }),
+        ),
+        (
+            "stagedContent",
+            json!({ "worldId": t.world_id.to_string() }),
+        ),
+    ] {
+        let tool = surface
+            .tools()
+            .iter()
+            .find(|tool| tool.name == name)
+            .unwrap_or_else(|| panic!("{name} is a tool"));
+        assert_eq!(tool.scope, "world:read", "{name}");
+        let arguments = arguments.as_object().unwrap().clone();
+        let request = build_request(tool, &arguments).unwrap();
+        let answer = executor
+            .run(Call {
+                grant: &grant,
+                tool,
+                arguments: &arguments,
+                request,
+            })
+            .await
+            .unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        assert!(answer.to_string().contains(&s.brought), "{name}: {answer}");
     }
 }
