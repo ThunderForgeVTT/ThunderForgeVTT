@@ -83,11 +83,28 @@ test.describe("Spec 118: importing from a D&D Beyond link", () => {
       await connectUsername(player, `e2e_${uniqueSuffix()}`.slice(0, 30));
       await openImport(player, worldId, actorId);
 
+      // Spec 120 FR-032: the steps that make the PDF sit by the link field.
+      const steps = player
+        .getByTestId("dndbeyond-link-panel")
+        .getByTestId("dndbeyond-export-steps");
+      await expect(steps).toBeVisible();
+      await expect(steps.getByRole("listitem")).toHaveText([
+        /anvil icon/,
+        "Choose What's Next.",
+        "Choose Export as PDF.",
+        /Paste the character's link here/,
+      ]);
+
       await startFromLink(player, "170000099");
       const reason = player.getByTestId("dndbeyond-job-reason");
       await expect(reason).toHaveAttribute("data-code", "NOT_FOUND", {
         timeout: 60_000,
       });
+      // FR-033: the failure leads with the same steps, then privacy.
+      await expect(reason).toContainText(
+        "D&D Beyond hasn't made this sheet's PDF yet",
+      );
+      await expect(reason).toContainText("Export as PDF");
 
       await startFromLink(player, STUB.notASheet);
       await expect(reason).toHaveAttribute(

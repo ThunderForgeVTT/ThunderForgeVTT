@@ -122,7 +122,8 @@ impl Origin {
 /// Why a fetch ended without a sheet. Never carries a URL, header or session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchError {
-    /// D&D Beyond has no public sheet there (403 or 404 without a session).
+    /// D&D Beyond has no sheet there (403 or 404 without a session): its PDF
+    /// was never exported, or the character is private.
     NotFound,
     /// The session was sent and refused (401 or 403 with it, FR-123).
     SessionRefused,

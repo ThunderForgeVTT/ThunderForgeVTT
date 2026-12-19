@@ -23,12 +23,36 @@ The username is how a character link is turned into the sheet's address.
 Change or remove it there at any time; removing it also deletes a saved
 sign-in (below). Characters you already imported stay as they are.
 
+## Before the first import of a character: export its PDF
+
+D&D Beyond makes a character's sheet PDF only when someone asks for it.
+Until then there is nothing at the address ThunderForge downloads from, and
+the import stops with "D&D Beyond hasn't made this sheet's PDF yet". Once,
+for each character:
+
+1. Open the character on D&D Beyond and select the **anvil icon**.
+2. Choose **What's Next**.
+3. Choose **Export as PDF**.
+
+Then paste the character's link into ThunderForge, as below. After a level
+up, export again before you resync, so the PDF has the new level.
+
+If the import still says the sheet isn't there, the character is probably
+private: make it public on D&D Beyond, or see [Private
+characters](#private-characters). Also check the link, and your username on
+**Connections**.
+
+**Game Masters bringing in a player's character.** The download uses your
+own D&D Beyond username, not the player's. That reaches characters in your
+D&D Beyond campaign, once their PDF has been exported.
+
 ## Importing a character
 
 You need a character you may edit in the world: one you claimed, or one
 your Game Master made for you to fill in.
 
-1. Open the character and press **Bring in a sheet**.
+1. Open the character, switch to **Edit**, and press **Upload sheet** in
+   the **Sheet** panel.
 2. Under **From D&D Beyond**, paste the character's link, such as
    `https://www.dndbeyond.com/characters/123456789`, and press **Download
    the sheet**.
@@ -50,9 +74,11 @@ import back, description included.
 ## Keeping it up to date: resync
 
 After an import, the character remembers its D&D Beyond link. When you
-level up on D&D Beyond, open the character and press **Resync from D&D
-Beyond**: the sheet is downloaded again, and the review shows only what
-changed. You can change or clear the link in the character's settings.
+level up on D&D Beyond, export the PDF again (anvil icon, **What's Next**,
+**Export as PDF**), then open the character in edit mode and press **Resync
+from D&D Beyond**: the sheet is downloaded again, and the review shows only what
+changed. You can change or clear the link in the character's **Sheet**
+panel, in edit mode.
 
 Resync is something you do. ThunderForge never checks D&D Beyond on its own.
 

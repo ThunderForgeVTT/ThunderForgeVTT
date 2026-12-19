@@ -1,3 +1,4 @@
+import { DndBeyondExportSteps } from "@/pages/world/actor/import/DndBeyondExportSteps";
 import { useState } from "react";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
@@ -150,6 +151,7 @@ export function DndBeyondSection() {
         </a>
         .
       </p>
+      <DndBeyondExportSteps where="import" />
 
       <Card surface="stone" className="grid min-w-0 gap-3 p-4 sm:p-6">
         <h4 className="text-base font-semibold">Your username</h4>

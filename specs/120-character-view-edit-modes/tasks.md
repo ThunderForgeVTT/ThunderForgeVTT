@@ -168,7 +168,33 @@ the old character back.
   hit points return; a reduced-motion run shows the reduced passage, in
   `apps/web/e2e/actor-modes-replace.spec.ts`
 
-## Phase 9: Polish & proof
+## Phase 9: User Story 7 - D&D Beyond's export steps (P2)
+
+**Goal**: the steps to make a sheet's PDF sit beside every D&D Beyond link
+field, and lead the not-found failure. **Independent test**: the component
+test and the worker test below.
+
+- [X] T038 [P] [US7] `DndBeyondExportSteps` (ordered steps, the Game Master
+  sentence, `where` for Connections) with a component test, in
+  `apps/web/src/pages/world/actor/import/DndBeyondExportSteps.tsx` and
+  `__tests__/DndBeyondExportSteps.test.tsx`
+- [X] T039 [US7] Show it in `DndBeyondLinkPanel.tsx`, `DndBeyondActorLink.tsx`
+  (no link, or changing it) and `pages/user/connections/DndBeyondSection.tsx`
+- [X] T040 [P] [US7] FR-033 wording as `NOT_FOUND_MESSAGE` in
+  `crates/thunderforge-server/src/dndbeyond/worker.rs`; the worker test
+  asserts it and the order of steps then privacy (`worker_tests.rs`)
+- [X] T041 [P] [US7] The steps in `docs/guides/dndbeyond-import.md` (first
+  import, resync after a level up, the Game Master's username), and the
+  guide's controls renamed to edit mode's Sheet panel
+- [X] T043 [US6] Play state the new sheet leaves blank starts fresh: the
+  plan's `playStateTargets` (`crates/thunderforge-sheet-import/src/plan.rs`,
+  GraphQL `SheetImportPlan`), a replacement names them all
+  (`replacement.ts`), and apply takes an unset named top-level target off
+  (`crates/thunderforge-server/src/sheet_import/apply.rs`); research R12
+- [ ] T042 [US7] e2e: `dndbeyond-import-link.spec.ts` sees the steps beside
+  the link field and the not-found message leading with them
+
+## Phase 10: Polish & proof
 
 - [X] T033 apps/web `tsc` and eslint, the impeccable detector over the
   changed UI files, a copy check (no "pack" or "bundle" for user content,

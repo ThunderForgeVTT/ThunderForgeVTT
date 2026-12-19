@@ -300,7 +300,22 @@ async fn a_missing_character_and_a_wrong_document_fail_with_reasons() {
     let job = t.job(id).await;
     assert_eq!(job.state, jobs::FAILED);
     assert_eq!(job.reason_code.as_deref(), Some("NOT_FOUND"));
-    assert!(job.reason_message.unwrap().contains("public"));
+    // Spec 120 FR-033: the export steps lead, privacy follows.
+    let message = job.reason_message.unwrap();
+    assert_eq!(message, NOT_FOUND_MESSAGE);
+    let steps = [
+        "anvil icon",
+        "What's Next",
+        "Export as PDF",
+        "may be private",
+    ]
+    .map(|step| {
+        message
+            .find(step)
+            .unwrap_or_else(|| panic!("{step}: {message}"))
+    });
+    assert!(steps.windows(2).all(|pair| pair[0] < pair[1]), "{message}");
+    assert!(message.starts_with("D&D Beyond hasn't made this sheet's PDF yet"));
 
     let t = table(Stand::Sheet(NOT_A_SHEET)).await;
     let id = t.start(2).await;

@@ -261,6 +261,38 @@ and the Game Master's rollback brings the old character back.
    **When** the sheet is accepted, **Then** no replacement question is asked:
    the person has said it is the same character.
 
+### User Story 7 - Bringing a D&D Beyond character in says how to make its PDF first (Priority: P2)
+
+*Added by the owner on 2026-12-19:* D&D Beyond serves a character's sheet PDF
+only after someone makes it on the character's page (the anvil icon, then
+What's Next, then Export as PDF). Until then the link import fails as not
+found. The page should say so where the link is pasted, and the failure should
+lead with the same steps.
+
+**Why this priority**: the first D&D Beyond import of most characters fails
+without it, and the reason given today (privacy) is usually not the cause.
+
+**Independent Test**: open a character's import with the D&D Beyond import on;
+the steps sit beside the link field. Start an import of a character with no
+exported PDF; the failure leads with the steps, then privacy.
+
+**Acceptance Scenarios**:
+
+1. **Given** the D&D Beyond import is on, **When** a person sees the link
+   field (the import page, the Sheet panel's link control, Connections),
+   **Then** short help lists: select the anvil icon, then What's Next, then
+   Export as PDF, then paste the link.
+2. **Given** a Game Master importing a player's character, **When** they read
+   the help, **Then** it says the download uses their own D&D Beyond username
+   and reaches characters in their D&D Beyond campaign once the PDF has been
+   exported.
+3. **Given** an import whose sheet is not there, **When** it fails, **Then**
+   the message leads with "D&D Beyond hasn't made this sheet's PDF yet, or the
+   character isn't public", gives the steps, then names privacy as the other
+   cause.
+
+---
+
 ### Edge Cases
 
 - A Game Master's table switches (visible to players, unique, lock the look,
@@ -393,8 +425,10 @@ and the Game Master's rollback brings the old character back.
   - Reassurance: "{old name} is not lost: the Game Master can roll this back
     from the sheet history."
   - Actions: "Replace {old name}" and "Cancel".
-- **FR-027**: Replace MUST apply the import with every play value the review
-  lists as kept chosen for overwrite, and clear the description.
+- **FR-027**: Replace MUST apply the import with every play value the system
+  declares chosen for overwrite, and clear the description. A play value the
+  new sheet does not record (most sheets leave current hit points blank) MUST
+  start fresh: the old value is taken off and the system's default applies.
 - **FR-028**: Cancel MUST write nothing and return to the review.
 - **FR-029**: After a successful replacement, the person who replaced MUST see
   the old character fade to black (the screen darkens over their name and
@@ -407,6 +441,24 @@ and the Game Master's rollback brings the old character back.
   page) MUST see it update as on any import, without the fade.
 - **FR-031**: The replacement MUST be recorded in the sheet history like any
   import, so the Game Master's rollback restores the old character.
+
+- **FR-032**: Wherever the D&D Beyond link import is offered (the import
+  page's link panel, the Sheet panel's link control while there is no link or
+  it is being changed, Connections), the page MUST show the export steps in
+  words, with no picture of D&D Beyond's interface: select the anvil icon,
+  then What's Next, then Export as PDF, then paste the link. It MUST say the
+  download uses the importing person's own D&D Beyond username, and that a
+  Game Master reaches characters in their D&D Beyond campaign once the PDF
+  has been exported.
+- **FR-033**: A link import that fails as not found MUST say: "D&D Beyond
+  hasn't made this sheet's PDF yet, or the character isn't public. On D&D
+  Beyond, open the character, select the anvil icon, then What's Next, then
+  Export as PDF, and try again. If it still isn't found, the character may be
+  private: make it public on D&D Beyond, or check the link and your username
+  on Connections. A Game Master's username reaches characters in their own
+  D&D Beyond campaign."
+- **FR-034**: The D&D Beyond import guide MUST give the same steps, before
+  the first import and before a resync after a level up.
 
 ### Key Entities
 

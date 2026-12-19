@@ -101,6 +101,12 @@ pub async fn run_job(state: &AppState, job: JobRow) {
 
 type Failure = (String, String);
 
+/// Spec 120 FR-033 (owner, 2026-12-19): D&D Beyond serves a sheet's PDF only
+/// after it has been made on the character's page, so a missing sheet is
+/// most often one nobody has exported yet. The steps lead; privacy is the
+/// other cause.
+pub(crate) const NOT_FOUND_MESSAGE: &str = "D&D Beyond hasn't made this sheet's PDF yet, or the character isn't public. On D&D Beyond, open the character, select the anvil icon, then What's Next, then Export as PDF, and try again. If it still isn't found, the character may be private: make it public on D&D Beyond, or check the link and your username on Connections. A Game Master's username reaches characters in their own D&D Beyond campaign.";
+
 fn failure(code: &str, message: &str) -> Failure {
     (code.to_string(), message.to_string())
 }
@@ -111,9 +117,7 @@ fn sheet_failure(e: SheetImportError) -> Failure {
 
 fn fetch_failure(e: &FetchError) -> Failure {
     let message = match e {
-        FetchError::NotFound => {
-            "D&D Beyond has no public sheet for that character under this username. Check the link and your username on Connections, or make the character public on D&D Beyond."
-        }
+        FetchError::NotFound => NOT_FOUND_MESSAGE,
         FetchError::SessionRefused => SESSION_EXPIRED,
         FetchError::Busy => "D&D Beyond asked us to slow down. Try again in a few minutes.",
         FetchError::Unavailable => "D&D Beyond could not be reached. Try again later.",

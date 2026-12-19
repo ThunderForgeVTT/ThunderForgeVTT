@@ -9,6 +9,7 @@ import { Link } from "react-router-dom";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { Card } from "@thunderforge/ui/card/Card.tsx";
 import { Field } from "@thunderforge/ui/field/Field.tsx";
+import { DndBeyondExportSteps } from "./DndBeyondExportSteps";
 import { Input } from "@thunderforge/ui/input.tsx";
 import { fetchDndBeyondConnection } from "@/api/dndBeyond";
 import { connectionsHref } from "@/pages/user/connections/kinds";
@@ -62,6 +63,7 @@ export function DndBeyondLinkPanel({
   return (
     <Card className="grid gap-3 p-4" data-testid="dndbeyond-link-panel">
       <h2 className="font-semibold">From D&amp;D Beyond</h2>
+      <DndBeyondExportSteps />
       <Field label="Character link" htmlFor="dndbeyond-link">
         <Input
           id="dndbeyond-link"

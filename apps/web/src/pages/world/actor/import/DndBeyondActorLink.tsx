@@ -17,6 +17,7 @@ import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import { mayEditActor } from "@/pages/world/actor/actorEditRight";
 import type { WorldActorRecord } from "@/types/actor";
 import { useSystemReadsSheets } from "./BringInSheetButton";
+import { DndBeyondExportSteps } from "./DndBeyondExportSteps";
 
 export function DndBeyondActorLink({
   worldId,
@@ -130,6 +131,7 @@ export function DndBeyondActorLink({
           {problem}
         </p>
       ) : null}
+      {editing !== null || !link ? <DndBeyondExportSteps /> : null}
     </div>
   );
 }
