@@ -24,7 +24,8 @@ the PDF as the fallback, behind its own runtime switch and under ADR-125 §6.
   link, the username and saved sign-in on Connections, the import job and its
   review, resync, and assistant tools that start, review and accept an import.
   Spec 118 placed "any D&D Beyond API other than the sheet PDF" out of scope;
-  this spec reopens that one question at the owner's request (User Story 5).
+  this spec reopened that one question at the owner's request (User Story 5),
+  and the owner then kept it out of scope (Clarifications, owner decisions).
 - **ADR-125**: how a third-party integration declares where it may go
   (exact hosts, no off-host redirects, size and time limits, a runtime switch,
   telemetry) and how a person's credential is kept.
@@ -85,8 +86,20 @@ the work below fixes what is really missing.
   holds it per character. A world-wide setting is out of scope (FR-030).
 - Q: Where does a structured saving throw modifier go, and does it change
   rolls? → A: A list on the 5e character, shown beside the saves on the
-  sheet; the sentence also stays in the notes. Rolls are unchanged until the
-  owner answers Q3 (FR-032, FR-033).
+  sheet; the sentence also stays in the notes. They are informational:
+  rolls are unchanged (FR-032, FR-033).
+
+### Session 2026-12-18 (owner decisions)
+
+- Q: Should the import read D&D Beyond's character data first, with the PDF
+  as the fallback (research R1, R2)? → A: **No: PDF reader only** (owner,
+  2026-12-18). User Story 5 and FR-070 to FR-075 are out of scope unless
+  D&D Beyond grants permission; their design stays in this spec, research
+  R1/R2 and contracts/character-data-source.md as a record. The question of
+  exchanging a sign-in for private characters drops with it.
+- Q: Should a saving throw modifier apply itself when the save is rolled?
+  → A: No. Saving throw modifiers are informational: shown on the sheet, not
+  applied to rolls (owner, 2026-12-18).
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -209,7 +222,11 @@ ending mid-sentence; plan it onto a new and an existing actor.
 
 ---
 
-### User Story 5 - D&D Beyond's character data first, the PDF as the fallback (Priority: P3, held for the owner)
+### User Story 5 - D&D Beyond's character data first, the PDF as the fallback (Priority: P3, OUT OF SCOPE unless D&D Beyond grants permission)
+
+> **Owner decision, 2026-12-18: PDF reader only.** This story is not built
+> unless D&D Beyond grants permission. It is kept as the record of what was
+> designed.
 
 When an operator switches it on, an import from a link first asks D&D Beyond
 for the character's data, the same data its own site loads for a public
@@ -221,8 +238,8 @@ used.
 **Why this priority**: it is the only way to fill what the PDF does not
 print, but research found that D&D Beyond's terms bar this kind of access and
 that the owner's own (campaign-only) character is not reachable without a
-sign-in exchange ADR-125 does not cover (research R1, R2). Its building waits
-for the owner's decision (Open Questions Q1, Q2).
+sign-in exchange ADR-125 does not cover (research R1, R2). The owner decided
+not to build it (Clarifications, owner decisions).
 
 **Independent Test**: with a stand-in for D&D Beyond on the test origin,
 import a character whose data answers, one whose data is refused, and one
@@ -277,7 +294,9 @@ fingerprint; as another player's assistant, be refused.
 - A use line whose count is not a number ("Proficiency Bonus / Long Rest"):
   kept as activation text, uses unread.
 - Two rows of the same item with different per-item weights: one entry,
-  quantities added, the weight uncertain with both values in the reason.
+  quantities added, the first row's weight kept, and the item shown as
+  uncertain with both weights in the reason (an item's weight cannot carry a
+  doubt of its own, so the doubt is on the item; contracts/reading-v2.md).
 - An item with weight "--": no weight.
 - A quantity of 0: kept as 0; weight per item unknown.
 - A spell named with brackets other than "[R]" ("Wall of Light (XGtE)"):
@@ -398,7 +417,7 @@ fingerprint; as another player's assistant, be refused.
 - **FR-062**: `dndBeyondImportReview`'s description MUST name the new tool
   instead of `sheetImportPreview`.
 
-**The character data source (User Story 5, held for the owner)**
+**The character data source (User Story 5: OUT OF SCOPE unless D&D Beyond grants permission; kept as a record)**
 
 - **FR-070**: The character data source MUST be behind its own runtime switch,
   off by default, listed in the admin Features section, separate from
@@ -444,14 +463,16 @@ fingerprint; as another player's assistant, be refused.
   milestone, full hit points, one saving throw modifier, the personality
   traits flagged.
 - **SC-002**: No value the pilot sheet read correctly before reads
-  differently, except where this spec changes it on purpose.
+  differently, except where this spec changes it on purpose, shown by a
+  field-by-field comparison of the version 1 and version 2 readings of the
+  pilot, run locally.
 - **SC-003**: A player can bring the pilot character in and play it without
   editing its subclass, feature uses, inventory quantities or spell names by
   hand.
 - **SC-004**: An assistant can take an import from start to accepted without
   any tool it is not offered.
-- **SC-005**: With the character data switch off, no request ever reaches the
-  character data host.
+- **SC-005**: No request ever reaches D&D Beyond's character data host (the
+  source is not built).
 
 ## Assumptions
 
@@ -467,26 +488,18 @@ fingerprint; as another player's assistant, be refused.
 
 ## Open Questions (owner only)
 
-- **Q1**: D&D Beyond's terms (5.2 III, V, VI) bar automation, extraction
-  tools, programs that emulate the service's own communication, and access to
-  areas that are not public; D&D Beyond staff have declined to support
-  third-party use of the character data. Does the owner still want User
-  Story 5 built, off by default, with the operator choosing? (research R1)
-- **Q2**: The owner's own character answers the character data host only
-  when signed in (it is not set to Public). Reaching it would mean exchanging
-  the saved sign-in for a short-lived token at a second D&D Beyond host,
-  which ADR-125 does not cover. Should that be specified (a new ADR section),
-  or should the data source stay public-characters-only? (research R2)
-- **Q3**: Should a saving throw modifier apply itself when the save is
-  rolled (spec 084's roll facets), or stay something the sheet shows?
+None. Q1 (the character data source), Q2 (private characters through it)
+and Q3 (applying saving throw modifiers to rolls) were answered on
+2026-12-18; see Clarifications.
 
 ## Out of Scope
 
-- Applying saving throw modifiers to rolls (Q3).
-- Reading what the PDF does not print (equipped, prepared, uncut text) from
-  anywhere but the character data source.
+- Applying saving throw modifiers to rolls: they are informational.
+- D&D Beyond's character data (User Story 5) unless D&D Beyond grants
+  permission, and with it everything the PDF does not print (equipped items,
+  prepared spells on exports that do not mark them, uncut text).
 - A world-level levelling setting.
-- Exchanging a D&D Beyond sign-in for any other credential (Q2).
+- Exchanging a D&D Beyond sign-in for any other credential.
 - Changing spec 048's adoption, staging, rollback or play-state rules beyond
   FR-012 and FR-024.
 
@@ -494,4 +507,4 @@ fingerprint; as another player's assistant, be refused.
 
 - Spec 048's reader, planner, apply and review; spec 118's job, review and
   assistant tools; ADR-125; spec 107's assistant surface tables; spec 115's
-  admin Features section (User Story 5 only).
+  admin Features section (User Story 5 only, out of scope).

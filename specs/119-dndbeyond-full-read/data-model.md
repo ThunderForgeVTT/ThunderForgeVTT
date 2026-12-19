@@ -24,7 +24,7 @@ Option<i32> (bonus only), ability: "str".."cha" | "all", condition: String }`.
 | spell | `save_ability`, `save_dc`, `attack_bonus` | from the save/hit cell; `save_hit` keeps the printed text |
 | spell | `casting_time` | words ("1 action", "11 minutes", "1 hour + 10 minutes"); unknown codes as printed |
 | feature, feat | `activation` | after "•" on a use line, prefixed "<Sub-feature>: " when the line names one other than the feature |
-| item | `weight` | per item: row weight ÷ quantity, two decimals |
+| item | `weight` | per item: row weight ÷ quantity, three decimals |
 
 ### Link rules (`plan.rs`)
 

@@ -48,7 +48,10 @@ emulate communication between our services and our users"), and knowing its
 address and shape is the reverse engineering §5.2(III) names. The terms
 invite asking for permission, and nobody has.
 
-- **Decision**: the character data source is **held**. Spec 119 builds the
+- **Owner decision (2026-12-18)**: PDF reader only. The character data
+  source is out of scope unless D&D Beyond grants permission; what follows
+  is kept as the record.
+- **Decision (before the owner's answer)**: the character data source is **held**. Spec 119 builds the
   complete PDF reader and the assistant plan tool now. User Story 5 is fully
   specified and planned below so it can be built quickly if the owner says
   so, but no code for it lands until the owner answers Q1, with this finding
@@ -131,11 +134,12 @@ character service apply different rules. From the sources in R1:
   Weights of the rows add up to the printed WEIGHT CARRIED (68 lb.), and Oil
   prints 10 / 10 lb., so the WEIGHT column is the row total.
   - **Decision**: per-item weight = row weight / quantity (when the quantity
-    is above 0), rounded to two decimals; rows of the same normalised name
-    merge in the reader into one item with the summed quantity, the first
-    row as its source, and an uncertain weight when per-item weights differ.
-    The planner's link merge adds quantities for items too, so a reading
-    built elsewhere (the held data source) gets the same rule.
+    is above 0), rounded to three decimals (20 bolts at 1.5 lb. are 0.075
+    lb. each); rows of the same normalised name merge in the reader into one
+    item with the summed quantity, the first row as its source and weight,
+    and the item uncertain, naming both weights, when per-item weights
+    differ. The planner's link merge adds quantities for items too, so any
+    other reading gets the same rule.
 - **Equipped (M16)**: no field, no glyph, anywhere. **Decision**: unread;
   the apply keeps an existing item's equipped state.
 - **Features (M1 to M6)**: `FeaturesTraits1..6`, one text per column, `* Name •
@@ -189,7 +193,7 @@ character service apply different rules. From the sources in R1:
   (one leaf), mapped to `proficiency_data.saving_throw_modifiers` (array of
   `{ mode, ability, amount?, condition }`), ability names turned into the
   pack's own by the refine hook. The 5e sheet lists them under the saves.
-  Rolling is unchanged (Q3).
+  Rolling is unchanged: the owner decided they are informational.
 
 ## R5. The assistant's plan tool (M21)
 

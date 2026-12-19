@@ -44,7 +44,7 @@ web paths under `apps/web/`.
 
 ## Phase 3: User Story 1 - Features arrive with their choices, uses and sources (P1) 🎯 MVP
 
-**Goal**: subclass and feature choices, every use-line form, level prefixes, joined columns, collapsed names, sources pinned.
+**Goal**: subclass and feature choices, every use-line form, level prefixes, joined columns, collapsed names, sources pinned. Covers FR-001 to FR-007, FR-050.
 
 **Independent Test**: `cargo test -p thunderforge-system-dnd5e-sheet --test read wizard11` passes; spec 048's fixtures still pass.
 
@@ -70,7 +70,7 @@ web paths under `apps/web/`.
 
 ## Phase 4: User Story 2 - Spells say what they are, and nothing they do not (P1)
 
-**Goal**: ritual, concentration, split save/attack, worded casting time, honest prepared.
+**Goal**: ritual, concentration, split save/attack, worded casting time, honest prepared. Covers FR-010 to FR-015.
 
 **Independent Test**: `cargo test -p thunderforge-system-dnd5e-sheet --test read wizard11_spells` and `cleric_prepared` pass.
 
@@ -90,7 +90,7 @@ web paths under `apps/web/`.
 
 ## Phase 5: User Story 3 - The inventory matches the sheet (P1)
 
-**Goal**: one entry per item, summed quantities, per-item weight, attunement, equipped kept.
+**Goal**: one entry per item, summed quantities, per-item weight, attunement, equipped kept. Covers FR-020 to FR-024.
 
 **Independent Test**: `cargo test -p thunderforge-system-dnd5e-sheet --test read wizard11_items` and `-p thunderforge-sheet-import merge` pass.
 
@@ -102,7 +102,7 @@ web paths under `apps/web/`.
 
 ### Implementation
 
-- [ ] T033 [US3] In `content.rs` `equipment`: collapse names, merge rows by normalised name with summed quantity, divide row weight by quantity (two decimals), and mark disagreeing weights uncertain
+- [ ] T033 [US3] In `content.rs` `equipment`: collapse names, merge rows by normalised name with summed quantity, divide row weight by quantity (three decimals), and mark disagreeing weights uncertain
 - [ ] T034 [US3] In `crates/thunderforge-sheet-import/src/plan.rs` `merge_link`: add item quantities; take `kind` into account (pass it in)
 - [ ] T035 [US3] In `crates/thunderforge-server/src/sheet_import/apply.rs` `write_item_link` update: `equipped = COALESCE($new, equipped)` with `link.equipped` passed as `Option<bool>`; run `make sqlx-prepare` (heavy)
 
@@ -110,7 +110,7 @@ web paths under `apps/web/`.
 
 ## Phase 6: User Story 4 - The character's state is recorded honestly (P2)
 
-**Goal**: milestone, full hit points on a first import, saving throw modifiers as data and on the sheet, cut-off text flagged.
+**Goal**: milestone, full hit points on a first import, saving throw modifiers as data and on the sheet, cut-off text flagged. Covers FR-030 to FR-033, FR-040.
 
 **Independent Test**: `cargo test -p thunderforge-system-dnd5e-sheet --test read wizard11_state`, `-p thunderforge-system-dnd5e --lib sheet_import`, and the 5e sheet's vitest pass.
 
@@ -131,7 +131,7 @@ web paths under `apps/web/`.
 
 ## Phase 7: User Story 6 - An assistant can read the plan it is asked to accept (P2)
 
-**Goal**: `dndBeyondImportPlan`, content details in the plan, the review's detail line.
+**Goal**: `dndBeyondImportPlan`, content details in the plan, the review's detail line. Covers FR-051, FR-060 to FR-062.
 
 **Independent Test**: server tests for the query, reach and leak; `dndbeyond-import-assistant.spec.ts` on one shard.
 
@@ -151,17 +151,18 @@ web paths under `apps/web/`.
 
 ---
 
-## Phase 8: User Story 5 - Character data first, PDF fallback (P3) ⏸ HELD on spec Q1 and Q2
+## Phase 8: User Story 5 - Character data first, PDF fallback (P3) ⛔ OUT OF SCOPE
 
-Not started until the owner answers Q1 (D&D Beyond's terms, research R1)
-and Q2 (private characters, research R2). If Q2 is "exchange the sign-in",
-an ADR-125 amendment comes first and these tasks are rewritten.
+Owner decision, 2026-12-18: PDF reader only. These tasks are out of scope
+unless D&D Beyond grants permission, and are kept as the record of the
+design (research R1, R2; contracts/character-data-source.md). They are not
+built, and nothing below is a pending task. FR-070 to FR-075 are out of scope with them.
 
-- [ ] T070 [US5] HELD: declare `feature.dndbeyond_character_data` (off, its own Features card naming D&D Beyond's terms) in `crates/thunderforge-server/src/settings/{registry/declarations.rs,features.rs,feature_cards.rs}` and `apps/web/src/api/featureFlags.ts`
-- [ ] T071 [US5] HELD: tests first in `crates/thunderforge-server/src/dndbeyond/fetch_tests.rs` for the second allow-listed URL shape (contracts/character-data-source.md), no credential sent, every failure kind
-- [ ] T072 [US5] HELD: `ddb-json` reader (new crate module beside `ddb-pdf`), tested against invented JSON fixtures only
-- [ ] T073 [US5] HELD: in `crates/thunderforge-server/src/dndbeyond/worker.rs`, try the data source, fall back to the PDF once, record the source and reason on the job; telemetry counter `dndbeyond.import.source` in `src/dndbeyond/telemetry.rs`
-- [ ] T074 [US5] HELD: stand-in routes in `scripts/dndbeyond-stub.mjs`, `apps/web/e2e/dndbeyond-import-data-source.spec.ts`, and the review's source line
+- [-] T070 [US5] OUT OF SCOPE: declare `feature.dndbeyond_character_data` (off, its own Features card naming D&D Beyond's terms) in `crates/thunderforge-server/src/settings/{registry/declarations.rs,features.rs,feature_cards.rs}` and `apps/web/src/api/featureFlags.ts`
+- [-] T071 [US5] OUT OF SCOPE: tests first in `crates/thunderforge-server/src/dndbeyond/fetch_tests.rs` for the second allow-listed URL shape (contracts/character-data-source.md), no credential sent, every failure kind
+- [-] T072 [US5] OUT OF SCOPE: `ddb-json` reader (new crate module beside `ddb-pdf`), tested against invented JSON fixtures only
+- [-] T073 [US5] OUT OF SCOPE: in `crates/thunderforge-server/src/dndbeyond/worker.rs`, try the data source, fall back to the PDF once, record the source and reason on the job; telemetry counter `dndbeyond.import.source` in `src/dndbeyond/telemetry.rs`
+- [-] T074 [US5] OUT OF SCOPE: stand-in routes in `scripts/dndbeyond-stub.mjs`, `apps/web/e2e/dndbeyond-import-data-source.spec.ts`, and the review's source line
 
 ---
 
@@ -169,7 +170,7 @@ an ADR-125 amendment comes first and these tasks are rewritten.
 
 - [ ] T080 Write `apps/web/e2e/sheet-import-full-read.spec.ts`: upload `wizard11-cleric1.pdf` onto a new character, check the review's subclass, choice, uses, ritual, quantities, milestone and the "Assumed full" and "may have cut this off" rows, accept, and check the 5e sheet's subclass, levelling and saving throw modifier line
 - [ ] T081 Update `docs/guides/bringing-a-character-in.md` and `docs/guides/dndbeyond-import.md` (what is read, what the PDF never says: prepared spells on most exports, equipped items, uncut text), and `specs/048-bringing-a-character-in/contracts/sheet-mapping-5e.md` for the two new fields
-- [ ] T082 Locally only: run `measure_corpus` on the owner's pilot PDF and record in research.md, as counts and never as text, that SC-001 holds
+- [ ] T082 Locally only: run `measure_corpus` on the owner's pilot PDF with reader v2, and compare it field by field with the v1 reading already in the scratchpad (`reading.json`): every difference must be one this spec makes on purpose (SC-002). Record in research.md, as counts and never as text, that SC-001 and SC-002 hold
 - [ ] T083 Checks: `cargo check --target wasm32-unknown-unknown -p thunderforge-system-dnd5e-sheet --features wasm`; `cargo clippy` on the touched crates (host and wasm, `make lint` targets); `tsc` and eslint for `apps/web` and `packs/systems/dnd5e/web`
 - [ ] T084 Proof, one file at a time: `sheet-import-full-read.spec.ts`, `sheet-import-review.spec.ts`, `sheet-import-reimport.spec.ts`, `sheet-import-rollback.spec.ts`, `dndbeyond-import-assistant.spec.ts`, `assistants-guard.spec.ts`; then `pnpm verify`. Record the results here. Slices touched: `sheet-import` (standalone half: `pnpm -F @thunderforge/dnd5e test:sheet-reader`), `dndbeyond-import`, `assistants`
 
@@ -183,7 +184,7 @@ an ADR-125 amendment comes first and these tasks are rewritten.
   sitting. T018, T025 and T035 share `apply.rs` and one `make sqlx-prepare`.
 - US6 needs T053 before T056; it does not depend on US1 to US4, but its
   review line shows their values.
-- US5 is held and blocks nothing.
+- US5 is out of scope (owner, 2026-12-18) and blocks nothing.
 - Phase 9 after the stories it proves.
 
 ## Parallel Example: the reader tests
@@ -198,4 +199,4 @@ together in tests/read.rs; T013 and T021 in src/text.rs.
 1. Phases 1 and 2, then US1 (the subclass and per-rest features): MVP.
 2. US2 and US3 (spells and inventory), then US4.
 3. US6 (the assistant's plan tool and the review's detail line).
-4. Proof (Phase 9). US5 only on the owner's word.
+4. Proof (Phase 9). US5 is out of scope unless D&D Beyond grants permission.

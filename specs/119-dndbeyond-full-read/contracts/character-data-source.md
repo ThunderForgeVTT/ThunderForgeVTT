@@ -1,7 +1,8 @@
-# Contract (HELD): the character data source, ADR-125 §6 declaration
+# Contract (OUT OF SCOPE): the character data source, ADR-125 §6 declaration
 
-Not built until the owner answers spec Q1 (terms) and Q2 (private
-characters). Recorded so it can be built without redesign.
+Owner decision, 2026-12-18: PDF reader only. Not built unless D&D Beyond
+grants permission. Kept as the record of the design, so it could be built
+without redesign if that ever changes.
 
 | ADR-125 §6 item | Declaration |
 |---|---|

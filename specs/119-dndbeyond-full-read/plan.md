@@ -15,9 +15,10 @@ cut-off text flagged. The 5e pack gains two fields and a refine rule for
 current hit points; apply keeps the table's prepared and equipped state when
 the sheet is silent and stores a feature's choice. The review and a new
 assistant tool, `dndBeyondImportPlan`, show the plan's content details. The
-character data source (User Story 5) is researched and designed but **held**:
-D&D Beyond's terms bar it and the owner's own character needs a credential
-exchange ADR-125 does not cover (research R1, R2; spec Q1, Q2).
+character data source (User Story 5) was researched and designed, and the
+owner decided on 2026-12-18 to keep it out of scope unless D&D Beyond grants
+permission: the terms bar it and the owner's own character needs a
+credential exchange ADR-125 does not cover (research R1, R2).
 
 ## Technical Context
 
@@ -62,8 +63,8 @@ two GraphQL type extensions and one new query.
   `own_job` and `require_may_import`; the new column sits on an existing
   table whose writes already carry provenance through the import record. Pass.
 - **IV. Specs and ADRs before divergence**: this spec; ADR-125 is unchanged
-  because the held data source is not built. If the owner answers Q2 with
-  "build the exchange", an ADR-125 amendment comes first. Pass.
+  because the data source is not built. If it is ever built, an
+  ADR-125 amendment comes first. Pass.
 - **V. Verify before done**: the reader is checked natively and as wasm
   (`cargo check --target wasm32-unknown-unknown -p
   thunderforge-system-dnd5e-sheet --features wasm`), the server natively, the
@@ -84,8 +85,8 @@ two GraphQL type extensions and one new query.
   Not cross-cutting: no auth, harness or shared UI primitive changes; the
   GraphQL schema gains fields and one query (additive).
 - **VII. Telemetry**: no new telemetry for the PDF work (spec 048's import
-  counters already cover reads and applies). The held data source declares
-  its counters in contracts/character-data-source.md. Pass.
+  counters already cover reads and applies). The out-of-scope data source
+  records its counters in contracts/character-data-source.md. Pass.
 
 **Post-design re-check**: unchanged; no violations, Complexity Tracking empty.
 
@@ -102,7 +103,7 @@ specs/119-dndbeyond-full-read/
 ├── contracts/
 │   ├── reading-v2.md              # what the reader produces, by sheet text
 │   ├── graphql.md                 # SheetContentChange additions, dndBeyondImportPlan
-│   └── character-data-source.md   # held: ADR-125 §6 declaration for User Story 5
+│   └── character-data-source.md   # out of scope, kept as a record: ADR-125 §6 declaration for User Story 5
 └── tasks.md
 ```
 
