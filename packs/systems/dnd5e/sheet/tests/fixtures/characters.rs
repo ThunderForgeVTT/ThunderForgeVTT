@@ -649,5 +649,6 @@ pub fn all() -> Vec<Character> {
         warforged_defences(),
         uncertain_mark(),
         review_checks(),
+        crate::wizard11::wizard11_cleric1(),
     ]
 }

@@ -569,6 +569,67 @@ fn the_same_spell_from_two_classes_is_one_change_granted_by_both() {
     assert_eq!(missiles[0].from, vec!["content.0", "content.4"]);
 }
 
+/// Spec 119 FR-022: the same item twice is one inventory entry carrying
+/// both quantities, never the first row's alone.
+#[test]
+fn the_same_item_twice_is_one_change_with_the_quantities_added() {
+    let dagger = |quantity: Option<i32>| NamedContent {
+        kind: "item".into(),
+        name: Field::read("Dagger".into(), src(2, "Dagger")),
+        fields: BTreeMap::from([("weight".to_string(), json!(1.0))]),
+        link: ContentLink {
+            quantity,
+            ..ContentLink::default()
+        },
+    };
+    let mut r = reading();
+    r.content.push(dagger(Some(1)));
+    r.content.push(dagger(Some(2)));
+    r.content.push(dagger(None));
+    let plan = run(&r, &Corrections::new(), &first_import());
+    let daggers: Vec<_> = plan
+        .content
+        .iter()
+        .filter(|c| c.normalised == "dagger")
+        .collect();
+    assert_eq!(daggers.len(), 1);
+    assert_eq!(daggers[0].link.quantity, Some(3));
+}
+
+/// Spec 119 FR-002: a feature's choice rides on its link, and a plan with
+/// no choices serialises as it did before choices existed.
+#[test]
+fn a_choice_rides_on_the_link_and_is_absent_when_unsaid() {
+    let mut r = reading();
+    r.content.push(NamedContent {
+        kind: "feature".into(),
+        name: Field::read("Divine Order".into(), src(2, "Divine Order")),
+        link: ContentLink {
+            choice: Some("Protector".into()),
+            ..ContentLink::default()
+        },
+        ..NamedContent::default()
+    });
+    let plan = run(&r, &Corrections::new(), &first_import());
+    let order = plan
+        .content
+        .iter()
+        .find(|c| c.name == "Divine Order")
+        .unwrap();
+    assert_eq!(order.link.choice.as_deref(), Some("Protector"));
+    let wind = plan
+        .content
+        .iter()
+        .find(|c| c.name == "Second Wind")
+        .unwrap();
+    assert!(
+        serde_json::to_value(&wind.link)
+            .unwrap()
+            .get("choice")
+            .is_none()
+    );
+}
+
 #[test]
 fn a_content_name_can_be_corrected() {
     let mut corrections = Corrections::new();

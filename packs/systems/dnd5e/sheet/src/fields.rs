@@ -9,12 +9,13 @@ use std::collections::BTreeMap;
 
 use thunderforge_pdf::{Document, Rect};
 use thunderforge_sheet_import::{
-    ClassLevel, Field, ImportedCharacter, Note, ReadError, Source,
+    ClassLevel, Field, ImportedCharacter, Note, ReadError, SaveModifier, Source,
     character::{DeathSaves, HitDice, Spellcasting},
 };
 
 use crate::content::spell_level;
 use crate::glyphs;
+use crate::text::{MAY_BE_CUT, looks_cut};
 
 /// One field's value and where it sits.
 #[derive(Clone, Debug)]
@@ -171,6 +172,83 @@ const SKILLS: [(&str, &str, &str, &str); 18] = [
     ("survival", "Survival", "SurvivalProf", "Survival"),
 ];
 
+/// The free-text boxes D&D Beyond's PDF is known to cut off at the box's
+/// end (spec 119 FR-040).
+const CUT_BOXES: [&str; 7] = [
+    "PersonalityTraits",
+    "Ideals",
+    "Bonds",
+    "Flaws",
+    "Appearance",
+    "Backstory",
+    "AlliesOrganizations",
+];
+
+/// "Advantage on CON saving throws that you make to maintain
+/// Concentration.": one modifier per sentence of the forms FR-032 names.
+/// A sentence in any other form gives none.
+pub fn save_modifiers(text: &str) -> Vec<SaveModifier> {
+    let mut out = Vec::new();
+    for sentence in text
+        .split(['\n', '.'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let lower = sentence.to_lowercase();
+        let (mode, amount, rest) = if let Some(rest) = lower.strip_prefix("advantage on ") {
+            ("advantage", None, rest)
+        } else if let Some(rest) = lower.strip_prefix("disadvantage on ") {
+            ("disadvantage", None, rest)
+        } else if let Some((bonus, rest)) = lower.split_once(" to ")
+            && bonus.starts_with(['+', '-'])
+            && let Ok(amount) = bonus.trim_start_matches('+').parse::<i32>()
+        {
+            ("bonus", Some(amount), rest)
+        } else {
+            continue;
+        };
+        let Some((who, condition)) = rest.split_once("saving throws") else {
+            continue;
+        };
+        let Some(ability) = ability_key(who.trim()) else {
+            continue;
+        };
+        // The condition as the sheet prints it, in its own case.
+        let start = sentence.len().wrapping_sub(condition.len());
+        let condition = if lower.len() == sentence.len() && sentence.is_char_boundary(start) {
+            sentence[start..].trim()
+        } else {
+            condition.trim()
+        };
+        let condition = condition
+            .strip_prefix("that you make ")
+            .unwrap_or(condition)
+            .trim()
+            .to_string();
+        out.push(SaveModifier {
+            mode: mode.into(),
+            amount,
+            ability: ability.into(),
+            condition,
+        });
+    }
+    out
+}
+
+/// "con", "constitution" or "all" as the neutral key; anything else, none.
+fn ability_key(text: &str) -> Option<&'static str> {
+    Some(match text {
+        "all" => "all",
+        "str" | "strength" => "str",
+        "dex" | "dexterity" => "dex",
+        "con" | "constitution" => "con",
+        "int" | "intelligence" => "int",
+        "wis" | "wisdom" => "wis",
+        "cha" | "charisma" => "cha",
+        _ => return None,
+    })
+}
+
 /// Persona key and the details page field that holds it.
 const PERSONA: [(&str, &str); 15] = [
     ("gender", "GENDER"),
@@ -252,16 +330,21 @@ pub fn read_character(sheet: &Sheet) -> Result<ImportedCharacter, ReadError> {
     id.background = sheet.string("BACKGROUND");
     id.alignment = sheet.string("ALIGNMENT");
     id.size = sheet.string("SIZE");
-    id.xp = match sheet.filled("EXPERIENCE POINTS") {
+    // "(Milestone)" is how the character levels, and leaves experience
+    // points as they are (spec 119 FR-030).
+    (id.xp, id.advancement) = match sheet.filled("EXPERIENCE POINTS") {
         Some(entry) => match parse_int(entry.text()) {
-            Some(xp) => Field::read(xp, Some(entry.source())),
-            // "(Milestone)": read, and no number to hold.
-            None if entry.text().to_lowercase().contains("milestone") => {
-                Field::read_empty(Some(entry.source()))
-            }
-            None => not_a_number(entry),
+            Some(xp) => (
+                Field::read(xp, Some(entry.source())),
+                Field::read("xp".to_string(), Some(entry.source())),
+            ),
+            None if entry.text().to_lowercase().contains("milestone") => (
+                Field::unread(),
+                Field::read("milestone".to_string(), Some(entry.source())),
+            ),
+            None => (not_a_number(entry), Field::unread()),
         },
-        None => Field::unread(),
+        None => (Field::unread(), Field::unread()),
     };
     c.classes = sheet
         .filled("CLASS  LEVEL")
@@ -317,10 +400,32 @@ pub fn read_character(sheet: &Sheet) -> Result<ImportedCharacter, ReadError> {
     c.spellcasting = spellcasting(sheet);
 
     for (key, field) in PERSONA {
-        if sheet.filled(field).is_some() {
-            c.persona.insert(key.into(), sheet.string(field));
+        if let Some(entry) = sheet.filled(field) {
+            let value = if CUT_BOXES.contains(&field) && looks_cut(entry.text()) {
+                Field::uncertain(
+                    Some(entry.text().to_string()),
+                    MAY_BE_CUT,
+                    Some(entry.source()),
+                )
+            } else {
+                sheet.string(field)
+            };
+            c.persona.insert(key.into(), value);
         }
     }
+    c.proficiencies.save_modifiers = match sheet.get("SaveModifiers") {
+        Some(entry) if entry.text().is_empty() => Field::read(Vec::new(), Some(entry.source())),
+        Some(entry) => {
+            let modifiers = save_modifiers(entry.text());
+            if modifiers.is_empty() {
+                // Not a sentence this reader can read: the notes keep it.
+                Field::unread()
+            } else {
+                Field::read(modifiers, Some(entry.source()))
+            }
+        }
+        None => Field::unread(),
+    };
     notes(sheet, &mut c);
     Ok(c)
 }
@@ -731,7 +836,16 @@ fn notes(sheet: &Sheet, c: &mut ImportedCharacter) {
         ),
     ] {
         if let Some((text, entry)) = joined(names) {
-            front.push(note(label.into(), text, entry));
+            let mut kept = note(label.into(), text, entry);
+            if label == "Additional notes"
+                && let Some(text) = kept.text.value.as_deref()
+                && looks_cut(text)
+            {
+                let value = kept.text.value.take();
+                let source = kept.text.source.take();
+                kept.text = Field::uncertain(value, MAY_BE_CUT, source);
+            }
+            front.push(kept);
         }
     }
     front.append(&mut c.notes);

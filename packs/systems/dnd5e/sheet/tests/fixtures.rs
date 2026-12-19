@@ -10,6 +10,9 @@
 mod characters;
 #[path = "fixtures/gen.rs"]
 mod generator;
+#[allow(dead_code)]
+#[path = "fixtures/wizard11.rs"]
+mod wizard11;
 
 use std::path::PathBuf;
 

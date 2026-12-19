@@ -670,7 +670,7 @@ fn plan_content(
         let normalised = normalise_name(&name);
         let key = (item.kind.clone(), normalised.clone());
         if let Some(existing) = by_key.get_mut(&key) {
-            merge_link(&mut existing.link, &item.link);
+            merge_link(&item.kind, &mut existing.link, &item.link);
             existing.from.push(path);
             continue;
         }
@@ -755,8 +755,9 @@ fn resolve(world: &dyn ContentIndex, kind: &str, normalised: &str, hash: &str) -
 }
 
 /// The same content twice on a sheet (a spell two classes grant) is one
-/// change; what grants it is everything that does.
-fn merge_link(into: &mut ContentLink, from: &ContentLink) {
+/// change; what grants it is everything that does. The same item twice is
+/// one inventory entry holding both rows' quantities (spec 119 FR-022).
+fn merge_link(kind: &str, into: &mut ContentLink, from: &ContentLink) {
     into.granted_by.extend(from.granted_by.iter().cloned());
     into.granted_by.sort();
     into.granted_by.dedup();
@@ -767,5 +768,11 @@ fn merge_link(into: &mut ContentLink, from: &ContentLink) {
     }
     into.equipped = into.equipped.or(from.equipped);
     into.attuned = into.attuned.or(from.attuned);
-    into.quantity = into.quantity.or(from.quantity);
+    into.quantity = match (kind, into.quantity, from.quantity) {
+        ("item", Some(a), Some(b)) => Some(a.saturating_add(b)),
+        (_, a, b) => a.or(b),
+    };
+    if into.choice.is_none() {
+        into.choice = from.choice.clone();
+    }
 }

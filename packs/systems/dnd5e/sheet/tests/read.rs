@@ -10,6 +10,9 @@ mod characters;
 #[allow(dead_code)]
 #[path = "fixtures/gen.rs"]
 mod generator;
+#[allow(dead_code)]
+#[path = "fixtures/wizard11.rs"]
+mod wizard11;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -414,9 +417,10 @@ fn fighter_equipment_and_attacks() {
             ("Longsword".into(), Some(1), Some(3.0)),
             ("Shield".into(), Some(1), Some(6.0)),
             ("Light Crossbow".into(), Some(1), Some(5.0)),
-            ("Crossbow Bolts".into(), Some(20), Some(1.5)),
+            // The weight column is the row's total (spec 119 FR-021).
+            ("Crossbow Bolts".into(), Some(20), Some(0.075)),
             ("Explorer's Pack".into(), Some(1), Some(59.0)),
-            ("Rations (1 day)".into(), Some(10), Some(20.0)),
+            ("Rations (1 day)".into(), Some(10), Some(2.0)),
             ("Insignia of Rank".into(), Some(1), None),
         ]
     );
@@ -468,9 +472,10 @@ fn multiclass_reads_two_classes_and_one_casting_class() {
         .map(|h| (got(&h.die), got(&h.total)))
         .collect();
     assert_eq!(pools, [(10, 3), (6, 2)]);
-    // "(Milestone)" is read, and holds no number.
-    assert_eq!(c.identity.xp.certainty, Certainty::Read);
-    assert_eq!(c.identity.xp.value, None);
+    // "(Milestone)" is how the character levels; experience points are
+    // left as they are (spec 119 FR-030).
+    assert_eq!(got(&c.identity.advancement), "milestone");
+    assert_eq!(c.identity.xp.certainty, Certainty::Unread);
     assert_eq!(got(&c.derived["proficiency_bonus"]), 3);
     assert_eq!(got(&c.movement.senses["darkvision"]), 60);
 
@@ -506,7 +511,8 @@ fn multiclass_reads_two_classes_and_one_casting_class() {
     assert_eq!(bolt.link.prepared, None);
     assert_eq!(bolt.link.granted_by, ["Wizard"]);
     assert_eq!(bolt.fields["range"], json!("120 ft."));
-    assert_eq!(bolt.fields["casting_time"], json!("1A"));
+    assert_eq!(bolt.fields["casting_time"], json!("1 action"));
+    assert_eq!(bolt.fields["attack_bonus"], json!(6));
     assert_eq!(bolt.fields["components"], json!("V,S"));
     assert_eq!(bolt.fields["duration"], json!("Instantaneous"));
     assert_eq!(bolt.fields["source"], json!("PHB 242"));

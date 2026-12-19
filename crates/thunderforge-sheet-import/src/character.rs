@@ -113,6 +113,9 @@ pub struct Identity {
     pub alignment: Field<String>,
     pub size: Field<String>,
     pub xp: Field<i64>,
+    /// How the character levels: "xp" or "milestone" (spec 119 FR-030).
+    /// With "milestone", `xp` is unread, so experience points are left alone.
+    pub advancement: Field<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -146,6 +149,26 @@ pub struct Proficiencies {
     pub weapons: Field<Vec<String>>,
     pub tools: Field<Vec<String>>,
     pub languages: Field<Vec<String>>,
+    /// Advantage, disadvantage or a bonus on saving throws, read from the
+    /// sheet's sentences (spec 119 FR-032). One leaf: the list as a whole.
+    pub save_modifiers: Field<Vec<SaveModifier>>,
+}
+
+/// A standing modifier to saving throws: "Advantage on CON saving throws
+/// that you make to maintain Concentration." Informational: rolls do not
+/// apply it (spec 119).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SaveModifier {
+    /// "advantage", "disadvantage" or "bonus".
+    pub mode: String,
+    /// The bonus, for "bonus": 1 for "+1".
+    pub amount: Option<i32>,
+    /// Neutral ability key ("con"), or "all".
+    pub ability: String,
+    /// When it applies, as the sheet says it: "to maintain Concentration".
+    /// Empty when the sheet names no condition.
+    pub condition: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -226,6 +249,11 @@ pub struct ContentLink {
     pub equipped: Option<bool>,
     pub attuned: Option<bool>,
     pub quantity: Option<i32>,
+    /// What the character chose for a feature: a Divine Order's
+    /// "Protector", a subclass feature's subclass (spec 119 FR-002).
+    /// Left out when absent, so a plan without choices hashes as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
 }
 
 /// A spell, feature, item or other named thing the sheet lists.

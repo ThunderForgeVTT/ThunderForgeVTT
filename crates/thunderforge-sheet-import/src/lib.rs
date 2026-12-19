@@ -14,7 +14,7 @@ pub mod reader;
 
 pub use character::{
     Certainty, ClassLevel, ContentLink, Field, ImportedCharacter, Leaf, NamedContent, Note,
-    ReaderStamp, SkillMark, Source,
+    ReaderStamp, SaveModifier, SkillMark, Source,
 };
 pub use hash::{content_hash, normalise_name};
 pub use mapping::{ContentTarget, MappingError, SheetMapping};
