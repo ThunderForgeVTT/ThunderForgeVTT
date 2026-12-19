@@ -131,6 +131,10 @@ pub struct ImportPlan {
     pub unmapped: Vec<Unmapped>,
     pub cross_checks: Vec<CrossCheck>,
     pub kept_in_play: Vec<KeptInPlay>,
+    /// On a re-import, every play-state target the system declares, read or
+    /// not (spec 120 FR-027): what a replacement names to start play fresh.
+    /// Not part of the plan's hash: it is the declaration, not the sheet.
+    pub play_state_targets: Vec<String>,
     /// Declared paths whose value the actor already has.
     pub identical: Vec<String>,
     /// Derived paths, checked and never written.
@@ -349,6 +353,11 @@ pub fn plan_with(
         reader_id: reading.reader.id.clone(),
         reader_version: reading.reader.version.clone(),
         is_reimport: current.is_reimport,
+        play_state_targets: if current.is_reimport {
+            mapping.play_state.iter().cloned().collect()
+        } else {
+            Vec::new()
+        },
         ..ImportPlan::default()
     };
 

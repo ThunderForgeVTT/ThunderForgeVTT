@@ -111,3 +111,22 @@
 - **Rationale**: the death is the review's last moment, the birth the
   character page's first; the router state keeps it local to the person who
   replaced (FR-030) and survives no reload.
+
+## R12. Play state the new sheet does not record (US6)
+
+- **Found while proving US6**: most sheets leave current hit points blank.
+  The reader marks such a value unread, the plan never offers it as kept in
+  play, and naming it in `overwritePlayState` wrote nothing: Isolde's 5 hit
+  points stayed on Brannoc.
+- **Decision**: on a re-import the plan also lists `playStateTargets`, every
+  play-state target the system declares (from its sheet mapping, so no
+  system is named in shared code). A replacement names them all. On apply, a
+  named play-state target that the sheet does not set has its top-level key
+  taken off, so the system's default applies (5e: current hit points equal
+  the maximum). Nested targets (`hit_dice_pools[].used`) are left as they
+  are. The import's snapshot is taken first, so a rollback restores the old
+  value.
+- **Alternatives considered**: writing 5e's defaults from the client (names
+  a system in shared code, refused by the registry check); a new
+  `startFresh` switch on both apply paths (a second way to say the same
+  thing as naming every target).

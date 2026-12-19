@@ -695,6 +695,23 @@ fn play_state_named_by_the_person_is_overwritten() {
 }
 
 #[test]
+fn a_reimport_names_every_declared_play_state_target() {
+    // Spec 120 FR-027: a replacement starts all of play fresh, so the plan
+    // lists what the system declares, not only what this sheet read.
+    let plan = run(&reading(), &Corrections::new(), &reimport());
+    assert!(
+        plan.play_state_targets
+            .contains(&"resource_data.current_hp".to_string())
+    );
+    assert!(
+        plan.play_state_targets
+            .contains(&"trait_data.inspiration".to_string())
+    );
+    let first = run(&reading(), &Corrections::new(), &first_import());
+    assert!(first.play_state_targets.is_empty());
+}
+
+#[test]
 fn play_state_is_written_on_a_first_import() {
     let plan = run(&reading(), &Corrections::new(), &first_import());
     let written: Vec<&str> = plan

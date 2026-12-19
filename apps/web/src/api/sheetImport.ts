@@ -94,6 +94,8 @@ export interface SheetImportPlan {
   unmapped: SheetUnmapped[];
   crossChecks: SheetCrossCheck[];
   keptInPlay: SheetKeptInPlay[];
+  /** Spec 120: on a re-import, every play-state target the system declares. */
+  playStateTargets: string[];
   isReimport: boolean;
   planHash: string;
 }
@@ -142,6 +144,7 @@ const PLAN_FIELDS = `
   unmapped { path value goesTo }
   crossChecks { path sheet derived }
   keptInPlay { target current sheet }
+  playStateTargets
   isReimport
   planHash
 `;

@@ -21,9 +21,13 @@ const field = (
 
 const plan = (
   over: Partial<SheetImportPlan>,
-): Pick<SheetImportPlan, "fields" | "keptInPlay" | "isReimport"> => ({
+): Pick<
+  SheetImportPlan,
+  "fields" | "keptInPlay" | "isReimport" | "playStateTargets"
+> => ({
   fields: [],
   keptInPlay: [],
+  playStateTargets: [],
   isReimport: false,
   ...over,
 });
@@ -61,6 +65,27 @@ describe("replacementFor", () => {
       ask: true,
       overwriteAll: ["resource_data.current_hp", "resource_data.hit_dice_used"],
     });
+  });
+
+  it("names every declared play-state target, the ones the sheet leaves blank too", () => {
+    const answer = replacementFor(
+      "Isolde Maraven",
+      plan({
+        isReimport: true,
+        fields: [field("actor.label", "Isolde Maraven", "Brannoc Vell")],
+        keptInPlay: [
+          { target: "resource_data.temporary_hp", current: 3, sheet: 0 },
+        ],
+        playStateTargets: [
+          "resource_data.current_hp",
+          "resource_data.temporary_hp",
+        ],
+      }),
+    );
+    expect(answer.overwriteAll).toEqual([
+      "resource_data.current_hp",
+      "resource_data.temporary_hp",
+    ]);
   });
 
   it("asks for a hand-made character that holds values, with no import history", () => {

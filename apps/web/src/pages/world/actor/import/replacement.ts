@@ -46,7 +46,10 @@ export interface Replacement {
 
 export function replacementFor(
   currentName: string,
-  plan: Pick<SheetImportPlan, "fields" | "keptInPlay" | "isReimport">,
+  plan: Pick<
+    SheetImportPlan,
+    "fields" | "keptInPlay" | "isReimport" | "playStateTargets"
+  >,
 ): Replacement {
   const nameField = plan.fields.find((field) => field.target === NAME_TARGET);
   const sheetName =
@@ -65,6 +68,13 @@ export function replacementFor(
     differs,
     filledIn,
     ask: differs && filledIn,
-    overwriteAll: plan.keptInPlay.map((row) => row.target),
+    // Every play-state target the system declares, read or not: one the
+    // sheet leaves blank starts fresh (the server takes the old value off).
+    overwriteAll: [
+      ...new Set([
+        ...plan.keptInPlay.map((row) => row.target),
+        ...(plan.playStateTargets ?? []),
+      ]),
+    ].sort(),
   };
 }

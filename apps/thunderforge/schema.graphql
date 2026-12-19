@@ -10075,6 +10075,10 @@ type SheetImportPlan {
 	unmapped: [SheetUnmapped!]!
 	crossChecks: [SheetCrossCheck!]!
 	keptInPlay: [SheetKeptInPlay!]!
+	"""
+	Spec 120: on a re-import, every play-state target the system declares.
+	"""
+	playStateTargets: [String!]!
 	isReimport: Boolean!
 	planHash: String!
 }

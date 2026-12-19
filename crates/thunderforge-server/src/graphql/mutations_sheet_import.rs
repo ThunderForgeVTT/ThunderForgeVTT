@@ -247,6 +247,8 @@ pub struct GraphQLSheetImportPlan {
     pub unmapped: Vec<GraphQLSheetUnmapped>,
     pub cross_checks: Vec<GraphQLSheetCrossCheck>,
     pub kept_in_play: Vec<GraphQLSheetKeptInPlay>,
+    /// Spec 120: on a re-import, every play-state target the system declares.
+    pub play_state_targets: Vec<String>,
     pub is_reimport: bool,
     pub plan_hash: String,
 }
@@ -261,6 +263,7 @@ impl From<&ImportPlan> for GraphQLSheetImportPlan {
             unmapped: plan.unmapped.iter().map(Into::into).collect(),
             cross_checks: plan.cross_checks.iter().map(Into::into).collect(),
             kept_in_play: plan.kept_in_play.iter().map(Into::into).collect(),
+            play_state_targets: plan.play_state_targets.clone(),
             is_reimport: plan.is_reimport,
             plan_hash: plan_hash(plan),
         }

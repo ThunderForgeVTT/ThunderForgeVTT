@@ -121,10 +121,9 @@ test("a sheet naming another character asks first; Cancel writes nothing, Replac
       new RegExp(`/world/${worldId}/actor/${actorId}/view$`),
       { timeout: 30_000 },
     );
-    await expect(player.getByRole("heading", { level: 1 })).toHaveText(
-      BRANNOC,
-      { timeout: 15_000 },
-    );
+    await expect(
+      player.getByTestId("actor-header").getByRole("heading", { level: 1 }),
+    ).toHaveText(BRANNOC, { timeout: 15_000 });
     // The passage lifts by itself, about two seconds in all.
     await expect(player.getByTestId("character-passage-in")).toHaveCount(0, {
       timeout: 5_000,
@@ -140,8 +139,11 @@ test("a sheet naming another character asks first; Cancel writes nothing, Replac
     const after = await actorOf(player, worldId, actorId);
     expect(after.label).toBe(BRANNOC);
     expect(after.description ?? "").toBe("");
-    // Every play value overwritten: Brannoc starts at his own maximum.
-    expect(await hitPoints(player, actorId)).toBe(44);
+    // Every play value starts fresh. Brannoc's sheet records no current hit
+    // points, so Isolde's 5 is taken off and he stands at his maximum.
+    expect(await hitPoints(player, actorId)).toBeUndefined();
+    expect((await slotOf(player, actorId, "resourceData")).max_hp).toBe(44);
+    await expect(player.getByTestId("dnd5e-hit-points")).toContainText("44");
     expect(await importsOf(player, actorId)).toHaveLength(2);
 
     // The Game Master rolls it back: Isolde returns, hurt, with her words.
@@ -170,10 +172,9 @@ test("a sheet naming another character asks first; Cancel writes nothing, Replac
       new RegExp(`/world/${worldId}/actor/${actorId}/view$`),
       { timeout: 30_000 },
     );
-    await expect(player.getByRole("heading", { level: 1 })).toHaveText(
-      BRANNOC,
-      { timeout: 15_000 },
-    );
+    await expect(
+      player.getByTestId("actor-header").getByRole("heading", { level: 1 }),
+    ).toHaveText(BRANNOC, { timeout: 15_000 });
     await expect(player.getByTestId("character-passage-in")).toHaveCount(0, {
       timeout: 2_000,
     });

@@ -476,6 +476,29 @@ async fn write_fields(
         targets.push(field.target.clone());
     }
 
+    // Spec 120 FR-027: a play-state target the person named that the sheet
+    // does not set (an unread current HP) starts fresh: its value is taken
+    // off, and the system's default applies. Only a top-level key: a nested
+    // one (`hit_dice_pools[].used`) is left as it is. The snapshot taken
+    // before keeps the old value for a rollback.
+    for target in overwrite {
+        if !planned.mapping.play_state.contains(target) || targets.contains(target) {
+            continue;
+        }
+        let Some((data_type, key)) = target.split_once('.') else {
+            continue;
+        };
+        if key.contains(['.', '[']) {
+            continue;
+        }
+        if let Some(object) = objects.get_mut(data_type)
+            && object.remove(key).is_some()
+        {
+            touched.insert(data_type.to_string());
+            targets.push(target.clone());
+        }
+    }
+
     if let Some((data_type, key)) = planned.mapping.notes.split_once('.')
         && let Some(object) = objects.get_mut(data_type)
     {
