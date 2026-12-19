@@ -294,6 +294,7 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
                 .and_then(|w| w.actor_id);
             Ok::<_, sqlx::Error>(
                 reach::decide(&grant, writes.as_deref(), &ids, None, &reached)
+                    .and_then(|()| reach::game_master_only(&grant, &call.tool.name, &reached))
                     .map(|()| (worlds, gm_character)),
             )
         }
@@ -424,7 +425,50 @@ where
         })
         .await
     }
+
+    /// Spec 121 (G7): a call the tool server refused before it came here (a
+    /// tool outside the grant or unknown, arguments that build no request)
+    /// is audited as refused, as ADR-121 says every call is. The name is the
+    /// one sent, cut short: a probe stays visible without filling the table.
+    async fn refused_early(
+        &self,
+        ctx: &RequestContext<RoleServer>,
+        tool: &str,
+        arguments: &serde_json::Map<String, Value>,
+        _reason: &str,
+    ) {
+        let Some(grant) = grant_of(ctx) else {
+            return;
+        };
+        let tool: String = tool.chars().take(AUDITED_NAME_CHARS).collect();
+        let outcome = Outcome::Refused;
+        // The same span and count as a call that ran (spec 107, R13).
+        let span = tracing::info_span!(
+            target: crate::telemetry::SPAN_TARGET,
+            "mcp.tool_call",
+            tool = %tool,
+            outcome = outcome.as_str(),
+        );
+        if let Some(r) = crate::telemetry::instruments::recorders() {
+            r.mcp_calls.add(
+                1,
+                &[opentelemetry::KeyValue::new("outcome", outcome.as_str())],
+            );
+        }
+        let record = CallRecord {
+            connection_id: grant.connection_id,
+            tool: &tool,
+            outcome,
+            duration_ms: 0,
+            bytes_in: serde_json::to_vec(arguments).map_or(0, |b| b.len()),
+            bytes_out: 0,
+        };
+        tracing::Instrument::instrument(self.audit(record), span).await;
+    }
 }
+
+/// The most of a tool's name an early refusal records (spec 121).
+pub const AUDITED_NAME_CHARS: usize = 100;
 
 /// A Game Master's character write answers with its content's id and
 /// nothing more (research R6): the full result could carry what only a Game

@@ -347,8 +347,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     // Imports, sharing, sync, staging and rollback are the person's decisions, made in the app.
     ("acceptLoreIncomingChange", R8),
     ("acknowledgeLoreSyncNotice", R8),
-    ("adoptAllStagedContent", R8),
-    ("adoptStagedContent", R8),
     ("applySheetImport", R8),
     ("compendiumForFileHash", R8),
     ("compendiumUnattachedDeltas", R8),
@@ -619,3 +617,77 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
         "A recap, which carries no AI-assisted mark of its own, as createSessionRecap.",
     ),
 ];
+
+/// Spec 121 (G6): every `JSON` argument or input field of a tool, by dotted
+/// path, with why it carries no id that reaches a world. Reach reads ids
+/// inside a `JSON` value only where the key looks like one, so a value used
+/// to find rows would slip past it; each listed here is data the resolver
+/// stores or applies, never looks anything up by.
+pub const JSON_ARGUMENTS: &[(&str, &str, &str)] = &[
+    (
+        "acceptDndBeyondImport",
+        "input.corrections",
+        "The same overrides as the plan's, applied to the reading the plan was made from before it is checked against `planHash`; the actor is the job's (`input.jobId`).",
+    ),
+    (
+        "dndBeyondImportPlan",
+        "corrections",
+        "Field path to value overrides of the sheet's reading (`abilities.str: 9`), applied to the reading before planning; the job is the caller's own and its actor is reached through `jobId`.",
+    ),
+    (
+        "updateActorSystemData",
+        "input.data",
+        "The actor's sheet values of one `dataType`, checked by the game system's validators and stored on the actor `input.actorId` reaches; nothing is looked up by them.",
+    ),
+    (
+        "writeShelfCollectionEntry",
+        "fieldValues",
+        "The entry's own field values, stored as written in the caller's own collection (`collectionId`, account-scoped and checked by the resolver); nothing is looked up by them.",
+    ),
+];
+
+/// The dotted paths of every `JSON`-typed argument of `tool`, input objects
+/// followed (each once per path, so a recursive input ends).
+pub fn json_argument_paths(
+    index: &thunderforge_mcp::surface::SchemaIndex,
+    tool: &thunderforge_mcp::ToolDescriptor,
+) -> Vec<String> {
+    fn walk(
+        index: &thunderforge_mcp::surface::SchemaIndex,
+        path: &str,
+        ty: &str,
+        visiting: &mut Vec<String>,
+        out: &mut Vec<String>,
+    ) {
+        if ty == "JSON" {
+            out.push(path.to_owned());
+            return;
+        }
+        if visiting.iter().any(|v| v == ty) {
+            return;
+        }
+        if let Some(def) = index.get(ty)
+            && let async_graphql::parser::types::TypeKind::InputObject(input) = &def.kind
+        {
+            visiting.push(ty.to_owned());
+            for field in &input.fields {
+                let field = &field.node;
+                let ty = field.ty.node.to_string();
+                let base = ty.trim_matches(|c| c == '[' || c == ']' || c == '!');
+                walk(
+                    index,
+                    &format!("{path}.{}", field.name.node),
+                    base,
+                    visiting,
+                    out,
+                );
+            }
+            visiting.pop();
+        }
+    }
+    let mut out = Vec::new();
+    for arg in &tool.arguments {
+        walk(index, &arg.name, &arg.base_type, &mut Vec::new(), &mut out);
+    }
+    out
+}

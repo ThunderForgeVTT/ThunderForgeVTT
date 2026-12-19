@@ -13,6 +13,7 @@ use thunderforge_mcp::surface::{OperationKind, SchemaIndex};
 
 use super::admin_surface_tests::ADMIN_ONLY;
 use crate::graphql::mcp_surface_tables::*;
+use crate::mcp::mount::DISCARDING;
 use crate::mcp::reach::{BARE_ID, NOT_REACHING, confined, tool_kind_of};
 use crate::mcp::scopes::{CONTENT_DELETE, SCOPES, is_write};
 
@@ -328,5 +329,85 @@ fn mcp_expand_changes_no_other_tool_s_selection() {
         changed,
         BTreeSet::from(["dndBeyondImportPlan".to_owned()]),
         "only the plan tool selects differently"
+    );
+}
+
+/// Spec 121 (G1): a client asks the person before a destructive tool. Every
+/// removal (`content:delete`) and every write that throws something away
+/// (`DISCARDING`) says it is destructive; no other write does, and every
+/// read is read-only.
+#[test]
+fn every_removal_is_destructive_and_nothing_else_is() {
+    let surface = crate::mcp::mount::surface_from_sdl(&sdl()).expect("the tags make tools");
+    let mut wrong = Vec::new();
+    for (name, reason) in DISCARDING {
+        assert!(!reason.trim().is_empty(), "{name} has no reason");
+        match surface.tool(name) {
+            Some(t) if t.operation == OperationKind::Mutation && t.scope != CONTENT_DELETE => {}
+            _ => wrong.push(format!(
+                "{name}: DISCARDING names no write outside content:delete"
+            )),
+        }
+    }
+    for tool in surface.tools() {
+        let hints = tool.annotations();
+        let should = tool.operation == OperationKind::Mutation
+            && (tool.scope == CONTENT_DELETE || DISCARDING.iter().any(|(n, _)| *n == tool.name));
+        match tool.operation {
+            OperationKind::Query => {
+                if hints.read_only_hint != Some(true) || hints.destructive_hint == Some(true) {
+                    wrong.push(format!("{}: a read not hinted read-only", tool.name));
+                }
+            }
+            OperationKind::Mutation => {
+                if hints.destructive_hint != Some(should) {
+                    wrong.push(format!(
+                        "{}: destructive hint {:?}, should be {should}",
+                        tool.name, hints.destructive_hint
+                    ));
+                }
+            }
+        }
+    }
+    assert!(
+        surface.tools().iter().any(|t| t.scope == CONTENT_DELETE),
+        "no removal to check"
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Spec 121 (G6): reach sees ids inside a `JSON` argument only by their
+/// key's name, so every `JSON` a tool takes is listed with why it carries
+/// no id that reaches a world; one added without a reason fails here.
+#[test]
+fn every_json_argument_is_listed_with_a_reason() {
+    let sdl = sdl();
+    let index = SchemaIndex::parse(&sdl).expect("the schema parses");
+    let surface = McpSurface::from_sdl(&sdl).expect("the tags make tools");
+    let found: BTreeSet<(String, String)> = surface
+        .tools()
+        .iter()
+        .flat_map(|t| {
+            json_argument_paths(&index, t)
+                .into_iter()
+                .map(|p| (t.name.clone(), p))
+        })
+        .collect();
+    let listed: BTreeSet<(String, String)> = JSON_ARGUMENTS
+        .iter()
+        .map(|(t, p, reason)| {
+            assert!(!reason.trim().is_empty(), "{t}.{p} has no reason");
+            ((*t).to_owned(), (*p).to_owned())
+        })
+        .collect();
+    let unlisted: Vec<_> = found.difference(&listed).collect();
+    let stale: Vec<_> = listed.difference(&found).collect();
+    assert!(
+        unlisted.is_empty(),
+        "JSON arguments not in JSON_ARGUMENTS: {unlisted:?}"
+    );
+    assert!(
+        stale.is_empty(),
+        "JSON_ARGUMENTS names no such argument: {stale:?}"
     );
 }

@@ -6,7 +6,7 @@
   `McpSurface::mark_destructive(rule)` sets it from a predicate, and only mutations can
   be marked. The service calls it in `mount` (and in `tool_names`, the app's count test)
   with `mcp::mount::is_destructive`. That is true for scope `content:delete`, or for a name
-  in `mcp_surface_tables::DISCARDING`.
+  in `mcp::mount::DISCARDING` (first planned in the test-only surface tables).
 - **Rationale**: The generic crate stays free of scope names (FR-001). No resolver tag
   changes. A scope rule cannot drift from the surface tables, because
   `no_tag_sits_on_the_table_on_a_deletion_or_on_administration` already pins `content:delete`
@@ -39,7 +39,8 @@
 ## R4 (G7): Where early refusals are audited
 
 - **Decision**: The `ToolExecutor` trait gains
-  `async fn refused_early(&self, ctx, tool: &str, reason: &str)`, a default no-op.
+  `async fn refused_early(&self, ctx, tool: &str, arguments: &JsonObject, reason: &str)`, a
+  default no-op.
   `GraphQlToolServer::call` calls it before it answers "unknown tool" or a
   `build_request` error. `ThunderForgeExecutor` implements it with `record_call`
   (outcome `refused`, the name cut to 100 characters, duration 0, `bytes_in` the length of
@@ -95,6 +96,14 @@
     `TOOL_NOT_REACHING` entry and per `NOT_REACHING` name. `gameSystemId` is a name, not a
     row id, so its case checks that another system's name changes nothing. A table of cases
     is compared with `TOOL_NOT_REACHING` and `NOT_REACHING`, and a missing case fails.
+- **As built (2026-12-19)**: both tests are in
+  `crates/thunderforge-server/src/mcp/confinement_tests.rs`, on the service schema, which
+  holds every tool they cover; the app's twin adds no such tool. `stagedContent`'s
+  `playerId` is its own test (`another_players_staged_pieces_stay_theirs`).
+  `assistantWorlds` takes no argument, so its case uses a real connection and checks that
+  only the connection's own world is named. `gameSystemId` has no case: it is a system's
+  name, never a row of any world, so there is no "other world's value" to send; the
+  coverage check names that exclusion.
 - **JSON table**: `mcp_surface_tables::JSON_ARGUMENTS: &[(tool, path, reason)]`. A test
   walks every tagged field's arguments, through input objects, collects every `JSON` path,
   and compares it with the table both ways. The app's twin test runs the same check on the
@@ -109,3 +118,32 @@
   file or count that is not listed, and on a stale entry.
 - **Rationale**: Counting per file catches a new branch in a file that is already listed.
   The reason column is the review record the gap asks for.
+
+## R10 (US7): Adopting staged content through an assistant
+
+- **Scope**: `items:write`. Adopted pieces become world abilities or items, which is
+  exactly what that scope writes. `characters:write` was rejected, because the actor
+  itself does not change. A new scope was rejected, because existing grants would never
+  gain it and the consent page would need new words for little benefit.
+- **Decline and revisit**: they stay app-only (`NOT_EXPOSED`, R8). The owner asked only
+  for adopt. Declining is a judgement about a player's contribution. Revisit can move a
+  piece straight to accepted, so it would be a second way to adopt with a different
+  audit story.
+- **Game Master only**: the resolvers allow a world's Game Master and a Trusted Player
+  (`manages_content`). The owner asked for the Game Master's connection. So
+  `reach::GAME_MASTER_ONLY` lists both tools, and the executor refuses them after the
+  reach decision unless every world reached is granted with the Game Master perspective
+  and run by the person. A Game Master's character connection is refused earlier anyway,
+  by `decide` (`NotThisCharacter`: it writes no actor). The world's "Game Masters
+  connecting" switch is applied by `decide` as for any Game Master's call.
+- **Reach**: `IdKind::StagedContent`, mapped through `world_staged_content.world_id`.
+  `adoptStagedContent`'s bare `id` goes in `BARE_ID`. `adoptAllStagedContent`'s
+  `playerId` is `AccountScoped` (a person, as for `stagedContent`); its `worldId` reaches.
+- **AI-assisted mark**: the tools declare no `writes` kind, because a piece becomes either
+  an ability or an item. `adopt_staged_content` and `adopt_all_staged_content` call
+  `record_assistant_write_pg` for each adopted piece (kind `ability` or `item`, the
+  adopted id, the world) when `McpCall` is on the request. This is the same pattern as
+  `lore_relationships::mark_assistant_relationship`, and both new lines are listed in
+  `BRANCH_SITES`.
+- **Wording (ADR-051)**: each description starts "Adopt, as the Game Master asks, …".
+  The `stagedContent` description stops saying that every decision is made in the app.

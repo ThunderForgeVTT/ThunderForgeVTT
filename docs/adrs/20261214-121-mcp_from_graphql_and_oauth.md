@@ -121,3 +121,28 @@ and all deliberate. A defect in one of them is assistant-only, and its fix is MC
 
 So a review of an assistant-visible defect first asks which side it is on: a resolver
 fix, or one of these four.
+
+## Note (2026-12-19, spec 121): a fifth place, and the order of the checks
+
+The note above names four places where an assistant can get something different from the
+app. There is a fifth:
+
+- **Resolver branches.** Some resolvers check whether an assistant is calling (the
+  `McpCall` marker the executor puts on the request), and some reads change when they run
+  as a Game Master's character (`auth::viewer::reading_as`). Today each of them attributes
+  a write to its assistant, hands out a link that only an assistant asks for, narrows what
+  an assistant may do (an actor a player holds is not deleted, a quantity of zero is not
+  set), or reads as the character's player. None of them widens access. They are listed,
+  each with its reason, in `crates/thunderforge-server/src/mcp/branch_sites.rs`
+  (`BRANCH_SITES`). `branch_sites_tests` fails on a branch that is not on the list, so a new
+  one is a reviewed choice.
+
+Decision 3 gives the order of the checks as the switch and the account's standing, then
+the rate limit, then the scope. In the code the scope comes first. The tool server's
+filter (`GrantedScopes` in `mcp/mount.rs`) answers `unknown tool` for a tool outside the
+grant before the executor runs, so the switch, standing and rate checks never see that
+call. Arguments that cannot be built into a request are refused at the same point. The
+executor's own scope check is kept as a second line of defence. "Every call is audited,
+refused or not" did not hold for these early refusals until spec 121. Since then the tool
+server reports them to the executor (`ToolExecutor::refused_early`), which records them as
+`refused`.

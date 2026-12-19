@@ -20,7 +20,14 @@ Two are defects in guards:
 
 The other four (G3, G4, G5, G6) are missing coverage, and each is closed with a test that
 scans or sweeps, so new code joins it without anyone remembering to add it. No resolver's
-behaviour changes. No tool is added or removed, so there are still 170.
+behaviour changes for the web app.
+
+User Story 7 was added by the owner: the Game Master's assistant may adopt staged
+content. `adoptStagedContent` and `adoptAllStagedContent` are tagged under `items:write`,
+which takes the tool count from 170 to 172. Reach learns the staged piece's id. A closed
+list of Game-Master-only tools refuses every connection that is not a Game Master's own
+in a world they run. The resolver marks each adopted piece AI-assisted when an assistant
+calls.
 
 ## Technical Context
 
@@ -49,7 +56,7 @@ live buckets, and it runs only when a new connection's bucket is added.
 greeting. GM-only data is never exposed. The generic crate stays free of ThunderForge
 scope names (it is proposed upstream as `TODO(shared): mcp-tools-from-graphql`).
 
-**Scale/Scope**: 170 tools, 9 scopes, about 13 resolver branch sites.
+**Scale/Scope**: 170 tools (172 after US7), 9 scopes, about 13 resolver branch sites.
 
 ## Constitution Check
 
@@ -67,8 +74,9 @@ scope names (it is proposed upstream as `TODO(shared): mcp-tools-from-graphql`).
   and `image-generation-assistant-link.spec.ts` (its tools change hint). There is no
   standalone half, because every story needs the server. Under the box's limits this
   change is proven one file at a time (`--only=<name>`), not the whole slice in one run.
-  It is not cross-cutting. The schema SDL does not change, because the hint is computed,
-  not printed.
+  The `@mcp` tags and descriptions of the two adopt tools change the printed SDL
+  (`apps/thunderforge/schema.graphql`). That is checked by the GraphQL contract script,
+  and US7's own proof is `dndbeyond-import-assistant.spec.ts`.
 
 The gate passes, with no violations to justify.
 
@@ -107,7 +115,11 @@ crates/thunderforge-server/src/
 ├── mcp/branch_sites_tests.rs  # G5: the source scan
 ├── mcp/player_leak_tests.rs   # G3: every query tool, every scope, write answers
 ├── mcp/oauth/bearer.rs   # G7 test support: a switch override for tests
-├── graphql/mcp_surface_tables.rs  # G1 DISCARDING; G6 JSON_ARGUMENTS
+├── mcp/reach.rs          # US7: IdKind::StagedContent, GAME_MASTER_ONLY
+├── mcp/executor.rs       # US7: refuse a Game-Master-only tool to any other connection
+├── mcp/staged_adopt_tests.rs  # US7: adopt over the executor, every refusal
+├── graphql/mutations_staged_content.rs  # US7: @mcp tags, wording, AI-assisted mark
+├── graphql/mcp_surface_tables.rs  # G6 JSON_ARGUMENTS (G1 DISCARDING is in mcp/mount.rs)
 └── graphql/mcp_surface_tests.rs   # G1 and G6 table tests
 
 apps/thunderforge/src/
@@ -116,6 +128,7 @@ apps/thunderforge/src/
 
 docs/architecture/assistants-mcp-graphql.md  # Gaps marked closed; fifth difference
 docs/adrs/20261214-121-mcp_from_graphql_and_oauth.md  # dated note
+docs/guides/dndbeyond-import.md  # US7: the GM can ask their assistant to adopt
 ```
 
 **Structure Decision**: Everything goes into the existing MCP modules. Two new files hold

@@ -39,13 +39,38 @@ fn merged_schema() -> AppSchema {
     .finish()
 }
 
+/// A pending piece `user` brought into `world` (spec 048).
+fn staged_piece(conn: &mut TestDb, world: Uuid, user: Uuid) -> Uuid {
+    conn.run(move |c| {
+        Box::pin(async move {
+            sqlx::query_scalar!(
+                "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,
+                     normalized_name, content_hash, field_values, origin, created_by, updated_by)
+                 VALUES ($1, $2, 'spell', 'Honesty', 'honesty', $3, '{}', 'Uploaded', $2, $2)
+                 RETURNING id",
+                world,
+                user,
+                format!("{:0>64}", Uuid::now_v7().simple()),
+            )
+            .fetch_one(c)
+            .await
+            .expect("a staged piece")
+        })
+    })
+}
+
 /// An id of each kind, all in the world the grant leaves out.
 fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind, Uuid> {
     let scene = insert_test_scene(conn, world, user);
+    let actor = insert_test_actor(conn, world, scene, user);
     BTreeMap::from([
         (IdKind::World, world),
         (IdKind::Scene, scene),
-        (IdKind::Actor, insert_test_actor(conn, world, scene, user)),
+        (IdKind::Actor, actor),
+        // Spec 121: kinds added since this map was written (specs 112, 113,
+        // 118) had no entry, so the test panicked before checking anything. A
+        // picture's target is the other world's actor.
+        (IdKind::ImageTarget, actor),
         (IdKind::LoreEntry, insert_test_lore_entry(conn, world, user)),
         (IdKind::Item, insert_test_item(conn, world, user)),
         (IdKind::Ability, insert_test_ability(conn, world, user)),
@@ -63,6 +88,12 @@ fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind,
         (IdKind::PlannedReward, Uuid::new_v4()),
         (IdKind::InventoryEntry, Uuid::new_v4()),
         (IdKind::ActorAbility, Uuid::new_v4()),
+        (IdKind::LoreRelationship, Uuid::new_v4()),
+        (IdKind::LoreRelationshipType, Uuid::new_v4()),
+        (IdKind::ImageJob, Uuid::new_v4()),
+        (IdKind::DndBeyondJob, Uuid::new_v4()),
+        // Spec 121 US7: the adopt tools' staged piece, a real one.
+        (IdKind::StagedContent, staged_piece(conn, world, user)),
     ])
 }
 

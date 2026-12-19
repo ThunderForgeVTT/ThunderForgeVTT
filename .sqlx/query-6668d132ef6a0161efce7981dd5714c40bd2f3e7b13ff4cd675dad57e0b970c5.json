@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assistant_connection_worlds (connection_id, world_id, perspective)\n             VALUES ($1, $2, 'game_master')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6668d132ef6a0161efce7981dd5714c40bd2f3e7b13ff4cd675dad57e0b970c5"
+}

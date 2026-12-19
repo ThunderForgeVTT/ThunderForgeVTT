@@ -3,6 +3,9 @@
 //! with bursts of 50 (spec 113 FR-040). Constants in version 1: the settings registry has no
 //! integer kind (research, the note before R6). Per process, like the auth
 //! limiter; a connection spread over several replicas gets each one's share.
+//! It fails closed (spec 121, G8): a poisoned lock refuses the call it
+//! meets. A bucket that has refilled is forgotten when a new one is made,
+//! so memory follows the connections active within one refill.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -90,6 +93,12 @@ impl RateLimiter {
         }
     }
 
+    /// How many connections it holds a bucket for.
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.buckets.lock().map_or(0, |b| b.len())
+    }
+
     /// Takes one call from the connection's bucket, or says how long until
     /// one is free.
     pub fn check(&self, connection_id: Uuid) -> Result<(), Duration> {
@@ -97,9 +106,26 @@ impl RateLimiter {
     }
 
     pub fn check_at(&self, connection_id: Uuid, now: Instant) -> Result<(), Duration> {
-        let Ok(mut buckets) = self.buckets.lock() else {
-            return Ok(());
+        // Spec 121 (G8): a lock poisoned by a panic elsewhere refuses this
+        // call rather than letting it through, then is cleared: the buckets
+        // are plain numbers, never half-written in a way that matters, and
+        // refusing every call from then on would turn one panic into an
+        // outage.
+        let mut buckets = match self.buckets.lock() {
+            Ok(buckets) => buckets,
+            Err(_) => {
+                self.buckets.clear_poison();
+                return Err(Duration::from_secs(1));
+            }
         };
+        if !buckets.contains_key(&connection_id) {
+            // A bucket that has refilled is the same as none, so forget it:
+            // the map holds only connections that called within one refill.
+            let (rate, burst) = (self.per_second, self.burst);
+            buckets.retain(|_, (tokens, at)| {
+                *tokens + now.saturating_duration_since(*at).as_secs_f64() * rate < burst
+            });
+        }
         let (tokens, at) = buckets.entry(connection_id).or_insert((self.burst, now));
         let refilled = (*tokens
             + now.saturating_duration_since(*at).as_secs_f64() * self.per_second)
@@ -169,6 +195,61 @@ mod tests {
         }
         assert!(!IMPORT_TOOLS.contains(&"createLoreEntry"));
         assert!(!IMPORT_TOOLS.contains(&"assistantImportLink"));
+    }
+
+    /// Spec 121 (G8): a guard that breaks shuts. The call that finds the
+    /// lock poisoned is refused; the limiter then judges calls as before.
+    #[test]
+    fn a_poisoned_lock_refuses_then_recovers() {
+        let limiter = std::sync::Arc::new(RateLimiter::new(60.0, 5.0));
+        let id = Uuid::new_v4();
+        let now = Instant::now();
+        assert!(limiter.check_at(id, now).is_ok());
+        let poisoner = std::sync::Arc::clone(&limiter);
+        let _ = std::thread::spawn(move || {
+            let _held = poisoner.buckets.lock().unwrap();
+            panic!("poison the limiter's lock");
+        })
+        .join();
+        assert!(limiter.buckets.is_poisoned());
+        assert!(
+            limiter.check_at(id, now).is_err(),
+            "a poisoned lock let a call through"
+        );
+        assert!(
+            limiter.check_at(id, now).is_ok(),
+            "the limiter never recovered"
+        );
+    }
+
+    /// Spec 121 (G8): a bucket that has refilled says nothing a missing one
+    /// would not, so it is forgotten when a new connection comes, and the
+    /// map stays as large as the connections active within one refill.
+    #[test]
+    fn idle_buckets_are_forgotten_when_a_new_one_comes() {
+        let limiter = RateLimiter::new(60.0, 20.0);
+        let start = Instant::now();
+        for _ in 0..100 {
+            assert!(limiter.check_at(Uuid::new_v4(), start).is_ok());
+        }
+        let busy = Uuid::new_v4();
+        let later = start + Duration::from_secs(10);
+        for _ in 0..20 {
+            assert!(limiter.check_at(busy, later).is_ok());
+        }
+        // Twenty seconds after the first hundred they are full again; the
+        // busy one, ten seconds after it emptied, is not.
+        let after = start + Duration::from_secs(21);
+        assert!(limiter.check_at(Uuid::new_v4(), after).is_ok());
+        assert_eq!(limiter.len(), 2, "idle buckets were kept");
+        // The busy connection kept what it had spent.
+        for _ in 0..11 {
+            assert!(limiter.check_at(busy, after).is_ok());
+        }
+        assert!(
+            limiter.check_at(busy, after).is_err(),
+            "a busy bucket was reset"
+        );
     }
 
     #[test]

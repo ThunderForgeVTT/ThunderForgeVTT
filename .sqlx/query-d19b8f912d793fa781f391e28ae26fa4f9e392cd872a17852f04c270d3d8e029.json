@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_members SET role = 'TrustedPlayer' WHERE world_id = $1 AND user_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d19b8f912d793fa781f391e28ae26fa4f9e392cd872a17852f04c270d3d8e029"
+}

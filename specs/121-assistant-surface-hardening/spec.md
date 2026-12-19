@@ -172,6 +172,40 @@ fifth way an assistant can differ from the app visible and on record.
    are read, **Then** both name this fifth place, and the ADR's account of the order of
    checks matches the code.
 
+---
+
+### User Story 7 - The Game Master's assistant adopts staged content when asked (Priority: P2)
+
+*Added 2026-12-19 by the owner's explicit decision ("add the adopt tool for my GM
+connection").* When a player imports a character, the spells, features and gear it brings
+wait in the world's staged-content queue until the Game Master adopts them. Spec 119 gave
+assistants read access to that queue and kept the decisions in the app. A Game Master who
+works through their assistant now wants to say "adopt what Aria brought" and have it done.
+
+**Why this priority**: The owner asked for it. It is the one new capability in this spec,
+and every guard above applies to it.
+
+**Independent Test**: MCP-level calls to the two adopt tools under each kind of connection.
+
+**Acceptance Scenarios**:
+
+1. **Given** a Game Master's own connection with the items scope, **When** its assistant
+   adopts one staged piece, **Then** the piece becomes world content, the character that
+   brought it now uses the world's row, the call is audited `ok`, and the adoption is marked
+   AI-assisted.
+2. **Given** the same connection, **When** it adopts everything one player has pending,
+   **Then** every piece pending at that moment is adopted, a declined piece and another
+   player's pieces are not, and a piece staged afterwards stays pending.
+3. **Given** a player's connection (a Trusted Player included), a Game Master's connection
+   acting as one of their characters, a Game Master's connection without the items scope,
+   or a Game Master's connection to another world, **When** it tries either adopt tool,
+   **Then** it is refused and nothing is adopted.
+4. **Given** a world whose Game Master has turned off "Game Masters connecting", **When** a
+   Game Master's assistant tries to adopt there, **Then** it is refused.
+5. **Given** the tool list, **When** a client reads the adopt tools, **Then** neither is
+   hinted destructive. Each description says it adopts what the Game Master asks for, so
+   nothing suggests the assistant decides what to adopt (ADR-051).
+
 ### Edge Cases
 
 - A tool name sent by a client may be very long or hostile. The audit stores at most a
@@ -232,8 +266,24 @@ fifth way an assistant can differ from the app visible and on record.
   the executor's switch and rate checks, without rewriting its Decision text.
 - **FR-014**: The architecture document's Gaps section MUST mark each gap closed and name
   its guarding test.
-- **FR-015**: The tool count MUST stay at 170. No legitimate caller's answers may change,
-  except for the corrected hints and greeting.
+- **FR-015**: Apart from the two adopt tools (FR-016), the tool count MUST stay as it was,
+  so 170 becomes 172. No legitimate caller's answers may change, except for the corrected
+  hints and greeting.
+- **FR-016 (US7)**: `adoptStagedContent(id)` and `adoptAllStagedContent(worldId,
+  playerId)` MUST be assistant tools under `items:write`. `declineStagedContent` and
+  `revisitStagedContent` stay app-only.
+- **FR-017 (US7)**: Only a connection granted as Game Master, by someone who still runs
+  the world, may call them, and only while the world allows Game Masters' assistants. Every
+  other connection MUST be refused before the resolver runs. That includes a player's, a
+  Trusted Player's, and a Game Master's acting as a character.
+- **FR-018 (US7)**: The staged piece's `id` MUST map to its world in the reach check, so a
+  Game Master of one world cannot adopt from another. The honesty test MUST cover both
+  tools.
+- **FR-019 (US7)**: Each piece an assistant adopts MUST be marked AI-assisted, as the
+  ability or item it became, with the call audited as for any tool.
+- **FR-020 (US7)**: The tool descriptions MUST say the tool adopts what the Game Master
+  asks for. `docs/guides/dndbeyond-import.md` and the architecture document MUST say that a
+  Game Master can ask their assistant to adopt.
 
 ### Key Entities
 
@@ -263,6 +313,9 @@ fifth way an assistant can differ from the app visible and on record.
   one MCP-level test.
 - **SC-007**: Adding a JSON argument, an assistant branch or a "reaches nothing" id
   without listing it fails a test.
+- **SC-008**: A Game Master's assistant adopts a player's pending pieces in one request,
+  and 0 other kinds of connection can.
+
 
 ## Assumptions
 
@@ -291,4 +344,18 @@ fifth way an assistant can differ from the app visible and on record.
 - **Coverage gaps G3, G4 and G6**: these may pass on today's code. They are recorded as
   passing on first run, and each has a self-check (all query tools called, every table
   entry has a case) that does fail on today's tests.
+- **Adopt scope (US7)**: `items:write` ("write and edit items and abilities"). An
+  adopted piece becomes a world ability or item, which is what that scope already writes.
+  `characters:write` was considered and rejected: the actor is not what changes.
+- **Decline and revisit stay app-only (US7)**: declining keeps a player's contribution out
+  of play. That is a judgement about a person's work, and the owner asked only for adopt.
+  Revisit can also lead to adoption, so it stays with decline.
+- **GM-only is enforced in the gate (US7)**: the resolver lets a Trusted Player adopt in
+  the app. For assistants, the owner asked for the Game Master's connection only, so a
+  closed list of Game-Master-only tools in the reach check refuses every other connection.
+  This narrows; it never widens.
+- **AI-assisted marking (US7)**: the adopt tools declare no single `writes` kind, because
+  a piece becomes either an ability or an item. The resolver marks each adopted piece
+  itself when an assistant calls, as lore relationships do. That is a new branch site,
+  listed in the closed list.
 - No new dependency is needed.

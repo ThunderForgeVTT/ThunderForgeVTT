@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use async_graphql::Schema;
 use thunderforge_server::graphql::SubscriptionRoot;
 use thunderforge_server::graphql::mcp_surface_tables::{
-    ACCOUNT_AND_ADMIN, DELETING, DELETING_PREFIXES, NOT_EXPOSED, TABLE_RUNNING,
+    ACCOUNT_AND_ADMIN, DELETING, DELETING_PREFIXES, JSON_ARGUMENTS, NOT_EXPOSED, TABLE_RUNNING,
+    json_argument_paths,
 };
 use thunderforge_server::mcp::tools::McpSurface;
 use thunderforge_server::mcp::tools::surface::{OperationKind, SchemaIndex};
@@ -87,4 +88,32 @@ fn every_merged_root_field_is_a_tool_or_says_why_not_exactly_once() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Spec 121 (G6), the merged twin: a pack's tool taking `JSON` is listed in
+/// `JSON_ARGUMENTS` with why it carries no reaching id, as the service's
+/// own are.
+#[test]
+fn every_merged_json_argument_is_listed_with_a_reason() {
+    let sdl = merged_sdl();
+    let index = SchemaIndex::parse(&sdl).expect("the schema parses");
+    let surface = McpSurface::from_sdl(&sdl).expect("the tags make tools");
+    let unlisted: Vec<(String, String)> = surface
+        .tools()
+        .iter()
+        .flat_map(|t| {
+            json_argument_paths(&index, t)
+                .into_iter()
+                .map(|p| (t.name.clone(), p))
+        })
+        .filter(|(tool, path)| {
+            !JSON_ARGUMENTS
+                .iter()
+                .any(|(t, p, _)| t == tool && p == path)
+        })
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "JSON arguments not in JSON_ARGUMENTS: {unlisted:?}"
+    );
 }

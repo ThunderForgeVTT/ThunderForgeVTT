@@ -13,6 +13,8 @@ use std::sync::Mutex;
 struct FakeExecutor {
     answers: Mutex<Vec<(String, Result<Value, ToolError>)>>,
     calls: Mutex<Vec<(String, String, Value)>>,
+    /// Spec 121 (G7): what the handler refused before running, by name.
+    refused: Mutex<Vec<(String, String)>>,
 }
 
 impl FakeExecutor {
@@ -41,6 +43,19 @@ impl ToolExecutor for FakeExecutor {
             .find(|(name, _)| *name == call.tool.name)
             .map(|(_, answer)| answer.clone())
             .unwrap_or_else(|| Ok(json!({})))
+    }
+
+    async fn refused_early(
+        &self,
+        _ctx: &RequestContext<RoleServer>,
+        tool: &str,
+        _arguments: &JsonObject,
+        reason: &str,
+    ) {
+        self.refused
+            .lock()
+            .unwrap()
+            .push((tool.to_owned(), reason.to_owned()));
     }
 }
 
@@ -357,4 +372,62 @@ fn render_within_cuts_an_oversized_scalar() {
     let (text, skipped) = render_within(&json!("é".repeat(100)), 21);
     assert!(text.len() <= 21);
     assert_eq!(skipped, 1);
+}
+
+/// Spec 121 (G1): a mutation is destructive only when the service marks it,
+/// and a read never is.
+#[tokio::test]
+async fn mutations_are_destructive_only_when_marked() {
+    let mut marked = McpSurface::from_sdl(FIXTURE_SDL).unwrap();
+    marked
+        .mark_destructive(|tool| tool.name == "createLoreEntry" || tool.name == "worldLoreEntries");
+    let marked = Arc::new(marked);
+    for (surface, expected) in [(surface(), false), (marked, true)] {
+        let server = GraphQlToolServer::new(surface, Arc::new(FakeExecutor::default()));
+        let (client, task) = duplex_client(server).await.unwrap();
+        let tools = client.list_all_tools().await.unwrap();
+        let find = |name: &str| tools.iter().find(|t| t.name == name).unwrap().clone();
+        let write = find("createLoreEntry").annotations.unwrap();
+        assert_eq!(write.read_only_hint, Some(false));
+        assert_eq!(write.destructive_hint, Some(expected));
+        // A read asked to be destructive stays a read.
+        let read = find("worldLoreEntries").annotations.unwrap();
+        assert_eq!(read.read_only_hint, Some(true));
+        assert_ne!(read.destructive_hint, Some(true));
+        client.cancel().await.unwrap();
+        task.await.unwrap();
+    }
+}
+
+/// Spec 121 (G7): every refusal before the executor runs is reported to it,
+/// so it can be audited, and the caller's answer is unchanged.
+#[tokio::test]
+async fn early_refusals_reach_the_executor_s_hook() {
+    let executor = Arc::new(FakeExecutor::default());
+    let server = GraphQlToolServer::new(surface(), executor.clone())
+        .with_filter(Arc::new(Hide(&["createLoreEntry"])));
+    let (client, task) = duplex_client(server).await.unwrap();
+    for name in ["createLoreEntry", "noSuchTool"] {
+        let result = client
+            .call_tool(CallToolRequestParams::new(name))
+            .await
+            .unwrap();
+        assert_eq!(result.is_error, Some(true));
+        assert_eq!(text_of(&result), format!("unknown tool: {name}"));
+    }
+    let result = client
+        .call_tool(
+            CallToolRequestParams::new("worldLoreEntries")
+                .with_arguments(args(json!({ "worldId": "w", "colour": "red" }))),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.is_error, Some(true));
+    let refused = executor.refused.lock().unwrap().clone();
+    let names: Vec<&str> = refused.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["createLoreEntry", "noSuchTool", "worldLoreEntries"]);
+    assert_eq!(refused[2].1, text_of(&result));
+    assert!(executor.calls.lock().unwrap().is_empty());
+    client.cancel().await.unwrap();
+    task.await.unwrap();
 }

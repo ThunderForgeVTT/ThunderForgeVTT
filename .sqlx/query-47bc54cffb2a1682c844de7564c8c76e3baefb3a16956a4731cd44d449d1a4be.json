@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT state AS \"state: StagedState\" FROM world_staged_content WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state: StagedState",
+        "type_info": {
+          "Custom": {
+            "name": "\"StagedState\"",
+            "kind": {
+              "Enum": [
+                "pending",
+                "adopted",
+                "declined"
+              ]
+            }
+          }
+        },
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "47bc54cffb2a1682c844de7564c8c76e3baefb3a16956a4731cd44d449d1a4be"
+}

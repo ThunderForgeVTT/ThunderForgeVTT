@@ -9,6 +9,7 @@
 pub mod access;
 pub mod ai_tag;
 pub mod audit;
+pub mod branch_sites;
 pub mod debug_mint;
 pub mod directive;
 pub mod ending;
@@ -31,3 +32,15 @@ pub use thunderforge_mcp as tools;
 #[cfg(test)]
 #[path = "player_leak_tests.rs"]
 mod player_leak_tests;
+
+#[cfg(test)]
+#[path = "confinement_tests.rs"]
+mod confinement_tests;
+
+#[cfg(test)]
+#[path = "staged_adopt_tests.rs"]
+mod staged_adopt_tests;
+
+#[cfg(test)]
+#[path = "branch_sites_tests.rs"]
+mod branch_sites_tests;

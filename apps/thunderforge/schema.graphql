@@ -1481,14 +1481,20 @@ type AppMutationRoot {
 	"""
 	rollBackActor(actorId: UUID!, toImportId: UUID!): ActorImportRecord!
 	"""
-	Take a piece into the world's books. Every character using it now
-	uses the world's row.
+	Adopt, as the Game Master asks, one piece a player brought: it is
+	taken into the world's books, and every character using it now uses
+	the world's row. Only for the piece the Game Master named; only the
+	world's Game Master's own assistant may.
 	"""
-	adoptStagedContent(id: UUID!): StagedContent!
+	adoptStagedContent(id: UUID!): StagedContent! @mcp(scope: "items:write")
 	"""
-	Adopt everything one player has pending, as it stands now.
+	Adopt, as the Game Master asks, everything one player has pending
+	in the world, as it stands now: a piece brought after this call is
+	left for the Game Master. Only when the Game Master asked for all of
+	that player's pieces; only the world's Game Master's own assistant
+	may.
 	"""
-	adoptAllStagedContent(worldId: UUID!, playerId: UUID!): [StagedContent!]!
+	adoptAllStagedContent(worldId: UUID!, playerId: UUID!): [StagedContent!]! @mcp(scope: "items:write")
 	"""
 	Keep a piece out of play. It can be revisited.
 	"""
@@ -2882,7 +2888,9 @@ type AppQueryRoot {
 	"""
 	What players brought into the world. The GM and a Trusted Player
 	see everything; a Player sees only their own. Taking a piece in or
-	declining it is the Game Master's decision, in the app.
+	declining it is the Game Master's decision: the Game Master's own
+	assistant may adopt what the Game Master asks it to; declining and
+	revisiting are done in the app.
 	"""
 	stagedContent(worldId: UUID!, state: StagedState, playerId: UUID): [StagedContent!]! @mcp(scope: "world:read")
 	"""

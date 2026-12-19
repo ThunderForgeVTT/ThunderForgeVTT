@@ -95,8 +95,14 @@ like any other. Assistants never see or set your D&D Beyond sign-in.
 Spells, features and gear new to the world arrive staged, awaiting the Game
 Master. An assistant reads them too: a character's staged links, and the
 pieces waiting in the world (a player's assistant sees only what that player
-brought). Taking a piece into the world or declining it stays the Game
-Master's decision, in the app; no assistant can make it.
+brought). Taking a piece into the world stays the Game Master's decision.
+A Game Master can make it themselves in the app, or ask their own assistant
+to adopt a piece, or everything one player has waiting; the assistant adopts
+only what it is asked to. Only the Game Master's own assistant, connected as
+the Game Master, can do this: a player's assistant cannot, nor can a Game
+Master's assistant connected as their character, and it needs permission to
+write items and abilities. What it adopts is marked as AI-assisted.
+Declining a piece, or taking a declined one back, is done in the app.
 
 ## D&D Beyond's terms and your privacy
 

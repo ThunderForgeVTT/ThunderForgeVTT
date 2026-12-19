@@ -89,6 +89,47 @@ fn all(views: Vec<StagedView>) -> Vec<GraphQLStagedContent> {
     views.into_iter().map(Into::into).collect()
 }
 
+/// Spec 121 US7: the abilities and items an assistant's adoption made are
+/// marked AI-assisted, as anything else an assistant writes (spec 107). The
+/// executor cannot: the tool answers with the staged piece, not the row it
+/// became. A mark that fails is logged; the adoption stands.
+async fn mark_assistant_adoptions(
+    conn: &mut sqlx::PgConnection,
+    call: Option<&crate::mcp::grant::McpCall>,
+    pieces: &[crate::staged_content::StagedContent],
+) {
+    use crate::mcp::provenance::{AssistantWrite, Kind, record_assistant_write_pg};
+    let Some(call) = call else {
+        return;
+    };
+    let since = chrono::Utc::now().naive_utc();
+    for piece in pieces {
+        let made = match (piece.adopted_ability_id, piece.adopted_item_id) {
+            (Some(id), _) => (Kind::Ability, id),
+            (None, Some(id)) => (Kind::Item, id),
+            (None, None) => continue,
+        };
+        let marked = record_assistant_write_pg(
+            conn,
+            &AssistantWrite {
+                kind: made.0,
+                content_id: made.1,
+                world_id: Some(piece.world_id),
+                connection_id: Some(call.connection_id),
+                user_id: call.user_id,
+                client_name: &call.client_name,
+                tool: &call.tool,
+                bytes: 0,
+                since,
+            },
+        )
+        .await;
+        if let Err(error) = marked {
+            tracing::warn!(%error, staged = %piece.id, "adoption not marked AI-assisted");
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct StagedContentQuery;
 
@@ -96,8 +137,11 @@ pub struct StagedContentQuery;
 impl StagedContentQuery {
     /// What players brought into the world. The GM and a Trusted Player
     /// see everything; a Player sees only their own. Taking a piece in or
-    /// declining it is the Game Master's decision, in the app.
-    // Spec 119 T090: a read for assistants; the decisions below are not.
+    /// declining it is the Game Master's decision: the Game Master's own
+    /// assistant may adopt what the Game Master asks it to; declining and
+    /// revisiting are done in the app.
+    // Spec 119 T090: a read for assistants. Spec 121 US7: the two adopt
+    // decisions are tools too; decline and revisit are not.
     #[graphql(directive = mcp::apply("world:read".to_owned(), None))]
     async fn staged_content(
         &self,
@@ -123,8 +167,13 @@ pub struct StagedContentMutation;
 
 #[Object]
 impl StagedContentMutation {
-    /// Take a piece into the world's books. Every character using it now
-    /// uses the world's row.
+    /// Adopt, as the Game Master asks, one piece a player brought: it is
+    /// taken into the world's books, and every character using it now uses
+    /// the world's row. Only for the piece the Game Master named; only the
+    /// world's Game Master's own assistant may.
+    // Spec 121 US7: `items:write`, the scope of the abilities and items an
+    // adoption makes. `GAME_MASTER_ONLY` in `mcp::reach` holds the rest.
+    #[graphql(directive = mcp::apply("items:write".to_owned(), None))]
     async fn adopt_staged_content(
         &self,
         ctx: &Context<'_>,
@@ -132,15 +181,34 @@ impl StagedContentMutation {
     ) -> GraphQLResult<GraphQLStagedContent> {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
+        let call = ctx.data_opt::<crate::mcp::grant::McpCall>().cloned();
         decide::run(app, move |conn| {
-            Box::pin(async move { decide::adopt(conn, user, id).await.map(|p| vec![p]) })
+            Box::pin(async move {
+                // Adopting a piece adopted already changes nothing, so it
+                // marks nothing the assistant did not make.
+                let was_adopted = match &call {
+                    Some(_) => decide::is_adopted(conn, id).await?,
+                    None => false,
+                };
+                let piece = decide::adopt(conn, user, id).await?;
+                if !was_adopted {
+                    mark_assistant_adoptions(conn, call.as_ref(), std::slice::from_ref(&piece))
+                        .await;
+                }
+                Ok(vec![piece])
+            })
         })
         .await
         .map_err(SheetImportError::into_graphql)
         .and_then(one)
     }
 
-    /// Adopt everything one player has pending, as it stands now.
+    /// Adopt, as the Game Master asks, everything one player has pending
+    /// in the world, as it stands now: a piece brought after this call is
+    /// left for the Game Master. Only when the Game Master asked for all of
+    /// that player's pieces; only the world's Game Master's own assistant
+    /// may.
+    #[graphql(directive = mcp::apply("items:write".to_owned(), None))]
     async fn adopt_all_staged_content(
         &self,
         ctx: &Context<'_>,
@@ -149,8 +217,14 @@ impl StagedContentMutation {
     ) -> GraphQLResult<Vec<GraphQLStagedContent>> {
         let app = app_state(ctx)?;
         let user = authenticated_user(ctx)?.user_id;
+        let call = ctx.data_opt::<crate::mcp::grant::McpCall>().cloned();
         decide::run(app, move |conn| {
-            Box::pin(decide::adopt_all(conn, user, world_id, player_id))
+            Box::pin(async move {
+                // Only pending pieces are taken, so each is new to the books.
+                let pieces = decide::adopt_all(conn, user, world_id, player_id).await?;
+                mark_assistant_adoptions(conn, call.as_ref(), &pieces).await;
+                Ok(pieces)
+            })
         })
         .await
         .map(all)

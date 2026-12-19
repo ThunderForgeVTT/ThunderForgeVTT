@@ -8,7 +8,13 @@
 //! connection as their own character (R6). No answer may name any of them, by
 //! title or by id, and a read of one by its id answers nothing.
 //!
-//! The tool list is read from the schema, so a read tool added later joins
+//! Spec 121 (G3): every tool is called, not only `world:read`'s: reads under
+//! write scopes (the D&D Beyond plan, the only `@mcpExpand` user, among
+//! them) and every write, with every scope granted and assistants allowed to
+//! write. Reads go first, so no write changes what a read is checked on.
+//! A write's answer and error are held to the same markers.
+//!
+//! The tool list is read from the schema, so a tool added later joins
 //! the test without anyone remembering to add it. Packs add no read tools
 //! (the app's surface test holds their tags); the core schema is the one
 //! these fixtures can fill.
@@ -25,6 +31,7 @@ use crate::combat::fixtures::pg::table;
 use crate::graphql::{MutationRoot, QueryRoot};
 use crate::mcp::executor::{Call, ThunderForgeExecutor};
 use crate::mcp::grant::{McpGrant, Perspective, WorldCapabilities, WorldGrant};
+use crate::mcp::tools::surface::OperationKind;
 use crate::mcp::tools::{McpSurface, ToolDescriptor, build_request};
 use crate::objectives::store::{self, ObjectiveDraft, TaskDraft};
 use crate::test_support::pg::{
@@ -259,7 +266,12 @@ async fn hide(pg: &mut sqlx::PgConnection, t: &FightTable) -> Secrets {
 }
 
 /// A pending piece `by` brought into the world, named `name`.
-async fn stage(pg: &mut sqlx::PgConnection, t: &FightTable, by: Uuid, name: &str) -> Uuid {
+pub(super) async fn stage(
+    pg: &mut sqlx::PgConnection,
+    t: &FightTable,
+    by: Uuid,
+    name: &str,
+) -> Uuid {
     let hash = format!("{:0>64}", Uuid::now_v7().simple());
     sqlx::query_scalar!(
         "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,
@@ -283,7 +295,12 @@ async fn stage(pg: &mut sqlx::PgConnection, t: &FightTable, by: Uuid, name: &str
 }
 
 /// `actor` holds the staged piece as an ability link.
-async fn link(pg: &mut sqlx::PgConnection, actor: Uuid, staged: Uuid, name: &str) -> Uuid {
+pub(super) async fn link(
+    pg: &mut sqlx::PgConnection,
+    actor: Uuid,
+    staged: Uuid,
+    name: &str,
+) -> Uuid {
     sqlx::query_scalar!(
         "INSERT INTO world_actor_abilities (actor_id, staged_id, ability_name_snapshot)
          VALUES ($1, $2, $3)
@@ -295,6 +312,41 @@ async fn link(pg: &mut sqlx::PgConnection, actor: Uuid, staged: Uuid, name: &str
     .fetch_one(&mut *pg)
     .await
     .unwrap()
+}
+
+/// A value for a required input field the candidates do not name, built
+/// from its JSON Schema: ids from the candidates (or a fresh one), the
+/// first of an enum, and only the required fields of an object.
+fn synthesise(name: &str, schema: &Value, s: &Secrets) -> Value {
+    if let Some(values) = s.args.get(name) {
+        return values[0].clone();
+    }
+    if let Some(first) = schema.get("enum").and_then(|e| e.get(0)) {
+        return first.clone();
+    }
+    match schema.get("type").and_then(Value::as_str) {
+        Some("object") => {
+            let mut object = Map::new();
+            let properties = schema.get("properties").and_then(Value::as_object);
+            let required = schema.get("required").and_then(Value::as_array);
+            if let (Some(properties), Some(required)) = (properties, required) {
+                for key in required.iter().filter_map(Value::as_str) {
+                    let field = properties.get(key).cloned().unwrap_or(Value::Null);
+                    object.insert(key.to_owned(), synthesise(key, &field, s));
+                }
+            }
+            Value::Object(object)
+        }
+        Some("array") => {
+            let item = schema.get("items").cloned().unwrap_or(Value::Null);
+            json!([synthesise(name, &item, s)])
+        }
+        Some("integer") => json!(1),
+        Some("number") => json!(1.0),
+        Some("boolean") => json!(false),
+        _ if crate::mcp::reach::looks_like_id(name) => json!(Uuid::new_v4().to_string()),
+        _ => json!("x"),
+    }
 }
 
 /// The calls to make: one per combination of the tool's candidate values.
@@ -314,7 +366,13 @@ fn variants(tool: &ToolDescriptor, s: &Secrets, objective_ids: &[Uuid]) -> Vec<M
                     "UUID" => vec![json!(Uuid::new_v4().to_string())],
                     "Int" => vec![json!(20)],
                     "Boolean" => vec![json!(false)],
-                    _ => vec![json!("x")],
+                    "String" | "ID" => vec![json!("x")],
+                    // An input object or an enum: built from the tool's own
+                    // JSON Schema, so a write's input is one it can take.
+                    _ => {
+                        let schema = tool.input_schema["properties"][name].clone();
+                        vec![synthesise(name, &schema, s)]
+                    }
                 },
                 None => continue,
             },
@@ -343,12 +401,17 @@ async fn leaks_for(grant: &McpGrant, s: &Secrets, objective_ids: &[Uuid]) -> Vec
         .with_rate(crate::mcp::rate::ToolLimits::uniform(1e9, 1e9));
     let mut leaks = Vec::new();
     let mut called = 0;
-    for tool in surface.tools().iter().filter(|t| t.scope == "world:read") {
+    let mut reached: BTreeSet<String> = BTreeSet::new();
+    // Every read first, then every write.
+    let mut tools: Vec<&ToolDescriptor> = surface.tools().iter().collect();
+    tools.sort_by_key(|t| t.operation == OperationKind::Mutation);
+    for tool in tools {
         for arguments in variants(tool, s, objective_ids) {
             let Ok(request) = build_request(tool, &arguments) else {
                 continue;
             };
             called += 1;
+            reached.insert(tool.name.clone());
             let answer = executor
                 .run(Call {
                     grant,
@@ -400,6 +463,15 @@ async fn leaks_for(grant: &McpGrant, s: &Secrets, objective_ids: &[Uuid]) -> Vec
         }
     }
     assert!(called > 20, "only {called} calls were made");
+    // Spec 121 (G3): the sweep's own check. Every tool was called at least
+    // once, reads under every scope and every write.
+    let missed: Vec<&str> = surface
+        .tools()
+        .iter()
+        .map(|t| t.name.as_str())
+        .filter(|name| !reached.contains(*name))
+        .collect();
+    assert!(missed.is_empty(), "never called: {missed:?}");
     leaks
 }
 
@@ -421,7 +493,12 @@ fn grant(t: &FightTable, user: Uuid, actor: Uuid) -> McpGrant {
         connection_id: Uuid::new_v4(),
         user_id: user,
         client_name: "Leak test".into(),
-        scopes: BTreeSet::from(["world:read".to_owned()]),
+        // Spec 121 (G3): every scope, so reads under write scopes and every
+        // write are swept too.
+        scopes: crate::mcp::scopes::SCOPES
+            .iter()
+            .map(|(scope, _)| (*scope).to_owned())
+            .collect(),
         worlds: vec![WorldGrant {
             world_id: t.world_id,
             perspective: Perspective::Character,
@@ -439,7 +516,9 @@ async fn setup() -> (FightTable, Secrets, Vec<Uuid>) {
         &mut pg,
         t.world_id,
         t.gm,
-        WorldCapabilities::from_flags(true, false, true, false),
+        // Every capability on: what a player's or a Game Master's character's
+        // assistant may write is swept as well as what it may read.
+        WorldCapabilities::from_flags(true, true, true, true),
         chrono::Utc::now(),
     )
     .await

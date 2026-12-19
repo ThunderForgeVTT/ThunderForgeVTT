@@ -286,6 +286,22 @@ fn already_adopted() -> SheetImportError {
     SheetImportError::Invalid("it is in the world's books already".into())
 }
 
+/// Whether the piece is in the world's books already (`false` when there
+/// is no such piece: the decision itself refuses that).
+pub async fn is_adopted(
+    conn: &mut PgConnection,
+    staged_id: Uuid,
+) -> Result<bool, SheetImportError> {
+    let state = sqlx::query_scalar!(
+        r#"SELECT state AS "state: StagedState" FROM world_staged_content WHERE id = $1"#,
+        staged_id
+    )
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(state == Some(StagedState::Adopted))
+}
+
 /// `adoptStagedContent`.
 pub async fn adopt(
     conn: &mut PgConnection,

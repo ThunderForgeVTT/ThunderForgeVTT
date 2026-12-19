@@ -77,6 +77,20 @@ pub trait ToolExecutor: Send + Sync + 'static {
         ctx: &RequestContext<RoleServer>,
         call: ToolCall<'_>,
     ) -> Result<Value, ToolError>;
+
+    /// A call the handler refused before [`execute`](Self::execute) could
+    /// run: a tool hidden from this connection or unknown, or arguments that
+    /// build no request. `tool` is the name as sent and `reason` the text
+    /// the caller got. Nothing by default; a service that audits every call
+    /// records it here (spec 121, G7).
+    async fn refused_early(
+        &self,
+        _ctx: &RequestContext<RoleServer>,
+        _tool: &str,
+        _arguments: &JsonObject,
+        _reason: &str,
+    ) {
+    }
 }
 
 /// Which tools a connection may see and call.
@@ -180,18 +194,30 @@ impl GraphQlToolServer {
         ctx: &RequestContext<RoleServer>,
     ) -> CallToolResult {
         let name = request.name.as_ref();
+        let arguments = request.arguments.unwrap_or_default();
         let tool = match self.surface.tool(name) {
             Some(tool) if self.filter.visible(ctx, tool).await => tool,
-            _ => return failed(format!("unknown tool: {name}")),
+            _ => {
+                let reason = format!("unknown tool: {name}");
+                self.executor
+                    .refused_early(ctx, name, &arguments, &reason)
+                    .await;
+                return failed(reason);
+            }
         };
-        let arguments = request.arguments.unwrap_or_default();
         let max_bytes = arguments
             .get(MAX_BYTES_ARGUMENT)
             .and_then(Value::as_u64)
             .and_then(|n| usize::try_from(n).ok());
         let graphql = match build_request(tool, &arguments) {
             Ok(graphql) => graphql,
-            Err(e) => return failed(e.to_string()),
+            Err(e) => {
+                let reason = e.to_string();
+                self.executor
+                    .refused_early(ctx, name, &arguments, &reason)
+                    .await;
+                return failed(reason);
+            }
         };
         let call = ToolCall {
             tool,

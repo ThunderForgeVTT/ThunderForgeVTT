@@ -9,7 +9,7 @@ No table changes. This spec adds in-code tables and one field.
   - query: `readOnlyHint: true` (unchanged)
   - mutation: `readOnlyHint: false`, `destructiveHint: destructive`
 
-## `DISCARDING` (graphql/mcp_surface_tables.rs)
+## `DISCARDING` (mcp/mount.rs; the surface tables are test-only and the mount reads it at run time)
 
 `&[(tool, reason)]`: writes outside `content:delete` that throw something away. The
 entries are `discardGeneratedImage` and `cancelImageGeneration`. Each must be a tagged
@@ -41,3 +41,10 @@ lines that mention a marker.
 
 `HashMap<Uuid, (tokens, at)>`. When a key is added, entries with
 `tokens + elapsed × rate >= burst` are removed first.
+
+## Reach additions (US7)
+
+- `IdKind::StagedContent`: `world_staged_content.id`, mapped to `world_id`.
+- `BARE_ID += ("adoptStagedContent", StagedContent)`.
+- `TOOL_ID_KINDS += ("adoptAllStagedContent", "playerId", AccountScoped)`.
+- `GAME_MASTER_ONLY: &[&str] = ["adoptStagedContent", "adoptAllStagedContent"]`.

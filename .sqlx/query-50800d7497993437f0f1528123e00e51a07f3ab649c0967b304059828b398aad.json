@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_staged_content (world_id, player_user_id, kind, name,\n                     normalized_name, content_hash, field_values, origin, created_by, updated_by)\n                 VALUES ($1, $2, 'spell', 'Honesty', 'honesty', $3, '{}', 'Uploaded', $2, $2)\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_staged_content",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bpchar"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "50800d7497993437f0f1528123e00e51a07f3ab649c0967b304059828b398aad"
+}

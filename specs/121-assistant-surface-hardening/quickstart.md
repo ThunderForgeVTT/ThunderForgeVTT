@@ -17,7 +17,7 @@ CARGO_BUILD_JOBS=4` and leave `CARGO_TARGET_DIR` unset.
    - `graphql::mcp_surface_tests` (destructive and JSON tables)
 3. App bin (G4, G6, count):
    `make test-rust STACK=checkout ARGS="-p thunderforge --bin thunderforge mcp_"`. Expect
-   `the_merged_schema_makes_the_read_tools` (170), the honesty tests and the merged surface
+   `the_merged_schema_makes_the_read_tools` (172), the honesty tests and the merged surface
    tests to pass.
 4. Lint and contract: `make lint-host`, `make lint-wasm`,
    `node scripts/check-graphql-contract.mjs --schema` (no SDL change expected).

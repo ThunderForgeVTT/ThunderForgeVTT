@@ -116,6 +116,10 @@ pub struct ToolDescriptor {
     pub input_schema: Arc<JsonObject>,
     /// The default selection set, or `None` for a scalar or enum result.
     pub selection: Option<String>,
+    /// Whether the tool may remove or throw away what cannot be got back.
+    /// Only a mutation can be; the service decides which, through
+    /// [`McpSurface::mark_destructive`] (spec 121, G1).
+    pub destructive: bool,
 }
 
 impl ToolDescriptor {
@@ -129,8 +133,9 @@ impl ToolDescriptor {
         }
     }
 
-    /// Queries are read-only. Mutations are neither read-only nor
-    /// destructive: a service exposes no deleting field (research R2).
+    /// Queries are read-only. Mutations are not, and are destructive only
+    /// when the service marked them so ([`McpSurface::mark_destructive`]):
+    /// a client asks the person before calling one.
     #[must_use]
     pub fn annotations(&self) -> ToolAnnotations {
         match self.operation {
@@ -138,7 +143,7 @@ impl ToolDescriptor {
             OperationKind::Mutation => {
                 let mut a = ToolAnnotations::new();
                 a.read_only_hint = Some(false);
-                a.destructive_hint = Some(false);
+                a.destructive_hint = Some(self.destructive);
                 a
             }
         }
@@ -351,6 +356,17 @@ impl McpSurface {
     pub fn tool(&self, name: &str) -> Option<&ToolDescriptor> {
         self.tools.iter().find(|t| t.name == name)
     }
+
+    /// Marks each mutation `rule` accepts as destructive, and every other
+    /// mutation as not. This crate knows no service's words for removal, so
+    /// the service says which tools remove or throw something away (a scope,
+    /// a list). A query is never destructive, whatever `rule` says.
+    pub fn mark_destructive(&mut self, rule: impl Fn(&ToolDescriptor) -> bool) -> &mut Self {
+        for tool in &mut self.tools {
+            tool.destructive = tool.operation == OperationKind::Mutation && rule(tool);
+        }
+        self
+    }
 }
 
 fn describe(
@@ -396,6 +412,7 @@ fn describe(
         return_type,
         input_schema: Arc::new(input_schema),
         selection,
+        destructive: false,
     })
 }
 

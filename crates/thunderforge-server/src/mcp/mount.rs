@@ -24,7 +24,7 @@ use tower::util::BoxCloneSyncServiceLayer;
 use super::executor::ThunderForgeExecutor;
 use super::grant::{McpGrant, Perspective, WorldCapabilities, world_capabilities_pg};
 use super::oauth::bearer::{Bearer, require_grant};
-use super::scopes::SCOPES;
+use super::scopes::{CONTENT_DELETE, SCOPES};
 use crate::auth::world_membership::actor_in_world_pg;
 use crate::state::AppState;
 
@@ -42,21 +42,57 @@ pub fn mount<E>(state: AppState, schema: E, sdl: &str, origin: &str) -> Result<M
 where
     E: async_graphql::Executor + Send + Sync + 'static,
 {
-    let surface = Arc::new(McpSurface::from_sdl(sdl).map_err(|e| e.to_string())?);
+    mount_inner(state, schema, sdl, origin, None)
+}
+
+/// Tests only: [`mount`] as if the instance switch were `on`, at the door
+/// and in the executor alike.
+#[cfg(any(test, feature = "test-support"))]
+pub fn mount_with_switch<E>(
+    state: AppState,
+    schema: E,
+    sdl: &str,
+    origin: &str,
+    on: bool,
+) -> Result<Mounted, String>
+where
+    E: async_graphql::Executor + Send + Sync + 'static,
+{
+    mount_inner(state, schema, sdl, origin, Some(on))
+}
+
+fn mount_inner<E>(
+    state: AppState,
+    schema: E,
+    sdl: &str,
+    origin: &str,
+    switch: Option<bool>,
+) -> Result<Mounted, String>
+where
+    E: async_graphql::Executor + Send + Sync + 'static,
+{
+    let surface = Arc::new(surface_from_sdl(sdl)?);
     let tool_count = surface.tools().len();
     let origin = origin.trim_end_matches('/').to_owned();
 
-    let server = GraphQlToolServer::new(
-        surface,
-        Arc::new(ThunderForgeExecutor::new(state.clone(), schema).with_origin(&origin)),
-    )
-    .with_filter(Arc::new(GrantedScopes))
-    .with_instructions(Arc::new(Instructions {
-        state: state.clone(),
-    }))
-    .with_implementation("thunderforge", env!("CARGO_PKG_VERSION"));
+    let executor = ThunderForgeExecutor::new(state.clone(), schema).with_origin(&origin);
+    #[cfg(any(test, feature = "test-support"))]
+    let executor = match switch {
+        Some(on) => executor.with_switch(on),
+        None => executor,
+    };
+    let server = GraphQlToolServer::new(surface, Arc::new(executor))
+        .with_filter(Arc::new(GrantedScopes))
+        .with_instructions(Arc::new(Instructions {
+            state: state.clone(),
+        }))
+        .with_implementation("thunderforge", env!("CARGO_PKG_VERSION"));
 
-    let bearer = Bearer::new(state, origin.clone());
+    let bearer = match switch {
+        #[cfg(any(test, feature = "test-support"))]
+        Some(on) => Bearer::with_switch(state, origin.clone(), on),
+        _ => Bearer::new(state, origin.clone()),
+    };
     let metadata_origin = origin.clone();
     let layers = Layers {
         auth: Some(BoxCloneSyncServiceLayer::new(from_fn_with_state(
@@ -79,9 +115,39 @@ where
     Ok(Mounted { router, tool_count })
 }
 
+/// The tools an SDL makes, each removal and discard marked destructive.
+pub fn surface_from_sdl(sdl: &str) -> Result<McpSurface, String> {
+    let mut surface = McpSurface::from_sdl(sdl).map_err(|e| e.to_string())?;
+    surface.mark_destructive(is_destructive);
+    Ok(surface)
+}
+
+/// Spec 121 (G1): writes outside `content:delete` that throw away what the
+/// person cannot get back. With every `content:delete` tool, they are the
+/// tools hinted destructive (`mcp::mount::is_destructive`), so a client asks
+/// the person first. An edit that keeps revisions is not listed, nor is a
+/// step that can simply be run again for the same result.
+pub const DISCARDING: &[(&str, &str)] = &[
+    (
+        "discardGeneratedImage",
+        "Throws a finished picture away; it cannot be made again the same.",
+    ),
+    (
+        "cancelImageGeneration",
+        "Stops a picture in the making; what was made so far is lost.",
+    ),
+];
+/// Spec 121 (G1): a tool a client should ask the person about first. Every
+/// removal sits under `content:delete` (the surface tables hold the tags
+/// to that); the few other writes that throw something away are listed in
+/// `DISCARDING`.
+pub fn is_destructive(tool: &ToolDescriptor) -> bool {
+    tool.scope == CONTENT_DELETE || DISCARDING.iter().any(|(name, _)| *name == tool.name)
+}
+
 /// The tools an SDL makes, by name, sorted; or why it makes none.
 pub fn tool_names(sdl: &str) -> Result<Vec<String>, String> {
-    let surface = McpSurface::from_sdl(sdl).map_err(|e| e.to_string())?;
+    let surface = surface_from_sdl(sdl)?;
     let mut names: Vec<String> = surface.tools().iter().map(|t| t.name.clone()).collect();
     names.sort();
     Ok(names)
@@ -147,7 +213,13 @@ pub struct WorldLine {
     pub capabilities: WorldCapabilities,
 }
 
-pub fn instructions_text(person: &str, client: &str, writes: bool, lines: &[WorldLine]) -> String {
+pub fn instructions_text(
+    person: &str,
+    client: &str,
+    scopes: &std::collections::BTreeSet<String>,
+    lines: &[WorldLine],
+) -> String {
+    let writes = scopes.iter().any(|s| super::scopes::is_write(s));
     let mut text = format!("ThunderForge, for {person}, via {client}.\nWorlds you may use:\n");
     for line in lines {
         let mut entry = format!("- {} (id {}): ", line.name, line.id);
@@ -172,10 +244,22 @@ pub fn instructions_text(person: &str, client: &str, writes: bool, lines: &[Worl
     }
     text.push_str(
         "Pass these ids as worldId. Lists are paged: pass `after` from the last\n\
-         page's nextCursor. Results over max_bytes are cut with a footer saying so.\n\
-         You cannot delete anything, and you cannot run the table: no turns, rolls,\n\
-         tokens, combat, scenes in play, objective progress or rewards.",
+         page's nextCursor. Results over max_bytes are cut with a footer saying so.\n",
     );
+    // Spec 121 (G2): what may be removed follows from what was granted.
+    if scopes.contains(CONTENT_DELETE) {
+        text.push_str(
+            "You may remove lore, items, abilities, objectives, inventory entries and\n\
+             images you may delete; ask the person before you do.\n\
+             You cannot run the table: no turns, rolls, tokens, combat, scenes in play,\n\
+             objective progress or rewards.",
+        );
+    } else {
+        text.push_str(
+            "You cannot delete anything, and you cannot run the table: no turns, rolls,\n\
+             tokens, combat, scenes in play, objective progress or rewards.",
+        );
+    }
     text
 }
 
@@ -217,11 +301,10 @@ impl InstructionsProvider for Instructions {
                 capabilities: world_capabilities_pg(conn, world.world_id).await.ok()?,
             });
         }
-        let writes = grant.scopes.iter().any(|s| super::scopes::is_write(s));
         Some(instructions_text(
             &person,
             &grant.client_name,
-            writes,
+            &grant.scopes,
             &lines,
         ))
     }
@@ -230,3 +313,7 @@ impl InstructionsProvider for Instructions {
 #[cfg(test)]
 #[path = "mount_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mount_http_tests.rs"]
+mod http_tests;

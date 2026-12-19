@@ -140,17 +140,17 @@ mod tests {
         for read in ["actorStagedLinks", "stagedContent"] {
             assert!(tools.iter().any(|t| t == read), "{read} is a tool");
         }
-        for decision in [
-            "adoptStagedContent",
-            "adoptAllStagedContent",
-            "declineStagedContent",
-            "revisitStagedContent",
-        ] {
+        // Spec 121 US7: the Game Master's own assistant adopts, as asked,
+        // under `items:write` (2); declining and revisiting stay in the app.
+        for adopt in ["adoptStagedContent", "adoptAllStagedContent"] {
+            assert!(tools.iter().any(|t| t == adopt), "{adopt} is a tool");
+        }
+        for decision in ["declineStagedContent", "revisitStagedContent"] {
             assert!(
                 tools.iter().all(|t| t != decision),
                 "{decision} is the Game Master's, in the app"
             );
         }
-        assert_eq!(tools.len(), 170, "{tools:?}");
+        assert_eq!(tools.len(), 172, "{tools:?}");
     }
 }

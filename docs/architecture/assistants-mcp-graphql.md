@@ -1,7 +1,7 @@
 # AI assistants: MCP, OAuth and the GraphQL bridge
 
 **Written:** 2026-12-19
-**Last verified against:** `32f326b8` (main)
+**Last verified against:** `32f326b8` (main), and spec 121 (2026-12-19) for the gaps it closed
 **Decisions:** [ADR-121](../adrs/20261214-121-mcp_from_graphql_and_oauth.md) (tools from
 GraphQL, run as the person, OAuth stopgap), [ADR-118](../adrs/20261212-118-reading_a_world_as_one_of_its_members.md)
 and its amendment (a Game Master's assistant reads as their character),
@@ -160,7 +160,7 @@ flowchart TD
     Text["description: doc comment plus scope"]
     Input["input schema: field arguments plus max_bytes"]
     Sel["default selection set"]
-    Hint["hints: query read-only, mutation not destructive"]
+    Hint["hints: query read-only; a removal or discard destructive"]
     Fail["Startup fails on a malformed or misplaced tag"]
     Tables["Surface tables test: tagged or NOT_EXPOSED, deny lists"]
     Tag --> SDL
@@ -182,7 +182,10 @@ Where this lives:
   `mcp_expand`, `read_mcp_directive`), re-exported for resolvers by
   `crates/thunderforge-server/src/mcp/directive.rs`.
 - Generation: `crates/thunderforge-mcp/src/surface.rs` (`McpSurface::from_sdl`,
-  `describe`, `ToolDescriptor::mcp_description`, `ToolDescriptor::annotations`). It
+  `describe`, `ToolDescriptor::mcp_description`, `ToolDescriptor::annotations`,
+  `McpSurface::mark_destructive`). The service says which mutations are destructive:
+  `mount.rs` (`surface_from_sdl`, `is_destructive`) marks every `content:delete` tool and
+  the writes in `DISCARDING` (spec 121). It
   returns a `SurfaceError` for a malformed tag, a duplicate name, a tag on a
   subscription or a non-root type, or an argument named `max_bytes`. Input schema:
   `crates/thunderforge-mcp/src/json_schema.rs` (`field_input_schema`).
@@ -203,8 +206,8 @@ Where this lives:
   `crates/thunderforge-server/src/graphql/mcp_surface_tests.rs` and, for the schema merged
   with packs, `apps/thunderforge/src/mcp_surface_tests.rs`.
 - Tool count: `apps/thunderforge/src/mcp_mount.rs`,
-  `the_merged_schema_makes_the_read_tools` asserts 170 tools and that the four staged
-  content decisions are not tools.
+  `the_merged_schema_makes_the_read_tools` asserts 172 tools: the two adopt decisions
+  on staged content are tools (spec 121 US7), declining and revisiting are not.
 
 ## 4. A tool call
 
@@ -225,6 +228,7 @@ sequenceDiagram
     D->>T: request with McpGrant attached
     T->>T: tool exists and its scope is granted, else "unknown tool"
     T->>T: build_request: arguments to query plus default selection
+    T->>E: on either refusal, refused_early: audit row, then the refusal
     T->>E: execute
     E->>DB: switch and account standing, read on every call
     E->>E: rate limit per connection
@@ -248,14 +252,18 @@ Where this lives:
   loopback in a debug build.
 - Step 4: `crates/thunderforge-mcp/src/server.rs` (`GraphQlToolServer::call`) with the
   filter `mount.rs` (`GrantedScopes`). `tools/list` uses the same filter, so a
-  connection lists only the tools its scopes allow.
+  connection lists only the tools its scopes allow. A tool outside the grant, an
+  unknown tool, or arguments `build_request` refuses are handed to
+  `ToolExecutor::refused_early` (`executor.rs`), which records a `refused` audit row with
+  the name cut to 100 characters (spec 121, G7).
 - Step 5: `request.rs` (`build_request`).
 - Step 7: `executor.rs` (`run_unaudited`) calling `crates/thunderforge-server/src/mcp/access.rs`
   (`may_connect_given`): the `feature.ai_assistants` switch, then
   `moderation::standing::standing_of`. Not cached.
 - Step 8: `crates/thunderforge-server/src/mcp/rate.rs` (`ToolLimits::check`): 60 a minute,
   burst 20; the four wiki-import tools (`IMPORT_TOOLS`) have their own 300 a minute, burst
-  50. Per process.
+  50. Per process. A poisoned lock refuses the call it meets and is then cleared, and a
+  bucket that has refilled is forgotten when a new one is made (spec 121, G8).
 - Step 9: `executor.rs`, `grant.scopes.contains(&call.tool.scope)`. Scopes:
   `crates/thunderforge-server/src/mcp/scopes.rs` (`SCOPES`, nine of them).
 - Step 10: `executor.rs` (`check_reach`) and `crates/thunderforge-server/src/mcp/reach.rs`:
@@ -269,7 +277,9 @@ Where this lives:
   off (`grant::WorldCapabilities`: players connecting, players writing, Game Masters
   connecting, a Game Master's character writing), a Game Master grant held by someone
   who no longer runs the world, and a Game Master's character connection writing
-  anything but its own actor.
+  anything but its own actor. `game_master_only` then refuses a `GAME_MASTER_ONLY` tool
+  (the two adopt decisions) unless every world it reaches is granted as Game Master to
+  someone who runs it (spec 121 US7).
 - Step 11: `executor.rs` (`execute`): an `AuthenticatedUser` with `is_admin: false`
   and `disabled: false` (step 7 already refused a disabled account), the `McpCall`
   marker, `ViewAsRequest::default()` (the `X-Tf-View-As` header never applies), and the
@@ -277,6 +287,9 @@ Where this lives:
   `auth::viewer::reading_as` (ADR-118 amendment); a mutation never does.
 - Step 12: the resolvers' own checks, unchanged. The schema extensions (`ViewAsGuard`,
   `HumanEdits`) run as for any request.
+- Step 14: an adoption is marked by its resolver instead, since the tool answers with
+  the staged piece rather than the row it became
+  (`graphql/mutations_staged_content.rs`, `mark_assistant_adoptions`).
 - Step 14: `executor.rs` (`record_provenance`, `refresh_tag`) calling
   `crates/thunderforge-server/src/mcp/provenance.rs` (`record_assistant_write_pg`): the tag,
   the write and event 45, in one transaction, after the resolver's own transaction. Who
@@ -297,7 +310,9 @@ Tests: `mcp/executor_tests.rs` (`a_site_administrator_is_a_member_here`,
 `every_call_is_audited_and_keeps_the_connection_alive`, `a_write_is_tagged_recorded_and_announced`,
 `a_game_masters_character_write_answers_its_id_alone_and_is_tagged`), `mcp/reach_tests.rs`,
 `mcp/rate.rs` (inline tests), `apps/thunderforge/src/mcp_reach_honesty_tests.rs`,
-`apps/thunderforge/src/mcp_write_refusals_tests.rs`.
+`apps/thunderforge/src/mcp_write_refusals_tests.rs`, `mcp/mount_http_tests.rs`
+(`a_call_outside_the_grant_leaves_a_refused_row`), `mcp/confinement_tests.rs`,
+`mcp/staged_adopt_tests.rs`.
 
 ## 5. Where an assistant can differ from the web app
 
@@ -327,12 +342,13 @@ the table below.
 | # | What differs | Why | Hazard if wrong | Guard today |
 |---|---|---|---|---|
 | 1 | **Exposure.** A field is a tool only when tagged `@mcp`. | Opt in, one reviewable line (ADR-121, Decision 1). | Security: a tag on a table-running, admin or GM-only field. Correctness: a query the app uses has no tool, so an assistant sees less (spec 119's empty character). | `mcp_surface_tests.rs`: `every_root_field_is_a_tool_or_says_why_not_exactly_once`, `no_tag_sits_on_the_table_on_a_deletion_or_on_administration`, `the_deny_lists_name_real_fields`, `every_scope_used_is_declared`; the app twin `apps/thunderforge/src/mcp_surface_tests.rs`; the count in `mcp_mount.rs` (`the_merged_schema_makes_the_read_tools`). Nothing checks that a query the web app uses has a tool. |
-| 2 | **Default selection.** The tool picks fields; the app writes its own queries. | The client sends arguments only, so the server must choose a selection. | Security: a selected or expanded field shows a player something hidden. Correctness: a needed field is two levels down and dropped. | Field visibility is in resolvers (see Hazards, H2). `player_leak_tests.rs` runs every `world:read` tool through its real selection. `mcp_expand_changes_no_other_tool_s_selection`, `the_dnd_beyond_plan_answers_each_content_row_s_link`, `lore_bodies_are_answered_only_by_root_reads`; `crates/thunderforge-mcp/src/selection_tests.rs`. |
+| 2 | **Default selection.** The tool picks fields; the app writes its own queries. | The client sends arguments only, so the server must choose a selection. | Security: a selected or expanded field shows a player something hidden. Correctness: a needed field is two levels down and dropped. | Field visibility is in resolvers (see Hazards, H2). `player_leak_tests.rs` runs every tool, reads under every scope and then every write, through its real selection, and checks that none was missed. `mcp_expand_changes_no_other_tool_s_selection`, `the_dnd_beyond_plan_answers_each_content_row_s_link`, `lore_bodies_are_answered_only_by_root_reads`; `crates/thunderforge-mcp/src/selection_tests.rs`. |
 | 3 | **The gate.** Switch, standing, rate limit, scope and reach run for assistants only. | An assistant must never hold more than the person, and the Game Master decides whether assistants are there (ADR-121, Decision 3 and 4). | Security: reach misses an id, so a call touches a world outside the grant. Correctness: the gate refuses what the app allows. | It runs before the resolvers and never skips them, so it can only refuse more. `reach_tests.rs`, `executor_tests.rs`, `mcp_reach_honesty_tests.rs` (`no_tool_reaches_a_world_outside_the_grant`), `tagged_arguments_are_ones_reach_can_check`, `scopes_tests.rs`, `access_tests.rs`. |
-| 4 | **Wording.** Tool description and argument names come from doc comments; the server greets each connection with instructions. | One source for the schema and the tools. | Correctness: developer wording, or a wrong hint, misleads the assistant or its client. | `surface_tests.rs` (`tools_carry_description_scope_and_writes`, `the_tool_description_names_its_scope`), `mount_tests.rs` (`the_instructions_say_where_and_as_whom`). See gaps G1 and G2. |
-| 5 | **Resolver branches.** Some resolvers check `ctx.data_opt::<McpCall>()`, and reads under a GM's character run inside `reading_as`. | Attribution of assistant writes, links only an assistant asks for, two narrower rules, and the character view (ADR-118 amendment). | Security: a branch that widens what an assistant may do. Correctness: an assistant-only refusal the app never shows. | `player_leak_tests.rs` for `reading_as`. Narrowing branches have their own tests (`mutations_actor_delete_tests.rs`). No list of the branches exists; see gap G5. |
+| 4 | **Wording.** Tool description and argument names come from doc comments; the server greets each connection with instructions. | One source for the schema and the tools. | Correctness: developer wording, or a wrong hint, misleads the assistant or its client. | `surface_tests.rs` (`tools_carry_description_scope_and_writes`, `the_tool_description_names_its_scope`), `mount_tests.rs` (`the_instructions_say_where_and_as_whom`, `a_connection_that_may_delete_is_not_told_it_cannot`), `mcp_surface_tests.rs` (`every_removal_is_destructive_and_nothing_else_is`), `server_tests.rs` (`mutations_are_destructive_only_when_marked`). |
+| 5 | **Resolver branches.** Some resolvers check `ctx.data_opt::<McpCall>()`, and reads under a GM's character run inside `reading_as`. | Attribution of assistant writes, links only an assistant asks for, two narrower rules, and the character view (ADR-118 amendment). | Security: a branch that widens what an assistant may do. Correctness: an assistant-only refusal the app never shows. | `player_leak_tests.rs` for `reading_as`. Narrowing branches have their own tests (`mutations_actor_delete_tests.rs`). Every branch is listed with its reason in `mcp/branch_sites.rs` (`BRANCH_SITES`); `branch_sites_tests.rs` (`every_assistant_branch_is_listed_with_a_reason`) fails on one unlisted or miscounted. |
 
-Sites that branch on `McpCall` at `32f326b8`: `graphql/assistants.rs` (`assistant_import_link`,
+The closed list is `BRANCH_SITES` in `crates/thunderforge-server/src/mcp/branch_sites.rs`
+(spec 121). At `32f326b8` the sites that branched on `McpCall` were: `graphql/assistants.rs` (`assistant_import_link`,
 `assistant_worlds`: assistant only), `graphql/sheet_import_link.rs` (assistant only),
 `graphql/mutations_actor_delete.rs` (`delete_actor`: an assistant may delete only a
 character no player holds or claims), `graphql/mutations_inventory.rs` (a quantity of
@@ -342,7 +358,8 @@ zero is refused for an assistant), `dndbeyond/graphql.rs`, `image_generation/gra
 `graphql/lore_relationships.rs`, `lore_events.rs` (attribution and links), and
 `mcp/provenance_extension.rs` (skips assistant calls). `auth/viewer.rs`
 (`reading_as_character`) changes `viewer_for`, `Viewer` and the Game Master checks
-inside `reading_as`.
+inside `reading_as`. Spec 121 adds `graphql/mutations_staged_content.rs` (an adoption
+through an assistant marks what it made AI-assisted).
 
 ## Hazards and guards
 
@@ -379,7 +396,8 @@ way (by `created_by`, say) would leak through any selection that reaches it.
 `player_leak_tests.rs` is the guard: it runs every `world:read` tool with its real
 selection, under a player's connection and a GM's character connection, against hidden
 lore, a hidden NPC, a hidden objective, a hidden sub-task, an untold reward and a
-GM-only ability. It covers `world:read` tools only; see gap G3.
+GM-only ability. Since spec 121 it covers every tool under every scope, writes
+included, and fails if a tool was never called.
 
 The one `@mcpExpand` today is `SheetContentChange.link` (type `SheetContentLink`),
 selected by `dndBeyondImportPlan`. That tool is a query under `characters:write`. Reach
@@ -395,9 +413,10 @@ check on the schema, for UUID-typed arguments as well as id-shaped names, inside
 objects too, so a new argument fails a test before it ships. The honesty test
 `no_tool_reaches_a_world_outside_the_grant` calls every tool that takes a world-reaching
 id with ids from a world outside the grant, under every scope, and accepts only reach's
-own refusal. Its weak spots are listed as gaps G4 and G6: tools that reach no world are
-skipped, ids inside `JSON` arguments are seen only by name, and the tables of ids that
-"reach nothing" rely on the resolver confining them.
+own refusal. What it cannot see is tested at the MCP level since spec 121
+(`confinement_tests.rs`): tools that reach no world give nothing of another person's,
+and every id the tables say "reaches nothing" gives nothing of another world. Every
+`JSON` argument is listed with why it carries no reaching id (`JSON_ARGUMENTS`).
 
 ### H4. The gate allows what a resolver refuses
 
@@ -412,7 +431,7 @@ through in its own words.
 Descriptions are static schema text, the same for every connection, so they hold no
 world's data. The per-connection `instructions` text names only the granted worlds, the
 perspective and the character (`mount.rs`, `Instructions`). The risk is wording that
-is wrong, not secret; see gaps G1 and G2.
+is wrong, not secret; gaps G1 and G2 were that, and are closed.
 
 ### H6. A revoked connection keeps working
 
@@ -423,9 +442,15 @@ or a capability turned off therefore holds within five seconds at most.
 
 ## Gaps
 
-Each gap is unguarded or weaker than it should be today. None is fixed here.
+Each gap was unguarded or weaker than it should have been when this document was
+written. Spec 121 (`specs/121-assistant-surface-hardening`) closed all eight; each entry
+names the test that now guards it, seen failing before the fix.
 
 - **G1. Removal tools say they are not destructive.**
+  **Closed (spec 121).** The service marks them: every `content:delete` tool and the
+  writes in `DISCARDING` (`mount.rs`). Guards: `mcp_surface_tests.rs`
+  (`every_removal_is_destructive_and_nothing_else_is`), `server_tests.rs`
+  (`mutations_are_destructive_only_when_marked`).
   `crates/thunderforge-mcp/src/surface.rs`, `ToolDescriptor::annotations`, sets
   `destructive_hint: false` on every mutation, on the stated basis that "a service
   exposes no deleting field". `content:delete` now exposes removals (`deleteActor`,
@@ -436,12 +461,17 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   `mcp_surface_tests.rs` that every `content:delete` tool has `destructive_hint ==
   Some(true)` and no other tool does.
 - **G2. The instructions say "You cannot delete anything".**
+  **Closed (spec 121).** Worded from the granted scopes. Guard: `mount_tests.rs`
+  (`a_connection_that_may_delete_is_not_told_it_cannot`).
   `crates/thunderforge-server/src/mcp/mount.rs`, `instructions_text`, says it to every
   connection, including one granted `content:delete`; `mount_tests.rs`
   (`the_instructions_say_where_and_as_whom`) asserts the sentence. Proposed guard: word
   it from the granted scopes, and a test that a connection with `content:delete` is not
   told it cannot delete.
 - **G3. Reads under write scopes are not leak-tested.**
+  **Closed (spec 121).** `leaks_for` runs every query, then every write, with every scope
+  and capability, and asserts every tool was called. Guard: the three
+  `player_leak_tests.rs` tests.
   `crates/thunderforge-server/src/mcp/player_leak_tests.rs` (`leaks_for`) calls only tools
   with scope `world:read`. Queries under write scopes, such as `dndBeyondImportPlan`
   (the only `@mcpExpand` user), `dndBeyondImportReview`, `dndBeyondImportJob`,
@@ -451,6 +481,9 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   the players-write capability on, and check the answers of write tools with the same
   markers.
 - **G4. Tools that reach no world skip the honesty test.**
+  **Closed (spec 121).** Guards: `confinement_tests.rs`
+  (`account_scoped_ids_of_another_person_give_nothing`,
+  `another_players_staged_pieces_stay_theirs`).
   `apps/thunderforge/src/mcp_reach_honesty_tests.rs` (`arguments` returns `None`) skips
   `assistantWorlds`, `compendium`, `compendiumEntries` and `writeShelfCollectionEntry`,
   and reach skips `AccountScoped` ids (`collectionId`, `compendiumId`, `stagedContent`'s
@@ -458,6 +491,9 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   guard: an MCP-level test that calls each such tool with another person's collection,
   compendium or player id and expects nothing back.
 - **G5. No list of resolver branches on `McpCall`.**
+  **Closed (spec 121).** `BRANCH_SITES` (`mcp/branch_sites.rs`) lists each file with its
+  line count and reason; ADR-121's note of 2026-12-19 names this fifth place. Guard:
+  `branch_sites_tests.rs` (`every_assistant_branch_is_listed_with_a_reason`).
   The sites named in section 5 change behaviour for assistants inside the resolver,
   outside the four places ADR-121's note names. All narrow or attribute today; nothing
   stops one from widening. Proposed guard: a closed-list test, in the style of the
@@ -465,6 +501,10 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   `crates/thunderforge-server/src` and fails on a site not listed with its reason, and
   a line in ADR-121's note naming this fifth place.
 - **G6. Ids that reach nothing, and ids inside JSON, rest on the resolver.**
+  **Closed (spec 121).** Guards: `confinement_tests.rs`
+  (`ids_that_reach_nothing_give_nothing_of_another_world`, which also fails on a table
+  entry with no case) and `mcp_surface_tests.rs`
+  (`every_json_argument_is_listed_with_a_reason`, over `JSON_ARGUMENTS`).
   `reach.rs`: `TOOL_NOT_REACHING` (`loreEntryById`, `loreEntryIndex`, `loreEntriesByIds`,
   `loreRevisionDiff`, `loreEntrySection`, `setPlayerCharacterBinding`) and
   `NOT_REACHING` are trusted to be confined by the resolver's SQL. `loreEntryById` has a
@@ -477,6 +517,9 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   `worldId`) and expect an empty answer, and list `JSON` arguments of tagged fields in
   the surface tables with why they cannot carry a reaching id.
 - **G7. Refusals before the executor are not audited.**
+  **Closed (spec 121).** `ToolExecutor::refused_early`. Guards: `mount_http_tests.rs`
+  (`a_call_outside_the_grant_leaves_a_refused_row`), `server_tests.rs`
+  (`early_refusals_reach_the_executor_s_hook`).
   ADR-121 says every call is audited, refused or not. `server.rs`
   (`GraphQlToolServer::call`) answers "unknown tool" for a tool outside the granted
   scopes, and refuses missing or unknown arguments in `build_request`, before the
@@ -486,6 +529,8 @@ Each gap is unguarded or weaker than it should be today. None is fixed here.
   hook in `GraphQlToolServer`), with a test that drives `/mcp` with a tool outside the
   grant and finds a `refused` row.
 - **G8. The rate limiter fails open and never forgets.**
+  **Closed (spec 121).** Guards: `rate.rs` (`a_poisoned_lock_refuses_then_recovers`,
+  `idle_buckets_are_forgotten_when_a_new_one_comes`).
   `crates/thunderforge-server/src/mcp/rate.rs` (`RateLimiter::check_at`) returns `Ok`
   when its mutex is poisoned, and its `buckets` map keeps an entry per connection for
   the life of the process (`TtlCache` in `grant.rs` prunes; this does not). Proposed

@@ -12,7 +12,19 @@ These are the only changes a client can observe. Everything else in
 | `discardGeneratedImage`, `cancelImageGeneration` | false | **true** (was false) |
 | any other mutation | false | false |
 
-The tool count is unchanged at 170. Names, descriptions and input schemas are unchanged.
+Spec 121 US7 adds `adoptStagedContent(id)` and `adoptAllStagedContent(worldId, playerId)`
+under `items:write`, neither of them destructive. The tool count goes from 170 to 172.
+Other names, descriptions and input schemas are unchanged, apart from `stagedContent`'s
+description, which no longer says every decision is made in the app.
+
+## `tools/call`: adopt (US7)
+
+- Allowed only for a connection granted the world as Game Master, by a person who runs it,
+  in a world that allows Game Masters' assistants. Anything else is refused before it
+  runs: "refused: only the world's Game Master's own assistant may adopt staged content".
+  A character connection gets the existing "may change only its own character" refusal.
+- On success, the answer is the resolver's own (`StagedContent`, or a list of them). Each
+  adopted piece is marked AI-assisted, as its ability or item.
 
 ## `initialize`: instructions
 

@@ -57,6 +57,9 @@ pub enum IdKind {
     /// scene by its id. Reach finds its world; the resolver checks it is the
     /// kind named.
     ImageTarget,
+    /// Spec 121 US7: a piece a player brought in, waiting on the Game
+    /// Master (spec 048).
+    StagedContent,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -111,6 +114,8 @@ pub const BARE_ID: &[(&str, IdKind)] = &[
     ("deleteLoreKind", IdKind::LoreKind),
     ("deleteSessionRecap", IdKind::SessionRecap),
     ("imageGenerationJob", IdKind::ImageJob),
+    // Spec 121 US7: the staged piece the Game Master asked to adopt.
+    ("adoptStagedContent", IdKind::StagedContent),
 ];
 
 /// Names that mean one thing in one tool only, wherever they sit in its
@@ -146,7 +151,37 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     // Spec 119 T090: a filter on the queue of the world `worldId` reaches.
     // It names a person, and `decide::list` keeps a Player to their own.
     ("stagedContent", "playerId", IdKind::AccountScoped),
+    // Spec 121 US7: whose pieces, in the world `worldId` reaches;
+    // `decide::adopt_all` takes only that world's pending ones.
+    ("adoptAllStagedContent", "playerId", IdKind::AccountScoped),
 ];
+
+/// Spec 121 US7: tools only the world's Game Master's own assistant may
+/// use, whatever the scope and the capabilities would allow. Adopting is
+/// the Game Master's decision (spec 048 FR-033b); a Trusted Player may
+/// adopt in the app, but not through an assistant, and a Game Master's
+/// character connection is a player's view, not the Game Master's.
+pub const GAME_MASTER_ONLY: &[&str] = &["adoptStagedContent", "adoptAllStagedContent"];
+
+/// [`GAME_MASTER_ONLY`] held: every world the call reaches is granted to
+/// this connection as its Game Master, and there is at least one.
+pub fn game_master_only(grant: &McpGrant, tool: &str, reached: &[Reached]) -> Result<(), Refused> {
+    if !GAME_MASTER_ONLY.contains(&tool) {
+        return Ok(());
+    }
+    let as_game_master = !reached.is_empty()
+        && reached.iter().all(|world| {
+            world.runs_world
+                && grant
+                    .world(world.world_id)
+                    .is_some_and(|w| w.perspective == Perspective::GameMaster)
+        });
+    if as_game_master {
+        Ok(())
+    } else {
+        Err(Refused::GameMasterOnly)
+    }
+}
 
 /// [`kind_of`] for one tool: its own names ([`TOOL_ID_KINDS`]) first.
 pub fn tool_kind_of(tool: &str, key: &str) -> Option<IdKind> {
@@ -304,6 +339,8 @@ pub enum Refused {
     UnknownArgument {
         name: String,
     },
+    /// Spec 121 US7: a [`GAME_MASTER_ONLY`] tool, from any other connection.
+    GameMasterOnly,
 }
 
 impl Refused {
@@ -325,6 +362,10 @@ impl Refused {
             }
             Refused::UnknownArgument { name } => {
                 format!("refused: `{name}` is not an argument assistants may use")
+            }
+            Refused::GameMasterOnly => {
+                "refused: only the world's Game Master's own assistant may adopt staged content"
+                    .to_owned()
             }
         }
     }
@@ -478,6 +519,14 @@ pub async fn world_of(
         IdKind::ImageJob => {
             sqlx::query_scalar!(
                 "SELECT world_id FROM image_generation_jobs WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::StagedContent => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM world_staged_content WHERE id = $1",
                 id
             )
             .fetch_optional(&mut *conn)

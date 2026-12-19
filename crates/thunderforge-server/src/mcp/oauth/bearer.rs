@@ -31,6 +31,9 @@ pub struct Bearer {
     /// The instance's public origin, for the `WWW-Authenticate` header.
     origin: String,
     switch: TtlCache<(), bool>,
+    /// `Some` only in tests: the switch's value, instead of reading it (it
+    /// is instance-wide, so a test that turned it on would race the rest).
+    switch_override: Option<bool>,
     grants: TtlCache<Vec<u8>, Option<McpGrant>>,
 }
 
@@ -40,11 +43,27 @@ impl Bearer {
             state,
             origin: origin.into().trim_end_matches('/').to_owned(),
             switch: TtlCache::new(CACHE_FOR),
+            switch_override: None,
+            grants: TtlCache::new(CACHE_FOR),
+        })
+    }
+
+    /// Tests only: the door as if the switch were `on`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn with_switch(state: AppState, origin: impl Into<String>, on: bool) -> Arc<Self> {
+        Arc::new(Self {
+            state,
+            origin: origin.into().trim_end_matches('/').to_owned(),
+            switch: TtlCache::new(CACHE_FOR),
+            switch_override: Some(on),
             grants: TtlCache::new(CACHE_FOR),
         })
     }
 
     async fn switched_on(&self) -> bool {
+        if let Some(on) = self.switch_override {
+            return on;
+        }
         let now = Instant::now();
         if let Some(on) = self.switch.get(&(), now) {
             return on;
