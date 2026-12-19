@@ -277,3 +277,56 @@ fn lore_bodies_are_answered_only_by_root_reads() {
         "{edit:?}"
     );
 }
+
+/// Spec 119 pilot follow-up (T085): the plan tool answers each content
+/// row's `link`, so an assistant can show quantities, uses and choices
+/// before it accepts.
+#[test]
+fn the_dnd_beyond_plan_answers_each_content_row_s_link() {
+    let surface = McpSurface::from_sdl(&sdl()).unwrap();
+    let selection = surface
+        .tool("dndBeyondImportPlan")
+        .and_then(|t| t.selection.clone())
+        .expect("dndBeyondImportPlan selects");
+    assert!(
+        selection
+            .contains("link { prepared uses recharge quantity attuned equipped choice grantedBy }"),
+        "{selection}"
+    );
+    assert!(selection.contains("content {"), "{selection}");
+}
+
+/// T085: `@mcpExpand` is opt-in. With it stripped from the SDL, every tool
+/// but the ones answering a `SheetContentChange` one level down selects
+/// byte for byte what it selects with it.
+#[test]
+fn mcp_expand_changes_no_other_tool_s_selection() {
+    let with = McpSurface::from_sdl(&sdl()).unwrap();
+    let stripped: String = sdl()
+        .lines()
+        .map(|line| {
+            if line.trim_start().starts_with("directive ") {
+                line.to_owned()
+            } else {
+                line.replace(" @mcpExpand", "")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let without = McpSurface::from_sdl(&stripped).unwrap();
+    assert_eq!(with.tools().len(), without.tools().len());
+    let changed: BTreeSet<String> = with
+        .tools()
+        .iter()
+        .filter(|tool| {
+            let other = without.tool(&tool.name).expect("same tools");
+            other.selection != tool.selection
+        })
+        .map(|tool| tool.name.clone())
+        .collect();
+    assert_eq!(
+        changed,
+        BTreeSet::from(["dndBeyondImportPlan".to_owned()]),
+        "only the plan tool selects differently"
+    );
+}

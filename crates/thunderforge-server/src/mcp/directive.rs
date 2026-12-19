@@ -8,7 +8,7 @@
 //! The scope must be one of [`super::scopes::SCOPES`]; the surface test
 //! fails the build otherwise.
 
-pub use thunderforge_mcp::directive::{mcp, mcp_body};
+pub use thunderforge_mcp::directive::{mcp, mcp_body, mcp_expand};
 
 #[cfg(test)]
 #[path = "directive_tests.rs"]

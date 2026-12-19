@@ -49,6 +49,32 @@ pub fn is_body(field: &async_graphql::parser::types::FieldDefinition) -> bool {
         .any(|d| d.node.name.node.as_str() == BODY_DIRECTIVE_NAME)
 }
 
+/// The `@mcpExpand` field directive (spec 119 pilot follow-up): marks an
+/// object field worth selecting even two levels down. One level down, a
+/// tool's default selection takes only leaves ([`crate::selection`]); a field
+/// carrying this directive is selected there too, with its own leaves, and
+/// no further. Opt-in, so no other tool's selection changes.
+///
+/// ```ignore
+/// #[graphql(directive = thunderforge_mcp::directive::mcp_expand::apply())]
+/// pub link: SheetContentLink,
+/// ```
+#[allow(non_camel_case_types)]
+#[async_graphql::TypeDirective(name = "mcpExpand", location = "FieldDefinition")]
+pub fn mcp_expand() {}
+
+/// The `@mcpExpand` directive's name as it appears in SDL.
+pub const EXPAND_DIRECTIVE_NAME: &str = "mcpExpand";
+
+/// Whether `field` is marked `@mcpExpand`.
+#[must_use]
+pub fn is_expanded(field: &async_graphql::parser::types::FieldDefinition) -> bool {
+    field
+        .directives
+        .iter()
+        .any(|d| d.node.name.node.as_str() == EXPAND_DIRECTIVE_NAME)
+}
+
 /// One `@mcp` invocation read from SDL.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct McpDirective {

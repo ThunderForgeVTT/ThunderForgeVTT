@@ -9,10 +9,14 @@
 //! text, its rendered HTML) is selected only on the type a read returns.
 //! One level down, and anywhere in a write's answer, it is left out, so a
 //! list of related entries or a write's echo stays small.
+//!
+//! Spec 119 (pilot follow-up): one level down, an object field marked
+//! `@mcpExpand` is selected with its own leaves, and nothing deeper. Only
+//! types carrying the directive select differently.
 
 use async_graphql::parser::types::{FieldDefinition, TypeKind};
 
-use crate::directive::is_body;
+use crate::directive::{is_body, is_expanded};
 use crate::surface::{OperationKind, SchemaIndex, base_name};
 
 /// The selection for a read returning `type_text` (`[LoreEntry!]!`), or
@@ -69,8 +73,32 @@ pub fn default_selection_for(
 }
 
 /// `{ a b c }`: the scalar and enum fields of an object or interface type
-/// that need no arguments, or `None` if there are none.
+/// that need no arguments, plus each `@mcpExpand` object field with its own
+/// leaves, or `None` if there are none.
 fn leaves(index: &SchemaIndex, type_name: &str) -> Option<String> {
+    let names: Vec<String> = index
+        .fields(type_name)
+        .iter()
+        .map(|f| &f.node)
+        .filter(|f| !needs_arguments(f) && !is_body(f))
+        .filter_map(|f| {
+            let field = f.name.node.as_str();
+            let ty = base_name(&f.ty.node);
+            if is_leaf(index, ty) {
+                Some(field.to_owned())
+            } else if is_expanded(f) {
+                scalar_leaves(index, ty).map(|inner| format!("{field} {inner}"))
+            } else {
+                None
+            }
+        })
+        .collect();
+    (!names.is_empty()).then(|| format!("{{ {} }}", names.join(" ")))
+}
+
+/// `{ a b c }`: only the scalar and enum fields, for an expanded field, so
+/// an expansion never reaches further.
+fn scalar_leaves(index: &SchemaIndex, type_name: &str) -> Option<String> {
     let names: Vec<&str> = index
         .fields(type_name)
         .iter()

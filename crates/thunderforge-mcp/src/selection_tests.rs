@@ -137,3 +137,75 @@ fn the_plain_selection_is_a_reads() {
         select_for("Entry", OperationKind::Query)
     );
 }
+
+/// Spec 119 pilot follow-up (T085): an `@mcpExpand` field one level down is
+/// selected with its own leaves, and only its leaves.
+const EXPANDS: &str = r#"
+directive @mcpExpand on FIELD_DEFINITION
+type Plan {
+  hash: String!
+  content: [Change!]!
+  plain: [Plain!]!
+}
+type Change {
+  kind: String!
+  link: Link! @mcpExpand
+  other: Link!
+}
+type Plain {
+  kind: String!
+  link: Link!
+}
+type Link {
+  quantity: Int
+  choice: String
+  grantedBy: [String!]!
+  deeper: Deeper @mcpExpand
+}
+type Deeper {
+  x: Int
+}
+"#;
+
+#[test]
+fn an_expanded_field_one_level_down_brings_its_leaves() {
+    assert_eq!(
+        select(EXPANDS, "Plan").as_deref(),
+        Some(
+            "{ hash content { kind link { quantity choice grantedBy } } \
+             plain { kind } }"
+        )
+    );
+}
+
+#[test]
+fn an_expanded_field_is_judged_where_it_sits() {
+    // On the type a tool returns, every object field already brings its
+    // leaves, marked or not. One level down from there (`Link`), the marked
+    // `deeper` is the field the rule expands, with its leaves and no more.
+    assert_eq!(
+        select(EXPANDS, "Change").as_deref(),
+        Some(
+            "{ kind link { quantity choice grantedBy deeper { x } } \
+             other { quantity choice grantedBy deeper { x } } }"
+        )
+    );
+    // Reached through an expansion, `deeper` is not expanded again.
+    assert!(!select(EXPANDS, "Plan").unwrap().contains("deeper"));
+}
+
+#[test]
+fn without_the_directive_the_selection_is_unchanged() {
+    let stripped = EXPANDS.replace(": Link! @mcpExpand", ": Link!");
+    assert_eq!(
+        select(&stripped, "Plan").as_deref(),
+        Some("{ hash content { kind } plain { kind } }")
+    );
+    // The directive only adds the expanded field: drop it from the expanded
+    // selection and the rest is byte-identical.
+    let expanded = select(EXPANDS, "Plan").unwrap();
+    assert_eq!(
+        expanded.replace(" link { quantity choice grantedBy }", ""),
+        select(&stripped, "Plan").unwrap()
+    );
+}

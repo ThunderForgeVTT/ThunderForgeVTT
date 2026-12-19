@@ -110,7 +110,10 @@ pub struct GraphQLSheetContentChange {
     pub removed: bool,
     /// On a re-import: on the sheet and linked already.
     pub linked: bool,
-    /// How the actor has it, as the sheet says (spec 119).
+    /// How the actor has it, as the sheet says (spec 119). Expanded in an
+    /// assistant's plan (`@mcpExpand`), so quantities, uses and choices show
+    /// before the plan is accepted.
+    #[graphql(directive = crate::mcp::directive::mcp_expand::apply())]
     pub link: GraphQLSheetContentLink,
     /// What the piece itself is (a spell's range, an item's weight each).
     pub fields: Json<Value>,

@@ -83,11 +83,20 @@ test("a Game Master's assistant imports, links and deletes; a claimed actor is r
     const plan = await assistant.callJson<{
       planHash: string;
       fields: { target: string }[];
-      content: { name: string; link: { grantedBy: string[] } }[];
+      content: {
+        name: string;
+        link?: { grantedBy: string[]; quantity: number | null };
+      }[];
     }>("dndBeyondImportPlan", { jobId: started.id });
     expect(plan.planHash).toBe(review.planHash);
     expect(plan.fields.length).toBeGreaterThan(0);
     expect(plan.content.length).toBeGreaterThan(0);
+    // Each row says how the actor has it (spec 119 T085), so an assistant
+    // can show quantities and uses before it accepts.
+    expect(plan.content.every((row) => row.link !== undefined)).toBe(true);
+    expect(plan.content.some((row) => (row.link?.quantity ?? 0) > 1)).toBe(
+      true,
+    );
     await assistant.callJson<Job>("acceptDndBeyondImport", {
       input: {
         jobId: started.id,

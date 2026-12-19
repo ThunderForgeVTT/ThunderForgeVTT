@@ -9976,9 +9976,11 @@ type SheetContentChange {
 	"""
 	linked: Boolean!
 	"""
-	How the actor has it, as the sheet says (spec 119).
+	How the actor has it, as the sheet says (spec 119). Expanded in an
+	assistant's plan (`@mcpExpand`), so quantities, uses and choices show
+	before the plan is accepted.
 	"""
-	link: SheetContentLink!
+	link: SheetContentLink! @mcpExpand
 	"""
 	What the piece itself is (a spell's range, an item's weight each).
 	"""
@@ -11357,6 +11359,19 @@ async fn content(&self) -> String { .. }
 ```
 """
 directive @mcpBody on FIELD_DEFINITION
+"""
+The `@mcpExpand` field directive (spec 119 pilot follow-up): marks an
+object field worth selecting even two levels down. One level down, a
+tool's default selection takes only leaves ([`crate::selection`]); a field
+carrying this directive is selected there too, with its own leaves, and
+no further. Opt-in, so no other tool's selection changes.
+
+```ignore
+#[graphql(directive = thunderforge_mcp::directive::mcp_expand::apply())]
+pub link: SheetContentLink,
+```
+"""
+directive @mcpExpand on FIELD_DEFINITION
 """
 Directs the executor to skip this field or fragment when the `if` argument is true.
 """
