@@ -1,5 +1,5 @@
 import type { SheetContentChange } from "@/api/sheetImport";
-import { contentText } from "./rows";
+import { contentDetails, contentText } from "./rows";
 
 /**
  * One spell, feature or item the sheet links: the world's own, or a piece
@@ -7,6 +7,7 @@ import { contentText } from "./rows";
  */
 export function ContentRow({ change }: { change: SheetContentChange }) {
   const staged = !change.removed && change.resolution !== "WORLD";
+  const details = change.removed ? "" : contentDetails(change);
   return (
     <li
       className="flex flex-wrap items-baseline justify-between gap-2 py-1 text-sm"
@@ -16,6 +17,14 @@ export function ContentRow({ change }: { change: SheetContentChange }) {
     >
       <span className={change.removed ? "line-through" : undefined}>
         {change.name}
+        {details ? (
+          <span
+            className="ml-2 text-xs text-muted-foreground"
+            data-testid="sheet-import-content-details"
+          >
+            {details}
+          </span>
+        ) : null}
       </span>
       <span
         className={

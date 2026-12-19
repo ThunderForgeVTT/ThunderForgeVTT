@@ -78,10 +78,20 @@ test("a Game Master's assistant imports, links and deletes; a claimed actor is r
       "dndBeyondImportReview",
       { jobId: started.id },
     );
+    // Spec 119 FR-060: the assistant reads the plan itself, the same plan
+    // the review page shows, and accepts with its fingerprint.
+    const plan = await assistant.callJson<{
+      planHash: string;
+      fields: { target: string }[];
+      content: { name: string; link: { grantedBy: string[] } }[];
+    }>("dndBeyondImportPlan", { jobId: started.id });
+    expect(plan.planHash).toBe(review.planHash);
+    expect(plan.fields.length).toBeGreaterThan(0);
+    expect(plan.content.length).toBeGreaterThan(0);
     await assistant.callJson<Job>("acceptDndBeyondImport", {
       input: {
         jobId: started.id,
-        planHash: review.planHash,
+        planHash: plan.planHash,
         overwritePlayState: [],
         clearDescription: false,
       },

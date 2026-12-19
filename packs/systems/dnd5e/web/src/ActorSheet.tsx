@@ -13,6 +13,7 @@ import {
   sheetFacets,
 } from "./derived-data.ts";
 import AbilitiesSection from "./sheet/AbilitiesSection";
+import { readSaveModifiers } from "./sheet/saveModifiers";
 import ClassesSection from "./sheet/ClassesSection";
 import CoinsSection from "./sheet/CoinsSection";
 import CombatSection from "./sheet/CombatSection";
@@ -360,6 +361,7 @@ export default function DnD5eActorSheet({
             mod={mod}
             proficiencyBonus={proficiencyBonus}
             saveProficiencies={saveProficiencies}
+            saveModifiers={readSaveModifiers(proficiencyData)}
             handleScoreChange={handleScoreChange}
             writeProficiencies={writeProficiencies}
             onRoll={roll}

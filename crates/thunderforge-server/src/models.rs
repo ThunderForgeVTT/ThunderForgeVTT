@@ -1474,6 +1474,8 @@ pub struct ActorAbilityEntry {
     pub uses_used: Option<i16>,
     /// `short_rest`, `long_rest`, `dawn` or `none`.
     pub recharge: Option<String>,
+    /// Spec 119: what the character chose for the feature ("Protector").
+    pub choice: Option<String>,
 }
 
 /// Spec 025 (FR-032): a share link for one ability. `revoked` is a soft flag,

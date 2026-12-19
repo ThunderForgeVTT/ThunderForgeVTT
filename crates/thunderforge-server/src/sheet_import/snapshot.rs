@@ -34,6 +34,10 @@ pub struct AbilityLink {
     pub recharge: Option<String>,
     /// The world ability's vocabulary type, or the staged piece's kind.
     pub vocabulary: Option<String>,
+    /// What the character chose for the feature (spec 119 FR-002). A
+    /// snapshot taken before choices existed has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<String>,
 }
 
 /// One item the actor carries.
@@ -121,7 +125,7 @@ pub async fn load(
         AbilityLink,
         r#"SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,
                   l.granted_by, l.uses_max, l.uses_used, l.recharge,
-                  COALESCE(a.classification, s.kind) AS "vocabulary?"
+                  COALESCE(a.classification, s.kind) AS "vocabulary?", l.choice
            FROM world_actor_abilities AS l
            LEFT JOIN world_abilities AS a ON a.id = l.ability_id
            LEFT JOIN world_staged_content AS s ON s.id = l.staged_id

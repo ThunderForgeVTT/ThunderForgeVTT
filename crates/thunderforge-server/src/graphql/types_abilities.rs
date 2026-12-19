@@ -307,6 +307,9 @@ pub struct GraphQLActorAbilityEntry {
     pub ability_name: String,
     pub classification: Option<String>,
     pub gm_only: bool,
+    /// What the character chose for this feature, as a sheet import read
+    /// it: "Protector" for a Divine Order (spec 119).
+    pub choice: Option<String>,
 }
 
 /// Spec 025 (FR-032): an ability share link.

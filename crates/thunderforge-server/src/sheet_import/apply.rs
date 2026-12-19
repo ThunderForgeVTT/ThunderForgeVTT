@@ -715,6 +715,7 @@ async fn write_ability_link(
         .then(|| truncate(&change.link.granted_by.join(", "), 200));
     let recharge = change.link.recharge.as_deref().map(|r| truncate(r, 16));
     let uses_max = change.link.uses.map(|u| u.clamp(0, i16::MAX as i32) as i16);
+    let choice = change.link.choice.as_deref().map(|c| truncate(c, 200));
     let existing = planned
         .ctx
         .state
@@ -725,10 +726,13 @@ async fn write_ability_link(
     let now = Utc::now().naive_utc();
     match existing {
         Some(id) => {
+            // What the sheet leaves unsaid (whether a spell is prepared, a
+            // feature's choice) keeps the table's value (spec 119 FR-012).
             sqlx::query_scalar!(
                 "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
-                     ability_name_snapshot = $4, prepared = $5, granted_by = $6,
-                     uses_max = $7, recharge = $8, updated_at = $9
+                     ability_name_snapshot = $4, prepared = COALESCE($5, prepared),
+                     granted_by = $6, uses_max = $7, recharge = $8, updated_at = $9,
+                     choice = COALESCE($10, choice)
                  WHERE id = $1
                  RETURNING id",
                 id,
@@ -740,6 +744,7 @@ async fn write_ability_link(
                 uses_max,
                 recharge,
                 now,
+                choice,
             )
             .fetch_one(&mut *conn)
             .await
@@ -747,8 +752,8 @@ async fn write_ability_link(
         None => {
             sqlx::query_scalar!(
                 "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,
-                     ability_name_snapshot, prepared, granted_by, uses_max, recharge)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
                  RETURNING id",
                 planned.ctx.actor.id,
                 ability_id,
@@ -758,6 +763,7 @@ async fn write_ability_link(
                 granted_by,
                 uses_max,
                 recharge,
+                choice,
             )
             .fetch_one(&mut *conn)
             .await
@@ -778,7 +784,9 @@ async fn write_item_link(
         LinkTarget::Staged(id) => (None, Some(*id)),
     };
     let quantity = change.link.quantity.unwrap_or(1).max(0);
-    let equipped = change.link.equipped.unwrap_or(false);
+    // The export never prints equipped: an item the actor holds keeps
+    // whether it is equipped, and a new one starts unequipped (FR-024).
+    let equipped = change.link.equipped;
     let attuned = change.link.attuned.unwrap_or(false);
     let existing = planned
         .ctx
@@ -792,7 +800,8 @@ async fn write_item_link(
         Some(id) => {
             sqlx::query_scalar!(
                 "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,
-                     item_name_snapshot = $4, quantity = $5, equipped = $6, attuned = $7,
+                     item_name_snapshot = $4, quantity = $5, equipped = COALESCE($6, equipped),
+                     attuned = $7,
                      updated_by = $8, updated_at = $9
                  WHERE id = $1
                  RETURNING id",
@@ -820,7 +829,7 @@ async fn write_item_link(
                 staged_id,
                 change.name,
                 quantity,
-                equipped,
+                equipped.unwrap_or(false),
                 attuned,
                 user_id,
             )

@@ -342,3 +342,127 @@ async fn the_export_names_the_username_and_a_session_but_never_its_value() {
     assert!(!text.contains("export-secret"), "the value never leaves");
     assert!(!text.contains("1234"), "nor its hint");
 }
+
+// ---------------------------------------------- spec 119: the plan tool --
+
+const SHEET: &[u8] =
+    include_bytes!("../../../../packs/systems/dnd5e/sheet/tests/fixtures/wizard11-cleric1.pdf");
+
+fn systems_dir() -> String {
+    format!("{}/../../packs/systems", env!("CARGO_MANIFEST_DIR"))
+}
+
+impl Table {
+    /// Move a job to review with the server's reading of the fixture, as
+    /// the worker would.
+    async fn ready(&self, job: Uuid) -> Value {
+        let (_, reading) =
+            crate::sheet_import::apply::read_natively("dnd5e", SHEET).expect("the fixture reads");
+        let mut conn = crate::db::acquire(&self.state.pg).await.unwrap();
+        sqlx::query!(
+            "UPDATE dndbeyond_import_jobs SET state = 'parsing' WHERE id = $1",
+            job
+        )
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+        assert!(
+            jobs::ready_for_review(
+                &mut conn,
+                job,
+                SHEET,
+                "sha",
+                &reading,
+                "hash",
+                Utc::now() + chrono::Duration::hours(1),
+            )
+            .await
+            .unwrap()
+        );
+        reading
+    }
+
+    async fn plan(
+        &self,
+        user: Uuid,
+        assistant: bool,
+        job: Uuid,
+        corrections: Option<Value>,
+    ) -> GraphQLResult<thunderforge_sheet_import::ImportPlan> {
+        review_plan(
+            &self.state,
+            &systems_dir(),
+            user,
+            false,
+            assistant,
+            job,
+            corrections.as_ref(),
+        )
+        .await
+    }
+}
+
+/// FR-060: the plan tool gives the review's own plan, corrections and all.
+#[tokio::test]
+async fn the_plan_of_a_waiting_review_is_the_preview_s() {
+    let t = table();
+    t.username(t.gm, "gm").await;
+    let job = t.start(t.gm, Some(LINK), false).await.unwrap();
+    assert_eq!(
+        code(&t.plan(t.gm, false, job.id, None).await.unwrap_err()),
+        "NOT_READY"
+    );
+    let reading = t.ready(job.id).await;
+    for corrections in [None, Some(serde_json::json!({ "abilities.str": 9 }))] {
+        let plan = t
+            .plan(t.gm, true, job.id, corrections.clone())
+            .await
+            .unwrap();
+        let preview = crate::sheet_import::preview::sheet_import_preview_impl(
+            &t.state,
+            &systems_dir(),
+            t.gm,
+            false,
+            t.actor,
+            &reading,
+            corrections.as_ref(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            thunderforge_sheet_import::plan_hash(&plan),
+            thunderforge_sheet_import::plan_hash(&preview)
+        );
+        assert!(!plan.content.is_empty());
+    }
+
+    let stranger = insert_test_user(&mut test_db());
+    assert_eq!(
+        code(&t.plan(stranger, false, job.id, None).await.unwrap_err()),
+        "NOT_FOUND"
+    );
+}
+
+/// FR-061a: a player's assistant reads only the plan for the player's own
+/// claimed character.
+#[tokio::test]
+async fn a_players_assistant_reads_only_its_own_character_s_plan() {
+    let t = table();
+    let unclaimed = t.player(false);
+    t.username(unclaimed, "p1").await;
+    let job = t.start(unclaimed, Some(LINK), false).await.unwrap();
+    t.ready(job.id).await;
+    // In the UI the player may (Editor); through an assistant, not unclaimed.
+    assert!(t.plan(unclaimed, false, job.id, None).await.is_ok());
+    assert_eq!(
+        code(&t.plan(unclaimed, true, job.id, None).await.unwrap_err()),
+        "NOT_ALLOWED"
+    );
+
+    let t = table();
+    let holder = t.player(true);
+    t.username(holder, "p2").await;
+    let job = t.start(holder, Some(LINK), true).await.unwrap();
+    t.ready(job.id).await;
+    assert!(t.plan(holder, true, job.id, None).await.is_ok());
+}

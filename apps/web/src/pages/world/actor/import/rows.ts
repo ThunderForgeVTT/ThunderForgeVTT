@@ -68,6 +68,49 @@ export function contentText(change: SheetContentChange): string {
     : RESOLUTION_TEXT[change.resolution];
 }
 
+/** "long_rest" as "long rest". */
+const words = (text: string) => text.replace(/_/g, " ");
+
+/** "1 lb.", "0.075 lb.". */
+const pounds = (weight: number) => `${Number(weight.toFixed(3))} lb.`;
+
+/**
+ * Spec 119 FR-051: what the sheet says about a piece, in plain words, after
+ * its name: "×2, 1 lb. each", "2 / long rest · 1 Reaction",
+ * "Choice: Protector", "Ritual · Concentration". Empty when it says nothing.
+ */
+export function contentDetails(change: SheetContentChange): string {
+  const { link, fields } = change;
+  const parts: string[] = [];
+  if (link.choice) parts.push(`Choice: ${link.choice}`);
+  const uses =
+    link.uses !== null
+      ? `${link.uses} / ${words(link.recharge ?? "use")}`
+      : null;
+  const activation =
+    typeof fields.activation === "string" ? fields.activation : null;
+  if (uses && activation) parts.push(`${uses} \u00b7 ${activation}`);
+  else if (uses) parts.push(uses);
+  else if (activation) parts.push(activation);
+  if (change.kind === "item") {
+    const weight = typeof fields.weight === "number" ? fields.weight : null;
+    const quantity = link.quantity ?? 1;
+    if (quantity !== 1 || weight !== null) {
+      const each = weight !== null ? pounds(weight) : null;
+      if (quantity !== 1)
+        parts.push(
+          each ? `\u00d7${quantity}, ${each} each` : `\u00d7${quantity}`,
+        );
+      else if (each) parts.push(each);
+    }
+    if (link.attuned) parts.push("attuned");
+  }
+  if (fields.ritual === true) parts.push("Ritual");
+  if (fields.concentration === true) parts.push("Concentration");
+  if (link.prepared === true) parts.push("prepared");
+  return parts.join(" \u00b7 ");
+}
+
 /** What accepting does to a field: nothing, a new value, or a replaced one. */
 export type ChangeKind = "same" | "new" | "overwrites";
 

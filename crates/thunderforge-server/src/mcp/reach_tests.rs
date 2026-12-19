@@ -383,13 +383,14 @@ fn a_tools_own_id_names_count_for_that_tool_alone() {
     assert_eq!(tool_kind_of("createLoreEntry", "effectId"), None);
 }
 
-/// Spec 118: a `jobId` is a D&D Beyond import to its four tools, and still
-/// a picture job everywhere else.
+/// Spec 118: a `jobId` is a D&D Beyond import to its tools (spec 119 adds
+/// the plan), and still a picture job everywhere else.
 #[test]
 fn a_dndbeyond_job_id_is_not_a_picture_job() {
     for tool in [
         "dndBeyondImportJob",
         "dndBeyondImportReview",
+        "dndBeyondImportPlan",
         "acceptDndBeyondImport",
         "cancelDndBeyondImport",
     ] {

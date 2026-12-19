@@ -729,6 +729,37 @@
           },
           "description": "Ids of proficient skills whose proficiency bonus is doubled"
         },
+        "saving_throw_modifiers": {
+          "type": "array",
+          "description": "Standing advantage, disadvantage or bonus on saving throws, shown beside the saves. Rolls do not apply them.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": ["advantage", "disadvantage", "bonus"]
+              },
+              "ability": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "strength",
+                  "dexterity",
+                  "constitution",
+                  "intelligence",
+                  "wisdom",
+                  "charisma"
+                ]
+              },
+              "amount": {
+                "type": "integer"
+              },
+              "condition": {
+                "type": "string"
+              }
+            }
+          }
+        },
         "saving_throw_proficiencies": {
           "type": "object",
           "description": "Saving throw proficiency flags",
@@ -899,6 +930,12 @@
             "type": "integer",
             "min": 0,
             "label": "Experience Points"
+          },
+          "advancement": {
+            "type": "string",
+            "enum": ["xp", "milestone"],
+            "label": "Levelling",
+            "description": "How the character levels: by experience points, or by milestone, when the table decides."
           },
           "inspiration": {
             "type": "boolean",
@@ -1764,6 +1801,7 @@
       "identity.alignment": "trait_data.alignment",
       "identity.size": "trait_data.size",
       "identity.xp": "trait_data.experience",
+      "identity.advancement": "trait_data.advancement",
       "classes": "trait_data.classes",
       "abilities.str": "ability_data.strength",
       "abilities.dex": "ability_data.dexterity",
@@ -1772,6 +1810,7 @@
       "abilities.wis": "ability_data.wisdom",
       "abilities.cha": "ability_data.charisma",
       "proficiencies.saves": "proficiency_data.saving_throw_proficiencies",
+      "proficiencies.save_modifiers": "proficiency_data.saving_throw_modifiers",
       "proficiencies.skills": "proficiency_data.skill_proficiencies",
       "proficiencies.armour": "proficiency_data.armor",
       "proficiencies.weapons": "proficiency_data.weapons",

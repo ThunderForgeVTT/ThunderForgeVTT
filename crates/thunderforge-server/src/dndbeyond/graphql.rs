@@ -131,7 +131,7 @@ impl From<JobRow> for DndBeyondImportJob {
 }
 
 /// What the review is made from: the server's own reading of the sheet. The
-/// page asks `sheetImportPreview` for the plan, with any corrections.
+/// page asks `dndBeyondImportPlan` for the plan, with any corrections.
 #[derive(SimpleObject, Clone, Debug)]
 pub struct DndBeyondImportReview {
     pub job_id: Uuid,
@@ -415,6 +415,44 @@ pub async fn accept(
     Ok(row)
 }
 
+/// Spec 119 FR-060: the plan a job waiting for review will apply, made the
+/// way `sheetImportPreview` makes it from the job's own reading, so the two
+/// agree on the fingerprint. Shared by the query and tests.
+pub async fn review_plan(
+    state: &AppState,
+    systems_dir: &str,
+    user_id: Uuid,
+    is_admin: bool,
+    from_assistant: bool,
+    job_id: Uuid,
+    corrections: Option<&Value>,
+) -> GraphQLResult<thunderforge_sheet_import::ImportPlan> {
+    require_enabled(state).await?;
+    let job = own_job(state, user_id, job_id).await?;
+    let (jobs::READY_FOR_REVIEW, Some(actor_id), Some(reading)) =
+        (job.state.as_str(), job.actor_id, job.reading)
+    else {
+        return Err(refusal(
+            "NOT_READY",
+            "This import is not waiting for review.",
+        ));
+    };
+    if from_assistant {
+        require_assistant_may(state, user_id, is_admin, actor_id).await?;
+    }
+    crate::sheet_import::preview::sheet_import_preview_impl(
+        state,
+        systems_dir,
+        user_id,
+        is_admin,
+        actor_id,
+        &reading,
+        corrections,
+    )
+    .await
+    .map_err(|e| refusal_from_sheet(&e))
+}
+
 /// Each change to one job, ending after a final state (research R5).
 pub fn job_updates(
     state: AppState,
@@ -481,7 +519,7 @@ impl DndBeyondQuery {
     }
 
     /// The server's reading of a sheet waiting for review. Ask
-    /// `sheetImportPreview` with it for the plan and its fingerprint.
+    /// `dndBeyondImportPlan` for the plan and its fingerprint.
     #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
     async fn dnd_beyond_import_review(
         &self,
@@ -505,6 +543,33 @@ impl DndBeyondQuery {
                 "This import is not waiting for review.",
             )),
         }
+    }
+
+    /// The plan an import waiting for review will apply: what changes, what
+    /// it overwrites, what stays in play, what goes to the notes, and the
+    /// fingerprint `acceptDndBeyondImport` takes. Corrections change the
+    /// plan and its fingerprint exactly as the review's do.
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), None))]
+    async fn dnd_beyond_import_plan(
+        &self,
+        ctx: &Context<'_>,
+        job_id: Uuid,
+        corrections: Option<Json<Value>>,
+    ) -> GraphQLResult<crate::graphql::mutations_sheet_import::GraphQLSheetImportPlan> {
+        let state = app_state(ctx)?;
+        let user = authenticated_user(ctx)?;
+        let systems_dir = state.directories.systems_dir.clone();
+        let plan = review_plan(
+            state,
+            &systems_dir,
+            user.user_id,
+            user.is_admin,
+            assistant(ctx).is_some(),
+            job_id,
+            corrections.as_ref().map(|Json(value)| value),
+        )
+        .await?;
+        Ok((&plan).into())
     }
 
     /// A character's D&D Beyond link, for someone who may import onto it

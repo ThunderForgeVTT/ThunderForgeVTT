@@ -11,6 +11,7 @@ import {
   changeKind,
   contentToReview,
   correctable,
+  contentDetails,
   contentText,
   fieldLabel,
   filterFields,
@@ -42,6 +43,22 @@ const content = (over: Partial<SheetContentChange>): SheetContentChange => ({
   stagedId: null,
   removed: false,
   linked: false,
+  link: {
+    prepared: null,
+    uses: null,
+    recharge: null,
+    quantity: null,
+    attuned: null,
+    equipped: null,
+    choice: null,
+    grantedBy: [],
+  },
+  fields: {},
+  ...over,
+});
+
+const link = (over: Partial<SheetContentChange["link"]>) => ({
+  ...content({}).link,
   ...over,
 });
 
@@ -242,6 +259,75 @@ describe("the review (T049)", () => {
       refusalProblem(new GraphQLRequestError("x", { codes: ["PLAN_CHANGED"] }))
         .text,
     ).toContain("changed while you were reviewing");
+  });
+});
+
+describe("content details (spec 119 FR-051)", () => {
+  it("says what the sheet says about a piece, in plain words", () => {
+    expect(
+      contentDetails(
+        content({
+          kind: "item",
+          name: "Dagger",
+          link: link({ quantity: 2 }),
+          fields: { weight: 1 },
+        }),
+      ),
+    ).toBe("\u00d72, 1 lb. each");
+    expect(
+      contentDetails(
+        content({
+          kind: "feature",
+          name: "Chronal Shift",
+          link: link({ uses: 2, recharge: "long_rest" }),
+          fields: { activation: "1 Reaction" },
+        }),
+      ),
+    ).toBe("2 / long rest \u00b7 1 Reaction");
+    expect(
+      contentDetails(
+        content({
+          kind: "feature",
+          name: "Divine Order",
+          link: link({ choice: "Protector" }),
+        }),
+      ),
+    ).toBe("Choice: Protector");
+    expect(
+      contentDetails(
+        content({
+          name: "Detect Magic",
+          fields: { ritual: true, concentration: true },
+        }),
+      ),
+    ).toBe("Ritual \u00b7 Concentration");
+    expect(contentDetails(content({}))).toBe("");
+  });
+
+  it("shows them beside the name, and not on a removed piece", () => {
+    const shown = renderToStaticMarkup(
+      <ul>
+        <ContentRow
+          change={content({
+            kind: "feature",
+            name: "Divine Order",
+            link: link({ choice: "Protector" }),
+          })}
+        />
+      </ul>,
+    );
+    expect(shown).toContain("Choice: Protector");
+    const removed = renderToStaticMarkup(
+      <ul>
+        <ContentRow
+          change={content({
+            removed: true,
+            link: link({ choice: "Protector" }),
+          })}
+        />
+      </ul>,
+    );
+    expect(removed).not.toContain("Choice:");
   });
 });
 

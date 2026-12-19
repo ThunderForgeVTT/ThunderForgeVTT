@@ -140,6 +140,7 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     // Spec 118: a `jobId` is a D&D Beyond import to these, not a picture.
     ("dndBeyondImportJob", "jobId", IdKind::DndBeyondJob),
     ("dndBeyondImportReview", "jobId", IdKind::DndBeyondJob),
+    ("dndBeyondImportPlan", "jobId", IdKind::DndBeyondJob),
     ("acceptDndBeyondImport", "jobId", IdKind::DndBeyondJob),
     ("cancelDndBeyondImport", "jobId", IdKind::DndBeyondJob),
 ];

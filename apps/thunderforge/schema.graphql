@@ -2179,9 +2179,16 @@ type AppQueryRoot {
 	dndBeyondImportJob(jobId: UUID!): DndBeyondImportJob! @mcp(scope: "characters:write")
 	"""
 	The server's reading of a sheet waiting for review. Ask
-	`sheetImportPreview` with it for the plan and its fingerprint.
+	`dndBeyondImportPlan` for the plan and its fingerprint.
 	"""
 	dndBeyondImportReview(jobId: UUID!): DndBeyondImportReview! @mcp(scope: "characters:write")
+	"""
+	The plan an import waiting for review will apply: what changes, what
+	it overwrites, what stays in play, what goes to the notes, and the
+	fingerprint `acceptDndBeyondImport` takes. Corrections change the
+	plan and its fingerprint exactly as the review's do.
+	"""
+	dndBeyondImportPlan(jobId: UUID!, corrections: JSON): SheetImportPlan! @mcp(scope: "characters:write")
 	"""
 	A character's D&D Beyond link, for someone who may import onto it
 	(a Game Master, or the player who holds it).
@@ -3872,7 +3879,7 @@ type DndBeyondImportJob {
 
 """
 What the review is made from: the server's own reading of the sheet. The
-page asks `sheetImportPreview` for the plan, with any corrections.
+page asks `dndBeyondImportPlan` for the plan, with any corrections.
 """
 type DndBeyondImportReview {
 	jobId: UUID!
@@ -4462,6 +4469,11 @@ type GraphQLActorAbilityEntry {
 	abilityName: String!
 	classification: String
 	gmOnly: Boolean!
+	"""
+	What the character chose for this feature, as a sheet import read
+	it: "Protector" for a Divine Order (spec 119).
+	"""
+	choice: String
 }
 
 type GraphQLActorClaim {
@@ -9963,6 +9975,30 @@ type SheetContentChange {
 	On a re-import: on the sheet and linked already.
 	"""
 	linked: Boolean!
+	"""
+	How the actor has it, as the sheet says (spec 119).
+	"""
+	link: SheetContentLink!
+	"""
+	What the piece itself is (a spell's range, an item's weight each).
+	"""
+	fields: JSON!
+}
+
+"""
+How the actor has a piece of content: prepared, its uses, how many,
+attuned, its choice, and what grants it. Absent is "the sheet does not
+say", which an import leaves as it is.
+"""
+type SheetContentLink {
+	prepared: Boolean
+	uses: Int
+	recharge: String
+	quantity: Int
+	attuned: Boolean
+	equipped: Boolean
+	choice: String
+	grantedBy: [String!]!
 }
 
 """

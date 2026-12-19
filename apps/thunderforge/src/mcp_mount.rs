@@ -135,6 +135,6 @@ mod tests {
         // sheet-import link (1); deleting an actor under `content:delete`
         // (1); an actor's visibility, art lock, availability and player
         // binding under `characters:write`, and its imports read (5).
-        assert_eq!(tools.len(), 167, "{tools:?}");
+        assert_eq!(tools.len(), 168, "{tools:?}");
     }
 }

@@ -19,7 +19,7 @@ use thunderforge_system_dnd5e_sheet::DdbPdf;
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../sheet/tests/fixtures");
 
 /// Every fixture the reader takes as a D&D Beyond sheet.
-const SHEETS: [&str; 7] = [
+const SHEETS: [&str; 8] = [
     "fighter-5.pdf",
     "fighter3-wizard2.pdf",
     "fighter3-wizard2-l6.pdf",
@@ -27,6 +27,7 @@ const SHEETS: [&str; 7] = [
     "rogue-4.pdf",
     "warforged-defences.pdf",
     "uncertain-mark.pdf",
+    "wizard11-cleric1.pdf",
 ];
 
 fn bytes(file: &str) -> Vec<u8> {
@@ -198,14 +199,17 @@ fn a_fighter_lands_on_every_target_in_the_table() {
         .values()
         .all(Value::is_boolean));
 
-    // The export leaves current hit points blank: unread, never invented.
+    // The export leaves current hit points blank: on a first import that is
+    // full health, as an assumption to check (spec 119 FR-031).
     let current = plan
         .fields
         .iter()
         .find(|f| f.target == "resource_data.current_hp")
         .expect("current hit points are planned");
-    assert_eq!(current.certainty, PlanCertainty::Unread);
-    assert_eq!(current.new, None);
+    assert_eq!(current.certainty, PlanCertainty::Uncertain);
+    assert_eq!(current.new, Some(json!(44)));
+    assert_eq!(current.reason.as_deref(), Some(super::ASSUMED_FULL));
+    assert_eq!(new(&plan, "trait_data.advancement"), json!("xp"));
 
     // Derived numbers are checked, never written.
     assert!(plan
@@ -689,4 +693,57 @@ fn the_slot_reads_sheets_and_names_each_refusal() {
         .sheet_import
         .and_then(|import| import.reader("ddb-pdf"))
         .is_some());
+}
+
+// --- spec 119 ----------------------------------------------------------------
+
+/// FR-031: a re-import keeps the table's current hit points, assumed nothing.
+#[test]
+fn a_reimport_assumes_nothing_about_current_hit_points() {
+    let mut current = ActorSnapshot {
+        is_reimport: true,
+        ..ActorSnapshot::default()
+    };
+    current
+        .values
+        .insert("resource_data.current_hp".to_string(), json!(12));
+    let plan = plan_onto(&reading("fighter-5.pdf"), &current);
+    let hp = plan
+        .fields
+        .iter()
+        .find(|f| f.target == "resource_data.current_hp");
+    assert!(
+        hp.is_none_or(|f| f.certainty == PlanCertainty::Unread && f.new.is_none()),
+        "{hp:?}"
+    );
+}
+
+/// FR-030, FR-032, FR-001: milestone levelling, saving throw modifiers under
+/// the pack's names, and the first class's subclass from its choice.
+#[test]
+fn the_whole_sheet_lands_where_5e_keeps_it() {
+    let plan = planned("wizard11-cleric1.pdf");
+    assert_eq!(new(&plan, "trait_data.advancement"), json!("milestone"));
+    assert!(
+        plan.fields
+            .iter()
+            .all(|f| f.target != "trait_data.experience" || f.new.is_none()),
+        "milestone leaves experience points alone"
+    );
+    assert_eq!(
+        new(&plan, "proficiency_data.saving_throw_modifiers"),
+        json!([{
+            "mode": "advantage",
+            "ability": "constitution",
+            "condition": "to maintain Concentration",
+        }])
+    );
+    assert_eq!(
+        new(&plan, "trait_data.subclass"),
+        json!("Chronurgy Magic (EGtW)")
+    );
+    assert_eq!(new(&plan, "resource_data.current_hp"), json!(75));
+    let order = content(&plan, "feature", "Divine Order");
+    assert_eq!(order.link.choice.as_deref(), Some("Protector"));
+    assert_eq!(content(&plan, "item", "Dagger").link.quantity, Some(2));
 }

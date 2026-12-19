@@ -276,6 +276,8 @@ async fn content_adopted_since_uses_the_world_s_and_what_left_the_sheet_goes_on_
     assert!(after.iter().any(|l| l == "Shield"));
 }
 
+#[path = "mutations_sheet_import_full_read_tests.rs"]
+mod full_read;
 #[path = "mutations_sheet_import_rollback_tests.rs"]
 mod rollback;
 

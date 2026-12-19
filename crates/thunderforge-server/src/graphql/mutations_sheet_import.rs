@@ -110,6 +110,26 @@ pub struct GraphQLSheetContentChange {
     pub removed: bool,
     /// On a re-import: on the sheet and linked already.
     pub linked: bool,
+    /// How the actor has it, as the sheet says (spec 119).
+    pub link: GraphQLSheetContentLink,
+    /// What the piece itself is (a spell's range, an item's weight each).
+    pub fields: Json<Value>,
+}
+
+/// How the actor has a piece of content: prepared, its uses, how many,
+/// attuned, its choice, and what grants it. Absent is "the sheet does not
+/// say", which an import leaves as it is.
+#[derive(SimpleObject, Debug, Clone)]
+#[graphql(name = "SheetContentLink")]
+pub struct GraphQLSheetContentLink {
+    pub prepared: Option<bool>,
+    pub uses: Option<i32>,
+    pub recharge: Option<String>,
+    pub quantity: Option<i32>,
+    pub attuned: Option<bool>,
+    pub equipped: Option<bool>,
+    pub choice: Option<String>,
+    pub granted_by: Vec<String>,
 }
 
 impl From<&ContentChange> for GraphQLSheetContentChange {
@@ -134,6 +154,17 @@ impl From<&ContentChange> for GraphQLSheetContentChange {
             staged_id,
             removed: change.removed,
             linked: change.linked,
+            link: GraphQLSheetContentLink {
+                prepared: change.link.prepared,
+                uses: change.link.uses,
+                recharge: change.link.recharge.clone(),
+                quantity: change.link.quantity,
+                attuned: change.link.attuned,
+                equipped: change.link.equipped,
+                choice: change.link.choice.clone(),
+                granted_by: change.link.granted_by.clone(),
+            },
+            fields: Json(change.fields.clone()),
         }
     }
 }

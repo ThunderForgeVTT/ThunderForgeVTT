@@ -42,6 +42,21 @@ export interface SheetContentChange {
   removed: boolean;
   /** On a re-import: on the sheet and linked already. */
   linked: boolean;
+  /** How the actor has it, as the sheet says; null is "not said". */
+  link: SheetContentLink;
+  /** What the piece itself is: a spell's range, an item's weight each. */
+  fields: Record<string, unknown>;
+}
+
+export interface SheetContentLink {
+  prepared: boolean | null;
+  uses: number | null;
+  recharge: string | null;
+  quantity: number | null;
+  attuned: boolean | null;
+  equipped: boolean | null;
+  choice: string | null;
+  grantedBy: string[];
 }
 
 export interface SheetUnmapped {
@@ -110,7 +125,10 @@ const PLAN_FIELDS = `
     source { page x0 y0 x1 y1 text }
     playState
   }
-  content { kind name resolution worldId stagedId removed linked }
+  content {
+    kind name resolution worldId stagedId removed linked fields
+    link { prepared uses recharge quantity attuned equipped choice grantedBy }
+  }
   unmapped { path value goesTo }
   crossChecks { path sheet derived }
   keptInPlay { target current sheet }

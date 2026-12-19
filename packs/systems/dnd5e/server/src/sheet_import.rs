@@ -20,8 +20,8 @@ use thunderforge_canvas_core::sheet_import::{SheetImport, SheetReadFailure, Shee
 use thunderforge_pdf::{Document, Limits};
 use thunderforge_sheet_import::plan::Unmapped;
 use thunderforge_sheet_import::{
-    ActorSnapshot, ContentTarget, FieldChange, ImportPlan, ImportedCharacter, ReadError,
-    SheetReader, SkillMark,
+    ActorSnapshot, ContentTarget, FieldChange, ImportPlan, ImportedCharacter, PlanCertainty,
+    ReadError, SheetReader, SkillMark,
 };
 use thunderforge_system_dnd5e_sheet::DdbPdf;
 
@@ -108,6 +108,8 @@ pub fn refine(reading: &ImportedCharacter, current: &ActorSnapshot, plan: &mut I
     hit_dice(current, plan);
     skills(current, plan);
     saves(current, plan);
+    save_modifiers(current, plan);
+    current_hp(current, plan);
     spellcasting(current, plan);
     spell_slots(current, plan);
     pact_slots(current, plan);
@@ -364,6 +366,69 @@ fn saves(current: &ActorSnapshot, plan: &mut ImportPlan) {
             }
         }
         change.new = Some(Value::Object(saves));
+    }
+    plan.set_field(current, change);
+}
+
+/// Spec 119 FR-032: saving throw modifiers under the pack's ability names
+/// ("constitution", or "all"). One whose ability the pack has no name for
+/// is left out.
+fn save_modifiers(current: &ActorSnapshot, plan: &mut ImportPlan) {
+    let Some(mut change) = plan.take_field("proficiency_data.saving_throw_modifiers") else {
+        return;
+    };
+    if let Some(Value::Array(items)) = change.new.as_ref() {
+        let renamed: Vec<Value> = items
+            .iter()
+            .filter_map(|item| {
+                let ability = item.get("ability")?.as_str()?;
+                let ability = match ability {
+                    "all" => "all",
+                    other => ability_name(other)?,
+                };
+                let mut out = Map::new();
+                out.insert("mode".into(), item.get("mode")?.clone());
+                out.insert("ability".into(), json!(ability));
+                if let Some(amount) = item.get("amount").filter(|a| a.is_i64()) {
+                    out.insert("amount".into(), amount.clone());
+                }
+                let condition = item.get("condition").and_then(Value::as_str).unwrap_or("");
+                out.insert("condition".into(), json!(condition));
+                Some(Value::Object(out))
+            })
+            .collect();
+        change.new = Some(Value::Array(renamed));
+    }
+    plan.set_field(current, change);
+}
+
+/// The reason a first import's current hit points are the maximum.
+pub const ASSUMED_FULL: &str = "Assumed full: the sheet leaves current hit points blank.";
+
+/// Spec 119 FR-031: D&D Beyond prints current hit points blank. On a first
+/// import that is full health, shown as an assumption the person can
+/// correct; on a re-import current hit points stay the table's.
+fn current_hp(current: &ActorSnapshot, plan: &mut ImportPlan) {
+    if current.is_reimport {
+        return;
+    }
+    let max = plan
+        .fields
+        .iter()
+        .find(|f| f.target == "resource_data.max_hp")
+        .and_then(|f| f.new.clone())
+        .or_else(|| current.values.get("resource_data.max_hp").cloned())
+        .filter(Value::is_i64);
+    let Some(max) = max else {
+        return;
+    };
+    let Some(mut change) = plan.take_field("resource_data.current_hp") else {
+        return;
+    };
+    if change.certainty == PlanCertainty::Unread {
+        change.new = Some(max);
+        change.certainty = PlanCertainty::Uncertain;
+        change.reason = Some(ASSUMED_FULL.to_string());
     }
     plan.set_field(current, change);
 }

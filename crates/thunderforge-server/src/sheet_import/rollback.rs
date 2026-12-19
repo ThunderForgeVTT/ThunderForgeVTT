@@ -368,7 +368,8 @@ async fn restore_abilities(
             sqlx::query!(
                 "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
                      ability_name_snapshot = $4, prepared = $5, granted_by = $6,
-                     uses_max = $7, uses_used = $8, recharge = $9, updated_at = $10
+                     uses_max = $7, uses_used = $8, recharge = $9, updated_at = $10,
+                     choice = $11
                  WHERE id = $1",
                 link.id,
                 ability_id,
@@ -380,14 +381,16 @@ async fn restore_abilities(
                 uses_used,
                 link.recharge,
                 Utc::now().naive_utc(),
+                link.choice,
             )
             .execute(&mut *conn)
             .await
         } else {
             sqlx::query!(
                 "INSERT INTO world_actor_abilities (id, actor_id, ability_id, staged_id,
-                     ability_name_snapshot, prepared, granted_by, uses_max, uses_used, recharge)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+                     ability_name_snapshot, prepared, granted_by, uses_max, uses_used, recharge,
+                     choice)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
                 link.id,
                 actor_id,
                 ability_id,
@@ -398,6 +401,7 @@ async fn restore_abilities(
                 link.uses_max,
                 uses_used,
                 link.recharge,
+                link.choice,
             )
             .execute(&mut *conn)
             .await
