@@ -57,17 +57,19 @@ A pack with a malformed block fails to load, and that failure is a test.
 | BACKGROUND | `identity.background` | `trait_data.background` | Also a content `feat` if the background grants one by name |
 | ALIGNMENT | `identity.alignment` | `trait_data.alignment` | |
 | SIZE | `identity.size` | `trait_data.size` | Unread when the export omits it |
-| EXPERIENCE POINTS | `identity.xp` | `trait_data.experience` | "Milestone" is Read, with value null |
+| EXPERIENCE POINTS | `identity.xp` | `trait_data.experience` | Spec 119: "(Milestone)" leaves `xp` Unread, so experience points stay as they are |
+| EXPERIENCE POINTS | `identity.advancement` | `trait_data.advancement` | Spec 119: "xp" or "milestone" |
 | STR … CHA score boxes | `abilities.*` | `ability_data.strength` … `charisma` | The modifier printed beside each score is cross-checked against `floor((s-10)/2)` |
 | PROFICIENCY BONUS | `derived.proficiency_bonus` | — (cross-check) | Checked against the level |
 | SAVING THROWS marks | `proficiencies.saves` | `proficiency_data.saving_throw_proficiencies` | The printed totals are cross-checks |
+| SAVING THROW MODIFIERS | `proficiencies.save_modifiers` | `proficiency_data.saving_throw_modifiers` | Spec 119: "Advantage on CON saving throws …" as `{mode, ability, amount?, condition}`, abilities renamed to the pack's; the sentence also stays in the notes. Shown under the saves, not applied to rolls |
 | SKILLS marks | `proficiencies.skills` | `skill_proficiencies` / `skill_expertise` | The glyph table maps marks to none, proficient or expertise. "half" (Jack of All Trades) is not held; it becomes an unmapped note, and the feature arrives as content |
 | PASSIVE WISDOM (PERCEPTION) etc. | `derived.passive.*` | — (cross-check) | |
 | ARMOR CLASS | `defences.armour_class` | `ability_data.armor_class` | Stored as the sheet prints it. The pack does not derive AC today |
 | INITIATIVE | `derived.initiative` | — (cross-check) | |
 | SPEED | `movement.speeds.walk` | `trait_data.speed_walk` | Other speeds come from FEATURES & TRAITS text, as Uncertain |
 | HIT POINT MAXIMUM | `resources.hp_max` | `resource_data.max_hp` | |
-| CURRENT HIT POINTS | `resources.hp_current` | `resource_data.current_hp` | Play state. The first import writes it, and a re-import keeps the table's value |
+| CURRENT HIT POINTS | `resources.hp_current` | `resource_data.current_hp` | Play state. The first import writes it, and a re-import keeps the table's value. Spec 119: blank on the sheet, so a first import plans the maximum as Uncertain ("Assumed full …") |
 | TEMPORARY HIT POINTS | `resources.hp_temp` | `resource_data.temporary_hp` | Play state |
 | HIT DICE | `resources.hit_dice[]` | `resource_data.hit_dice_pools` | Refine writes `hit_dice` ("3d10 + 2d6", the form the validator takes) and `hit_dice_used` |
 | DEATH SAVES | `resources.death_saves` | `death_save_successes` / `failures` | Play state |

@@ -392,9 +392,12 @@ fingerprint; as another player's assistant, be refused.
 - **FR-040**: A free-text value from a box D&D Beyond's PDF is known to cut
   (personality traits, ideals, bonds, flaws, appearance, backstory, allies,
   additional notes, the last filled features column) that ends without a
-  sentence-ending mark MUST be shown as uncertain, with the reason "D&D
+  sentence-ending mark, on a word in lower case, MUST be shown as uncertain, with the reason "D&D
   Beyond's PDF may have cut this off; check it against the character on D&D
-  Beyond." Its value is kept as printed.
+  Beyond." Its value is kept as printed. A box ending on a capitalised word
+  ("The Ford Wardens") is a name or a list and is taken as whole
+  (implementation finding, 2026-12-18: the allies box of spec 048's own
+  reference fixture ends that way, and flagging it would be noise).
 
 **Reader and review**
 

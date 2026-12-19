@@ -86,7 +86,8 @@ cannot be stored there. Public characters still import.
 ## AI assistants
 
 An [AI assistant](ai-assistants.md) you connected can start an import, read
-its review with you, and apply it once you have seen the review. A player's
+its review with you, show you the plan (what will change, what it
+overwrites and what stays in play), and apply it once you have seen it. A player's
 assistant may do that only for that player's own claimed character. An
 import an assistant applied is marked as AI-assisted, and can be rolled back
 like any other. Assistants never see or set your D&D Beyond sign-in.

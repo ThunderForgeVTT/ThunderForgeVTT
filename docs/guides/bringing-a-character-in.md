@@ -46,6 +46,31 @@ under "From the imported sheet".
 Press **Accept** to bring the character in, or **Decline** to leave without
 changing anything.
 
+### What a D&D Beyond sheet says, and what it leaves out
+
+A D&D Beyond sheet is read in full: the subclass and the choices you made
+for features (such as a Divine Order), how many times a feature can be used
+and when it comes back, ritual and concentration spells, each spell's save
+and attack, how many of each item you carry and what one weighs, attuned
+items, milestone levelling, and advantage or a bonus on saving throws.
+
+Some things the sheet does not say, and the review tells you so:
+
+- **Current hit points** are blank on the sheet. On a first import the
+  character starts at full health, marked **Check this** so you can change
+  it. Bringing the character in again keeps the hit points the table has.
+- **Prepared spells**: most sheets mark every spell the same way, so which
+  are prepared is not read. Bringing the character in again keeps what you
+  prepared at the table.
+- **Equipped items** are never on the sheet. What you equipped at the table
+  stays equipped.
+- **Long text** such as personality traits can be cut off by the sheet.
+  Text that stops mid-sentence is marked **Check this**; compare it with
+  the character on D&D Beyond.
+
+Advantage or a bonus on saving throws is shown under the saves on the
+character sheet. Rolls do not add it for you yet.
+
 ## Spells, features and items
 
 Spells, feats, features and items on the sheet are matched against what your

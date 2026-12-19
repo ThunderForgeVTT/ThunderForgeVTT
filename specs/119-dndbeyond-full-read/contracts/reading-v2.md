@@ -1,6 +1,6 @@
 # Contract: what `ddb-pdf` v2 reads (spec 119)
 
-Input text → reading. Every row is a test in `packs/systems/dnd5e/sheet/tests/read.rs`
+Input text → reading. Every row is a test in `packs/systems/dnd5e/sheet/tests/read_full.rs`
 against the generated fixture `wizard11-cleric1.pdf` (invented character).
 
 ## Features (`FeaturesTraits1..6`)
@@ -52,4 +52,5 @@ against the generated fixture `wizard11-cleric1.pdf` (invented character).
 | `CurrentHP` | blank | unread (the 5e refine hook decides) |
 | `SaveModifiers` | `Advantage on CON saving throws that you make to maintain Concentration.` | `[{advantage, con, "to maintain Concentration"}]`; note kept |
 | `SaveModifiers` | `Advantage on saves against poison` (spec 048 fixture) | no modifier (not "saving throws"); note kept |
-| `PersonalityTraits` etc. | ends "even in the" | value as printed, uncertain: "D&D Beyond's PDF may have cut this off; check it against the character on D&D Beyond." |
+| `PersonalityTraits` etc. | ends on a lower-case word with no sentence mark ("…keeps a candle lit for") | value as printed, uncertain: "D&D Beyond's PDF may have cut this off; check it against the character on D&D Beyond." |
+| `AlliesOrganizations` etc. | ends on a capitalised word ("The Quiet Library") | read: a name, not a cut sentence |
