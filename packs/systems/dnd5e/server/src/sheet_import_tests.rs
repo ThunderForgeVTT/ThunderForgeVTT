@@ -424,10 +424,14 @@ fn a_weapon_in_the_equipment_carries_its_attack() {
     assert_eq!(crossbow["range_normal"], json!(80));
     assert_eq!(crossbow["range_long"], json!(320));
 
-    // A reshaped item is hashed again: the hash is of what will be staged.
+    // A reshaped item is hashed again, by what it is without the
+    // character's own numbers (spec 122 FR-011).
+    let identity = sword.identity.as_ref().expect("an attack's identity");
+    assert!(identity["attack"].get("to_hit").is_none());
+    assert_eq!(identity["attack"]["reach"], json!(5));
     assert_eq!(
         sword.content_hash,
-        thunderforge_sheet_import::content_hash("item", &sword.fields)
+        thunderforge_sheet_import::content_hash("item", identity)
     );
 }
 

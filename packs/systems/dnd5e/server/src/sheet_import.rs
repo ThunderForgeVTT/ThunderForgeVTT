@@ -114,6 +114,10 @@ pub fn refine(reading: &ImportedCharacter, current: &ActorSnapshot, plan: &mut I
     spell_slots(current, plan);
     pact_slots(current, plan);
     attacks(plan);
+    spell_saves(plan);
+    character_text(plan);
+    identities(plan);
+    rage(reading, plan);
     cross_checks(reading, plan);
 }
 
@@ -605,6 +609,10 @@ fn attacks(plan: &mut ImportPlan) {
         match host {
             Some(index) => {
                 let host = &mut plan.content[index];
+                // Spec 122 FR-010: the numbers are this character's, kept
+                // with its link; the piece keeps them too, as what the world
+                // rolls for anyone with none of their own.
+                host.link.attack = Some(attack.clone());
                 set_attack(&mut host.fields, attack);
                 host.from.extend(row.from);
             }
@@ -612,6 +620,7 @@ fn attacks(plan: &mut ImportPlan) {
                 row.target = ContentTarget::Ability {
                     vocabulary: "feature".to_string(),
                 };
+                row.link.attack = Some(attack.clone());
                 set_attack(&mut row.fields, attack);
                 plan.content.push(row);
             }
@@ -665,6 +674,166 @@ fn attack(row: &Value, spell_range: Option<&str>) -> Value {
         "save_ability": row.get("save_ability").and_then(Value::as_str).and_then(ability_name),
         "save_dc": row.get("save_dc"),
     })
+}
+
+/// Spec 122 FR-012: a spell's printed save DC and attack bonus are the
+/// caster's. A spell with no attack row of its own keeps them on its link.
+fn spell_saves(plan: &mut ImportPlan) {
+    for change in plan
+        .content
+        .iter_mut()
+        .filter(|c| c.kind == "spell" && !c.removed && c.link.attack.is_none())
+    {
+        let save_dc = change.fields.get("save_dc").filter(|v| v.is_number());
+        let to_hit = change.fields.get("attack_bonus").filter(|v| v.is_number());
+        if save_dc.is_none() && to_hit.is_none() {
+            continue;
+        }
+        change.link.attack = Some(json!({
+            "to_hit": to_hit,
+            "save_dc": save_dc,
+            "save_ability": change
+                .fields
+                .get("save_ability")
+                .and_then(Value::as_str)
+                .and_then(ability_name),
+            "effects": [],
+        }));
+    }
+}
+
+/// The kinds whose text D&D Beyond prints with the character's computed
+/// numbers in it ("your AC equals 17"): features, feats, species traits,
+/// and an attack staged as a feature of its own.
+fn is_feature_like(kind: &str) -> bool {
+    matches!(kind, "feature" | "feat" | "species_trait" | "attack")
+}
+
+fn has_digit(text: &str) -> bool {
+    text.chars().any(|c| c.is_ascii_digit())
+}
+
+/// Each run of digits as `#`: "AC equals 17" and "AC equals 16" are one rule.
+fn mask_numbers(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_number = false;
+    for c in text.chars() {
+        if c.is_ascii_digit() {
+            if !in_number {
+                out.push('#');
+            }
+            in_number = true;
+        } else {
+            in_number = false;
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Spec 122 FR-021: a feature's text with the character's numbers in it,
+/// or with what its choices say, is the character's: the whole of it, as
+/// the sheet prints it, rides on the link.
+fn character_text(plan: &mut ImportPlan) {
+    for change in plan
+        .content
+        .iter_mut()
+        .filter(|c| is_feature_like(&c.kind) && !c.removed)
+    {
+        let description = change
+            .fields
+            .get("description")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let numbered = has_digit(&description);
+        let choices = change.link.details.take();
+        change.link.details = match (numbered, choices) {
+            (_, Some(choices)) if !description.is_empty() => {
+                Some(format!("{description}\n\n{choices}"))
+            }
+            (_, Some(choices)) => Some(choices),
+            (true, None) => Some(description),
+            (false, None) => None,
+        };
+    }
+}
+
+/// Spec 122 FR-011, FR-012, FR-020: what a piece is compared by, leaving out
+/// what is the character's: an attack's numbers, a spell's save DC and
+/// attack bonus, and the numbers in a feature's text.
+fn identities(plan: &mut ImportPlan) {
+    for change in plan.content.iter_mut().filter(|c| !c.removed) {
+        let Some(fields) = change.fields.as_object() else {
+            continue;
+        };
+        let mut identity = fields.clone();
+        let mut differs = false;
+        if let Some(attack) = identity.get_mut("attack").and_then(Value::as_object_mut) {
+            for key in ["to_hit", "damage", "effects", "save_dc"] {
+                differs |= attack.remove(key).is_some();
+            }
+        }
+        let own: &[&str] = match change.kind.as_str() {
+            "spell" => &["save_dc", "attack_bonus"],
+            "attack" => &["to_hit", "damage", "hit", "save_dc"],
+            _ => &[],
+        };
+        for key in own {
+            differs |= identity.remove(*key).is_some();
+        }
+        if is_feature_like(&change.kind) {
+            if let Some(Value::String(text)) = identity.get_mut("description") {
+                if has_digit(text) {
+                    *text = mask_numbers(text);
+                    differs = true;
+                }
+            }
+        }
+        if differs {
+            change.identity = Some(Value::Object(identity));
+        }
+    }
+}
+
+/// Uses of Rage by Barbarian level (2024 rules; 2014 differs only at 20).
+fn rage_uses(level: i32) -> Option<i32> {
+    Some(match level {
+        1..=2 => 2,
+        3..=5 => 3,
+        6..=11 => 4,
+        12..=16 => 5,
+        17..=20 => 6,
+        _ => return None,
+    })
+}
+
+/// Spec 122 FR-050 (research R8): D&D Beyond's export prints no uses for
+/// Rage anywhere. With none on the sheet, the Barbarian table's number for
+/// the character's level, said to be the rules' and not the sheet's.
+fn rage(reading: &ImportedCharacter, plan: &mut ImportPlan) {
+    let level = reading
+        .classes
+        .iter()
+        .find(|c| c.name.value.as_deref() == Some("Barbarian"))
+        .and_then(|c| c.level.value);
+    let Some((level, uses)) = level.and_then(|l| Some((l, rage_uses(l)?))) else {
+        return;
+    };
+    for change in plan.content.iter_mut().filter(|c| {
+        c.kind == "feature"
+            && c.normalised == "rage"
+            && !c.removed
+            && c.link.uses.is_none()
+            && c.link.granted_by.iter().any(|g| g == "Barbarian")
+    }) {
+        change.link.uses = Some(uses);
+        change.link.recharge = Some("long_rest".to_string());
+        change.certainty = PlanCertainty::Uncertain;
+        change.reason = Some(format!(
+            "The sheet prints no uses for Rage; {uses} is the Barbarian table's number at level {level}."
+        ));
+    }
 }
 
 /// "Range (80/320)" in a row's notes.
@@ -757,3 +926,7 @@ fn perception(reading: &ImportedCharacter, bonus: i32, plan: &mut ImportPlan) {
 #[cfg(test)]
 #[path = "sheet_import_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "sheet_import_party_tests.rs"]
+mod party_tests;
