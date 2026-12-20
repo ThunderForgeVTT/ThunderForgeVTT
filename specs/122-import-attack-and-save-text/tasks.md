@@ -51,7 +51,7 @@ failing before its implementation task.
 - [X] T024 [US1] e2e `apps/web/e2e/sheet-import-party.spec.ts` (joins slice `sheet-import` by prefix): two characters brought in from the twin fixtures, the Game Master adopts Unarmed Strike, each attacks with it, and each attack's to-hit roll is its own sheet's formula. As built: the GM adopts Unarmed Strike and Unarmored Defense; each character's `actorAbilities` carries its own attack effects and text, and its sheet's abilities list shows them. The attack's own roll is proven server-side (`mutations_sheet_import_party_tests.rs`, `parts_of_pg` per actor) rather than through `makeAttack` here
 - [X] T024a Proof, slice `sheet-import` (constitution VI), one file at a time on one shard after the browser reader is rebuilt into `dist/sheet-dnd5e`: own `sheet-import-party`, `sheet-import-attack`, `sheet-import-full-read`, `sheet-import-reimport`, `sheet-import-review`, `sheet-import-adopt`, `sheet-import-rollback`; neighbours `combat-attack`, `rolls-sheet-tab` (play dock rolls); `dndbeyond-import-assistant`, `dndbeyond-import-resync`. Results recorded here
 - [X] T025 Docs: `docs/guides/dndbeyond-import.md` (what a character keeps as its own; re-import to correct)
-- [ ] T026 Local only: the four owner sheets re-read with `measure_corpus`; counts against SC-001 to SC-004 recorded here, no text
+- [X] T026 Local only: the four owner sheets re-read with `measure_corpus`; counts against SC-001 to SC-004 recorded here, no text
 - [X] T027 `pnpm verify`; results recorded here
 
 ## Dependencies
@@ -97,3 +97,16 @@ function). T021–T022 independent after T003.
   - dndbeyond-import-assistant 1/1
   - dndbeyond-import-resync 1/1
 - T027: `pnpm verify` passes all 22 checks.
+- T026 (local only; counts and rule names, no sheet text; three of the four
+  owner sheets were on hand, Birdie's was not):
+  - Save modifiers read: 1 per sheet. Before, the two shortened lines read 0.
+  - Defences:
+    - one sheet reads a poison resistance; its two immunities, which are
+      not damage types or conditions, stay in its notes;
+    - another sheet's "Critical Hits" immunity stays in its notes.
+  - Bare generic species traits: 0.
+  - Rage: 4 and 5 uses on the two Barbarians.
+  - Pieces on more than one sheet: 32.
+    - Hashed as before spec 122, 5 would stage as differing.
+    - Now 2 do: the feat Tough (2014 and 2024 text, really two rules) and
+      the feature Ability Score Improvement (printed differently per class).
