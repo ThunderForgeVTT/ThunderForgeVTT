@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 
-use super::{ActorState, keep_play_state, restore_data};
+use super::{ActorState, keep_play_state, kept_through_rollback, restore_data};
 
 fn state(data: serde_json::Value) -> ActorState {
     ActorState {
@@ -69,4 +69,25 @@ fn a_value_absent_now_is_absent_after() {
         &["pact_slots", "used"],
     );
     assert_eq!(nested, json!({ "pact_slots": { "max": 2, "used": 2 } }));
+}
+
+#[test]
+fn play_state_the_import_overwrote_comes_back_on_a_rollback() {
+    // Spec 120 FR-031: a replacement overwrote the hit points; undoing it
+    // brings the old character's back. Inspiration it did not touch stays
+    // as the table has it now.
+    let play: BTreeSet<String> = ["resource_data.current_hp", "trait_data.inspiration"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    let written = json!({
+        "fields": ["actor.label", "resource_data.current_hp", "trait_data.inspiration"],
+        "playStateOverwritten": ["resource_data.current_hp"],
+    });
+    let kept = kept_through_rollback(&play, &written);
+    assert_eq!(
+        kept.into_iter().collect::<Vec<_>>(),
+        vec!["trait_data.inspiration".to_string()]
+    );
+    assert_eq!(kept_through_rollback(&play, &json!({})), play);
 }

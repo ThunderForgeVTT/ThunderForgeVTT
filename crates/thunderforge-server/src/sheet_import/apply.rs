@@ -352,6 +352,10 @@ async fn write_import(
         "links": links,
         "staged": staged,
         "corrected": corrected,
+        // Spec 120 FR-031: play state this re-import replaced at the
+        // person's word; a rollback brings these back rather than keeping
+        // today's.
+        "playStateOverwritten": overwritten_play_state(planned, overwrite, &fields),
     });
 
     if planned.clear_description {
@@ -437,6 +441,24 @@ pub fn notes_with_unmapped(current: Option<&str>, lines: &[(String, String)]) ->
         out.push_str(&format!("\n- {label}: {value}"));
     }
     out
+}
+
+/// The play-state targets a re-import wrote because the person named them.
+fn overwritten_play_state(
+    planned: &Planned,
+    overwrite: &BTreeSet<String>,
+    written: &[String],
+) -> Vec<String> {
+    if !planned.plan.is_reimport {
+        return Vec::new();
+    }
+    written
+        .iter()
+        .filter(|target| {
+            overwrite.contains(*target) && planned.mapping.play_state.contains(*target)
+        })
+        .cloned()
+        .collect()
 }
 
 /// The sheet's fields onto the actor's label and system data, each data

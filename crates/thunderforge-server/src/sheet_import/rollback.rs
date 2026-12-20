@@ -93,6 +93,7 @@ async fn roll_back(
     let play_state = super::preview::mapping_for(systems_dir, &ctx.actor)
         .map(|(_, mapping)| mapping.play_state)
         .unwrap_or_default();
+    let play_state = kept_through_rollback(&play_state, &target.written);
     let system = ctx.actor.game_system_id.clone().unwrap_or_default();
     let before = serde_json::to_value(&ctx.state).map_err(db)?;
 
@@ -156,6 +157,24 @@ async fn roll_back(
     .map_err(|e| SheetImportError::Database(e.message))?;
     tx.commit().await.map_err(db)?;
     Ok(record)
+}
+
+/// The play-state targets a rollback carries over from now: all of them,
+/// except the ones the rolled-back import itself overwrote (spec 120
+/// FR-031). Those were the person's choice to replace, as when a new
+/// character took the seat, so undoing the import brings the old values
+/// back with it.
+pub fn kept_through_rollback(play_state: &BTreeSet<String>, written: &Value) -> BTreeSet<String> {
+    let overwritten: BTreeSet<&str> = written
+        .get("playStateOverwritten")
+        .and_then(Value::as_array)
+        .map(|fields| fields.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    play_state
+        .iter()
+        .filter(|target| !overwritten.contains(target.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Each data type as the snapshot holds it, with the play-state values

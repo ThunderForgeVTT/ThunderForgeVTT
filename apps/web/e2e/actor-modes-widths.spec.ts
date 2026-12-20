@@ -69,9 +69,15 @@ test("both modes fit every width, for a 5e and a Roll for Shoes character", asyn
   await openCharacter(page, worldId, fifth, "view");
   await expectNoAxeViolations(page);
 
-  // Roll for Shoes: the same page around another system's sheet.
-  await setWorldSystem(page, worldId, "roll_for_shoes");
-  const shoes = await createCharacter(page, worldId, {
+  // Roll for Shoes: the same page around another system's sheet, in a
+  // world of its own (a world with characters does not change system).
+  await page.goto("/worlds/create");
+  await page.locator("#world-name").fill("Modes Widths Shoes");
+  await page.getByRole("button", { name: /create world/i }).click();
+  await page.waitForURL(/\/world\/[^/]+$/, { timeout: 15_000 });
+  const shoesWorld = new URL(page.url()).pathname.split("/").pop()!;
+  await setWorldSystem(page, shoesWorld, "roll_for_shoes");
+  const shoes = await createCharacter(page, shoesWorld, {
     label: "Barefoot",
     gameSystemId: "roll_for_shoes",
   });
@@ -85,7 +91,7 @@ test("both modes fit every width, for a 5e and a Roll for Shoes character", asyn
   for (const width of [360, 1280, 2560] as const) {
     await page.setViewportSize({ width, height: 900 });
     for (const mode of ["view", "edit"] as const) {
-      await openCharacter(page, worldId, shoes, mode);
+      await openCharacter(page, shoesWorld, shoes, mode);
       await expect(page.getByTestId("rfs-sheet")).toBeVisible({
         timeout: 15_000,
       });
