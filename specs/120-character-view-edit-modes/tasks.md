@@ -69,7 +69,7 @@ the character's content in view mode; fits 360–2560 px.
 - [X] T013 [US1] e2e: GM view mode (Markdown rendered, script inert, no
   inputs in the sheet, Game Master panel, empty regions named) in
   `apps/web/e2e/actor-modes-gm.spec.ts`
-- [ ] T014 [US1] e2e: widths 360/390/768/1280/1920/2560 in both modes for a 5e
+- [X] T014 [US1] e2e: widths 360/390/768/1280/1920/2560 in both modes for a 5e
   and a Roll for Shoes character, no sideways scroll, regions visible,
   screenshots when `SPEC120_SHOTS` is set, in
   `apps/web/e2e/actor-modes-widths.spec.ts`
@@ -206,7 +206,7 @@ test and the worker test below.
   one file at a time; record results here
 - [X] T036 Screenshots of view and edit, GM and player, desktop and phone, to
   the scratchpad `spec120-shots/`
-- [ ] T037 `make lint-host`, `pnpm verify`
+- [X] T037 `make lint-host`, `pnpm verify`
 
 ## Dependencies
 
@@ -251,3 +251,4 @@ Run 2026-12-19/20, one e2e invocation at a time
   (18 files, 116 tests; the export-steps component test 3/3 run on its own);
   `cargo test -p thunderforge-sheet-import --test plan` 38/38;
   `thunderforge-server` `dndbeyond::worker` 5/5 and `sheet_import` 50/50.
+- `make lint-host` and `pnpm verify`: both exit 0 (2026-12-20).
