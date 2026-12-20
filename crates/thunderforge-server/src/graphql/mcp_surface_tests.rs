@@ -291,7 +291,10 @@ fn the_dnd_beyond_plan_answers_each_content_row_s_link() {
         .expect("dndBeyondImportPlan selects");
     assert!(
         selection
-            .contains("link { prepared uses recharge quantity attuned equipped choice grantedBy }"),
+            // Spec 122: the character's own text and numbers ride on the link.
+            .contains(
+                "link { prepared uses recharge quantity attuned equipped choice grantedBy details attack }"
+            ),
         "{selection}"
     );
     assert!(selection.contains("content {"), "{selection}");
