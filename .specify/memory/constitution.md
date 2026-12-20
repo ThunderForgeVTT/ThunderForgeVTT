@@ -1,5 +1,22 @@
 <!--
 Sync Impact Report
+- Version change: 1.8.0 → 1.9.0 (MINOR: a principle added)
+- Modified principles: none
+- Added sections: Principle VIII "Assistants and the App Do the Same
+  Things" (MCP and UI parity). Every capability on the assistant (MCP)
+  surface has a UI path doing the same for a person of the same role, and
+  every UI action is reachable through MCP under the same role checks.
+  Named exceptions only (sign-in and account security, secrets). A spec
+  adding either side names or builds the other. Decided by the project
+  owner on 2026-12-20, when a sheet-import rollback existed in the app but
+  not for assistants.
+- Removed sections: none
+- Templates: none changed (plan/spec/tasks templates read the constitution
+  at runtime).
+- Deferred TODOs: an audit of today's MCP tools and UI actions against
+  each other, with the gaps put into a spec.
+
+Prior report (v1.8.0):
 - Version change: 1.7.0 → 1.8.0 (MINOR: a principle materially expanded)
 - Modified principles: VII "Telemetry Is On, Anonymous, and the Operator's
   to Redirect" (title unchanged). An operator gains a third control beside the
@@ -319,6 +336,30 @@ server already sees how its work turned out. The admin switch (owner,
 not the deployment should not need a redeploy to say no; it can only turn
 telemetry off, so the default and the environment's authority are unchanged.
 
+### VIII. Assistants and the App Do the Same Things
+Every capability exposed to assistants through the MCP surface (a GraphQL
+field marked `@mcp`) MUST have a UI path in the app that does the same
+thing for a person with the same role. Every action a person can take in
+the UI MUST be reachable through the MCP surface for an assistant acting
+for that person, under the same role checks: an assistant never gets more
+than its person, and never less without a reason written down.
+
+Exceptions are deliberate and MUST be named, with the reason, in the spec
+that makes them. Only these kinds qualify: sign-in and account security
+(passwords, sessions, OAuth consent, connecting and revoking assistants)
+and secrets. An interaction that only makes sense by hand, such as dragging
+a token on the canvas, is not an exception: its mutation is the shared
+path.
+
+A spec that adds either side MUST name the other side's path in the same
+spec, or build it there. Review checks both directions.
+
+**Rationale**: The owner decided on 2026-12-20 that assistants stay a
+convenience, never the only way to do something, which keeps the table
+human (no AI Game Master). The reverse matters as much: when the app can
+do something the assistant cannot, a job the owner handed to an assistant
+stops half done, as a sheet-import rollback did that day.
+
 ## Technology & Architecture Constraints
 
 - Canvas rendering and interaction: Bevy (Rust, compiled to WASM). No
@@ -434,4 +475,4 @@ Compliance is reviewed at PR/change-review time. Any deviation from
 Principle I (ECS owns simulation) or Principle III (ownership enforcement)
 requires explicit justification recorded in the associated ADR or spec.
 
-**Version**: 1.8.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-17
+**Version**: 1.9.0 | **Ratified**: 2026-08-20 | **Last Amended**: 2026-12-20
