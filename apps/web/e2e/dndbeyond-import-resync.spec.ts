@@ -69,6 +69,9 @@ test("the link is kept, Resync shows what changed, and clearing the link removes
       player.getByRole("heading", { name: "What changes" }),
     ).toBeVisible();
     await player.getByTestId("sheet-import-accept").click();
+    // The stand-in now serves another character's sheet (Isolde, not
+    // Brannoc), so spec 120 asks before replacing; this resync replaces.
+    await player.getByTestId("sheet-import-replace-confirm").click();
     await player.waitForURL(new RegExp(`/actor/${actorId}/view`), {
       timeout: 60_000,
     });

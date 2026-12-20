@@ -66,7 +66,7 @@ the character's content in view mode; fits 360–2560 px.
   header; rail (imagery, about, history, Game Master panel); main column
   (sheet, checks, inventory beside abilities from `5xl`, NPC panel, rolls,
   lore beside log from `5xl`, linked-from)
-- [ ] T013 [US1] e2e: GM view mode (Markdown rendered, script inert, no
+- [X] T013 [US1] e2e: GM view mode (Markdown rendered, script inert, no
   inputs in the sheet, Game Master panel, empty regions named) in
   `apps/web/e2e/actor-modes-gm.spec.ts`
 - [ ] T014 [US1] e2e: widths 360/390/768/1280/1920/2560 in both modes for a 5e
@@ -95,7 +95,7 @@ D&D Beyond link in edit mode only.
   on `/view` to `/edit`: `apps/web/e2e/sheet-import-player.spec.ts`,
   `sheet-import-flag.spec.ts`, `sheet-import-second-system.spec.ts`,
   `dndbeyond-import-resync.spec.ts`, `apps/web/playtest/bring-a-character.playtest.ts`
-- [ ] T019 [US2] e2e: GM edit mode (mode control states, reached and switched by keyboard, Sheet panel, Upload
+- [X] T019 [US2] e2e: GM edit mode (mode control states, reached and switched by keyboard, Sheet panel, Upload
   sheet opens the import; back to View removes them) in
   `apps/web/e2e/actor-modes-gm.spec.ts`
 
@@ -114,7 +114,7 @@ D&D Beyond link in edit mode only.
 - [X] T022 [US3] `ImportNotice` (dismissible, clears the state) in
   `apps/web/src/pages/world/actor/ImportNotice.tsx`, mounted under the header
   in `ActorDetailPage.tsx`
-- [ ] T023 [US3] e2e: the holder goes Edit → Upload sheet → accept → view with
+- [X] T023 [US3] e2e: the holder goes Edit → Upload sheet → accept → view with
   the notice; staged pieces marked with no adopt control; another player sees
   no mode control, in `apps/web/e2e/actor-modes-player.spec.ts`
 
@@ -161,7 +161,7 @@ the old character back.
   path waits for DONE before the passage; nothing plays on failure
 - [X] T031 [US6] Mount the in-passage on `ActorDetailPage.tsx` from router
   state, cleared after it plays
-- [ ] T032 [US6] e2e: bring in `fighter3-wizard2.pdf` (placeholder: no
+- [X] T032 [US6] e2e: bring in `fighter3-wizard2.pdf` (placeholder: no
   question), then `fighter-5.pdf` (another name): question names both;
   Cancel writes nothing; Replace overwrites name, play state and
   description; the passage shows; the GM rolls back and the old name and
@@ -191,7 +191,7 @@ test and the worker test below.
   GraphQL `SheetImportPlan`), a replacement names them all
   (`replacement.ts`), and apply takes an unset named top-level target off
   (`crates/thunderforge-server/src/sheet_import/apply.rs`); research R12
-- [ ] T042 [US7] e2e: `dndbeyond-import-link.spec.ts` sees the steps beside
+- [X] T042 [US7] e2e: `dndbeyond-import-link.spec.ts` sees the steps beside
   the link field and the not-found message leading with them
 
 ## Phase 10: Polish & proof
@@ -201,10 +201,10 @@ test and the worker test below.
   FR-023); fix findings
 - [X] T034 Unit tests for the touched areas (`vitest run` on
   `src/components/markdown`, `src/pages/world/actor`)
-- [ ] T035 Run each new e2e file (`actor-modes-gm`, `-player`, `-widths`,
+- [X] T035 Run each new e2e file (`actor-modes-gm`, `-player`, `-widths`,
   `-replace`), then the neighbours (plan.md slice list),
   one file at a time; record results here
-- [ ] T036 Screenshots of view and edit, GM and player, desktop and phone, to
+- [X] T036 Screenshots of view and edit, GM and player, desktop and phone, to
   the scratchpad `spec120-shots/`
 - [ ] T037 `make lint-host`, `pnpm verify`
 
@@ -231,4 +231,23 @@ legible; US5 is a small change proven by the widths spec. Commit per phase.
 
 ## Results
 
-(filled in by T035)
+Run 2026-12-19/20, one e2e invocation at a time
+(`THUNDERFORGE_DISABLE_AUTH_RATE_LIMIT=1 node scripts/e2e-parallel.mjs --shards=1 --only=…`):
+
+- New specs: `actor-modes-gm` 1/1, `actor-modes-player` 1/1,
+  `actor-modes-widths` 1/1, `actor-modes-replace` 1/1 (Cancel, Replace with
+  play state fresh, rollback restoring name, hit points and description,
+  reduced motion).
+- Neighbours, in one run: actor-claim, actor-detail-routes,
+  actor-layout-widths, actor-ownership, dnd5e-sheet, sheet-import-adopt,
+  -flag, -player, -refusals, -reimport, -rollback, -second-system,
+  system-roll-for-shoes (+ -extras, -table, selected by substring): 38 of 39
+  passed; dndbeyond-import-resync failed on the new replace question (its
+  stand-in switches to another character's sheet) and passed 1/1 after the
+  spec confirms the replacement.
+- `dndbeyond-import-link` 2/2 with the export steps and the new not-found
+  wording (US7).
+- Unit: vitest on `src/pages/world/actor` and `src/components/markdown`
+  (18 files, 116 tests; the export-steps component test 3/3 run on its own);
+  `cargo test -p thunderforge-sheet-import --test plan` 38/38;
+  `thunderforge-server` `dndbeyond::worker` 5/5 and `sheet_import` 50/50.
