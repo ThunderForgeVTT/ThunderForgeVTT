@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,\n                  l.granted_by, l.uses_max, l.uses_used, l.recharge,\n                  COALESCE(a.classification, s.kind) AS \"vocabulary?\", l.choice\n           FROM world_actor_abilities AS l\n           LEFT JOIN world_abilities AS a ON a.id = l.ability_id\n           LEFT JOIN world_staged_content AS s ON s.id = l.staged_id\n           WHERE l.actor_id = $1\n           ORDER BY l.created_at ASC, l.id ASC",
+  "query": "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,\n                            updated_at, staged_id, prepared, granted_by, uses_max, uses_used,\n                            recharge, choice, details, attack\n                     FROM world_actor_abilities\n                     WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -16,6 +16,17 @@
       },
       {
         "ordinal": 1,
+        "name": "actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
         "name": "ability_id",
         "type_info": "Uuid",
         "origin": {
@@ -26,19 +37,8 @@
         }
       },
       {
-        "ordinal": 2,
-        "name": "staged_id",
-        "type_info": "Uuid",
-        "origin": {
-          "Table": {
-            "table": "world_actor_abilities",
-            "name": "staged_id"
-          }
-        }
-      },
-      {
         "ordinal": 3,
-        "name": "name",
+        "name": "ability_name_snapshot",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,6 +49,39 @@
       },
       {
         "ordinal": 4,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "updated_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "staged_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "staged_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "prepared",
         "type_info": "Bool",
         "origin": {
@@ -59,7 +92,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 8,
         "name": "granted_by",
         "type_info": "Varchar",
         "origin": {
@@ -70,7 +103,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 9,
         "name": "uses_max",
         "type_info": "Int2",
         "origin": {
@@ -81,7 +114,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 10,
         "name": "uses_used",
         "type_info": "Int2",
         "origin": {
@@ -92,7 +125,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 11,
         "name": "recharge",
         "type_info": "Varchar",
         "origin": {
@@ -103,13 +136,7 @@
         }
       },
       {
-        "ordinal": 9,
-        "name": "vocabulary?",
-        "type_info": "Varchar",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "choice",
         "type_info": "Varchar",
         "origin": {
@@ -118,26 +145,53 @@
             "name": "choice"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "details",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "details"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "attack",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "attack"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
     "nullable": [
       false,
+      false,
       true,
-      true,
+      false,
+      false,
       false,
       true,
       true,
       true,
       true,
       true,
-      null,
+      true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "21e24e665ad6055614a432c7df3a59b9d8e7967994b8c5706b924e9aabae2ba9"
+  "hash": "a5c4a024fba2c9522441e2366f5416a0dc910de767695154c481646d42df2b2b"
 }

@@ -133,6 +133,11 @@ pub struct GraphQLSheetContentLink {
     pub equipped: Option<bool>,
     pub choice: Option<String>,
     pub granted_by: Vec<String>,
+    /// The piece as this character's sheet prints it, kept with the link
+    /// (spec 122): its choices' text, or the character's computed numbers.
+    pub details: Option<String>,
+    /// The character's own attack numbers, kept with the link (spec 122).
+    pub attack: Option<Json<Value>>,
 }
 
 impl From<&ContentChange> for GraphQLSheetContentChange {
@@ -166,6 +171,8 @@ impl From<&ContentChange> for GraphQLSheetContentChange {
                 equipped: change.link.equipped,
                 choice: change.link.choice.clone(),
                 granted_by: change.link.granted_by.clone(),
+                details: change.link.details.clone(),
+                attack: change.link.attack.clone().map(Json),
             },
             fields: Json(change.fields.clone()),
         }

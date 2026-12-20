@@ -101,6 +101,97 @@ fn part_from(
     })
 }
 
+/// The to-hit and damage a link's stored attack names (spec 122), as the
+/// world's effect rows hold them (`attack_roll`, `damage`), in order. None
+/// unless it has a to-hit: a link with no to-hit leaves the entry's attack
+/// whole.
+pub(crate) fn link_effects(attack: Option<&serde_json::Value>) -> Vec<(String, String)> {
+    let effects: Vec<(String, String)> = attack
+        .and_then(|a| a.get("effects"))
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|effect| {
+            let kind = effect
+                .get("effect_type")?
+                .as_str()?
+                .trim()
+                .to_ascii_lowercase();
+            let formula = effect.get("formula")?.as_str()?.trim();
+            (matches!(kind.as_str(), "attack_roll" | "damage")
+                && !formula.is_empty()
+                && formula.len() <= 200)
+                .then(|| (kind, formula.to_string()))
+        })
+        .take(16)
+        .collect();
+    if effects.iter().any(|(kind, _)| kind == "attack_roll") {
+        effects
+    } else {
+        Vec::new()
+    }
+}
+
+/// The entry's effects for this actor: the link's to-hit and damage in
+/// place of the entry's, when the actor's link carries its own (spec 122
+/// FR-013); everything else the entry's.
+fn with_link(
+    entry: Vec<(String, String)>,
+    link: Option<&serde_json::Value>,
+) -> Vec<(String, String)> {
+    let own = link_effects(link);
+    if own.is_empty() {
+        return entry;
+    }
+    let mut out = own;
+    out.extend(entry.into_iter().filter(|(kind, _)| {
+        !matches!(kind.to_ascii_lowercase().as_str(), "attack_roll" | "damage")
+    }));
+    out
+}
+
+/// The attack the actor's link to an ability keeps, if any.
+async fn ability_link_attack_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Option<Uuid>,
+    ability_id: Uuid,
+) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    let Some(actor_id) = actor_id else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_scalar!(
+        "SELECT attack FROM world_actor_abilities
+         WHERE actor_id = $1 AND ability_id = $2 AND attack IS NOT NULL
+         ORDER BY updated_at DESC LIMIT 1",
+        actor_id,
+        ability_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
+}
+
+/// The attack the actor's inventory entry for an item keeps, if any.
+async fn item_link_attack_pg(
+    conn: &mut sqlx::PgConnection,
+    actor_id: Option<Uuid>,
+    item_id: Uuid,
+) -> Result<Option<serde_json::Value>, sqlx::Error> {
+    let Some(actor_id) = actor_id else {
+        return Ok(None);
+    };
+    Ok(sqlx::query_scalar!(
+        "SELECT attack FROM world_actor_inventory
+         WHERE actor_id = $1 AND item_id = $2 AND attack IS NOT NULL
+         ORDER BY updated_at DESC LIMIT 1",
+        actor_id,
+        item_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .flatten())
+}
+
 async fn effects_of_ability_pg(
     conn: &mut sqlx::PgConnection,
     ability_id: Uuid,
@@ -288,10 +379,13 @@ async fn find_world_weapon_pg(
     }
 }
 
-/// The parts one use of `weapon` makes (FR-044).
+/// The parts one use of `weapon` makes (FR-044). With the attacker's
+/// actor, each part rolls the numbers that actor's link keeps, where it
+/// keeps its own (spec 122 FR-013).
 pub(crate) async fn parts_of_pg(
     conn: &mut sqlx::PgConnection,
     world_id: Uuid,
+    actor_id: Option<Uuid>,
     weapon: &Weapon,
 ) -> Result<Vec<Part>, FightRefusal> {
     let named = weapon.multiattack();
@@ -303,7 +397,10 @@ pub(crate) async fn parts_of_pg(
                 a.name.clone(),
                 reach_of_ability(a),
                 Vec::new(),
-                effects_of_ability_pg(conn, a.id).await?,
+                with_link(
+                    effects_of_ability_pg(conn, a.id).await?,
+                    ability_link_attack_pg(conn, actor_id, a.id).await?.as_ref(),
+                ),
             )?,
             Weapon::Item(i) => part_from(
                 None,
@@ -311,7 +408,10 @@ pub(crate) async fn parts_of_pg(
                 i.name.clone(),
                 reach_of_item(i),
                 i.properties.iter().flatten().cloned().collect(),
-                effects_of_item_pg(conn, i.id).await?,
+                with_link(
+                    effects_of_item_pg(conn, i.id).await?,
+                    item_link_attack_pg(conn, actor_id, i.id).await?.as_ref(),
+                ),
             )?,
         }]);
     }
@@ -342,7 +442,12 @@ pub(crate) async fn parts_of_pg(
             ability.name.clone(),
             reach_of_ability(ability),
             Vec::new(),
-            effects_of_ability_pg(conn, ability.id).await?,
+            with_link(
+                effects_of_ability_pg(conn, ability.id).await?,
+                ability_link_attack_pg(conn, actor_id, ability.id)
+                    .await?
+                    .as_ref(),
+            ),
         )?);
     }
     Ok(parts)

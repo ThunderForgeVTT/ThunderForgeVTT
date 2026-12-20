@@ -108,6 +108,18 @@ export function contentDetails(change: SheetContentChange): string {
   if (fields.ritual === true) parts.push("Ritual");
   if (fields.concentration === true) parts.push("Concentration");
   if (link.prepared === true) parts.push("prepared");
+  // Spec 122 FR-022: what this character keeps as its own, beside the
+  // shared piece: its attack numbers and its own printed text.
+  const attack = link.attack ?? null;
+  if (attack && typeof attack.to_hit === "number") {
+    const hit = attack.to_hit >= 0 ? `+${attack.to_hit}` : `${attack.to_hit}`;
+    const damage =
+      typeof attack.damage === "string" ? `, ${attack.damage}` : "";
+    parts.push(`Own attack: ${hit}${damage}`);
+  } else if (attack && typeof attack.save_dc === "number") {
+    parts.push(`Own save DC ${attack.save_dc}`);
+  }
+  if (link.details) parts.push("Own text kept");
   return parts.join(" \u00b7 ");
 }
 

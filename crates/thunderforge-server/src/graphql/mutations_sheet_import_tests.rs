@@ -680,3 +680,6 @@ async fn the_sheet_reads_its_staged_links_and_a_stranger_does_not() {
 
 #[path = "mutations_sheet_import_reimport_tests.rs"]
 mod reimport;
+
+#[path = "mutations_sheet_import_party_tests.rs"]
+mod party;

@@ -310,6 +310,35 @@ pub struct GraphQLActorAbilityEntry {
     /// What the character chose for this feature, as a sheet import read
     /// it: "Protector" for a Divine Order (spec 119).
     pub choice: Option<String>,
+    /// The feature as this character's sheet prints it, when it is the
+    /// character's own: its choices' text, or the character's computed
+    /// numbers (spec 122). Shown in place of the ability's own text.
+    pub details: Option<String>,
+    /// The character's own attack with this ability, from its sheet: for
+    /// this actor these replace the ability's `ATTACK_ROLL` and `DAMAGE`
+    /// effects (spec 122). Empty when the link has none.
+    pub attack_effects: Vec<GraphQLLinkAttackEffect>,
+}
+
+/// One effect of a character's own attack, kept with its link (spec 122).
+#[derive(SimpleObject, Debug, Clone, PartialEq, Eq)]
+#[graphql(name = "LinkAttackEffect")]
+pub struct GraphQLLinkAttackEffect {
+    /// `ATTACK_ROLL` or `DAMAGE`.
+    pub effect_type: String,
+    pub formula: String,
+}
+
+/// The effects a link's stored attack names, as the attack flow rolls
+/// them: to-hit and damage only, upper case, empty formulas skipped.
+pub fn link_attack_effects(attack: Option<&serde_json::Value>) -> Vec<GraphQLLinkAttackEffect> {
+    crate::combat::weapon::link_effects(attack)
+        .into_iter()
+        .map(|(effect_type, formula)| GraphQLLinkAttackEffect {
+            effect_type: effect_type.to_ascii_uppercase(),
+            formula,
+        })
+        .collect()
 }
 
 /// Spec 025 (FR-032): an ability share link.

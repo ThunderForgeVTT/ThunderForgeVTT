@@ -304,6 +304,28 @@ describe("content details (spec 119 FR-051)", () => {
     expect(contentDetails(content({}))).toBe("");
   });
 
+  /** Spec 122 FR-022: what the character keeps as its own is said. */
+  it("says the character's own attack and text are kept", () => {
+    expect(
+      contentDetails(
+        content({
+          kind: "attack",
+          name: "Unarmed Strike",
+          link: link({ attack: { to_hit: 8, damage: "5" } }),
+        }),
+      ),
+    ).toBe("Own attack: +8, 5");
+    expect(
+      contentDetails(
+        content({
+          kind: "feature",
+          name: "Unarmored Defense",
+          link: link({ details: "Without armour your AC is 17." }),
+        }),
+      ),
+    ).toBe("Own text kept");
+  });
+
   it("shows them beside the name, and not on a removed piece", () => {
     const shown = renderToStaticMarkup(
       <ul>

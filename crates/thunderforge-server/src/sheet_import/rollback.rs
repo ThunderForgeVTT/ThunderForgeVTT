@@ -369,7 +369,7 @@ async fn restore_abilities(
                 "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
                      ability_name_snapshot = $4, prepared = $5, granted_by = $6,
                      uses_max = $7, uses_used = $8, recharge = $9, updated_at = $10,
-                     choice = $11
+                     choice = $11, details = $12, attack = $13
                  WHERE id = $1",
                 link.id,
                 ability_id,
@@ -382,6 +382,8 @@ async fn restore_abilities(
                 link.recharge,
                 Utc::now().naive_utc(),
                 link.choice,
+                link.details,
+                link.attack,
             )
             .execute(&mut *conn)
             .await
@@ -389,8 +391,8 @@ async fn restore_abilities(
             sqlx::query!(
                 "INSERT INTO world_actor_abilities (id, actor_id, ability_id, staged_id,
                      ability_name_snapshot, prepared, granted_by, uses_max, uses_used, recharge,
-                     choice)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+                     choice, details, attack)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
                 link.id,
                 actor_id,
                 ability_id,
@@ -402,6 +404,8 @@ async fn restore_abilities(
                 uses_used,
                 link.recharge,
                 link.choice,
+                link.details,
+                link.attack,
             )
             .execute(&mut *conn)
             .await
@@ -439,6 +443,7 @@ async fn restore_inventory(
             quantity,
             equipped,
             attuned,
+            attack,
         } = link;
         let Some((item_id, staged_id)) = resolve(conn, *item_id, *staged_id, true).await? else {
             continue;
@@ -447,7 +452,7 @@ async fn restore_inventory(
             sqlx::query!(
                 "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,
                      item_name_snapshot = $4, quantity = $5, equipped = $6, attuned = $7,
-                     updated_by = $8, updated_at = $9
+                     updated_by = $8, updated_at = $9, attack = $10
                  WHERE id = $1",
                 *id,
                 item_id,
@@ -458,14 +463,15 @@ async fn restore_inventory(
                 attuned,
                 user_id,
                 Utc::now().naive_utc(),
+                attack.as_ref(),
             )
             .execute(&mut *conn)
             .await
         } else {
             sqlx::query!(
                 "INSERT INTO world_actor_inventory (id, actor_id, created_by, item_id, staged_id,
-                     item_name_snapshot, quantity, equipped, attuned, updated_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3)",
+                     item_name_snapshot, quantity, equipped, attuned, updated_by, attack)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $3, $10)",
                 *id,
                 actor_id,
                 user_id,
@@ -475,6 +481,7 @@ async fn restore_inventory(
                 quantity,
                 equipped,
                 attuned,
+                attack.as_ref(),
             )
             .execute(&mut *conn)
             .await

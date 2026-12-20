@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,\n                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n                 RETURNING id",
+  "query": "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,\n                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice,\n                     details, attack)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)\n                 RETURNING id",
   "describe": {
     "columns": [
       {
@@ -25,12 +25,14 @@
         "Varchar",
         "Int2",
         "Varchar",
-        "Varchar"
+        "Varchar",
+        "Text",
+        "Jsonb"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "518e02692583436bb90b19ef78cbf0dd4150c9093f0b5e23db327271743502d7"
+  "hash": "22cdb5b651bc2881189f6e057642735a70379d96b660325fb2f37b4e7bd83467"
 }

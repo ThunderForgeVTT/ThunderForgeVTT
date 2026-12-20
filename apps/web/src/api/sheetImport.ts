@@ -57,6 +57,13 @@ export interface SheetContentLink {
   equipped: boolean | null;
   choice: string | null;
   grantedBy: string[];
+  /**
+   * Spec 122: the piece as this character's sheet prints it (its choices'
+   * text, its own numbers), kept with the link.
+   */
+  details?: string | null;
+  /** Spec 122: the character's own attack numbers, kept with the link. */
+  attack?: Record<string, unknown> | null;
 }
 
 export interface SheetUnmapped {
@@ -127,7 +134,10 @@ const PLAN_FIELDS = `
   }
   content {
     kind name resolution worldId stagedId removed linked fields
-    link { prepared uses recharge quantity attuned equipped choice grantedBy }
+    link {
+      prepared uses recharge quantity attuned equipped choice grantedBy details
+      attack
+    }
   }
   unmapped { path value goesTo }
   crossChecks { path sheet derived }

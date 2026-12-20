@@ -187,7 +187,19 @@ async fn part_of_pg(
         first.item_id,
     )
     .await?;
-    let mut parts = crate::combat::weapon::parts_of_pg(conn, first.world_id, &weapon).await?;
+    // The attacker's own numbers, as the attack was made with (spec 122).
+    let actor_id = match first.attacker_token_id {
+        Some(token) => sqlx::query_scalar!(
+            "SELECT actor_id FROM tokens WHERE token_id = $1 LIMIT 1",
+            token,
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .flatten(),
+        None => None,
+    };
+    let mut parts =
+        crate::combat::weapon::parts_of_pg(conn, first.world_id, actor_id, &weapon).await?;
     if parts.is_empty() {
         return Err(FightRefusal::NotFound(
             "That creature has no such attack".to_string(),

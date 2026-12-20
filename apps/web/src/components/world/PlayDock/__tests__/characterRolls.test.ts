@@ -161,6 +161,47 @@ describe("abilityRolls", () => {
     );
   });
 
+  /**
+   * Spec 122: a character brought in from a sheet keeps its own to-hit and
+   * damage on its link, because the world's entry is shared with every
+   * other character who has it. The dock offers the character's own, the
+   * same formulas the server rolls for its attack.
+   */
+  it("offers the character's own attack where its link keeps one", () => {
+    const shared = ability({
+      name: "Unarmed Strike",
+      effects: [
+        effect({ id: "e1", effectType: "ATTACK_ROLL", formula: "1d20+6" }),
+        effect({ id: "e2", effectType: "DAMAGE", formula: "3" }),
+        effect({ id: "e3", effectType: "HEAL", formula: "1d4" }),
+      ],
+    });
+    const rolls = abilityRolls(
+      [
+        entry({
+          abilityName: "Unarmed Strike",
+          attackEffects: [
+            { effectType: "ATTACK_ROLL", formula: "1d20+8" },
+            { effectType: "DAMAGE", formula: "5" },
+          ],
+        }),
+      ],
+      [shared],
+    );
+    expect(rolls.map((roll) => [roll.label, roll.formula])).toEqual([
+      ["Unarmed Strike (attack)", "1d20+8"],
+      ["Unarmed Strike (damage)", "5"],
+      ["Unarmed Strike (healing)", "1d4"],
+    ]);
+    expect(rolls[0].attackAbilityId).toBe(shared.id);
+    // A link with none of its own rolls the entry's.
+    expect(
+      abilityRolls([entry({ attackEffects: [] })], [shared]).map(
+        (roll) => roll.formula,
+      ),
+    ).toEqual(["1d20+6", "3", "1d4"]);
+  });
+
   it("has nothing to offer before either read has landed", () => {
     expect(abilityRolls(null, [ability()])).toEqual([]);
     expect(abilityRolls([entry()], null)).toEqual([]);

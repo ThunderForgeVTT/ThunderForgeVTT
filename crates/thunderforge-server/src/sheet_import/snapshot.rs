@@ -38,6 +38,12 @@ pub struct AbilityLink {
     /// snapshot taken before choices existed has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
+    /// The character's own text and attack (spec 122). Absent in snapshots
+    /// taken before them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack: Option<Value>,
 }
 
 /// One item the actor carries.
@@ -51,6 +57,9 @@ pub struct InventoryLink {
     pub quantity: i32,
     pub equipped: bool,
     pub attuned: bool,
+    /// The character's own attack with the item (spec 122).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attack: Option<Value>,
 }
 
 /// A description as it was, `text: None` when there was none.
@@ -125,7 +134,8 @@ pub async fn load(
         AbilityLink,
         r#"SELECT l.id, l.ability_id, l.staged_id, l.ability_name_snapshot AS name, l.prepared,
                   l.granted_by, l.uses_max, l.uses_used, l.recharge,
-                  COALESCE(a.classification, s.kind) AS "vocabulary?", l.choice
+                  COALESCE(a.classification, s.kind) AS "vocabulary?", l.choice,
+                  l.details, l.attack
            FROM world_actor_abilities AS l
            LEFT JOIN world_abilities AS a ON a.id = l.ability_id
            LEFT JOIN world_staged_content AS s ON s.id = l.staged_id
@@ -138,7 +148,8 @@ pub async fn load(
 
     let inventory = sqlx::query_as!(
         InventoryLink,
-        "SELECT id, item_id, staged_id, item_name_snapshot AS name, quantity, equipped, attuned
+        "SELECT id, item_id, staged_id, item_name_snapshot AS name, quantity, equipped, attuned,
+                attack
          FROM world_actor_inventory
          WHERE actor_id = $1
          ORDER BY created_at ASC, id ASC",

@@ -217,6 +217,35 @@ export function ActorAbilitiesPanel({
                     GM-only
                   </span>
                 ) : null}
+                {/* Spec 119/122: what the character chose, and the feature
+                    as its own sheet prints it (its choices' text, its own
+                    numbers), which the shared ability does not hold. */}
+                {entry.choice ? (
+                  <span
+                    className="block text-xs text-muted-foreground"
+                    data-testid={`actor-ability-choice-${entry.id}`}
+                  >
+                    {entry.choice}
+                  </span>
+                ) : null}
+                {entry.details ? (
+                  <span
+                    className="block text-xs whitespace-pre-line text-muted-foreground"
+                    data-testid={`actor-ability-details-${entry.id}`}
+                  >
+                    {entry.details}
+                  </span>
+                ) : null}
+                {(entry.attackEffects ?? []).length > 0 ? (
+                  <span
+                    className="block font-mono text-xs text-muted-foreground"
+                    data-testid={`actor-ability-attack-${entry.id}`}
+                  >
+                    {(entry.attackEffects ?? [])
+                      .map((effect) => effect.formula)
+                      .join(" · ")}
+                  </span>
+                ) : null}
               </span>
               {canManage ? (
                 <Button

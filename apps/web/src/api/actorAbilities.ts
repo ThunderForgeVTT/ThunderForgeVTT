@@ -16,6 +16,9 @@ const ENTRY_FIELDS = `
   abilityName
   classification
   gmOnly
+  choice
+  details
+  attackEffects { effectType formula }
 `;
 
 /** Requires Viewer on the ACTOR. GM-only abilities are omitted server-side

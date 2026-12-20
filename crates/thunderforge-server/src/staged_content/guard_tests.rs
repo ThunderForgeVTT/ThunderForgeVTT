@@ -52,7 +52,7 @@ fn find_weapon(
 
 /// [`parts_of_pg`] from a synchronous test.
 fn parts_of(world_id: uuid::Uuid, weapon: Weapon) -> Result<Vec<Part>, FightRefusal> {
-    db_sync(move |c| Box::pin(async move { parts_of_pg(c, world_id, &weapon).await }))
+    db_sync(move |c| Box::pin(async move { parts_of_pg(c, world_id, None, &weapon).await }))
 }
 
 /// `Weapon` is not `Debug`, so `expect_err` cannot be used on it.

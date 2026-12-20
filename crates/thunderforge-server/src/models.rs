@@ -1476,6 +1476,12 @@ pub struct ActorAbilityEntry {
     pub recharge: Option<String>,
     /// Spec 119: what the character chose for the feature ("Protector").
     pub choice: Option<String>,
+    /// Spec 122: the feature as this character's sheet prints it, where
+    /// that is the character's own (its choices' text, computed numbers).
+    pub details: Option<String>,
+    /// Spec 122: the character's own attack with it, from its sheet; its
+    /// `effects` replace the ability's to-hit and damage for this actor.
+    pub attack: Option<serde_json::Value>,
 }
 
 /// Spec 025 (FR-032): a share link for one ability. `revoked` is a soft flag,

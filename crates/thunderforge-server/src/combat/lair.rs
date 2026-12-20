@@ -171,7 +171,7 @@ pub async fn make_lair_action_pg<R: Rng + Send>(
     )
     .await?;
     let action_cost = request.action_cost.unwrap_or_else(|| weapon.action_cost());
-    let parts = parts_of_pg(&mut *conn, world_id, &weapon).await?;
+    let parts = parts_of_pg(&mut *conn, world_id, None, &weapon).await?;
     targets_on_scene_pg(&mut *conn, request, parts.len(), scene_id).await?;
     let measured = vec![Measured::default(); parts.len()];
 

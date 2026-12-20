@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,\n                            updated_at, staged_id, prepared, granted_by, uses_max, uses_used,\n                            recharge, choice\n                     FROM world_actor_abilities\n                     WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
+  "query": "SELECT aa.id, aa.actor_id, aa.ability_id, aa.ability_name_snapshot, aa.created_at,\n                  aa.updated_at, aa.staged_id, aa.prepared, aa.granted_by, aa.uses_max,\n                  aa.uses_used, aa.recharge, aa.choice, aa.details, aa.attack,\n                  ab.classification AS \"classification?\", ab.gm_only AS \"gm_only?\"\n           FROM world_actor_abilities aa\n           LEFT JOIN world_abilities ab ON aa.ability_id = ab.id\n           WHERE aa.actor_id = $1 AND aa.staged_id IS NULL\n           ORDER BY aa.ability_name_snapshot ASC",
   "describe": {
     "columns": [
       {
@@ -145,11 +145,54 @@
             "name": "choice"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "details",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "details"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "attack",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "attack"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "classification?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "classification"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "gm_only?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "world_abilities",
+            "name": "gm_only"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -166,8 +209,12 @@
       true,
       true,
       true,
-      true
+      true,
+      true,
+      true,
+      false,
+      false
     ]
   },
-  "hash": "ffd5f25fbb1ec7c7da3c2206ecfa38effb729ff7c2dea813a6c97b66145e056c"
+  "hash": "28daf3c43826caba8b75340e49a55f6770e40aa63ca643c31b36432b566d468b"
 }

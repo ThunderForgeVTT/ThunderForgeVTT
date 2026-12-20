@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO world_actor_inventory (actor_id, item_id, staged_id,\n                     item_name_snapshot, quantity, equipped, attuned, created_by, updated_by)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)\n                 RETURNING id",
+  "query": "INSERT INTO world_actor_inventory (actor_id, item_id, staged_id,\n                     item_name_snapshot, quantity, equipped, attuned, created_by, updated_by,\n                     attack)\n                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)\n                 RETURNING id",
   "describe": {
     "columns": [
       {
@@ -24,12 +24,13 @@
         "Int4",
         "Bool",
         "Bool",
-        "Uuid"
+        "Uuid",
+        "Jsonb"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "4257ad3ecce665588f997a1345080248ea01ee6aa2f4f6fc526f42e2ad2cd593"
+  "hash": "602c6e8f8441c62503afffa5b4c06d66bd9c2804681c44b280d968ad20ed4a6b"
 }

@@ -55,6 +55,8 @@ fn to_graphql(row: EntryRow, caller_is_dm: bool) -> GraphQLActorAbilityEntry {
             .as_deref()
             .map(crate::graphql::types::normalise_classification),
         gm_only: gm_only.unwrap_or(false),
+        attack_effects: crate::graphql::types::link_attack_effects(entry.attack.as_ref()),
+        details: entry.details,
         choice: entry.choice,
     }
 }
@@ -114,7 +116,7 @@ pub async fn actor_abilities_impl(
     let rows: Vec<EntryRow> = sqlx::query!(
         r#"SELECT aa.id, aa.actor_id, aa.ability_id, aa.ability_name_snapshot, aa.created_at,
                   aa.updated_at, aa.staged_id, aa.prepared, aa.granted_by, aa.uses_max,
-                  aa.uses_used, aa.recharge, aa.choice,
+                  aa.uses_used, aa.recharge, aa.choice, aa.details, aa.attack,
                   ab.classification AS "classification?", ab.gm_only AS "gm_only?"
            FROM world_actor_abilities aa
            LEFT JOIN world_abilities ab ON aa.ability_id = ab.id
@@ -142,6 +144,8 @@ pub async fn actor_abilities_impl(
                 uses_used: r.uses_used,
                 recharge: r.recharge,
                 choice: r.choice,
+                details: r.details,
+                attack: r.attack,
             },
             r.classification,
             r.gm_only,
@@ -222,7 +226,8 @@ pub async fn attach_ability_to_actor_impl(
              VALUES ($1, $2, $3)
              ON CONFLICT (actor_id, ability_id) DO NOTHING
              RETURNING id, actor_id, ability_id, ability_name_snapshot, created_at, updated_at,
-                       staged_id, prepared, granted_by, uses_max, uses_used, recharge, choice",
+                       staged_id, prepared, granted_by, uses_max, uses_used, recharge, choice,
+                       details, attack",
             actor_id,
             ability_id,
             ability_name,
@@ -237,7 +242,7 @@ pub async fn attach_ability_to_actor_impl(
                     ActorAbilityEntry,
                     "SELECT id, actor_id, ability_id, ability_name_snapshot, created_at,
                             updated_at, staged_id, prepared, granted_by, uses_max, uses_used,
-                            recharge, choice
+                            recharge, choice, details, attack
                      FROM world_actor_abilities
                      WHERE actor_id = $1 AND ability_id = $2 LIMIT 1",
                     actor_id,

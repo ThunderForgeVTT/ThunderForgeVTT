@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT attack FROM world_actor_abilities\n         WHERE actor_id = $1 AND ability_id = $2 AND attack IS NOT NULL\n         ORDER BY updated_at DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "attack",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_abilities",
+            "name": "attack"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5ccb833f9b4159ba181a95c144dbbf7a5a4a97d49d75873deaf4a79ccfa67208"
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actor_abilities SET attack = NULL, details = NULL\n                 WHERE actor_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "edd767bc06adc5dbf15476ec18b0b7eb3234fc5335a2a71d655641a9482ef13e"
+}

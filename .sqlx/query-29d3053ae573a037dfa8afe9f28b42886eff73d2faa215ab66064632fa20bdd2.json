@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,\n                     ability_name_snapshot = $4, prepared = COALESCE($5, prepared),\n                     granted_by = $6, uses_max = $7, recharge = $8, updated_at = $9,\n                     choice = COALESCE($10, choice)\n                 WHERE id = $1\n                 RETURNING id",
+  "query": "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,\n                     ability_name_snapshot = $4, prepared = COALESCE($5, prepared),\n                     granted_by = $6, uses_max = $7, recharge = $8, updated_at = $9,\n                     choice = COALESCE($10, choice), details = $11, attack = $12\n                 WHERE id = $1\n                 RETURNING id",
   "describe": {
     "columns": [
       {
@@ -26,12 +26,14 @@
         "Int2",
         "Varchar",
         "Timestamp",
-        "Varchar"
+        "Varchar",
+        "Text",
+        "Jsonb"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "4152f8f0c2678ccca8f4e571c7ec7d5c148d291087143faf8f6fd16953fcd41e"
+  "hash": "29d3053ae573a037dfa8afe9f28b42886eff73d2faa215ab66064632fa20bdd2"
 }

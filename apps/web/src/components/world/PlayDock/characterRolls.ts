@@ -81,6 +81,31 @@ const EFFECT_LABELS: Record<string, string> = {
   MODIFIER: "modifier",
 };
 
+const OWN_ATTACK = new Set(["ATTACK_ROLL", "DAMAGE"]);
+
+/**
+ * Spec 122: the ability's effects as this character rolls them. A link that
+ * keeps the character's own to-hit (from its sheet) replaces the shared
+ * entry's to-hit and damage; every other effect is the entry's. The server's
+ * attack makes the same replacement, so the formula offered here is the one
+ * the attack rolls.
+ */
+function effectsFor(
+  entry: ActorAbilityEntryRecord,
+  ability: WorldAbilityRecord,
+): { id: string; effectType: string; formula: string }[] {
+  const own = (entry.attackEffects ?? []).filter(
+    (effect) => OWN_ATTACK.has(effect.effectType) && effect.formula.trim(),
+  );
+  if (!own.some((effect) => effect.effectType === "ATTACK_ROLL")) {
+    return ability.effects;
+  }
+  return [
+    ...own.map((effect, index) => ({ id: `own-${index}`, ...effect })),
+    ...ability.effects.filter((effect) => !OWN_ATTACK.has(effect.effectType)),
+  ];
+}
+
 /**
  * One roll per effect of each ability the character knows, resolved against
  * the world's ability catalogue.
@@ -107,7 +132,7 @@ export function abilityRolls(
     if (!ability) {
       return [];
     }
-    return ability.effects
+    return effectsFor(entry, ability)
       .filter((effect) => effect.formula.trim() !== "")
       .map((effect) => ({
         key: `ability-${entry.id}-${effect.id}`,

@@ -322,7 +322,8 @@ pub async fn preview_attack_pg(
     else {
         return Ok(preview);
     };
-    let Ok(parts) = parts_of_pg(&mut *conn, control.world_id, &weapon).await else {
+    let Ok(parts) = parts_of_pg(&mut *conn, control.world_id, control.actor_id, &weapon).await
+    else {
         return Ok(preview);
     };
     let (measured, unit_label) = measure_parts_pg(
@@ -421,7 +422,7 @@ pub async fn make_attack_pg<R: Rng + Send>(
         }
     }
 
-    let parts = parts_of_pg(&mut *conn, world_id, &weapon).await?;
+    let parts = parts_of_pg(&mut *conn, world_id, control.actor_id, &weapon).await?;
     targets_on_scene_pg(&mut *conn, request, parts.len(), scene_id).await?;
 
     let attacker_label = token_label_pg(&mut *conn, attacker_token_id).await?;

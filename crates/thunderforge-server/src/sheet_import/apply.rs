@@ -774,6 +774,11 @@ async fn write_ability_link(
     let recharge = change.link.recharge.as_deref().map(|r| truncate(r, 16));
     let uses_max = change.link.uses.map(|u| u.clamp(0, i16::MAX as i32) as i16);
     let choice = change.link.choice.as_deref().map(|c| truncate(c, 200));
+    // Spec 122: the character's own text and numbers, the sheet's as it is
+    // now; a re-import rewrites them, so a link that held another
+    // character's numbers holds this one's.
+    let details = change.link.details.as_deref().map(|d| truncate(d, 8000));
+    let attack = change.link.attack.clone();
     let existing = existing_link(
         planned
             .ctx
@@ -793,7 +798,7 @@ async fn write_ability_link(
                 "UPDATE world_actor_abilities SET ability_id = $2, staged_id = $3,
                      ability_name_snapshot = $4, prepared = COALESCE($5, prepared),
                      granted_by = $6, uses_max = $7, recharge = $8, updated_at = $9,
-                     choice = COALESCE($10, choice)
+                     choice = COALESCE($10, choice), details = $11, attack = $12
                  WHERE id = $1
                  RETURNING id",
                 id,
@@ -806,6 +811,8 @@ async fn write_ability_link(
                 recharge,
                 now,
                 choice,
+                details,
+                attack,
             )
             .fetch_one(&mut *conn)
             .await
@@ -813,8 +820,9 @@ async fn write_ability_link(
         None => {
             sqlx::query_scalar!(
                 "INSERT INTO world_actor_abilities (actor_id, ability_id, staged_id,
-                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     ability_name_snapshot, prepared, granted_by, uses_max, recharge, choice,
+                     details, attack)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
                  RETURNING id",
                 planned.ctx.actor.id,
                 ability_id,
@@ -825,6 +833,8 @@ async fn write_ability_link(
                 uses_max,
                 recharge,
                 choice,
+                details,
+                attack,
             )
             .fetch_one(&mut *conn)
             .await
@@ -849,6 +859,8 @@ async fn write_item_link(
     // whether it is equipped, and a new one starts unequipped (FR-024).
     let equipped = change.link.equipped;
     let attuned = change.link.attuned.unwrap_or(false);
+    // Spec 122: the character's own attack with the item, from its sheet.
+    let attack = change.link.attack.clone();
     let existing = existing_link(
         planned
             .ctx
@@ -866,7 +878,7 @@ async fn write_item_link(
                 "UPDATE world_actor_inventory SET item_id = $2, staged_id = $3,
                      item_name_snapshot = $4, quantity = $5, equipped = COALESCE($6, equipped),
                      attuned = $7,
-                     updated_by = $8, updated_at = $9
+                     updated_by = $8, updated_at = $9, attack = $10
                  WHERE id = $1
                  RETURNING id",
                 id,
@@ -878,6 +890,7 @@ async fn write_item_link(
                 attuned,
                 user_id,
                 now,
+                attack,
             )
             .fetch_one(&mut *conn)
             .await
@@ -885,8 +898,9 @@ async fn write_item_link(
         None => {
             sqlx::query_scalar!(
                 "INSERT INTO world_actor_inventory (actor_id, item_id, staged_id,
-                     item_name_snapshot, quantity, equipped, attuned, created_by, updated_by)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+                     item_name_snapshot, quantity, equipped, attuned, created_by, updated_by,
+                     attack)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
                  RETURNING id",
                 planned.ctx.actor.id,
                 item_id,
@@ -896,6 +910,7 @@ async fn write_item_link(
                 equipped.unwrap_or(false),
                 attuned,
                 user_id,
+                attack,
             )
             .fetch_one(&mut *conn)
             .await

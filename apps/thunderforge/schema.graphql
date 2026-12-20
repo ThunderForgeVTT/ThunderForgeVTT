@@ -4485,6 +4485,18 @@ type GraphQLActorAbilityEntry {
 	it: "Protector" for a Divine Order (spec 119).
 	"""
 	choice: String
+	"""
+	The feature as this character's sheet prints it, when it is the
+	character's own: its choices' text, or the character's computed
+	numbers (spec 122). Shown in place of the ability's own text.
+	"""
+	details: String
+	"""
+	The character's own attack with this ability, from its sheet: for
+	this actor these replace the ability's `ATTACK_ROLL` and `DAMAGE`
+	effects (spec 122). Empty when the link has none.
+	"""
+	attackEffects: [LinkAttackEffect!]!
 }
 
 type GraphQLActorClaim {
@@ -7768,6 +7780,17 @@ type LegalSection {
 	body: String!
 }
 
+"""
+One effect of a character's own attack, kept with its link (spec 122).
+"""
+type LinkAttackEffect {
+	"""
+	`ATTACK_ROLL` or `DAMAGE`.
+	"""
+	effectType: String!
+	formula: String!
+}
+
 enum LinkKind {
 	LORE_ENTRY
 	ACTOR
@@ -10012,6 +10035,15 @@ type SheetContentLink {
 	equipped: Boolean
 	choice: String
 	grantedBy: [String!]!
+	"""
+	The piece as this character's sheet prints it, kept with the link
+	(spec 122): its choices' text, or the character's computed numbers.
+	"""
+	details: String
+	"""
+	The character's own attack numbers, kept with the link (spec 122).
+	"""
+	attack: JSON
 }
 
 """

@@ -18,4 +18,18 @@ export type ActorAbilityEntryRecord = {
   abilityName: string;
   classification: AbilityClassification | null;
   gmOnly: boolean;
+  /** Spec 119: what the character chose for the feature. */
+  choice?: string | null;
+  /**
+   * Spec 122: the feature as this character's sheet prints it, where that is
+   * the character's own (its choices' text, its computed numbers). Shown in
+   * place of the ability's shared text.
+   */
+  details?: string | null;
+  /**
+   * Spec 122: the character's own to-hit and damage, from its sheet. For this
+   * actor they replace the ability's `ATTACK_ROLL` and `DAMAGE` effects, as
+   * the server's attack does.
+   */
+  attackEffects?: { effectType: string; formula: string }[];
 };

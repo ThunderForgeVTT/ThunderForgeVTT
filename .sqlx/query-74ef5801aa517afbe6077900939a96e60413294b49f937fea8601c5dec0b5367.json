@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, item_id, staged_id, item_name_snapshot AS name, quantity, equipped, attuned\n         FROM world_actor_inventory\n         WHERE actor_id = $1\n         ORDER BY created_at ASC, id ASC",
+  "query": "SELECT id, item_id, staged_id, item_name_snapshot AS name, quantity, equipped, attuned,\n                attack\n         FROM world_actor_inventory\n         WHERE actor_id = $1\n         ORDER BY created_at ASC, id ASC",
   "describe": {
     "columns": [
       {
@@ -79,6 +79,17 @@
             "name": "attuned"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "attack",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_actor_inventory",
+            "name": "attack"
+          }
+        }
       }
     ],
     "parameters": {
@@ -93,8 +104,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "09e9b7de7b599a2d57d54613f4a45962a693cf818bfca6c107fe2b5edc3b9f97"
+  "hash": "74ef5801aa517afbe6077900939a96e60413294b49f937fea8601c5dec0b5367"
 }
