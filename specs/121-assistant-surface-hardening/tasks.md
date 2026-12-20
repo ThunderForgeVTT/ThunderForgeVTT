@@ -130,8 +130,8 @@ and `dndbeyond-import-assistant.spec.ts`.
 - [X] T027 Update `docs/architecture/assistants-mcp-graphql.md`: the Gaps section marks G1 to G8 closed with their guarding tests, section 3's hint box, section 4's step 4 and audit wording, section 5's table row 5, and the "Last verified against" commit
 - [X] T028 Check the tool count (172 after US7): `make test-rust STACK=checkout ARGS="-p thunderforge --bin thunderforge mcp_"`
 - [X] T029 Run `make lint-host`, `make lint-wasm` and `node scripts/check-graphql-contract.mjs --schema`, and update `.sqlx` if a query changed (`make sqlx-prepare`)
-- [ ] T030 Run e2e one file at a time (slice `assistants`): `assistants-guard`, `assistants-connect`, `assistants-read`, `assistants-player`, `assistants-write`, `assistants-lore-tools`, `assistants-lore-linking`, `dndbeyond-import-assistant` and `image-generation-assistant-link`. Record each result
-- [ ] T031 Run `pnpm verify`
+- [X] T030 Run e2e one file at a time (slice `assistants`): `assistants-guard`, `assistants-connect`, `assistants-read`, `assistants-player`, `assistants-write`, `assistants-lore-tools`, `assistants-lore-linking`, `dndbeyond-import-assistant` and `image-generation-assistant-link`. Record each result. Results, 2026-12-19, one file at a time on one shard: `assistants-guard` 1, `assistants-connect` 3, `assistants-read` 2 (after its read-tool list learned `actorImports`, `actorStagedLinks` and `stagedContent` from specs 118 and 119; it failed on those names first), `assistants-player` 2, `assistants-write` 2, `assistants-lore-tools` 1, `assistants-lore-linking` 1, `assistants-source` 1 (after `dist/pdf` was copied in place of a symlink Vite would not serve), `dndbeyond-import-assistant` 1: all passed. `image-generation-assistant-link` (1) and `image-generation-assistant` (2) skipped themselves: the local image worker is not built here
+- [X] T031 Run `pnpm verify`: all 22 checks passed
 
 ## Dependencies
 
