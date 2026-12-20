@@ -650,5 +650,7 @@ pub fn all() -> Vec<Character> {
         uncertain_mark(),
         review_checks(),
         crate::wizard11::wizard11_cleric1(),
+        crate::party::barbarian_12(),
+        crate::party::barbarian_12_twin(),
     ]
 }

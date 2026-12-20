@@ -11,6 +11,9 @@ mod characters;
 #[path = "fixtures/gen.rs"]
 mod generator;
 #[allow(dead_code)]
+#[path = "fixtures/party.rs"]
+mod party;
+#[allow(dead_code)]
 #[path = "fixtures/wizard11.rs"]
 mod wizard11;
 
@@ -55,6 +58,14 @@ const PINNED: &[(&str, &str)] = &[
     (
         "wizard11-cleric1.pdf",
         "d20a8a1a1fab45388432d94a017c57dc6bedb9eb40ac7d6d693146ce5baa57f2",
+    ),
+    (
+        "barbarian12.pdf",
+        "56f804e6c959d672f8d83fc9959e312719059a724706933c17f9f2924951fd91",
+    ),
+    (
+        "barbarian12-twin.pdf",
+        "d727fa8e7cac1253ecf473277a9276c4f58682cf2af00346c764734717c60cf5",
     ),
     (
         "not-a-ddb-sheet.pdf",

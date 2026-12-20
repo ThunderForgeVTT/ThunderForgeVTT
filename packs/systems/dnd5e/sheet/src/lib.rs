@@ -30,7 +30,7 @@ pub use recognise::NOT_A_SHEET;
 pub struct DdbPdf;
 
 /// Bumped whenever the same bytes could read differently.
-pub const VERSION: &str = "2";
+pub const VERSION: &str = "3";
 
 impl SheetReader for DdbPdf {
     fn id(&self) -> &'static str {

@@ -11,6 +11,9 @@ mod characters;
 #[path = "fixtures/gen.rs"]
 mod generator;
 #[allow(dead_code)]
+#[path = "fixtures/party.rs"]
+mod party;
+#[allow(dead_code)]
 #[path = "fixtures/wizard11.rs"]
 mod wizard11;
 
@@ -358,9 +361,10 @@ fn fighter_features_with_uses_and_who_grants_them() {
             "Military Rank",
         ]
     );
+    // Spec 122 FR-040: a trait every species has is named for its species.
     assert_eq!(
         names(&c, "species_trait"),
-        ["Ability Score Increase", "Languages"]
+        ["Human Ability Score Increase", "Human Languages"]
     );
     assert_eq!(names(&c, "feat"), ["Alert"]);
 
@@ -385,7 +389,9 @@ fn fighter_features_with_uses_and_who_grants_them() {
     );
 
     assert_eq!(
-        named(&c, "species_trait", "Languages").link.granted_by,
+        named(&c, "species_trait", "Human Languages")
+            .link
+            .granted_by,
         ["Human"]
     );
     assert_eq!(

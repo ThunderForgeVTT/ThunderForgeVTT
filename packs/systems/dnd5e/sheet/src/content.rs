@@ -149,7 +149,12 @@ fn is_activation(text: &str) -> bool {
 /// - "Chronurgy Magic (EGtW)", "Protector •": what the character chose.
 ///
 /// Anything else is kept whole as the activation.
-fn usage(line: &str, entry: &mut NamedContent) {
+///
+/// Spec 122 (research R9): every choice is kept, joined with "; ". Once a
+/// feature has a choice, what follows it describes the choice, which is the
+/// character's: an activation then goes to `details`, not the feature's
+/// own fields. Uses stay the link's either way.
+fn usage(line: &str, entry: &mut NamedContent, details: &mut Vec<String>) {
     let line = line.trim();
     let (label, rest) = match line.split_once(':') {
         Some((label, rest)) if !label.trim().is_empty() && !label.contains('\u{2022}') => {
@@ -167,6 +172,7 @@ fn usage(line: &str, entry: &mut NamedContent) {
     let first = parts.next().unwrap_or_default();
     let after: Vec<&str> = parts.filter(|p| !p.is_empty()).collect();
 
+    let chosen = entry.link.choice.is_some();
     let activation = if let Some((uses, recharge)) = use_count(first) {
         entry.link.uses = Some(uses);
         entry.link.recharge = Some(recharge);
@@ -174,30 +180,65 @@ fn usage(line: &str, entry: &mut NamedContent) {
     } else if label.is_some() || !after.is_empty() || is_activation(first) {
         // Kept as printed: an activation, or a count that is not a number
         // ("Proficiency Bonus / Long Rest • 1 Action").
-        return put(&mut entry.fields, "activation", line);
+        line.to_string()
     } else {
-        entry.link.choice = Some(collapse_spaces(first)).filter(|c| !c.is_empty());
+        let choice = collapse_spaces(first);
+        if !choice.is_empty() {
+            entry.link.choice = Some(match entry.link.choice.take() {
+                Some(before) => format!("{before}; {choice}"),
+                None => choice,
+            });
+        }
         return;
     };
     let activation = match label {
-        Some(label) if !activation.is_empty() => format!("{label}: {activation}"),
+        Some(label) if !activation.is_empty() && use_count(first).is_some() => {
+            format!("{label}: {activation}")
+        }
         _ => activation,
     };
-    put(&mut entry.fields, "activation", &activation);
+    if activation.trim().is_empty() {
+        return;
+    }
+    if chosen {
+        details.push(activation);
+    } else {
+        put(&mut entry.fields, "activation", &activation);
+    }
 }
+
+/// Species trait names that say nothing of the species ("Speed"): another
+/// species' trait of that name says something else (spec 122 FR-040).
+const GENERIC_TRAITS: [&str; 8] = [
+    "age",
+    "alignment",
+    "size",
+    "speed",
+    "languages",
+    "creature type",
+    "ability score increase",
+    "ability score increases",
+];
 
 fn features(sheet: &Sheet, c: &ImportedCharacter) -> Vec<NamedContent> {
     let mut out: Vec<NamedContent> = Vec::new();
     let mut description: Vec<String> = Vec::new();
+    // What follows a feature's first choice: the character's (FR-061).
+    let mut details: Vec<String> = Vec::new();
     let mut current: Result<(&'static str, Vec<String>), String> = Err(String::new());
-    let finish = |out: &mut Vec<NamedContent>, description: &mut Vec<String>| {
-        if let Some(last) = out.last_mut()
-            && !description.is_empty()
-        {
-            put(&mut last.fields, "description", &description.join("\n"));
-        }
-        description.clear();
-    };
+    let finish =
+        |out: &mut Vec<NamedContent>, description: &mut Vec<String>, details: &mut Vec<String>| {
+            if let Some(last) = out.last_mut() {
+                if !description.is_empty() {
+                    put(&mut last.fields, "description", &description.join("\n"));
+                }
+                if !details.is_empty() {
+                    last.link.details = Some(details.join("\n"));
+                }
+            }
+            description.clear();
+            details.clear();
+        };
     let columns: Vec<&Entry> = (1..=6)
         .filter_map(|column| sheet.filled(&format!("FeaturesTraits{column}")))
         .collect();
@@ -215,10 +256,16 @@ fn features(sheet: &Sheet, c: &ImportedCharacter) -> Vec<NamedContent> {
         // A sentence the export split across two columns is one paragraph
         // (FR-006): the column before ended mid-sentence, and this one opens
         // on plain text.
+        let chosen = out.last().is_some_and(|f| f.link.choice.is_some());
+        let text = if chosen {
+            &mut details
+        } else {
+            &mut description
+        };
         if on_text
             && let Some(first) = lines.peek()
             && is_plain(first)
-            && let Some(last) = description.last_mut()
+            && let Some(last) = text.last_mut()
             && !ends_a_sentence(last)
         {
             last.push(' ');
@@ -233,15 +280,21 @@ fn features(sheet: &Sheet, c: &ImportedCharacter) -> Vec<NamedContent> {
                 .strip_prefix("===")
                 .and_then(|rest| rest.strip_suffix("==="))
             {
-                finish(&mut out, &mut description);
+                finish(&mut out, &mut description, &mut details);
                 current = section(heading, c);
             } else if let Some(rest) = trimmed.strip_prefix("* ") {
-                finish(&mut out, &mut description);
+                finish(&mut out, &mut description, &mut details);
                 let (name, reference) = match rest.split_once('\u{2022}') {
                     Some((name, reference)) => (name.trim(), reference.trim()),
                     None => (rest.trim(), ""),
                 };
-                let name = collapse_spaces(strip_level_prefix(name));
+                let mut name = collapse_spaces(strip_level_prefix(name));
+                if let Ok(("species_trait", by)) = &current
+                    && let Some(species) = by.first()
+                    && GENERIC_TRAITS.contains(&name.to_lowercase().as_str())
+                {
+                    name = format!("{species} {name}");
+                }
                 let name = name.as_str();
                 let source = Some(
                     Entry {
@@ -276,17 +329,21 @@ fn features(sheet: &Sheet, c: &ImportedCharacter) -> Vec<NamedContent> {
                 out.push(feature);
             } else if let Some(rest) = trimmed.strip_prefix('|') {
                 if let Some(last) = out.last_mut() {
-                    usage(rest.trim(), last);
+                    usage(rest.trim(), last, &mut details);
                 }
             } else if !trimmed.is_empty() && !out.is_empty() {
-                description.push(trimmed.to_string());
+                if out.last().is_some_and(|f| f.link.choice.is_some()) {
+                    details.push(trimmed.to_string());
+                } else {
+                    description.push(trimmed.to_string());
+                }
             }
         }
         // The last column the export filled may have been cut off at its
         // box's end (FR-040): its last feature's text ends mid-sentence.
         if index + 1 == columns.len()
             && on_text
-            && let Some(text) = description.last()
+            && let Some(text) = details.last().or(description.last())
             && looks_cut(text)
             && let Some(last) = out.last_mut()
             && last.name.certainty == thunderforge_sheet_import::Certainty::Read
@@ -296,7 +353,7 @@ fn features(sheet: &Sheet, c: &ImportedCharacter) -> Vec<NamedContent> {
             last.name = Field::uncertain(value, MAY_BE_CUT, source);
         }
     }
-    finish(&mut out, &mut description);
+    finish(&mut out, &mut description, &mut details);
     out
 }
 

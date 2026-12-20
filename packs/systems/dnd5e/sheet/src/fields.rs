@@ -187,52 +187,106 @@ const CUT_BOXES: [&str; 7] = [
 /// "Advantage on CON saving throws that you make to maintain
 /// Concentration.": one modifier per sentence of the forms FR-032 names.
 /// A sentence in any other form gives none.
+///
+/// Spec 122 (research R1): D&D Beyond writes "*Mode* on *ABILITY*
+/// *restriction*", and only a restriction that names saving throws itself
+/// says so: "Advantage on DEX  unless you are Incapacitated." is advantage
+/// on Dexterity saves, the two spaces where the words would be. "Advantage
+/// against being poisoned" names no ability: it is every save's.
 pub fn save_modifiers(text: &str) -> Vec<SaveModifier> {
-    let mut out = Vec::new();
-    for sentence in text
-        .split(['\n', '.'])
+    text.split(['\n', '.'])
         .map(str::trim)
         .filter(|s| !s.is_empty())
-    {
-        let lower = sentence.to_lowercase();
-        let (mode, amount, rest) = if let Some(rest) = lower.strip_prefix("advantage on ") {
-            ("advantage", None, rest)
-        } else if let Some(rest) = lower.strip_prefix("disadvantage on ") {
-            ("disadvantage", None, rest)
-        } else if let Some((bonus, rest)) = lower.split_once(" to ")
-            && bonus.starts_with(['+', '-'])
-            && let Ok(amount) = bonus.trim_start_matches('+').parse::<i32>()
-        {
-            ("bonus", Some(amount), rest)
+        .filter_map(save_modifier)
+        .collect()
+}
+
+fn save_modifier(sentence: &str) -> Option<SaveModifier> {
+    let lower = sentence.to_lowercase();
+    // The rest of the sentence as the sheet prints it, in its own case.
+    let printed = |rest: &str| -> String {
+        let start = sentence.len().wrapping_sub(rest.len());
+        if lower.len() == sentence.len() && sentence.is_char_boundary(start) {
+            sentence[start..].trim().to_string()
         } else {
-            continue;
-        };
-        let Some((who, condition)) = rest.split_once("saving throws") else {
-            continue;
-        };
-        let Some(ability) = ability_key(who.trim()) else {
-            continue;
-        };
-        // The condition as the sheet prints it, in its own case.
-        let start = sentence.len().wrapping_sub(condition.len());
-        let condition = if lower.len() == sentence.len() && sentence.is_char_boundary(start) {
-            sentence[start..].trim()
-        } else {
-            condition.trim()
-        };
-        let condition = condition
-            .strip_prefix("that you make ")
-            .unwrap_or(condition)
-            .trim()
-            .to_string();
-        out.push(SaveModifier {
-            mode: mode.into(),
-            amount,
-            ability: ability.into(),
-            condition,
-        });
+            rest.trim().to_string()
+        }
+    };
+    for (prefix, mode) in [
+        ("advantage against ", "advantage"),
+        ("disadvantage against ", "disadvantage"),
+    ] {
+        if lower.starts_with(prefix) {
+            let rest = &lower[prefix.len() - "against ".len()..];
+            return Some(SaveModifier {
+                mode: mode.into(),
+                amount: None,
+                ability: "all".into(),
+                condition: printed(rest),
+            });
+        }
     }
-    out
+    let (mode, amount, rest) = if let Some(rest) = lower.strip_prefix("advantage on ") {
+        ("advantage", None, rest)
+    } else if let Some(rest) = lower.strip_prefix("disadvantage on ") {
+        ("disadvantage", None, rest)
+    } else if let Some((bonus, rest)) = lower.split_once(" to ")
+        && bonus.starts_with(['+', '-'])
+        && let Ok(amount) = bonus.trim_start_matches('+').parse::<i32>()
+    {
+        ("bonus", Some(amount), rest)
+    } else {
+        return None;
+    };
+    let (ability, condition) = match rest.split_once("saving throws") {
+        Some((who, condition)) => (ability_key(who.trim())?, condition),
+        // The shortened form: the ability, then the restriction.
+        None => {
+            let (who, condition) = rest.trim_start().split_once(' ')?;
+            (ability_key(who.trim_end_matches('.'))?, condition)
+        }
+    };
+    let condition = printed(condition);
+    let condition = condition
+        .strip_prefix("that you make ")
+        .unwrap_or(&condition)
+        .trim()
+        .to_string();
+    Some(SaveModifier {
+        mode: mode.into(),
+        amount,
+        ability: ability.into(),
+        condition,
+    })
+}
+
+/// The saving throw modifiers box as a note that reads as a sentence: where
+/// the export left "saving throws" out after an ability, they are put back,
+/// and the spaces are single (spec 122 FR-002).
+pub fn save_modifiers_note(text: &str) -> String {
+    text.lines()
+        .map(|line| {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let lower = line.to_lowercase();
+            let shortened = !lower.contains("saving throw")
+                && save_modifier(line.trim().trim_end_matches('.'))
+                    .is_some_and(|m| m.ability != "all");
+            if !shortened {
+                return words.join(" ");
+            }
+            // "Advantage on DEX unless …": the ability is the third word,
+            // or the second after a bonus ("+1 to CON …").
+            let at = words
+                .iter()
+                .position(|w| ability_key(&w.to_lowercase()).is_some())
+                .unwrap_or(words.len());
+            let mut out: Vec<&str> = words[..(at + 1).min(words.len())].to_vec();
+            out.extend(["saving", "throws"]);
+            out.extend(&words[(at + 1).min(words.len())..]);
+            out.join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// "con", "constitution" or "all" as the neutral key; anything else, none.
@@ -546,7 +600,37 @@ fn note(label: String, text: String, entry: &Entry) -> Note {
     }
 }
 
-/// "Poison - Resistance", one per line or comma.
+/// The list a defence goes in: resistances, immunities, vulnerabilities,
+/// condition immunities. None for a type that is neither a damage type nor
+/// a condition, or a kind that is none of these.
+fn defence_slot(kind: &str, name: &str) -> Option<usize> {
+    let damage = DAMAGE_TYPES.contains(&name);
+    let condition = CONDITIONS.contains(&name);
+    Some(match kind {
+        "resistance" | "resistances" if damage => 0,
+        "immunity" | "immunities" if damage => 1,
+        "vulnerability" | "vulnerabilities" if damage => 2,
+        "immunity" | "immunities" if condition => 3,
+        _ => return None,
+    })
+}
+
+fn is_defence_kind(word: &str) -> bool {
+    matches!(
+        word,
+        "resistance"
+            | "resistances"
+            | "immunity"
+            | "immunities"
+            | "vulnerability"
+            | "vulnerabilities"
+    )
+}
+
+/// "Poison - Resistance", one per line or comma; or, as the 2024 export
+/// prints it, the kind first: "Resistances - Poison", "Immunities -
+/// Disease, Magical Sleep", one kind per line (spec 122 FR-030). A type no
+/// list holds stays in the notes under its kind (FR-031).
 fn defences(sheet: &Sheet, c: &mut ImportedCharacter) {
     c.defences.armour_class = sheet.number("AC");
     let Some(entry) = sheet.get("Defenses") else {
@@ -554,28 +638,39 @@ fn defences(sheet: &Sheet, c: &mut ImportedCharacter) {
     };
     let mut lists: [Vec<String>; 4] = Default::default();
     let mut unknown = Vec::new();
-    for part in entry.value.split(['\n', ',']).map(str::trim) {
-        if part.is_empty() {
+    let add = |lists: &mut [Vec<String>; 4], slot: usize, name: String| {
+        if !lists[slot].contains(&name) {
+            lists[slot].push(name);
+        }
+    };
+    for line in entry.value.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if let Some((kind, names)) = line.split_once(" - ")
+            && is_defence_kind(&kind.trim().to_lowercase())
+        {
+            let kind_lower = kind.trim().to_lowercase();
+            let mut kept = Vec::new();
+            for name in names.split(',').map(str::trim).filter(|n| !n.is_empty()) {
+                let lower = name.to_lowercase();
+                match defence_slot(&kind_lower, &lower) {
+                    Some(slot) => add(&mut lists, slot, lower),
+                    None => kept.push(name),
+                }
+            }
+            if !kept.is_empty() {
+                unknown.push(format!("{} - {}", kind.trim(), kept.join(", ")));
+            }
             continue;
         }
-        let parsed = part.rsplit_once(" - ").and_then(|(name, kind)| {
-            let name = name.trim().to_lowercase();
-            let kind = kind.trim().to_lowercase();
-            let damage = DAMAGE_TYPES.contains(&name.as_str());
-            let condition = CONDITIONS.contains(&name.as_str());
-            let slot = match kind.as_str() {
-                "resistance" | "resistances" if damage => 0,
-                "immunity" | "immunities" if damage => 1,
-                "vulnerability" | "vulnerabilities" if damage => 2,
-                "immunity" | "immunities" if condition => 3,
-                _ => return None,
-            };
-            Some((slot, name))
-        });
-        match parsed {
-            Some((slot, name)) if !lists[slot].contains(&name) => lists[slot].push(name),
-            Some(_) => {}
-            None => unknown.push(part.to_string()),
+        for part in line.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+            let parsed = part.rsplit_once(" - ").and_then(|(name, kind)| {
+                let name = name.trim().to_lowercase();
+                let slot = defence_slot(&kind.trim().to_lowercase(), &name)?;
+                Some((slot, name))
+            });
+            match parsed {
+                Some((slot, name)) => add(&mut lists, slot, name),
+                None => unknown.push(part.to_string()),
+            }
         }
     }
     let [resistances, immunities, vulnerabilities, conditions] = lists;
@@ -836,6 +931,11 @@ fn notes(sheet: &Sheet, c: &mut ImportedCharacter) {
         ),
     ] {
         if let Some((text, entry)) = joined(names) {
+            let text = if label == "Saving throw modifiers" {
+                save_modifiers_note(&text)
+            } else {
+                text
+            };
             let mut kept = note(label.into(), text, entry);
             if label == "Additional notes"
                 && let Some(text) = kept.text.value.as_deref()
