@@ -101,8 +101,13 @@ mod links {
         let (piece, other) = (Uuid::new_v4(), Uuid::new_v4());
         let (by_piece, by_name) = (Uuid::new_v4(), Uuid::new_v4());
         let links = [
-            (by_name, [None, Some(other)], "Hempen Rope"),
-            (by_piece, [Some(piece), None], "Rope, hempen (50 feet)"),
+            (by_name, [None, Some(other)], "Hempen Rope", Some("feature")),
+            (
+                by_piece,
+                [Some(piece), None],
+                "Rope, hempen (50 feet)",
+                Some("feature"),
+            ),
         ];
         let rope = change(
             "hempen rope",
@@ -133,6 +138,51 @@ mod links {
         assert_eq!(
             existing_link(links.iter().copied(), &differs, &LinkTarget::Staged(fresh)),
             Some(by_piece)
+        );
+    }
+
+    /// A feat and a class feature can share a name ("Weapon Mastery"). A
+    /// feat with no link to its piece yet must not take over the feature's
+    /// link: found re-importing the owner's party, where the feat's choices
+    /// landed on the Barbarian feature and the feat kept its old link.
+    #[test]
+    fn a_link_of_the_name_is_only_taken_when_it_is_of_the_same_kind() {
+        let (feature_piece, old_feat, new_feat) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+        let (feature_link, feat_link) = (Uuid::new_v4(), Uuid::new_v4());
+        let links = [
+            (
+                feature_link,
+                [Some(feature_piece), None],
+                "Weapon Mastery",
+                Some("feature"),
+            ),
+            (
+                feat_link,
+                [Some(old_feat), None],
+                "Weapon Mastery",
+                Some("feat"),
+            ),
+        ];
+        let mut feat = change(
+            "weapon mastery",
+            Resolution::World {
+                id: new_feat.to_string(),
+            },
+            false,
+        );
+        feat.kind = "feat".into();
+        feat.target = ContentTarget::Ability {
+            vocabulary: "feat".into(),
+        };
+        assert_eq!(
+            existing_link(links.iter().copied(), &feat, &LinkTarget::World(new_feat)),
+            Some(feat_link)
+        );
+        // A link whose kind is not known still matches by name.
+        let unknown = [(feature_link, [None, None], "Weapon Mastery", None)];
+        assert_eq!(
+            existing_link(unknown.iter().copied(), &feat, &LinkTarget::World(new_feat)),
+            Some(feature_link)
         );
     }
 }

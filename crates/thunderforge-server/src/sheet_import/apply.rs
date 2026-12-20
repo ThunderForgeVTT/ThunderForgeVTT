@@ -632,11 +632,12 @@ impl LinkTarget {
 }
 
 /// The existing link a change writes over: the one pointing at the piece
-/// it links (or at the piece it differs from), else the one of its name.
+/// it links (or at the piece it differs from), else the one of its name
+/// and kind: a feat and a class feature may share a name.
 /// By piece first, so a link read back under another name is updated
 /// rather than joined by a second link to the same piece (spec 119 T092).
 fn existing_link<'a>(
-    links: impl Iterator<Item = (Uuid, [Option<Uuid>; 2], &'a str)> + Clone,
+    links: impl Iterator<Item = (Uuid, [Option<Uuid>; 2], &'a str, Option<&'a str>)> + Clone,
     change: &ContentChange,
     target: &LinkTarget,
 ) -> Option<Uuid> {
@@ -649,15 +650,23 @@ fn existing_link<'a>(
             .flatten()
             .any(|id| id == target.id() || Some(id) == before)
     };
+    let kind = match &change.target {
+        ContentTarget::Ability { vocabulary } => Some(vocabulary.as_str()),
+        _ => None,
+    };
+    let same_kind = |of: Option<&str>| match (kind, of) {
+        (Some(kind), Some(of)) => kind == of,
+        _ => true,
+    };
     links
         .clone()
-        .find(|(_, ids, _)| points(*ids))
+        .find(|(_, ids, _, _)| points(*ids))
         .or_else(|| {
-            links
-                .clone()
-                .find(|(_, _, name)| normalise_name(name) == change.normalised)
+            links.clone().find(|(_, _, name, of)| {
+                normalise_name(name) == change.normalised && same_kind(*of)
+            })
         })
-        .map(|(id, _, _)| id)
+        .map(|(id, _, _, _)| id)
 }
 
 /// The piece a change leaving the sheet unlinks, unless a change this plan
@@ -825,12 +834,14 @@ async fn write_ability_link(
     let details = change.link.details.as_deref().map(|d| truncate(d, 8000));
     let attack = change.link.attack.clone();
     let existing = existing_link(
-        planned
-            .ctx
-            .state
-            .abilities
-            .iter()
-            .map(|l| (l.id, [l.ability_id, l.staged_id], l.name.as_str())),
+        planned.ctx.state.abilities.iter().map(|l| {
+            (
+                l.id,
+                [l.ability_id, l.staged_id],
+                l.name.as_str(),
+                l.vocabulary.as_deref(),
+            )
+        }),
         change,
         target,
     );
@@ -912,7 +923,7 @@ async fn write_item_link(
             .state
             .inventory
             .iter()
-            .map(|l| (l.id, [l.item_id, l.staged_id], l.name.as_str())),
+            .map(|l| (l.id, [l.item_id, l.staged_id], l.name.as_str(), None)),
         change,
         target,
     );
