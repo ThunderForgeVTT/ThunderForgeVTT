@@ -366,7 +366,6 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("resolveLoreSyncDivergence", R8),
     ("restoreShelfCollectionVersion", R8),
     ("revisitStagedContent", R8),
-    ("rollBackActor", R8),
     ("sharedAbility", R8),
     ("sharedActor", R8),
     ("sharedCollection", R8),

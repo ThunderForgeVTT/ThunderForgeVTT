@@ -39,7 +39,7 @@ mod confinement_tests;
 
 #[cfg(test)]
 #[path = "staged_adopt_tests.rs"]
-mod staged_adopt_tests;
+pub(crate) mod staged_adopt_tests;
 
 #[cfg(test)]
 #[path = "branch_sites_tests.rs"]

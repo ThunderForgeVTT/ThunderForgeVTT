@@ -94,6 +94,10 @@ fn ungranted_ids(conn: &mut TestDb, user: Uuid, world: Uuid) -> BTreeMap<IdKind,
         (IdKind::DndBeyondJob, Uuid::new_v4()),
         // Spec 121 US7: the adopt tools' staged piece, a real one.
         (IdKind::StagedContent, staged_piece(conn, world, user)),
+        // `rollBackActor`'s import. Making a real one takes a sheet read;
+        // an id leading nowhere is refused the same way, and its `actorId`
+        // is the other world's actor.
+        (IdKind::ActorImport, Uuid::new_v4()),
     ])
 }
 

@@ -1476,10 +1476,14 @@ type AppMutationRoot {
 	"""
 	applySheetImport(actorId: UUID!, file: Upload!, corrections: JSON, overwritePlayState: [String!], planHash: String!): ActorImportRecord!
 	"""
-	Roll an actor back to before an import. The world's GM only; the
-	play-state values keep what the table has now (FR-044).
+	Roll a character back to before one of its imports, as the Game
+	Master asks: the sheet's fields and links return to what they were
+	before `toImportId` (one of the actor's imports, as `actorImports`
+	lists them), and the play-state values keep what the table has now.
+	The rollback is itself a record, so it can be undone the same way.
+	Only the world's Game Master may; of assistants, only their own.
 	"""
-	rollBackActor(actorId: UUID!, toImportId: UUID!): ActorImportRecord!
+	rollBackActor(actorId: UUID!, toImportId: UUID!): ActorImportRecord! @mcp(scope: "characters:write", writes: "actor")
 	"""
 	Adopt, as the Game Master asks, one piece a player brought: it is
 	taken into the world's books, and every character using it now uses

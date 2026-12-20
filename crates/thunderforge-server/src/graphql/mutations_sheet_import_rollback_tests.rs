@@ -164,3 +164,6 @@ async fn rolling_back_to_the_first_import_restores_the_actor_before_any() {
     assert_eq!(after, before, "the actor as it was before any import");
     assert_eq!(t.label_and_origin().1, ContentOrigin::Uploaded);
 }
+
+#[path = "mutations_sheet_import_rollback_mcp_tests.rs"]
+mod mcp;

@@ -206,8 +206,9 @@ Where this lives:
   `crates/thunderforge-server/src/graphql/mcp_surface_tests.rs` and, for the schema merged
   with packs, `apps/thunderforge/src/mcp_surface_tests.rs`.
 - Tool count: `apps/thunderforge/src/mcp_mount.rs`,
-  `the_merged_schema_makes_the_read_tools` asserts 172 tools: the two adopt decisions
-  on staged content are tools (spec 121 US7), declining and revisiting are not.
+  `the_merged_schema_makes_the_read_tools` asserts 173 tools: the two adopt decisions
+  on staged content are tools (spec 121 US7), declining and revisiting are not; and
+  `rollBackActor` is a tool (spec 121 T039).
 
 ## 4. A tool call
 
@@ -278,7 +279,7 @@ Where this lives:
   connecting, a Game Master's character writing), a Game Master grant held by someone
   who no longer runs the world, and a Game Master's character connection writing
   anything but its own actor. `game_master_only` then refuses a `GAME_MASTER_ONLY` tool
-  (the two adopt decisions) unless every world it reaches is granted as Game Master to
+  (the two adopt decisions and `rollBackActor`) unless every world it reaches is granted as Game Master to
   someone who runs it (spec 121 US7).
 - Step 11: `executor.rs` (`execute`): an `AuthenticatedUser` with `is_admin: false`
   and `disabled: false` (step 7 already refused a disabled account), the `McpCall`

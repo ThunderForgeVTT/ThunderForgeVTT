@@ -499,3 +499,27 @@ fn an_id_confined_to_the_named_world_does_not_reach() {
         BTreeSet::from([(IdKind::World, world)])
     );
 }
+
+/// `rollBackActor`'s `toImportId` is an actor's import: it reaches its
+/// actor's world, beside the `actorId`; anywhere else the name is unknown.
+#[test]
+fn a_rollback_import_id_reaches_its_actors_world() {
+    let (actor, import) = (Uuid::new_v4(), Uuid::new_v4());
+    let ids = collect_tool_ids(
+        "rollBackActor",
+        &json!({ "actorId": actor.to_string(), "toImportId": import.to_string() }),
+    );
+    assert!(ids.unknown.is_empty(), "{ids:?}");
+    assert!(ids.known.contains(&(IdKind::Actor, actor)));
+    assert!(ids.known.contains(&(IdKind::ActorImport, import)));
+    let elsewhere = collect_tool_ids("updateActor", &json!({ "toImportId": import.to_string() }));
+    assert!(elsewhere.unknown.contains("toImportId"), "{elsewhere:?}");
+    assert!(GAME_MASTER_ONLY.contains(&"rollBackActor"));
+    assert_eq!(
+        Refused::GameMasterOnly {
+            doing: "roll a character back"
+        }
+        .message(),
+        "refused: only the world's Game Master's own assistant may roll a character back"
+    );
+}

@@ -60,6 +60,9 @@ pub enum IdKind {
     /// Spec 121 US7: a piece a player brought in, waiting on the Game
     /// Master (spec 048).
     StagedContent,
+    /// A sheet import or rollback on an actor (spec 048), named by
+    /// `rollBackActor`'s `toImportId`. Its world is its actor's.
+    ActorImport,
     /// Belongs to an account, not a world (collections, compendiums): the
     /// resolvers already confine it to the person.
     AccountScoped,
@@ -154,14 +157,30 @@ pub const TOOL_ID_KINDS: &[(&str, &str, IdKind)] = &[
     // Spec 121 US7: whose pieces, in the world `worldId` reaches;
     // `decide::adopt_all` takes only that world's pending ones.
     ("adoptAllStagedContent", "playerId", IdKind::AccountScoped),
+    // The import to roll back to. Reach finds its actor's world; the
+    // resolver refuses an import that is not the named actor's.
+    ("rollBackActor", "toImportId", IdKind::ActorImport),
 ];
 
 /// Spec 121 US7: tools only the world's Game Master's own assistant may
 /// use, whatever the scope and the capabilities would allow. Adopting is
-/// the Game Master's decision (spec 048 FR-033b); a Trusted Player may
+/// the Game Master's decision (spec 048 FR-033b), and so is rolling a
+/// character back to before an import (FR-044b); a Trusted Player may
 /// adopt in the app, but not through an assistant, and a Game Master's
 /// character connection is a player's view, not the Game Master's.
-pub const GAME_MASTER_ONLY: &[&str] = &["adoptStagedContent", "adoptAllStagedContent"];
+pub const GAME_MASTER_ONLY: &[&str] = &[
+    "adoptStagedContent",
+    "adoptAllStagedContent",
+    "rollBackActor",
+];
+
+/// What a [`GAME_MASTER_ONLY`] tool does, in its refusal's words.
+fn game_master_only_doing(tool: &str) -> &'static str {
+    match tool {
+        "rollBackActor" => "roll a character back",
+        _ => "adopt staged content",
+    }
+}
 
 /// [`GAME_MASTER_ONLY`] held: every world the call reaches is granted to
 /// this connection as its Game Master, and there is at least one.
@@ -179,7 +198,9 @@ pub fn game_master_only(grant: &McpGrant, tool: &str, reached: &[Reached]) -> Re
     if as_game_master {
         Ok(())
     } else {
-        Err(Refused::GameMasterOnly)
+        Err(Refused::GameMasterOnly {
+            doing: game_master_only_doing(tool),
+        })
     }
 }
 
@@ -340,7 +361,9 @@ pub enum Refused {
         name: String,
     },
     /// Spec 121 US7: a [`GAME_MASTER_ONLY`] tool, from any other connection.
-    GameMasterOnly,
+    GameMasterOnly {
+        doing: &'static str,
+    },
 }
 
 impl Refused {
@@ -363,9 +386,8 @@ impl Refused {
             Refused::UnknownArgument { name } => {
                 format!("refused: `{name}` is not an argument assistants may use")
             }
-            Refused::GameMasterOnly => {
-                "refused: only the world's Game Master's own assistant may adopt staged content"
-                    .to_owned()
+            Refused::GameMasterOnly { doing } => {
+                format!("refused: only the world's Game Master's own assistant may {doing}")
             }
         }
     }
@@ -527,6 +549,14 @@ pub async fn world_of(
         IdKind::StagedContent => {
             sqlx::query_scalar!(
                 "SELECT world_id FROM world_staged_content WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::ActorImport => {
+            sqlx::query_scalar!(
+                "SELECT a.world_id FROM actor_imports i JOIN world_actors a ON a.id = i.actor_id WHERE i.id = $1",
                 id
             )
             .fetch_optional(&mut *conn)

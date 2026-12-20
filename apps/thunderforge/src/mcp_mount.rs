@@ -151,6 +151,12 @@ mod tests {
                 "{decision} is the Game Master's, in the app"
             );
         }
-        assert_eq!(tools.len(), 172, "{tools:?}");
+        // Spec 121 follow-up: the Game Master's own assistant rolls a
+        // character back to before an import, under `characters:write` (1).
+        assert!(
+            tools.iter().any(|t| t == "rollBackActor"),
+            "rollBackActor is a tool"
+        );
+        assert_eq!(tools.len(), 173, "{tools:?}");
     }
 }

@@ -138,7 +138,11 @@ its review with you, show you the plan (what will change, what it
 overwrites and what stays in play), and apply it once you have seen it. A player's
 assistant may do that only for that player's own claimed character. An
 import an assistant applied is marked as AI-assisted, and can be rolled back
-like any other. Assistants never see or set your D&D Beyond sign-in.
+like any other. A Game Master can ask their own assistant, connected as the
+Game Master, to roll a character back to before an import, so a bad import
+can be undone and done again; what the table has spent in play stays. A
+player's assistant cannot, nor can a Game Master's assistant connected as
+their character. Assistants never see or set your D&D Beyond sign-in.
 
 Spells, features and gear new to the world arrive staged, awaiting the Game
 Master. An assistant reads them too: a character's staged links, and the

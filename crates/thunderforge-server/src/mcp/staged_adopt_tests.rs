@@ -85,7 +85,7 @@ fn scopes(without: Option<&str>) -> BTreeSet<String> {
 
 /// An assistant connection of `user` that exists, so its calls and writes
 /// can be recorded against it.
-pub(super) async fn connection(pg: &mut sqlx::PgConnection, user: Uuid) -> Uuid {
+pub(crate) async fn connection(pg: &mut sqlx::PgConnection, user: Uuid) -> Uuid {
     let client = sqlx::query_scalar!(
         "INSERT INTO assistant_clients (client_id, client_name, redirect_uris, registration)
          VALUES ($1, 'Adopt test', $2, 'dynamic')
@@ -486,9 +486,11 @@ fn game_master_only_is_the_game_masters_connection_alone() {
             (&as_character, vec![reached(true)]),
             (&as_character, vec![reached(false)]),
         ] {
-            assert_eq!(
-                game_master_only(grant, tool, &reached),
-                Err(Refused::GameMasterOnly),
+            assert!(
+                matches!(
+                    game_master_only(grant, tool, &reached),
+                    Err(Refused::GameMasterOnly { .. })
+                ),
                 "{tool}"
             );
         }

@@ -125,6 +125,10 @@ and `dndbeyond-import-assistant.spec.ts`.
 
 **Checkpoint**: US7 done. 172 tools.
 
+### Follow-up (owner's request, 2026-12-19)
+
+- [X] T039 [US7] rollBackActor exposed, Game Master only: `rollBackActor` is a tool under `characters:write` (writes `actor`, as `acceptDndBeyondImport`), listed in `GAME_MASTER_ONLY`, so the Game Master's own assistant can undo a bad import and import again without the app. `IdKind::ActorImport` (`toImportId`, its actor's world through `world_actors`) in `TOOL_ID_KINDS`; the resolver already refused an import that is not the named actor's. The refusal names what is refused (`Refused::GameMasterOnly { doing }`). `actorImports` was a tool already (spec 118). Tests: `graphql::…::rollback::mcp` (rolls back with play kept, the three refused connections, another world's and another actor's import), `reach_tests::a_rollback_import_id_reaches_its_actors_world`, the honesty map, and the count in `the_merged_schema_makes_the_read_tools`. 173 tools
+
 ## Phase 10: Polish and proof
 
 - [X] T027 Update `docs/architecture/assistants-mcp-graphql.md`: the Gaps section marks G1 to G8 closed with their guarding tests, section 3's hint box, section 4's step 4 and audit wording, section 5's table row 5, and the "Last verified against" commit

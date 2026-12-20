@@ -13,6 +13,7 @@ use thunderforge_sheet_import::{
 use uuid::Uuid;
 
 use super::{app_state, authenticated_user};
+use crate::mcp::directive::mcp;
 use crate::sheet_import::apply::{ApplyInput, apply_sheet_import_impl};
 use crate::sheet_import::error::SheetImportError;
 use crate::sheet_import::records::{ImportRecord, Person, record};
@@ -373,8 +374,17 @@ impl SheetImportMutation {
         Ok(record.into())
     }
 
-    /// Roll an actor back to before an import. The world's GM only; the
-    /// play-state values keep what the table has now (FR-044).
+    /// Roll a character back to before one of its imports, as the Game
+    /// Master asks: the sheet's fields and links return to what they were
+    /// before `toImportId` (one of the actor's imports, as `actorImports`
+    /// lists them), and the play-state values keep what the table has now.
+    /// The rollback is itself a record, so it can be undone the same way.
+    /// Only the world's Game Master may; of assistants, only their own.
+    // Spec 121 follow-up: `characters:write`, writing the actor, as
+    // `acceptDndBeyondImport`. `GAME_MASTER_ONLY` in `mcp::reach` refuses
+    // every other connection; the resolver refuses an import that is not
+    // the named actor's (FR-044b).
+    #[graphql(directive = mcp::apply("characters:write".to_owned(), Some("actor".to_owned())))]
     async fn roll_back_actor(
         &self,
         ctx: &Context<'_>,
