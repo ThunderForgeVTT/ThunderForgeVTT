@@ -271,3 +271,66 @@ async fn a_reimport_corrects_a_link_that_held_another_s_numbers() {
     .unwrap();
     assert_eq!(staged_before, staged_after, "nothing staged again");
 }
+
+/// Spec 122 FR-014, for content already adopted: before spec 122 two
+/// characters printing one rule with their own numbers made two world
+/// entries of one name. A re-import resolves the rule to the world's oldest
+/// entry of that name and moves the link there, with the character's own
+/// text on it, so the newer duplicate is left with no character holding it
+/// and the Game Master may delete it. Nothing is staged.
+#[tokio::test]
+async fn a_reimport_folds_a_character_onto_the_older_of_two_world_entries() {
+    let one = table();
+    let twin = one.second();
+    one.import(ONE).await;
+    let older = one
+        .adopt(one.staged("feature", "Unarmored Defense")[0])
+        .await;
+    twin.import(TWIN).await;
+    // The duplicate as an import before spec 122 left it: a newer world
+    // entry of the same name, holding the twin's link.
+    let actor = twin.actor;
+    let newer = db_sync(move |c| {
+        Box::pin(async move {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO world_abilities (origin, world_id, name, description,
+                     classification, gm_only, created_by, updated_by, created_at, updated_at)
+                 SELECT origin, world_id, name, description, classification, gm_only,
+                     created_by, updated_by, created_at + interval '1 second',
+                     updated_at + interval '1 second'
+                 FROM world_abilities WHERE id = $1
+                 RETURNING id",
+            )
+            .bind(older)
+            .fetch_one(&mut *c)
+            .await?;
+            sqlx::query(
+                "UPDATE world_actor_abilities SET ability_id = $1, staged_id = NULL,
+                     details = NULL, attack = NULL
+                 WHERE actor_id = $2 AND ability_name_snapshot = 'Unarmored Defense'",
+            )
+            .bind(id)
+            .bind(actor)
+            .execute(&mut *c)
+            .await?;
+            Ok::<_, sqlx::Error>(id)
+        })
+    })
+    .unwrap();
+    assert_eq!(twin.link_to(newer).1, 1);
+    let staged_before = one.staged("feature", "Unarmored Defense").len();
+
+    twin.import(TWIN).await;
+    let (text, count) = twin.link_to(older);
+    assert_eq!(count, 1, "the twin's link is on the older entry");
+    assert!(
+        text.as_deref().is_some_and(|t| t.contains("17")),
+        "{text:?}"
+    );
+    assert_eq!(twin.link_to(newer).1, 0, "nobody holds the duplicate");
+    assert_eq!(
+        one.staged("feature", "Unarmored Defense").len(),
+        staged_before,
+        "nothing staged"
+    );
+}

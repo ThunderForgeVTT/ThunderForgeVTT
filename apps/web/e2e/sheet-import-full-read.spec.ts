@@ -79,7 +79,10 @@ test.describe("Spec 119: the whole sheet, read in", () => {
       await expect(details("feature", "Chronal Shift")).toHaveText(
         "2 / long rest \u00b7 1 Reaction",
       );
-      await expect(details("item", "Dagger")).toHaveText("\u00d72, 1 lb. each");
+      // Spec 122: the dagger's attack numbers are this character's own.
+      await expect(details("item", "Dagger")).toHaveText(
+        "\u00d72, 1 lb. each \u00b7 Own attack: +6, 1d4+2",
+      );
       await expect(details("spell", "Detect Magic")).toContainText(
         "Ritual \u00b7 Concentration",
       );
@@ -102,9 +105,9 @@ test.describe("Spec 119: the whole sheet, read in", () => {
       await expect(player.getByTestId("dnd5e-skill-arcana-bonus")).toHaveText(
         "+9",
       );
-      await expect(
-        player.getByTestId("dnd5e-skill-history-bonus"),
-      ).toHaveText("+13");
+      await expect(player.getByTestId("dnd5e-skill-history-bonus")).toHaveText(
+        "+13",
+      );
       expect(await importsOf(gm, actorId)).toHaveLength(1);
     } finally {
       await player.context().close();

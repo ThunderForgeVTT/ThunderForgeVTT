@@ -125,6 +125,36 @@ character's) belongs in the pack.
   re-planned against today's world, outside an import's review, and could
   undo a GM's adoption choices; rejected).
 
+### R5a. Variants already adopted as separate world entries
+
+The owner's world had every staged piece adopted before this landed, so the
+per-character variants are now world entries that share a name (two
+*Unarmored Defense*, two *Weapon Mastery* features).
+
+- **Decision**: they are folded on re-import. A world entry is found by
+  vocabulary and name, oldest first (`WorldIndex::load`), whatever its text.
+  A re-import resolves the rule to the oldest entry. `existing_link` finds
+  the character's current link by name and moves it there, with the
+  character's own text and numbers on the link. Once every character
+  holding the newer duplicate has been imported again, no character holds
+  it, and the Game Master deletes it as any other world entry. Nothing is
+  staged and nothing is deleted automatically.
+  `a_reimport_folds_a_character_onto_the_older_of_two_world_entries` is the
+  guard.
+- **Not folded, recorded**:
+  - Two rules that really share a name (Tough as 2014 and as 2024 text)
+    also resolve to the oldest entry. This predates spec 122, which matches
+    the world by name. The character's own printed text rides on its link
+    (Tough prints a number), so its sheet shows its own rule.
+  - Generic species traits: a re-import now names them for the species
+    (*Dwarf Speed*). That stages one new piece per species for the GM, and
+    the generic world entries stop being linked.
+- **Alternatives**: a GM merge action (repoint links from one world entry to
+  another, then delete it). It is more general, but it is a new mutation
+  with its own permission rules and review; left as a follow-up. A one-off
+  SQL fold run on the owner's world was rejected: re-import does the same
+  thing inside the import's own review and rollback.
+
 ## R6. Defences box, kind first (D3)
 
 **Measured**: "Resistances - Poison \nImmunities - Disease, Magical Sleep"

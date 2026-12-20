@@ -56,6 +56,28 @@ changed. You can change or clear the link in the character's settings.
 
 Resync is something you do. ThunderForge never checks D&D Beyond on its own.
 
+### What stays your character's own
+
+Many characters bring in the same things: an Unarmed Strike, Fire Bolt,
+Unarmored Defense. The world keeps one of each for the Game Master to
+approve, and your character keeps what is yours beside it:
+
+- **Your attack numbers.** Your to-hit, damage and save DC, as your sheet
+  prints them. Your attacks roll your numbers, not the first character's
+  who brought the attack in.
+- **Your text.** D&D Beyond writes your own numbers into a feature's text
+  ("your AC equals 17"), and what you chose into a feature's choices (the
+  weapons you mastered). Your character's list of abilities shows that
+  text, and the Game Master is asked to approve the rule once.
+
+A character brought in before this was in place may show another
+character's numbers. Resync it, or bring its sheet in again: the import
+puts its own numbers back, and adds nothing twice.
+
+Some things the sheet doesn't print. It prints no uses for a Barbarian's
+Rage, so the import takes them from the Barbarian table for your level and
+marks them for you to check in the review.
+
 ## Private characters
 
 A public character needs nothing more. For a private one, ThunderForge needs
