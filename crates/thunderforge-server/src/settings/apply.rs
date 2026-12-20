@@ -390,18 +390,19 @@ mod tests {
 
     #[test]
     fn a_needed_card_is_switched_on_with_the_one_asked_for() {
-        const CARDS: &[FeatureCard] = &[
+        // By id, not position: a card added to the list moves the others.
+        let mail = *crate::settings::feature_cards::card("mail").expect("the mail card");
+        let cards = [
             FeatureCard {
                 needs: &["mail"],
                 ..FEATURE_CARDS[0]
             },
-            FEATURE_CARDS[6],
+            mail,
         ];
-        assert_eq!(CARDS[1].id, "mail");
         guarded(|| {
             let (planned, also) = plan(
                 &Settings::default(),
-                CARDS,
+                &cards,
                 &[change("feature.image_generation", "true")],
                 &all_available,
             )
