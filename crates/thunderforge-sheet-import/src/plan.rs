@@ -87,6 +87,11 @@ pub struct ContentChange {
     pub linked: bool,
     /// The reading's `content.N` paths this change came from.
     pub from: Vec<String>,
+    /// What the piece is compared by, when the system pack says it is not
+    /// the whole of `fields`: hashed in their place (spec 122 FR-011,
+    /// FR-020). Absent for everything else, so those hashes are unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -427,13 +432,15 @@ pub fn plan_with(
         refine(reading, current, &mut out);
         // A hook that reshaped a piece of content changed what will be
         // staged: hash it again and look it up again, so the same sheet
-        // imported twice finds what it staged the first time.
+        // imported twice finds what it staged the first time. A piece the
+        // pack gave an identity is hashed by that, leaving out what is the
+        // character's own (spec 122 FR-011); a piece the pack renamed is
+        // looked up by its new name.
         for change in out.content.iter_mut().filter(|c| !c.removed) {
-            let hash = content_hash(&change.kind, &change.fields);
-            if hash != change.content_hash {
-                change.resolution = resolve(world, &change.kind, &change.normalised, &hash);
-                change.content_hash = hash;
-            }
+            let identity = change.identity.as_ref().unwrap_or(&change.fields);
+            let hash = content_hash(&change.kind, identity);
+            change.resolution = resolve(world, &change.kind, &change.normalised, &hash);
+            change.content_hash = hash;
         }
     }
 
@@ -701,6 +708,7 @@ fn plan_content(
                 removed: false,
                 linked: false,
                 from: vec![path],
+                identity: None,
             },
         );
     }
@@ -739,6 +747,7 @@ fn plan_content(
                 removed: true,
                 linked: true,
                 from: Vec::new(),
+                identity: None,
             });
         }
     }
@@ -823,7 +832,21 @@ fn merge_link(kind: &str, into: &mut ContentLink, from: &ContentLink) {
         ("item", Some(a), Some(b)) => Some(a.saturating_add(b)),
         (_, a, b) => a.or(b),
     };
-    if into.choice.is_none() {
-        into.choice = from.choice.clone();
+    // Every choice, and every choice's text: a feat taken twice is two
+    // choices of one feat (spec 122 FR-061).
+    into.choice = join_distinct(into.choice.take(), from.choice.as_deref(), "; ");
+    into.details = join_distinct(into.details.take(), from.details.as_deref(), "\n\n");
+    if into.attack.is_none() {
+        into.attack = from.attack.clone();
+    }
+}
+
+fn join_distinct(into: Option<String>, from: Option<&str>, by: &str) -> Option<String> {
+    match (into, from) {
+        (Some(a), Some(b)) if a != b && !a.split(by).any(|part| part == b) => {
+            Some(format!("{a}{by}{b}"))
+        }
+        (Some(a), _) => Some(a),
+        (None, b) => b.map(str::to_string),
     }
 }

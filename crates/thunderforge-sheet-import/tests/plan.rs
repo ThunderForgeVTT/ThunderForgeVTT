@@ -943,5 +943,7 @@ fn content_a_refine_reshapes_is_hashed_and_looked_up_again() {
     );
 }
 
+#[path = "plan/identity.rs"]
+mod identity;
 #[path = "plan/links.rs"]
 mod links;

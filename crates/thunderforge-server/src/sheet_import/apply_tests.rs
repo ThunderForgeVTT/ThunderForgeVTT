@@ -71,6 +71,7 @@ mod links {
             removed,
             linked: removed,
             from: Vec::new(),
+            identity: None,
         }
     }
 

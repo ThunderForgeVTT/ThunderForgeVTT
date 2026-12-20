@@ -254,6 +254,15 @@ pub struct ContentLink {
     /// Left out when absent, so a plan without choices hashes as before.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub choice: Option<String>,
+    /// The piece as this character's sheet prints it, where that is the
+    /// character's own: what its choices say, or a description that carries
+    /// the character's computed numbers (spec 122 FR-021, FR-061).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+    /// The character's own attack with the piece, as its sheet prints it:
+    /// the system pack's shape (spec 122 FR-010).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack: Option<Value>,
 }
 
 /// A spell, feature, item or other named thing the sheet lists.
