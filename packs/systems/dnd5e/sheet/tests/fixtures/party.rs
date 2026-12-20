@@ -107,7 +107,7 @@ Dexterity saves come easier while you can still act.
 * Relentless Rage • PHB-2024 53
 Dropping to 0 HP while raging, a DC 10 Con. save leaves you at 26 HP instead.
    | Rage: Relentless Rage: Special",
-        "=== CINDERBORN TRAITS ===
+        "=== CINDERBORN SPECIES TRAITS ===
 * Speed • PHB-2024 190
 You move 30 ft. a turn, embers trailing.
 * Languages • PHB-2024 37

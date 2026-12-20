@@ -65,7 +65,7 @@ const PINNED: &[(&str, &str)] = &[
     ),
     (
         "barbarian12-twin.pdf",
-        "d727fa8e7cac1253ecf473277a9276c4f58682cf2af00346c764734717c60cf5",
+        "a3576be58fa4dfc4496d301c2e9b846ea7a329a69c6c0b78250fcb2d0e9b4602",
     ),
     (
         "not-a-ddb-sheet.pdf",

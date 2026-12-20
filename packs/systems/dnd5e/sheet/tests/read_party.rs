@@ -126,7 +126,10 @@ fn generic_species_traits_carry_their_species() {
     named(&c, "species_trait", "Stonekin Languages");
     named(&c, "species_trait", "Mountain Boon");
     let twin = read(TWIN);
-    named(&twin, "species_trait", "Cinderborn Speed");
+    // The export heads the section "CINDERBORN SPECIES TRAITS": the word
+    // "Species" is the heading's, not the species' name.
+    let speed = named(&twin, "species_trait", "Cinderborn Speed");
+    assert_eq!(speed.link.granted_by, ["Cinderborn"]);
     assert!(
         c.content
             .iter()

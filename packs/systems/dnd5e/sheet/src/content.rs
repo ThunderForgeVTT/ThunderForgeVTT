@@ -99,6 +99,9 @@ fn section(heading: &str, c: &ImportedCharacter) -> Result<(&'static str, Vec<St
         return Ok(("feature", vec![spelled(prefix, class)]));
     }
     if let Some(prefix) = upper.strip_suffix(" TRAITS") {
+        // The export heads it "GOBLIN SPECIES TRAITS": "Species" belongs to
+        // the heading, not to the species' name.
+        let prefix = prefix.strip_suffix(" SPECIES").unwrap_or(prefix);
         return Ok((
             "species_trait",
             vec![spelled(prefix, c.identity.species.value.as_ref())],
