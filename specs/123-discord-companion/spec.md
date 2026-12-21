@@ -28,6 +28,25 @@ connections configuration you put the server id in and optional role id and
 it tells you if it's connected; if not it provides the invite-me-to-your-
 server button, and from there you can configure it further."
 
+## Clarifications
+
+### Session 2026-12-20
+
+- Q: Must a server manager confirm in Discord after the Game Master enters
+  the server id? → A: No. The companion being installed is enough (it took
+  enough permission to install), and a member of the server may register
+  their own world. Server administrators get a command to list and
+  unregister worlds and to close registrations.
+- Q: Can a Discord role ever grant Game Master? → A: Never.
+- Q: What happens when someone who joined through a role loses it? → A: The
+  world chooses on its Connections page (tell the GM, remove, or nothing).
+- Q: Do the world's assistant settings and lore repository move to the
+  Connections page in this spec? → A: The lore repository moves. Assistants
+  are connections of a person's account, not of a world: a person's Discord
+  link sits beside their assistants on the account's Connections page (specs
+  114/118). The world's assistant policy (what assistants may do in this
+  world, spec 107) stays in the world's settings.
+
 ## Context
 
 ### What already exists, and is not respecified here
@@ -54,7 +73,7 @@ server button, and from there you can configure it further."
 
 A **companion**: an optional program an operator runs beside their
 ThunderForge instance, connected to the operator's own Discord application.
-It lets a Game Master bind their world to a Discord server (and a channel
+It lets a Game Master register their world in a Discord server (and a channel
 in it), limit by Discord role who may be invited, invite players through
 Discord, lets linked players roll from Discord as their character, and posts
 what the Game Master chooses about the world into that channel. Each world
@@ -105,26 +124,29 @@ link. Stop the companion: the card says it is offline within a minute.
 
 ---
 
-### User Story 2 - A Game Master connects a world to a Discord server (Priority: P1)
+### User Story 2 - A Game Master registers a world in a Discord server (Priority: P1)
 
-From the world's **Connections** page, the Game Master installs the
-companion in their group's Discord server (or picks a server where it is
-already installed) and binds the world to it, choosing the channel where the
-world posts and rolls. Both sides must agree: someone who may manage that
-Discord server confirms in Discord, or asks in Discord and the Game Master
-confirms on the Connections page. One Discord server can host several worlds
-(each in its own channel); one world is bound to at most one Discord server.
+From the world's **Connections** page (or in Discord), the world's Game
+Master registers the world in a Discord server where the companion is
+installed and they are a member, choosing the channel where the world posts
+and rolls. No confirmation inside Discord is needed: installing the companion
+already took someone with enough permission in that server, and a member of
+the server may register their own world there. The server's administrators
+keep control: they can list the worlds registered in their server,
+unregister any of them, and stop new registrations. One Discord server can
+host several worlds (each in its own channel); one world is registered in at
+most one Discord server.
 
-**Why this priority**: the binding says which world a server and channel
-speak for; invites, role limits, rolls and posts all hang off it.
+**Why this priority**: the registration says which world a server and
+channel speak for; invites, role limits, rolls and posts all hang off it.
 
 **Independent Test**: on the Connections page, enter the server's id; the
-page offers "Invite to your server"; install it, choose a channel, and
-confirm in Discord; the page shows the
-server and channel as bound. Bind a second world to the same server in
-another channel: allowed. Try to bind the first world to a second server:
-refused, naming the server it is bound to. Unbind from Discord; the page shows
-it unbound, and vice versa.
+page offers "Invite to your server"; install it; choose a channel; the world
+is registered at once and the page shows the server and channel. Register a
+second world in the same server in another channel: allowed. Try to register
+the first world in a second server: refused, naming the server it is in. As
+a server administrator in Discord, list the server's worlds and unregister
+one; its Game Master sees it unregistered on the Connections page.
 
 **Acceptance Scenarios**:
 
@@ -132,41 +154,48 @@ it unbound, and vice versa.
    enter the id of a Discord server the companion is not yet in, **Then** the
    page offers "Invite to your server", which installs it there and returns
    to the page (US3).
-2. **Given** the companion is in a server, **When** the Game Master binds the
-   world to it and chooses a channel, **Then** the binding waits until
-   someone who may manage that server confirms it in Discord within 24
-   hours; nothing is bound before that.
-3. **Given** someone who may manage a server asks in Discord to bind it,
-   **When** they choose among the worlds where their linked ThunderForge
-   account is Game Master, **Then** the world's Game Master sees the request
-   on the Connections page (and through their assistant) and confirms or
-   declines it within 24 hours.
-4. **Given** a bound world, **When** the binding is confirmed, **Then** the
-   chosen channel gets a message naming the world, and the Connections page
-   shows the server, the channel and who confirmed it.
-5. **Given** a world already bound to a Discord server, **When** anyone tries
-   to bind it to a different server, **Then** they are refused and told which
-   server it is bound to; it must be unbound first.
+2. **Given** the companion is in the server and the Game Master's linked
+   Discord account is a member of it, **When** they register the world and
+   choose a channel, **Then** it is registered at once: the channel gets a
+   message naming the world and its Game Master, and the Connections page
+   shows the server, the channel and when it was registered.
+3. **Given** the Game Master's linked Discord account is not a member of that
+   server (or they have not linked Discord), **When** they try to register,
+   **Then** they are refused and told why; knowing a server's id is not
+   enough.
+4. **Given** a linked Game Master in a server's channel, **When** they
+   register one of their worlds there from Discord, **Then** the result is
+   the same as from the Connections page.
+5. **Given** a world already registered in a Discord server, **When** anyone
+   tries to register it in a different server, **Then** they are refused and
+   told which server it is in; it must be unregistered first.
 6. **Given** a Discord server already hosting one or more worlds, **When** a
-   further world is bound to it, **Then** it is allowed, in a channel no
+   further world is registered in it, **Then** it is allowed, in a channel no
    other world uses; one channel speaks for one world.
-7. **Given** a bound world, **When** someone who may manage the server
-   unbinds it in Discord, or the Game Master unbinds it on the Connections
-   page, **Then** it is unbound at once on both sides, and the other side is
-   told; the world's role limits and post choices are kept for a rebind to
-   the same server.
-8. **Given** a Discord member whose Discord account is not linked to a
-   ThunderForge account, **When** they ask to bind, **Then** they are told to
-   link their account first and given where to do it.
+7. **Given** a server administrator (a member holding the server-management
+   permission in Discord), **When** they list the server's worlds, **Then**
+   they see each registered world's name, channel and Game Master; **When**
+   they unregister one, **Then** it is unregistered at once and its Game
+   Master is told on the Connections page.
+8. **Given** a server administrator turns new registrations off for their
+   server, **When** anyone tries to register a world there, **Then** they are
+   refused and told that the server's administrators closed registrations;
+   worlds already registered stay.
+9. **Given** a registered world, **When** its Game Master unregisters it on
+   the Connections page, through their assistant or in Discord, **Then** it is
+   unregistered at once and the channel is told; the world's role limits and
+   post choices are kept for a later registration in the same server.
 
 ---
 
 ### User Story 3 - The world's Connections page (Priority: P1)
 
 Each world has a **Connections** page in its settings, visible to its Game
-Master, gathering the world's links to the outside: the Discord binding
-(server, channel, state, role limits, post choices, pending requests, Discord
-invites sent) and the world's other outside connections.
+Master, gathering the world's links to the outside: the Discord registration
+(server, channel, state, role limits, post choices, role-loss choice, Discord
+invites sent) and the world's lore repository. A person's own connections
+(assistants, D&D Beyond, their Discord account) stay on their account's
+Connections page.
 
 **Why this priority**: every Discord setting needs one place in the app
 (Constitution VIII), and the Game Master needs to see at a glance what their
@@ -192,14 +221,14 @@ shows the world's other connections only.
    it, **Then** it shows the server's name as connected and opens the
    further settings: the channel to post and roll in, role limits (starting
    with the role id entered, if any, shown by its name or as missing), post
-   choices and invites. The binding itself still waits for a person who may
-   manage that server to confirm it in Discord (US2), so a Game Master cannot
-   bind a server they do not control by knowing its id.
+   choices and invites, and registers the world when the Game Master picks
+   the channel (US2). A Game Master who is not a member of that server is
+   told so and cannot register there.
 4. **Given** a server id or role id that is not a valid Discord id, **When**
    it is entered, **Then** the page says so at once and checks nothing.
 5. **Given** the feature is on, **When** the Game Master opens Connections
    for a world in any later state, **Then** the Discord section shows one of: not connected (with "Invite to your
-   server"), pending (with confirm/decline or the code to enter), bound
+   server"), registered
    (server, channel, role limits, post choices, invites), broken (why, and
    how to fix), or companion offline (since when).
 6. **Given** anything the Discord section can do, **When** the Game Master's
@@ -294,9 +323,11 @@ the Game Master's invite picker.
    it, **Then** they join as Trusted Player. No role binding can grant Game
    Master.
 5. **Given** a member who joined through a role later loses that role in
-   Discord, **When** the companion notices, **Then** they stay in the world
-   (Discord roles grant entry, they do not revoke membership) and the Game
-   Master is told on the Connections page, with one action to remove them.
+   Discord, **When** the companion notices, **Then** what happens is the
+   world's choice on its Connections page: they stay and the Game Master is
+   told with one action to remove them (the default); they are removed from
+   the world automatically, their character staying in the world unclaimed;
+   or nothing happens. A Game Master is never removed this way.
 6. **Given** a role bound to the world is deleted in Discord, **When** the
    companion notices, **Then** the role limit is marked missing and the Game
    Master is told; no one else is let in because of it.
@@ -306,13 +337,13 @@ the Game Master's invite picker.
 ### User Story 6 - A player links their Discord account (Priority: P2)
 
 A player links their Discord account to their ThunderForge account from
-their account settings (or by signing in with Discord). Linked, they can
+their account's Connections page (or by signing in with Discord). Linked, they can
 roll in Discord as their character. They can unlink at any time.
 
 **Why this priority**: rolls and Game Master commands in Discord need to
 know who the person is; nothing else may stand in for that.
 
-**Independent Test**: link from account settings; the account shows the
+**Independent Test**: link from the account's Connections page; it shows the
 Discord name. In a bound channel, a command answers as that person. Unlink;
 the same command now answers "not linked".
 
@@ -320,7 +351,7 @@ the same command now answers "not linked".
 
 1. **Given** a signed-in person, **When** they link Discord, **Then** they
    prove they hold the Discord account (through Discord's own consent
-   screen), and their account settings show the Discord name and when it was
+   screen), and their account's Connections page shows the Discord name and when it was
    linked.
 2. **Given** a Discord account already linked to another ThunderForge
    account, **When** someone tries to link it again, **Then** they are
@@ -422,7 +453,7 @@ A hidden lore entry or Game Master-only note never appears.
   once that the world is gone.
 - **The Game Master transfers the world or is demoted**: requests are checked
   against roles when decided, never when asked, so the next command follows
-  the new roles. The binding stays; the new Game Master may unbind it.
+  the new roles. The registration stays; the new Game Master may unregister it.
 - **A player unlinks or leaves the world mid-roll**: a request already
   decided stands; one not yet decided is refused.
 - **Two companions for one instance** (a misconfiguration): only one may be
@@ -436,7 +467,7 @@ A hidden lore entry or Game Master-only note never appears.
 - **A character name or roll result is long**: posts are shortened to what
   Discord accepts, with a link to the full roll in ThunderForge.
 - **Someone in the Discord server is not in the world**: they see public
-  posts in the channel (it is the Game Master's choice to bind a channel
+  posts in the channel (it is the Game Master's choice to register in a channel
   those people can read), but can do nothing in the world. The binding
   screen warns the Game Master that everyone who can read the channel sees
   what is posted.
@@ -469,7 +500,7 @@ A hidden lore entry or Game Master-only note never appears.
   through the instance's database: it reads what it is allowed to post and
   writes requests; it MUST NOT call the server over the network, and the
   server MUST NOT gain a new public endpoint for it.
-- **FR-011**: Every change the companion asks for (bind, unbind, invite,
+- **FR-011**: Every change the companion asks for (register, unregister, invite,
   roll, settings) MUST be written as a request that the ThunderForge server
   decides with the same rules, role checks and records as the same action in
   the app, including pause, membership and hidden-roll rules. The companion
@@ -491,7 +522,8 @@ A hidden lore entry or Game Master-only note never appears.
 **Accounts and identity**
 
 - **FR-020**: A person MUST be able to link and unlink a Discord account from
-  their ThunderForge account settings, proving they hold it through Discord's
+  their account's Connections page (specs 114/118, beside their assistants
+  and D&D Beyond), shown only when the feature is on, proving they hold it through Discord's
   consent screen. A Discord account MUST be linked to at most one
   ThunderForge account.
 - **FR-021**: The companion MUST act for a Discord member only through their
@@ -500,19 +532,26 @@ A hidden lore entry or Game Master-only note never appears.
 - **FR-022**: Linking MUST NOT require Discord to be a sign-in provider;
   when Discord sign-in is offered, signing in with Discord links the account.
 
-**Binding**
+**Registration**
 
 - **FR-030**: A world MUST be bound to at most one Discord server; a Discord
   server MAY host several worlds. Within the server, each bound world MUST
   have its own channel for posts and rolls, and a channel MUST speak for at
   most one world.
-- **FR-031**: A binding MUST need both sides: a person who may manage that
-  Discord server and the world's Game Master. Either side MAY start it; the
-  other confirms within 24 hours, or it lapses.
-- **FR-032**: Either side MUST be able to unbind at any time; unbinding takes
-  effect at once and both sides are told. Role limits and post choices are
-  kept for a rebind to the same server and dropped for another.
-- **FR-033**: Binding MUST show the Game Master which Discord server and
+- **FR-031**: The world's Game Master MUST be able to register the world in a
+  Discord server where the companion is installed and their linked Discord
+  account is a member, from the Connections page, in Discord or through their
+  assistant, with no confirmation inside Discord. Registration MUST be
+  refused when they are not a member of that server.
+- **FR-032**: A server administrator (holding the server-management
+  permission in that Discord server) MUST be able, in Discord, to list the
+  worlds registered in their server, unregister any of them, and turn new
+  registrations off and on. The world's Game Master MUST be able to
+  unregister their world from the Connections page, in Discord or through
+  their assistant. Unregistering takes effect at once and the other side is
+  told. Role limits and post choices are kept for a later registration in the
+  same server and dropped for another.
+- **FR-033**: Registering MUST show the Game Master which Discord server and
   channel, and warn that everyone who can read the channel sees what is
   posted.
 - **FR-034**: A binding whose channel, server or posting permission is lost
@@ -523,8 +562,10 @@ A hidden lore entry or Game Master-only note never appears.
   an optional role id: the page MUST say whether the companion is in that
   server, offer an "Invite to your server" button when it is not, and open
   the further settings (channel, role limits, posts, invites) once it is.
-  Entering a server id MUST NOT bind it; the server side still confirms
-  (FR-031).
+  The world's lore repository connection MUST move to this page, leaving
+  the general settings page, so that it appears in one place. The world's
+  assistant policy stays in the world's settings: assistants are connected
+  to a person's account, not to a world.
 
 **Role limits**
 
@@ -537,8 +578,11 @@ A hidden lore entry or Game Master-only note never appears.
 - **FR-037**: Role limits MUST be enforced by the server when it decides an
   invite or a self-join, by the member's roles at that moment, whatever the
   invite was asked from.
-- **FR-038**: Losing a Discord role MUST NOT remove anyone from a world; the
-  Game Master MUST be told and offered the removal.
+- **FR-038**: What happens when a member who joined through a role loses it
+  MUST be the world's choice on its Connections page: tell the Game Master
+  and offer the removal (default), remove them automatically (their
+  character stays in the world, unclaimed), or nothing. A Game Master MUST
+  never be removed by a Discord role change.
 
 **Invites**
 
@@ -585,10 +629,10 @@ A hidden lore entry or Game Master-only note never appears.
 **Parity, assistants and the table**
 
 - **FR-070**: Everything the companion can do MUST have an app path that
-  does the same (Constitution VIII): bind and unbind, role limits, invite
+  does the same (Constitution VIII): register and unregister, role limits, invite
   through Discord, choose posts, see binding state (all on the Connections
   page); rolling already has one.
-- **FR-071**: Binding, confirmation, unbinding, role limits, Discord invites
+- **FR-071**: Registering, unregistering, role limits, the role-loss choice, Discord invites
   and post choices MUST be reachable through the MCP surface for the Game
   Master's own assistant, under the same role checks.
 - **FR-072**: The companion MUST NOT decide rules, narrate, or generate text
@@ -612,8 +656,8 @@ A hidden lore entry or Game Master-only note never appears.
 - **Discord link**: a ThunderForge account's verified Discord account; one to
   one; when linked.
 - **Server binding**: a world, the one Discord server it is bound to and its
-  channel there, who started and who confirmed it, its state (pending,
-  bound, broken, lapsed), and the world's post choices. A server has many;
+  channel there, who registered it and when, its state (registered,
+  broken), and the world's post choices and role-loss choice. A server has many;
   a world has at most one.
 - **Role limit**: a bound world, a Discord role of its server, the
   ThunderForge role it grants (Player or Trusted Player), and whether its
@@ -621,7 +665,9 @@ A hidden lore entry or Game Master-only note never appears.
 - **Player binding**: a linked person's character in a bound world, as the
   companion acts for them (which character they roll as); the foundation for
   later Discord features.
-- **Companion request**: what was asked (bind, unbind, confirm, invite,
+- **Server settings**: per Discord server, whether new registrations are
+  open; set by its administrators.
+- **Companion request**: what was asked (register, unregister, invite,
   self-join, roll, settings), for which account and world, a key that makes a retry the
   same request, and the server's decision (accepted with its outcome, or
   refused with a reason).
@@ -664,9 +710,9 @@ A hidden lore entry or Game Master-only note never appears.
 
 - The operator creates and owns the Discord application and gives the
   companion its credentials; the project ships no shared bot.
-- Discord's own permissions decide who "may manage a channel" (the channel
-  management permission in that server); ThunderForge does not mirror
-  Discord roles.
+- Discord's own permissions decide who is a server administrator;
+  ThunderForge does not mirror Discord's permissions or roles beyond the
+  role limits a Game Master chooses.
 - Members can only be invited through the companion when the companion
   shares a Discord server with them (the bound one); inviting arbitrary
   Discord users is out of scope.
@@ -674,9 +720,9 @@ A hidden lore entry or Game Master-only note never appears.
 - One channel per world keeps the first version plain; threads and several
   channels per world can follow. The one-server-per-world rule is the
   owner's and is not a simplification.
-- The Connections page also gathers the world's existing outside connections
-  (its assistants and its lore repository), moved there rather than shown
-  twice; the plan decides whether that move belongs in this spec.
+- "Server administrator" means a member holding Discord's server-management
+  permission in that server; the companion reads it from Discord at the
+  moment of the command.
 - The 24-hour catch-up window, 7-day invite expiry and one-hour post drop are
   defaults an operator can change.
 - A Trusted Player is treated as a player for binding and inviting; only the
