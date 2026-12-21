@@ -111,4 +111,9 @@ pub const BRANCH_SITES: &[(&str, usize, &str)] = &[
         2,
         "The human-edit extension skips assistant calls, whose writes the executor tags instead. Attribution only.",
     ),
+    (
+        "crates/thunderforge-server/src/graphql/mutations_roll.rs",
+        1,
+        "Spec 123: `source_of` labels a roll made through an assistant as from the assistant, so a Discord channel can say where it came from. Attribution only.",
+    ),
 ];
