@@ -33,7 +33,7 @@ use twilight_util::builder::command::{
 
 use crate::gateway::{
     Channel, CommandOption, CommandSpec, DiscordGateway, GatewayError, GatewayEvent, GatewayResult,
-    Guild, Interaction, Member, OptionKind, OptionSpec, OptionValue, OutgoingMessage, Reply,
+    Guild, Interaction, Member, OptionKind, OptionSpec, OptionValue, OutgoingMessage, Reply, Role,
 };
 
 /// A channel the companion posts in: a text or announcement channel.
@@ -54,6 +54,13 @@ fn member_of(member: &twilight_model::guild::Member) -> Member {
         user_id: member.user.id.to_string(),
         display_name: member.nick.clone().unwrap_or(member.user.name.clone()),
         role_ids: member.roles.iter().map(ToString::to_string).collect(),
+    }
+}
+
+fn role_of(role: &twilight_model::guild::Role) -> Role {
+    Role {
+        id: role.id.to_string(),
+        name: role.name.clone(),
     }
 }
 
@@ -247,7 +254,10 @@ impl DiscordGateway for TwilightGateway {
             | EventTypeFlags::MEMBER_REMOVE
             | EventTypeFlags::CHANNEL_CREATE
             | EventTypeFlags::CHANNEL_UPDATE
-            | EventTypeFlags::CHANNEL_DELETE;
+            | EventTypeFlags::CHANNEL_DELETE
+            | EventTypeFlags::ROLE_CREATE
+            | EventTypeFlags::ROLE_UPDATE
+            | EventTypeFlags::ROLE_DELETE;
         loop {
             let item = self.shard.lock().await.next_event(wanted).await?;
             let event = match item {
@@ -266,6 +276,7 @@ impl DiscordGateway for TwilightGateway {
                     GuildCreate::Available(guild) => Some(GatewayEvent::GuildAvailable(Guild {
                         id: guild.id.to_string(),
                         channels: guild.channels.iter().filter_map(text_channel).collect(),
+                        roles: guild.roles.iter().map(role_of).collect(),
                         name: guild.name,
                     })),
                     GuildCreate::Unavailable(_) => None,
@@ -305,6 +316,18 @@ impl DiscordGateway for TwilightGateway {
                 Event::MemberRemove(removed) => Some(GatewayEvent::MemberRemoved {
                     guild_id: removed.guild_id.to_string(),
                     user_id: removed.user.id.to_string(),
+                }),
+                Event::RoleCreate(created) => Some(GatewayEvent::RoleUpdated {
+                    guild_id: created.guild_id.to_string(),
+                    role: role_of(&created.role),
+                }),
+                Event::RoleUpdate(updated) => Some(GatewayEvent::RoleUpdated {
+                    guild_id: updated.guild_id.to_string(),
+                    role: role_of(&updated.role),
+                }),
+                Event::RoleDelete(deleted) => Some(GatewayEvent::RoleRemoved {
+                    guild_id: deleted.guild_id.to_string(),
+                    role_id: deleted.role_id.to_string(),
                 }),
                 // 4004: the token was refused; 4013/4014: the intents were.
                 Event::GatewayClose(Some(frame)) => match frame.code {

@@ -12,6 +12,13 @@
 //! server decides an app-side registration from it; a request asked in
 //! Discord needs it not at all, because the interaction itself came from a
 //! member of that server.
+//!
+//! # Roles and members, where a world is registered (research D13)
+//!
+//! For a server that hosts at least one registered world, the companion also
+//! reports its roles (id and name) and its members (id, display name and
+//! role ids): the Game Master's invite picker and role limits need them, and
+//! the server cannot ask Discord. Servers no world uses report neither.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,6 +27,23 @@ use serde::{Deserialize, Serialize};
 pub struct CompanionChannel {
     pub id: String,
     pub name: String,
+}
+
+/// A role of a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CompanionRole {
+    pub id: String,
+    pub name: String,
+}
+
+/// A member of a server that hosts a registered world.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct CompanionMember {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub role_ids: Vec<String>,
 }
 
 /// A Discord server the companion is in, as its state row reports it.
@@ -34,6 +58,12 @@ pub struct CompanionGuild {
     /// The linked Discord accounts that are members of this server.
     #[serde(default)]
     pub linked_members: Vec<String>,
+    /// Its roles: only where a world is registered.
+    #[serde(default)]
+    pub roles: Vec<CompanionRole>,
+    /// Its members: only where a world is registered.
+    #[serde(default)]
+    pub members: Vec<CompanionMember>,
 }
 
 impl CompanionGuild {
@@ -43,6 +73,14 @@ impl CompanionGuild {
 
     pub fn channel(&self, channel_id: &str) -> Option<&CompanionChannel> {
         self.channels.iter().find(|c| c.id == channel_id)
+    }
+
+    pub fn member(&self, discord_user_id: &str) -> Option<&CompanionMember> {
+        self.members.iter().find(|m| m.id == discord_user_id)
+    }
+
+    pub fn role(&self, role_id: &str) -> Option<&CompanionRole> {
+        self.roles.iter().find(|r| r.id == role_id)
     }
 }
 
@@ -101,7 +139,23 @@ mod tests {
             Some("table")
         );
         assert_eq!(guilds[1].name, "");
+        assert!(guilds[1].members.is_empty() && guilds[1].roles.is_empty());
         assert!(guilds_from_json(&json!(null)).is_empty());
+    }
+
+    #[test]
+    fn roles_and_members_read_back() {
+        let guilds = guilds_from_json(&json!([
+            {"id": "1", "roles": [{"id": "9", "name": "Party"}],
+             "members": [{"id": "3", "name": "Kalas", "role_ids": ["9"]}, {"id": "4"}]},
+        ]));
+        assert_eq!(guilds[0].role("9").map(|r| r.name.as_str()), Some("Party"));
+        assert_eq!(
+            guilds[0].member("3").map(|m| m.role_ids.clone()),
+            Some(vec!["9".to_owned()])
+        );
+        assert_eq!(guilds[0].member("4").map(|m| m.name.as_str()), Some(""));
+        assert!(guilds[0].member("5").is_none());
     }
 
     #[test]

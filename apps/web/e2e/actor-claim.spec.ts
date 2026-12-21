@@ -183,6 +183,74 @@ test.describe("Spec 017 US1: a joining player picks a GM-designated character", 
     await secondContext.close();
   });
 
+  // Spec 123 T035 (FR-043): a Discord invite's offered character is first
+  // and selected on the claim screen, while it is still open. The offer
+  // reserves nothing: the others stay, and an offer no longer open is
+  // ignored.
+  test("an offered character comes first and selected", async ({ browser }) => {
+    const gmContext = await browser.newContext({
+      permissions: ["clipboard-read", "clipboard-write"],
+    });
+    const gmPage = await gmContext.newPage();
+    const worldId = await registerAndCreateWorld(
+      gmPage,
+      `E2E Offered ${uniqueSuffix()}`,
+    );
+    const ariaLabel = `Aria ${uniqueSuffix()}`;
+    const borinLabel = `Borin ${uniqueSuffix()}`;
+    const ariaId = await createPcActor(gmPage, worldId, ariaLabel);
+    await markAvailable(gmPage, worldId, ariaId);
+    const borinId = await createPcActor(gmPage, worldId, borinLabel);
+    await markAvailable(gmPage, worldId, borinId);
+    const inviteCode = await generateInviteCode(gmPage, worldId);
+
+    const playerContext = await browser.newContext();
+    const playerPage = await playerContext.newPage();
+    await register(playerPage, freshCredentials("e2eofferplyr"));
+    await playerPage.goto(`/join/${inviteCode}`);
+    await playerPage.getByRole("button", { name: "Join Campaign" }).click();
+    await playerPage.waitForURL(new RegExp(`/world/${worldId}/actor-select`), {
+      timeout: 15_000,
+    });
+
+    for (const [offered, label, other] of [
+      [borinId, borinLabel, ariaLabel],
+      [ariaId, ariaLabel, borinLabel],
+    ] as const) {
+      await playerPage.goto(`/world/${worldId}/actor-select?offered=${offered}`);
+      const rows = playerPage.getByTestId("available-actor-row");
+      await expect(rows).toHaveCount(2, { timeout: 15_000 });
+      await expect(rows.first()).toContainText(label);
+      await expect(rows.first()).toHaveAttribute("data-offered", "true");
+      await expect(rows.first()).toHaveAttribute("aria-current", "true");
+      await expect(rows.first()).toContainText("Offered to you");
+      await expect(rows.nth(1)).toContainText(other);
+      await expect(rows.nth(1)).not.toHaveAttribute("data-offered", "true");
+    }
+
+    // An offer that is not open (unknown here) changes nothing.
+    await playerPage.goto(
+      `/world/${worldId}/actor-select?offered=00000000-0000-0000-0000-000000000000`,
+    );
+    const rows = playerPage.getByTestId("available-actor-row");
+    await expect(rows).toHaveCount(2, { timeout: 15_000 });
+    await expect(playerPage.locator('[data-offered="true"]')).toHaveCount(0);
+
+    // Selecting the offered one claims it.
+    await playerPage.goto(`/world/${worldId}/actor-select?offered=${borinId}`);
+    await playerPage
+      .getByTestId("available-actor-row")
+      .first()
+      .getByRole("button", { name: "Select" })
+      .click();
+    await playerPage.waitForURL(new RegExp(`/world/${worldId}$`), {
+      timeout: 15_000,
+    });
+
+    await gmContext.close();
+    await playerContext.close();
+  });
+
   // Spec 100 FR-011: the overview replaced staging, which was how a member
   // with no character saw the world before choosing one.
   test("a player with no character can look around first, for this tab only", async ({

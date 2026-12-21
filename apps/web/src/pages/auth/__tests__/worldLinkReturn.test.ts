@@ -14,4 +14,10 @@ describe("isWorldLinkReturn (spec 088, FR-009)", () => {
       false,
     );
   });
+
+  // Spec 123 FR-041a: a Discord invite is not a world link; sign-up follows
+  // the instance's own policy.
+  it("is not a Discord invite", () => {
+    expect(isWorldLinkReturn("?returnTo=%2Fjoin%2Fdiscord%2Fabc")).toBe(false);
+  });
 });

@@ -477,6 +477,9 @@ pub struct QueryRoot(
     crate::dndbeyond::graphql::DndBeyondQuery,
     // Spec 123: a person's Discord link, the companion, a world's registration.
     crate::discord::graphql::DiscordQuery,
+    // Spec 123 US4, US5: Discord invites and role limits.
+    crate::discord::invites::DiscordInviteQuery,
+    crate::discord::role_limits::DiscordRoleQuery,
     sheet_import_link::SheetImportLinkQuery,
     ActorQuery,
     ActorPermissionQuery,
@@ -675,6 +678,9 @@ pub struct MutationRoot(
     crate::dndbeyond::graphql::DndBeyondMutation,
     // Spec 123: unlinking Discord; registering a world in a Discord server.
     crate::discord::graphql::DiscordMutation,
+    // Spec 123 US4, US5: Discord invites, role limits, the role-loss choice.
+    crate::discord::invites::DiscordInviteMutation,
+    crate::discord::role_limits::DiscordRoleMutation,
     mutations_actor_delete::ActorDeleteMutation,
     world_views::WorldViewsMutation,
     reveals::RevealsMutation,

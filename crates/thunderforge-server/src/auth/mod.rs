@@ -304,7 +304,7 @@ pub(crate) mod oauth;
 /// The queries behind `oauth`, split out for the file-length gate.
 mod oauth_store;
 // Spec 088 (FR-010): a sign-in from a world link never creates an account.
-mod world_link_sign_in;
+pub(crate) mod world_link_sign_in;
 pub(crate) use oauth::*;
 
 /// The two account-writing transactions, local signup and OAuth

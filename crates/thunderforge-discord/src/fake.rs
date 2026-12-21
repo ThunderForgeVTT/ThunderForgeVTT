@@ -43,6 +43,8 @@ pub struct FakeGateway {
     members: Mutex<HashMap<String, Vec<Member>>>,
     /// Channels a post to fails in, with the reason.
     failing_channels: Mutex<HashMap<String, &'static str>>,
+    /// Members a direct message to fails for, with the reason.
+    failing_dms: Mutex<HashMap<String, &'static str>>,
 }
 
 impl Default for FakeGateway {
@@ -54,6 +56,7 @@ impl Default for FakeGateway {
             sent: Mutex::default(),
             members: Mutex::default(),
             failing_channels: Mutex::default(),
+            failing_dms: Mutex::default(),
         }
     }
 }
@@ -86,6 +89,26 @@ impl FakeGateway {
     /// Posts to `channel_id` fail with `reason` from now on.
     pub fn fail_posts_to(&self, channel_id: &str, reason: &'static str) {
         lock(&self.failing_channels).insert(channel_id.to_owned(), reason);
+    }
+
+    /// Direct messages to `user_id` fail with `reason` from now on (they
+    /// do not accept them from the server).
+    pub fn fail_dms_to(&self, user_id: &str, reason: &'static str) {
+        lock(&self.failing_dms).insert(user_id.to_owned(), reason);
+    }
+
+    /// The direct messages sent to one member, in order.
+    pub fn dms_to(&self, user_id: &str) -> Vec<OutgoingMessage> {
+        self.sent()
+            .into_iter()
+            .filter_map(|s| match s {
+                Sent::Dm {
+                    user_id: id,
+                    message,
+                } if id == user_id => Some(message),
+                _ => None,
+            })
+            .collect()
     }
 
     pub fn sent(&self) -> Vec<Sent> {
@@ -159,6 +182,9 @@ impl DiscordGateway for FakeGateway {
     }
 
     async fn send_dm(&self, user_id: &str, message: &OutgoingMessage) -> GatewayResult<String> {
+        if let Some(reason) = lock(&self.failing_dms).get(user_id) {
+            return Err(GatewayError::new(reason, "the fake refuses this member"));
+        }
         self.record(Sent::Dm {
             user_id: user_id.to_owned(),
             message: message.clone(),

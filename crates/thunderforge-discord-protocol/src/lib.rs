@@ -78,6 +78,9 @@ named! {
         Invite => "invite",
         SelfJoin => "self_join",
         RoleLost => "role_lost",
+        /// The companion could not deliver a direct message the server
+        /// queued (an invite): asked with no interaction (research D13).
+        DmUndeliverable => "dm_undeliverable",
     }
 }
 
@@ -101,6 +104,10 @@ named! {
         SessionEnded => "session_ended",
         Recap => "recap",
         Joined => "joined",
+        /// A Discord invite: a direct message to one member
+        /// (`recipient_discord_user_id`), with its link as a button
+        /// (research D13). Always sent.
+        Invite => "invite",
         /// Something the channel is told about its registration (the
         /// welcome, the world being gone). Always posted.
         Notice => "notice",
@@ -205,6 +212,15 @@ pub struct RoleLostBody {
     pub member_role_ids: Vec<String>,
 }
 
+/// A direct message the server queued (`discord_posts.id`) could not be
+/// delivered: the member does not accept direct messages from the server.
+/// Asked by the companion itself, with no interaction; the request's
+/// `discord_user_id` is the member it was for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DmUndeliverableBody {
+    pub post_id: i64,
+}
+
 /// A request's kind with its arguments: `discord_requests.kind` and `.body`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RequestBody {
@@ -218,6 +234,7 @@ pub enum RequestBody {
     Invite(InviteBody),
     SelfJoin(SelfJoinBody),
     RoleLost(RoleLostBody),
+    DmUndeliverable(DmUndeliverableBody),
 }
 
 /// Why a stored request could not be read.
@@ -255,6 +272,7 @@ impl RequestBody {
             RequestBody::Invite(_) => RequestKind::Invite,
             RequestBody::SelfJoin(_) => RequestKind::SelfJoin,
             RequestBody::RoleLost(_) => RequestKind::RoleLost,
+            RequestBody::DmUndeliverable(_) => RequestKind::DmUndeliverable,
         }
     }
 
@@ -271,6 +289,7 @@ impl RequestBody {
             RequestBody::Invite(b) => serde_json::to_value(b),
             RequestBody::SelfJoin(b) => serde_json::to_value(b),
             RequestBody::RoleLost(b) => serde_json::to_value(b),
+            RequestBody::DmUndeliverable(b) => serde_json::to_value(b),
         };
         // Plain structs of strings and booleans always serialize.
         value.unwrap_or(Value::Null)
@@ -297,6 +316,7 @@ impl RequestBody {
             RequestKind::Invite => RequestBody::Invite(read(kind, body)?),
             RequestKind::SelfJoin => RequestBody::SelfJoin(read(kind, body)?),
             RequestKind::RoleLost => RequestBody::RoleLost(read(kind, body)?),
+            RequestKind::DmUndeliverable => RequestBody::DmUndeliverable(read(kind, body)?),
         })
     }
 }
@@ -529,7 +549,7 @@ impl PostChoices {
             PostKind::SessionStarted | PostKind::SessionEnded => self.sessions,
             PostKind::Recap => self.recaps,
             PostKind::Joined => self.joins,
-            PostKind::Notice => true,
+            PostKind::Notice | PostKind::Invite => true,
         }
     }
 
@@ -589,7 +609,8 @@ mod tests {
                 "open_registrations",
                 "invite",
                 "self_join",
-                "role_lost"
+                "role_lost",
+                "dm_undeliverable"
             ]
         );
     }
@@ -664,6 +685,7 @@ mod tests {
                 member_discord_user_id: "42".into(),
                 member_role_ids: vec![],
             }),
+            RequestBody::DmUndeliverable(DmUndeliverableBody { post_id: 7 }),
         ];
         assert_eq!(bodies.len(), RequestKind::ALL.len(), "one body per kind");
         for body in bodies {
@@ -754,6 +776,7 @@ mod tests {
             joins: false,
         };
         assert!(none.allows(PostKind::Notice), "notices always post");
+        assert!(none.allows(PostKind::Invite), "invites are always sent");
         assert!(!none.allows(PostKind::SessionEnded));
     }
 

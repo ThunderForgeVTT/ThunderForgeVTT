@@ -58,6 +58,7 @@ pub fn guild(channels: &[&str], members: &[&str]) -> CompanionGuild {
             })
             .collect(),
         linked_members: members.iter().map(|m| (*m).to_owned()).collect(),
+        ..CompanionGuild::default()
     }
 }
 

@@ -20,6 +20,7 @@ use thunderforge_discord_protocol::{Outcome, RefusalReason};
 pub mod companion;
 pub mod graphql;
 pub mod identity;
+pub mod invites;
 pub mod link;
 pub mod post_choices;
 pub mod post_sources;
@@ -27,6 +28,7 @@ pub mod posts;
 pub mod registration;
 mod registration_requests;
 pub mod requests;
+pub mod role_limits;
 pub mod rolls;
 pub mod sessions;
 
@@ -36,6 +38,8 @@ mod companion_state_tests;
 pub(crate) mod fixtures;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod invite_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
@@ -48,6 +52,8 @@ mod registration_discord_tests;
 mod registration_tests;
 #[cfg(test)]
 mod requests_tests;
+#[cfg(test)]
+mod role_limit_tests;
 #[cfg(test)]
 mod role_tests;
 #[cfg(test)]

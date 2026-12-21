@@ -52,7 +52,17 @@ fn the_registration_commands_are_offered_under_thunderforge() {
         .find(|c| c.name == THUNDERFORGE)
         .expect("offered");
     let subs: Vec<_> = command.options.iter().map(|o| o.name).collect();
-    assert_eq!(subs, ["register", "unregister", "worlds", "registrations"]);
+    assert_eq!(
+        subs,
+        [
+            "register",
+            "unregister",
+            "worlds",
+            "registrations",
+            "invite",
+            "join"
+        ]
+    );
     let registrations = &command.options[3];
     let OptionKind::SubCommand(options) = &registrations.kind else {
         panic!("a subcommand");
@@ -194,6 +204,7 @@ async fn the_state_row_reports_channels_and_linked_members_only() {
                 id: "c1".into(),
                 name: "table".into(),
             }],
+            roles: vec![],
         }))
         .await;
     let reported = |admin| async move {

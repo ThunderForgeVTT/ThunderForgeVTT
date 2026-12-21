@@ -456,6 +456,7 @@ impl<G: DiscordGateway> Relay<G> {
                     seen.members.remove(&user_id);
                 }
             }
+            GatewayEvent::RoleUpdated { .. } | GatewayEvent::RoleRemoved { .. } => {}
             GatewayEvent::Interaction(_) => {}
         }
     }

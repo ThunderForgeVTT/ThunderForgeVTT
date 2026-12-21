@@ -192,8 +192,17 @@ async fn dispatch(
         }
         RequestBody::Roll(roll) => super::rolls::roll(state, request, roll).await,
         RequestBody::Check(check) => super::rolls::check(state, request, check).await,
-        RequestBody::Invite(_) | RequestBody::SelfJoin(_) | RequestBody::RoleLost(_) => {
-            Err(Refusal::Refused(RefusalReason::NotYetAvailable))
+        // Spec 123 US4, US5 (`invites`, `role_limits`).
+        RequestBody::Invite(b) => {
+            super::invites::invite_request(&mut *conn().await?, request, b).await
+        }
+        RequestBody::SelfJoin(b) => {
+            super::role_limits::self_join_request(&mut *conn().await?, request, b).await
+        }
+        // Takes its own connections: a removal is the app's own.
+        RequestBody::RoleLost(b) => super::role_limits::role_lost_request(state, request, b).await,
+        RequestBody::DmUndeliverable(b) => {
+            super::invites::undeliverable_request(&mut *conn().await?, request, b).await
         }
     }
 }

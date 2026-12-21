@@ -95,6 +95,15 @@ pub struct Guild {
     pub name: String,
     /// Its text channels the companion can see.
     pub channels: Vec<Channel>,
+    /// Its roles (US5: role limits name them).
+    pub roles: Vec<Role>,
+}
+
+/// A role in a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Role {
+    pub id: String,
+    pub name: String,
 }
 
 /// A text channel in a server.
@@ -145,6 +154,16 @@ pub enum GatewayEvent {
     MemberRemoved {
         guild_id: String,
         user_id: String,
+    },
+    /// A role was made or renamed.
+    RoleUpdated {
+        guild_id: String,
+        role: Role,
+    },
+    /// A role was deleted (US5 scenario 6: a limit naming it goes missing).
+    RoleRemoved {
+        guild_id: String,
+        role_id: String,
     },
     /// Discord refused the companion: a fixed reason (`credentials_refused`,
     /// `intents_refused`). It will not connect until that is fixed.

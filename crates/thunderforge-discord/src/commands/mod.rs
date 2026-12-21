@@ -10,19 +10,25 @@ use thunderforge_discord_protocol::RequestBody;
 
 use crate::gateway::{CommandSpec, Interaction, OptionValue};
 
+pub mod invite;
+pub mod join;
 pub mod registration;
+pub mod roll;
 
 /// The one command with subcommands.
 pub const THUNDERFORGE: &str = "thunderforge";
-
-pub mod roll;
 
 /// Every command, as registered in each server the companion is in.
 pub fn all() -> Vec<CommandSpec> {
     let mut all = vec![CommandSpec {
         name: THUNDERFORGE,
         description: "ThunderForge worlds in this server",
-        options: registration::subcommands(),
+        options: [
+            registration::subcommands(),
+            invite::subcommands(),
+            join::subcommands(),
+        ]
+        .concat(),
     }];
     all.extend(roll::specs());
     all
@@ -38,6 +44,8 @@ pub fn request_for(interaction: &Interaction) -> Option<RequestBody> {
                 _ => None,
             })?;
             registration::request_for(interaction, name, options)
+                .or_else(|| invite::request_for(interaction, name, options))
+                .or_else(|| join::request_for(interaction, name, options))
         }
         roll::ROLL => roll::roll(interaction),
         roll::CHECK => roll::check(interaction),

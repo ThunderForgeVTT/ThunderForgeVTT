@@ -1514,7 +1514,8 @@
         "demo-first-session.spec.ts",
         "world-base-map.spec.ts",
         "world-navigation.spec.ts",
-        "world-connections.spec.ts"
+        "world-connections.spec.ts",
+        "discord-invite.spec.ts"
       ],
       "neighbours": [
         {
