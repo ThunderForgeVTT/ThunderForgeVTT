@@ -20,7 +20,7 @@ use crate::graphql::types::{GraphQLRollResolution, RollVisibility, WorldRoll};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::{NewRollRecord, RollRecord};
 use crate::play_pause::gate::refuse_if_paused_pg;
-use crate::rolls::facets::RollMeta;
+use crate::rolls::facets::{RollMeta, RollSource};
 use crate::rolls::visibility::{Visibility, may_roll};
 use crate::state::AppState;
 use crate::world_events::{
@@ -83,11 +83,36 @@ pub async fn roll_dice_impl<R: rand::Rng>(
     input: RollDiceInput,
     rng: &mut R,
 ) -> GraphQLResult<GraphQLRollResolution> {
-    roll_and_settle_pg(state, user_id, input, RollMeta::default(), rng, |_, _| {
+    roll_dice_from_impl(state, user_id, input, RollSource::App, rng).await
+}
+
+/// [`roll_dice_impl`], saying where the roll was asked from (spec 123).
+pub async fn roll_dice_from_impl<R: rand::Rng>(
+    state: &AppState,
+    user_id: Uuid,
+    input: RollDiceInput,
+    source: RollSource,
+    rng: &mut R,
+) -> GraphQLResult<GraphQLRollResolution> {
+    let meta = RollMeta {
+        source,
+        ..RollMeta::default()
+    };
+    roll_and_settle_pg(state, user_id, input, meta, rng, |_, _| {
         Box::pin(async { Ok((None, ())) })
     })
     .await
     .map(|(resolution, ())| resolution)
+}
+
+/// Spec 123: where a request reached this resolver from. An assistant's
+/// calls carry their connection; everything else is the app.
+pub fn source_of(ctx: &Context<'_>) -> RollSource {
+    if ctx.data_opt::<crate::mcp::grant::McpCall>().is_some() {
+        RollSource::Assistant
+    } else {
+        RollSource::App
+    }
 }
 
 /// Why a settled roll left nothing behind.
@@ -222,13 +247,17 @@ where
         .await
         .map_err(|_| Unsettled::Database)?;
         tx.commit().await?;
-        Ok((outcome, settled))
+        Ok((roll_id, outcome, settled))
     }
     .await;
-    let (outcome, settled) = settled.map_err(|unsettled| match unsettled {
+    let (roll_id, outcome, settled) = settled.map_err(|unsettled| match unsettled {
         Unsettled::Refused(why) => Error::new(why),
         Unsettled::Database => Error::new("Failed to record roll"),
     })?;
+    // Spec 123 US8: the world's Discord channel hears of it, as a player
+    // sees it, when the world posts rolls. On the connection held, after the
+    // roll is kept: a post that fails never takes the roll back.
+    crate::discord::post_sources::rolls_made(&mut conn, state, world_id, &[roll_id]).await;
 
     Ok((
         GraphQLRollResolution {
@@ -248,8 +277,9 @@ async fn insert_roll_record(
         "INSERT INTO world_roll_records
              (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,
               outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,
-              reroll_spent, speaker_token_id, speaker_label)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+              reroll_spent, speaker_token_id, speaker_label, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                 $19)
          RETURNING id",
         record.world_id,
         record.triggered_by,
@@ -269,6 +299,7 @@ async fn insert_roll_record(
         record.reroll_spent,
         record.speaker_token_id,
         record.speaker_label,
+        record.source,
     )
     .fetch_one(&mut *conn)
     .await
@@ -379,6 +410,8 @@ pub async fn reveal_roll_impl(
         tx.commit().await?;
         asked
     };
+    // Spec 123 US7 scenario 4: a revealed roll is shown in the channel.
+    crate::discord::post_sources::roll_revealed(&mut conn, state, world_id, row.id).await;
     // The revealer may see it whole; asked anyway, so a reveal answers
     // through the same rule as every other read.
     let viewer = viewer_in_world_pg(&mut conn, user_id, is_admin, world_id).await?;
@@ -475,7 +508,7 @@ impl RollMutation {
         // resolver's `.await`; `StdRng` is a self-contained CSPRNG with
         // no such restriction.
         let mut rng = rand::rngs::StdRng::from_rng(&mut rand::rng());
-        roll_dice_impl(state, auth_user.user_id, input, &mut rng).await
+        roll_dice_from_impl(state, auth_user.user_id, input, source_of(ctx), &mut rng).await
     }
 
     /// Spec 088: empty the roll feed for everyone. GM or admin. The rolls

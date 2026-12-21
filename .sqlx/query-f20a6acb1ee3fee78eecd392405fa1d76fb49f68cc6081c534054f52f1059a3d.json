@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT u.username, w.name AS world_name\n             FROM users u, worlds w WHERE u.id = $1 AND w.id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "username",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f20a6acb1ee3fee78eecd392405fa1d76fb49f68cc6081c534054f52f1059a3d"
+}

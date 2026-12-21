@@ -18,8 +18,8 @@ use twilight_model::application::interaction::application_command::{
     CommandDataOption, CommandOptionValue,
 };
 use twilight_model::application::interaction::{InteractionData, InteractionType};
-use twilight_model::channel::message::MessageFlags;
 use twilight_model::channel::message::component::{ActionRow, Button, ButtonStyle, Component};
+use twilight_model::channel::message::{AllowedMentions, MessageFlags};
 use twilight_model::gateway::payload::incoming::GuildCreate;
 use twilight_model::guild::Permissions;
 use twilight_model::http::interaction::{
@@ -383,6 +383,9 @@ impl DiscordGateway for TwilightGateway {
             client
                 .create_followup(&interaction.token)
                 .content(&reply.text)
+                // Spec 123: text the app relays (names, roll labels, recaps)
+                // never pings anyone, `@everyone` included.
+                .allowed_mentions(Some(&AllowedMentions::default()))
                 .await
                 .map_err(http_error)?;
         }
@@ -408,6 +411,8 @@ impl DiscordGateway for TwilightGateway {
             .create_message(id(channel_id)?)
             .content(&message.text)
             .components(&components)
+            // Spec 123: what the app posts never pings anyone.
+            .allowed_mentions(Some(&AllowedMentions::default()))
             .await
             .map_err(http_error)?
             .model()

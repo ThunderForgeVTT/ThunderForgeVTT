@@ -317,6 +317,12 @@ named! {
         ChannelNotBound => "channel_not_bound",
         RoleNotAllowed => "role_not_allowed",
         FeatureOff => "feature_off",
+        /// A roll that needs a character, from someone who claimed none in
+        /// that world (US7).
+        NoCharacter => "no_character",
+        /// An attack from a character with no token on the world's active
+        /// scene (research D6).
+        NotOnScene => "not_on_scene",
         /// A kind this server does not know.
         UnknownKind => "unknown_kind",
         /// A kind this server knows and does not decide yet.
@@ -356,6 +362,12 @@ impl RefusalReason {
                 "Your roles in this server do not let you join that world."
             }
             RefusalReason::FeatureOff => "Discord is not switched on here.",
+            RefusalReason::NoCharacter => {
+                "You have not claimed a character in that world to roll as."
+            }
+            RefusalReason::NotOnScene => {
+                "Your character needs a token on the active scene to attack."
+            }
             RefusalReason::UnknownKind | RefusalReason::NotYetAvailable => {
                 "ThunderForge cannot do that from Discord yet."
             }

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "INSERT INTO world_roll_records\n             (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,\n              outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,\n              reroll_spent, speaker_token_id, speaker_label)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)\n         RETURNING id",
+  "query": "INSERT INTO world_roll_records\n             (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,\n              outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,\n              reroll_spent, speaker_token_id, speaker_label, source)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,\n                 $19)\n         RETURNING id",
   "describe": {
     "columns": [
       {
@@ -34,6 +34,7 @@
         "Uuid",
         "Text",
         "Uuid",
+        "Text",
         "Text"
       ]
     },
@@ -41,5 +42,5 @@
       false
     ]
   },
-  "hash": "34fce3a24fa6d414018bb7fe0c06e3862d34bb88a8d3c76c6d50701b0bc41b6e"
+  "hash": "b0e4e7602e3cfed6e7272bcaf3e5b3e4b3c39a653249142c7b8b11d2bc117123"
 }

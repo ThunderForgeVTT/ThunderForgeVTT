@@ -1246,6 +1246,8 @@ pub struct NewRollRecord {
     pub reroll_spent: Option<String>,
     pub speaker_token_id: Option<uuid::Uuid>,
     pub speaker_label: Option<String>,
+    /// Spec 123: `app`, `assistant` or `discord`.
+    pub source: String,
 }
 
 impl NewRollRecord {
@@ -1277,6 +1279,7 @@ impl NewRollRecord {
             reroll_spent: None,
             speaker_token_id: None,
             speaker_label: None,
+            source: "app".to_string(),
         }
     }
 }

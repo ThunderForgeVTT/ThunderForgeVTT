@@ -111,25 +111,9 @@ pub struct DiscordCompanionStatus {
     pub link_configured: bool,
 }
 
-/// Which happenings the world's channel hears.
-#[derive(SimpleObject, Clone, Debug, PartialEq)]
-pub struct DiscordPostChoices {
-    pub rolls: bool,
-    pub sessions: bool,
-    pub recaps: bool,
-    pub joins: bool,
-}
-
-impl From<PostChoices> for DiscordPostChoices {
-    fn from(c: PostChoices) -> Self {
-        Self {
-            rolls: c.rolls,
-            sessions: c.sessions,
-            recaps: c.recaps,
-            joins: c.joins,
-        }
-    }
-}
+/// Which happenings the world's channel hears: one GraphQL type, shared with
+/// `setDiscordPostChoices`.
+pub use super::post_choices::GraphQLPostChoices as DiscordPostChoices;
 
 /// A world's registration in a Discord server.
 #[derive(SimpleObject, Clone, Debug, PartialEq)]

@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT t.token_id FROM tokens t\n                 JOIN worlds w ON w.active_scene_id = t.scene_id\n                 WHERE w.id = $1 AND t.actor_id = $2\n                 ORDER BY t.token_id\n                 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "tokens",
+            "name": "token_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1efeb3367c46d773b1446535fe7843ebb69e371a7eb6abbefde4812b91dbc51c"
+}

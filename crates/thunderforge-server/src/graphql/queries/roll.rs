@@ -13,6 +13,7 @@ use crate::graphql::speaker::{readable_speakers_pg, speaker_label};
 use crate::graphql::types::{GraphQLRollRecord, MaskedRoll, RollLinks, WorldRoll, WorldRollEntry};
 use crate::graphql::{app_state, authenticated_user};
 use crate::models::RollRecord;
+use crate::rolls::facets::RollSource;
 use crate::rolls::reroll::offers_from_db_pg;
 use crate::rolls::visibility::{RollFacts, RollView, Viewer, Visibility, view_of};
 use crate::state::AppState;
@@ -159,6 +160,8 @@ pub struct RollContext {
     pub offers: HashMap<Uuid, Vec<(String, String)>>,
     /// Spec 103: the speaker each roll was made as, as the viewer may read it.
     pub speakers: HashMap<Uuid, String>,
+    /// Spec 123: where each roll not made in the app was asked from.
+    pub sources: HashMap<Uuid, RollSource>,
 }
 
 impl RollContext {
@@ -180,11 +183,21 @@ impl RollContext {
         .into_iter()
         .filter_map(|row| row.reroll_of.map(|of| (of, row.id)))
         .collect();
+        let sources = sqlx::query!(
+            "SELECT id, source FROM world_roll_records WHERE id = ANY($1) AND source <> 'app'",
+            ids
+        )
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .map(|row| (row.id, RollSource::parse(&row.source)))
+        .collect();
         Ok(RollContext {
             system_id,
             rerolled_by,
             offers: HashMap::new(),
             speakers: HashMap::new(),
+            sources,
         })
     }
 
@@ -237,6 +250,7 @@ impl RollContext {
             rerolled_by: self.rerolled_by.get(&roll_id).copied(),
             offers: self.offers.get(&roll_id).map_or(&[], Vec::as_slice),
             speaker_label: self.speakers.get(&roll_id).map(String::as_str),
+            source: self.sources.get(&roll_id).copied().unwrap_or_default(),
         }
     }
 }

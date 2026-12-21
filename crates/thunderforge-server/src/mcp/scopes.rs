@@ -28,7 +28,10 @@ pub const CONTENT_DELETE: &str = "content:delete";
 /// server), for its Game Master. Reading them is its own scope, not
 /// `world:read`: they name servers and channels outside ThunderForge.
 pub const CONNECTIONS_READ: &str = "connections:read";
-/// Spec 123: registering and unregistering a world in a Discord server.
+/// Spec 123 (research D9): a world's connections to the outside, as its
+/// Game Master: registering it in a Discord server, its sessions and what
+/// its channel hears. Its own scope: it reaches beyond the world, to a
+/// Discord channel.
 pub const CONNECTIONS_WRITE: &str = "connections:write";
 
 /// Every scope, with what the consent page says it lets an assistant do.
@@ -66,7 +69,7 @@ pub const SCOPES: &[(&str, &str)] = &[
     ),
     (
         CONNECTIONS_WRITE,
-        "register and unregister worlds you run as Game Master in Discord servers",
+        "as Game Master, register your worlds in Discord servers, start and end their sessions, choose what their Discord channels hear, and post recaps there",
     ),
 ];
 

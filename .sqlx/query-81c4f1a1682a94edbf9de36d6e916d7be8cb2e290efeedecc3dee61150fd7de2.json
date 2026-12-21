@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO tokens (token_id, scene_id, actor_id, owner_user_id, linked, metadata,\n                 x, y, rotation, scale, created_at, updated_at)\n             VALUES ($1, $2, $3, $4, true, '{\"label\": \"Mira\"}', 0, 0, 0.0, 1.0, now(), now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81c4f1a1682a94edbf9de36d6e916d7be8cb2e290efeedecc3dee61150fd7de2"
+}

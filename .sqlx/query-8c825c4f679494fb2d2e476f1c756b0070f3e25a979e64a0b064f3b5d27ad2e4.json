@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT event_code, created_at FROM world_events\n         WHERE world_id = $1 AND event_code IN (48, 49)\n         ORDER BY id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "event_code",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "event_code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at",
+        "type_info": "Timestamp",
+        "origin": {
+          "Table": {
+            "table": "world_events",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "8c825c4f679494fb2d2e476f1c756b0070f3e25a979e64a0b064f3b5d27ad2e4"
+}

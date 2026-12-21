@@ -21,10 +21,14 @@ pub mod companion;
 pub mod graphql;
 pub mod identity;
 pub mod link;
+pub mod post_choices;
+pub mod post_sources;
 pub mod posts;
 pub mod registration;
 mod registration_requests;
 pub mod requests;
+pub mod rolls;
+pub mod sessions;
 
 #[cfg(test)]
 mod companion_state_tests;
@@ -35,6 +39,8 @@ mod identity_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
+mod post_tests;
+#[cfg(test)]
 mod posts_tests;
 #[cfg(test)]
 mod registration_discord_tests;
@@ -44,14 +50,18 @@ mod registration_tests;
 mod requests_tests;
 #[cfg(test)]
 mod role_tests;
+#[cfg(test)]
+mod roll_tests;
+#[cfg(test)]
+mod table_tests;
 
 /// Why a request was not done: a fixed reason the person is told, or a
 /// failure on the server (told as `unavailable`, logged here).
 #[derive(Debug)]
 pub enum Refusal {
     Refused(RefusalReason),
-    /// Refused for a fixed reason, in words the deciding code chose
-    /// (player-safe).
+    /// Refused, in words the deciding code chose (player-safe: the app's
+    /// own refusal for the same action).
     Said(RefusalReason, String),
     Failed(sqlx::Error),
 }

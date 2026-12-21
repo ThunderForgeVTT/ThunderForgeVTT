@@ -15,13 +15,17 @@ pub mod registration;
 /// The one command with subcommands.
 pub const THUNDERFORGE: &str = "thunderforge";
 
+pub mod roll;
+
 /// Every command, as registered in each server the companion is in.
 pub fn all() -> Vec<CommandSpec> {
-    vec![CommandSpec {
+    let mut all = vec![CommandSpec {
         name: THUNDERFORGE,
         description: "ThunderForge worlds in this server",
         options: registration::subcommands(),
-    }]
+    }];
+    all.extend(roll::specs());
+    all
 }
 
 /// The request an interaction asks for; `None` for a command this companion
@@ -35,6 +39,8 @@ pub fn request_for(interaction: &Interaction) -> Option<RequestBody> {
             })?;
             registration::request_for(interaction, name, options)
         }
+        roll::ROLL => roll::roll(interaction),
+        roll::CHECK => roll::check(interaction),
         _ => None,
     }
 }

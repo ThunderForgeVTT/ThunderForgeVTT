@@ -134,8 +134,9 @@ async fn insert_roll_record_pg(
         "INSERT INTO world_roll_records
              (world_id, triggered_by, formula, bindings, detail, result_kind, result_value,
               outcome, visibility, label, actor_id, roll_kind, check_id, facets, reroll_of,
-              reroll_spent, speaker_token_id, speaker_label)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+              reroll_spent, speaker_token_id, speaker_label, source)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+                 $19)
          RETURNING id",
         record.world_id,
         record.triggered_by,
@@ -155,6 +156,7 @@ async fn insert_roll_record_pg(
         record.reroll_spent,
         record.speaker_token_id,
         record.speaker_label,
+        record.source,
     )
     .fetch_one(&mut *conn)
     .await
@@ -366,6 +368,28 @@ pub async fn make_attack_pg<R: Rng + Send>(
     request: &AttackRequest,
     rng: &mut R,
 ) -> Result<MadeAttack, FightRefusal> {
+    make_attack_from_pg(
+        conn,
+        systems_dir,
+        user_id,
+        is_admin,
+        request,
+        crate::rolls::facets::RollSource::App,
+        rng,
+    )
+    .await
+}
+
+/// [`make_attack_pg`], saying where it was asked from (spec 123: Discord).
+pub async fn make_attack_from_pg<R: Rng + Send>(
+    conn: &mut sqlx::PgConnection,
+    systems_dir: &str,
+    user_id: Uuid,
+    is_admin: bool,
+    request: &AttackRequest,
+    source: crate::rolls::facets::RollSource,
+    rng: &mut R,
+) -> Result<MadeAttack, FightRefusal> {
     let attacker_token_id = match request.attacker {
         Attacker::Token(token_id) => token_id,
         Attacker::Lair(combatant_id) => {
@@ -454,6 +478,7 @@ pub async fn make_attack_pg<R: Rng + Send>(
             action_cost,
             legendary_cost: weapon.legendary_cost(),
             parts,
+            source,
         },
         rng,
     )
@@ -506,6 +531,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
         measured,
         action_cost,
         legendary_cost,
+        source,
     } = settled;
     let target_for = |index: usize| target_of(request, index);
     let bindings: PlaceholderBindings = request.bindings.iter().cloned().collect();
@@ -557,6 +583,7 @@ pub(crate) async fn record_attack_pg<R: Rng + Send>(
         actor_id: attacker_actor_id,
         roll_kind: Some(roll_kind),
         facets,
+        source,
         ..RollMeta::default()
     };
 

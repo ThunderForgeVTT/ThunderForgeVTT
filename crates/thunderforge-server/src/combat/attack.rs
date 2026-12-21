@@ -205,12 +205,15 @@ pub(crate) struct Settled {
     pub measured: Vec<Measured>,
     pub action_cost: ActionCost,
     pub legendary_cost: i32,
+    /// Spec 123: where the attack was asked from, written to its rolls.
+    pub source: crate::rolls::facets::RollSource,
 }
 
 #[path = "attack_pg.rs"]
 mod pg;
 pub use pg::{
-    defence_of_pg, make_attack_pg, preview_attack_pg, scene_of_attack_pg, token_label_pg,
+    defence_of_pg, make_attack_from_pg, make_attack_pg, preview_attack_pg, scene_of_attack_pg,
+    token_label_pg,
 };
 pub(crate) use pg::{record_attack_pg, roll_and_record_pg, targets_on_scene_pg};
 

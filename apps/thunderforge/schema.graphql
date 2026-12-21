@@ -1709,6 +1709,30 @@ type AppMutationRoot {
 	"""
 	setItemAttack(itemId: UUID!, attack: AttackFieldsInput!): Boolean! @mcp(scope: "items:write", writes: "item")
 	"""
+	Start a session of this world (Game Master only). Recorded as a world
+	event; a world whose Discord channel hears sessions is told. Refused
+	while one is under way.
+	"""
+	startWorldSession(worldId: UUID!): WorldSession! @mcp(scope: "connections:write")
+	"""
+	End the session under way (Game Master only). Recorded as a world
+	event; a world whose Discord channel hears sessions is told.
+	"""
+	endWorldSession(worldId: UUID!): WorldSession! @mcp(scope: "connections:write")
+	"""
+	Choose which happenings the world's Discord channel hears: rolls,
+	session starts and ends, recaps, members joining (Game Master only;
+	the world must be registered). A roll for the Game Master only is
+	never posted; one for their eyes is posted as players see it.
+	"""
+	setDiscordPostChoices(worldId: UUID!, choices: DiscordPostChoicesInput!): DiscordPostChoices! @mcp(scope: "connections:write")
+	"""
+	Post a session recap to the world's Discord channel, as every player
+	reads it (Game Master only; the world must be registered and hear
+	recaps). A recap is posted once.
+	"""
+	postRecapToDiscord(recapId: UUID!): RecapDiscordPost! @mcp(scope: "connections:write")
+	"""
 	Replay changes made while disconnected, and report what became of
 	each (US7).
 	
@@ -3006,6 +3030,15 @@ type AppQueryRoot {
 	The map the create-world form starts on, or `null` for **None**.
 	"""
 	defaultBaseMapId: ID
+	"""
+	Spec 123: whether a session of this world is under way. Members.
+	"""
+	worldSession(worldId: UUID!): WorldSession!
+	"""
+	Spec 123: whether this world posts to a Discord channel now (the
+	feature on, the world registered and not broken). Game Master only.
+	"""
+	worldPostsToDiscord(worldId: UUID!): Boolean!
 	genieSession(worldId: UUID!): GraphQLGenieSession
 	"""
 	What the table has asked for with its wishes, oldest first (FR-014).
@@ -3939,9 +3972,19 @@ type DiscordLink {
 }
 
 """
-Which happenings the world's channel hears.
+Which happenings a world's channel hears.
 """
 type DiscordPostChoices {
+	rolls: Boolean!
+	sessions: Boolean!
+	recaps: Boolean!
+	joins: Boolean!
+}
+
+"""
+Which happenings a world's channel hears.
+"""
+input DiscordPostChoicesInput {
 	rolls: Boolean!
 	sessions: Boolean!
 	recaps: Boolean!
@@ -9574,6 +9617,18 @@ type ReadinessGap {
 }
 
 """
+What posting a recap came to.
+"""
+type RecapDiscordPost {
+	recapId: UUID!
+	"""
+	Queued for the channel now; false when it was posted before (a recap
+	posts once) or the world's channel does not hear recaps.
+	"""
+	queued: Boolean!
+}
+
+"""
 One world's share of a book's removal (spec 050 decision 5).
 """
 type RemovalWorldDeltas {
@@ -9925,6 +9980,26 @@ type RollForShoesWorldSettings {
 enum RollResultKind {
 	TOTAL
 	SUCCESS_COUNT
+}
+
+"""
+Spec 123 (FR-053): where a roll was asked from, as
+`world_roll_records.source` stores it. The roll is the same roll whichever
+it was; the table only says so.
+"""
+enum RollSource {
+	"""
+	In the app.
+	"""
+	APP
+	"""
+	By a person's assistant, through the MCP surface.
+	"""
+	ASSISTANT
+	"""
+	From Discord, through the companion.
+	"""
+	DISCORD
 }
 
 """
@@ -11563,6 +11638,11 @@ type WorldRoll {
 	Spec 103: its name, or "Someone" where the viewer may not read it.
 	"""
 	speakerLabel: String
+	"""
+	Spec 123 (FR-053): where it was asked from: the app, an assistant or
+	Discord. The roll is the same roll whichever it was.
+	"""
+	source: RollSource!
 }
 
 """
@@ -11570,6 +11650,18 @@ A roll as the caller may see it. The whole roll is boxed: it is several
 times the size of a masked one.
 """
 union WorldRollEntry = WorldRoll | MaskedRoll
+
+"""
+Whether a session is under way, and since when.
+"""
+type WorldSession {
+	worldId: UUID!
+	inProgress: Boolean!
+	"""
+	RFC 3339; when the session under way started, or the last one ended.
+	"""
+	since: String
+}
 
 """
 A world's figures, for the person who asked.

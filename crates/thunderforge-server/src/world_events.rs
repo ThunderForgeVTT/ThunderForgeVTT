@@ -321,6 +321,14 @@ pub const EVENT_CODE_LORE_CHANGED: i32 = 46;
 /// "registered" | "unregistered"}` and nothing else: no server, channel or
 /// person. The world's Connections page reads the registration again.
 pub const EVENT_CODE_DISCORD_REGISTRATION_CHANGED: i32 = 47;
+/// Spec 123 (research D7): the Game Master pressed Start session. Payload:
+/// `{"byUserId": <id>}`. A session is under way from this event until the
+/// next [`EVENT_CODE_SESSION_ENDED`]. (47 is left for spec 123's
+/// `DISCORD_REGISTRATION_CHANGED`.)
+pub const EVENT_CODE_SESSION_STARTED: i32 = 48;
+/// Spec 123 (research D7): the Game Master pressed End session. Payload:
+/// `{"byUserId": <id>}`.
+pub const EVENT_CODE_SESSION_ENDED: i32 = 49;
 
 /// The whole payload of a roll event (FR-002).
 pub fn roll_event_payload(

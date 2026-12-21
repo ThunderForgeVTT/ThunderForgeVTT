@@ -81,6 +81,8 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("npcId", IdKind::Actor),
     ("characterId", IdKind::Actor),
     ("loreEntryId", IdKind::LoreEntry),
+    // Spec 123: `postRecapToDiscord`'s recap.
+    ("recapId", IdKind::SessionRecap),
     // Spec 108: `linkLoreMention`'s two entries.
     ("sourceEntryId", IdKind::LoreEntry),
     ("targetEntryId", IdKind::LoreEntry),
@@ -181,6 +183,11 @@ pub const GAME_MASTER_ONLY: &[&str] = &[
     "worldDiscordConnection",
     "registerDiscordServer",
     "unregisterDiscordServer",
+    // Spec 123 (research D7, D9): sessions and what a Discord channel hears.
+    "startWorldSession",
+    "endWorldSession",
+    "setDiscordPostChoices",
+    "postRecapToDiscord",
 ];
 
 /// What a [`GAME_MASTER_ONLY`] tool does, in its refusal's words.
@@ -190,6 +197,10 @@ fn game_master_only_doing(tool: &str) -> &'static str {
         "worldDiscordConnection" => "see a world's Discord server",
         "registerDiscordServer" => "register a world in a Discord server",
         "unregisterDiscordServer" => "unregister a world from its Discord server",
+        "startWorldSession" => "start a session",
+        "endWorldSession" => "end a session",
+        "setDiscordPostChoices" => "choose what a Discord channel hears",
+        "postRecapToDiscord" => "post a recap to Discord",
         _ => "adopt staged content",
     }
 }

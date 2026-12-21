@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_registrations SET post_choices = $2 WHERE world_id = $1\n         RETURNING post_choices",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "post_choices",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "post_choices"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "39717be5f614e130cb36cc852d0dda785958fa1c0ad2ce26b31974829b75f3f1"
+}

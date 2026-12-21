@@ -44,6 +44,9 @@ pub async fn make_attack_impl<R: rand::Rng + Send + 'static>(
         &mut rng,
     )
     .await?;
+    // Spec 123 US8: the world's Discord channel hears the attack's rolls.
+    crate::discord::post_sources::attacks_made(&mut conn, state, made.world_id, &made.attack_ids)
+        .await;
     let records = attacks_by_ids_pg(&mut conn, &made.attack_ids)
         .await
         .map_err(|_| Error::new("Failed to load attack"))?;

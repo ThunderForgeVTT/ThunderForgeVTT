@@ -46,7 +46,7 @@ use crate::graphql::mutations_roll::{
 use crate::graphql::types::{ActorPermissionLevel, GraphQLAdvantage, GraphQLRollResolution};
 use crate::graphql::{app_state, authenticated_user};
 use crate::play_pause::gate::refuse_world_if_paused;
-use crate::rolls::facets::{NO_ADVANTAGE, RollMeta, facets_for, shape_roll};
+use crate::rolls::facets::{NO_ADVANTAGE, RollMeta, RollSource, facets_for, shape_roll};
 use crate::state::AppState;
 use crate::world_system_settings;
 use thunderforge_canvas_core::roll_facets::{Advantage, RollKind, ShapeInput};
@@ -243,6 +243,33 @@ pub async fn roll_check_impl<R: rand::Rng>(
     advantage: Advantage,
     rng: &mut R,
 ) -> GraphQLResult<GraphQLRollResolution> {
+    roll_check_from_impl(
+        state,
+        user_id,
+        is_admin,
+        world_id,
+        actor_id,
+        check_id,
+        advantage,
+        RollSource::App,
+        rng,
+    )
+    .await
+}
+
+/// [`roll_check_impl`], saying where the check was asked from (spec 123).
+#[allow(clippy::too_many_arguments)]
+pub async fn roll_check_from_impl<R: rand::Rng>(
+    state: &AppState,
+    user_id: Uuid,
+    is_admin: bool,
+    world_id: Uuid,
+    actor_id: Uuid,
+    check_id: String,
+    advantage: Advantage,
+    source: RollSource,
+    rng: &mut R,
+) -> GraphQLResult<GraphQLRollResolution> {
     // The actor must be in the world the caller named. Without this an actor
     // id from another table could be rolled "into" a world the caller happens
     // to belong to, and the record would name the wrong table.
@@ -313,6 +340,7 @@ pub async fn roll_check_impl<R: rand::Rng>(
         roll_kind: Some(RollKind::Check),
         check_id: Some(check.id.clone()),
         facets: shaped.facets,
+        source,
         ..RollMeta::default()
     };
 
@@ -474,7 +502,7 @@ impl RollCheckMutation {
         // Same construction as `rollDice`, and for the same reason — see the
         // comment there. This module owns no randomness of its own.
         let mut rng = rand::rngs::StdRng::from_rng(&mut rand::rng());
-        roll_check_impl(
+        roll_check_from_impl(
             state,
             auth_user.user_id,
             auth_user.is_admin,
@@ -482,6 +510,7 @@ impl RollCheckMutation {
             actor_id,
             check_id,
             advantage.unwrap_or_default().into(),
+            crate::graphql::mutations_roll::source_of(ctx),
             &mut rng,
         )
         .await

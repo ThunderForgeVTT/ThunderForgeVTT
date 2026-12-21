@@ -241,6 +241,13 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     // gone. Spec 051 names world deletion as staying allowed. The record of
     // the pause keeps its world name for that case (data-model.md).
     "deleteWorld",
+    // Spec 123 (research D7): a session's start and end, and what the
+    // world's Discord channel hears, are the Game Master's record of the
+    // table, not play: ending a session is often what a pause is for.
+    "startWorldSession",
+    "endWorldSession",
+    "setDiscordPostChoices",
+    "postRecapToDiscord",
     // No "leave world" mutation exists: `removeMember` refuses self-removal
     // and is gated as a membership change. Were one added, it belongs here —
     // leaving a paused world harms no one.

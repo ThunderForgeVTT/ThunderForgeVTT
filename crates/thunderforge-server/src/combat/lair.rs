@@ -191,6 +191,7 @@ pub async fn make_lair_action_pg<R: Rng + Send>(
             action_cost,
             legendary_cost: weapon.legendary_cost(),
             parts,
+            source: crate::rolls::facets::RollSource::App,
         },
         rng,
     )

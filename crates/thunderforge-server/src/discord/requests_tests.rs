@@ -96,8 +96,8 @@ async fn unknown_malformed_and_unhandled_kinds_are_refused() {
         ),
         // A kind a later phase decides: refused, not left pending.
         (
-            "roll",
-            json!({"expression": "1d20"}),
+            "invite",
+            json!({"member_discord_user_id": "42"}),
             RefusalReason::NotYetAvailable,
         ),
     ] {

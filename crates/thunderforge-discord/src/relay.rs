@@ -27,6 +27,23 @@ use crate::gateway::{DiscordGateway, GatewayEvent, Interaction, OutgoingMessage,
 pub const NO_ANSWER: &str = "ThunderForge did not answer in time. Please try again.";
 /// Said for a command this companion does not offer.
 pub const UNKNOWN_COMMAND: &str = "ThunderForge does not know that command.";
+/// Said when the server is slow to decide (US7 scenario 7); the answer
+/// replaces it when it comes.
+pub const TAKING_LONGER: &str =
+    "ThunderForge is taking longer than usual. The answer will appear here.";
+
+/// The line a channel gets before what it missed while the companion was
+/// away (US8 scenario 3, FR-061): that it is catching up, and how many
+/// happenings older than the window were skipped.
+pub fn catching_up(skipped: usize) -> String {
+    match skipped {
+        0 => "Catching up on what happened while ThunderForge's Discord companion was away.".to_owned(),
+        1 => "Catching up on what happened while ThunderForge's Discord companion was away. 1 older happening was skipped.".to_owned(),
+        n => format!(
+            "Catching up on what happened while ThunderForge's Discord companion was away. {n} older happenings were skipped."
+        ),
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct RelayConfig {
@@ -42,6 +59,12 @@ pub struct RelayConfig {
     pub post_attempts: u32,
     pub post_retry: Duration,
     pub heartbeat: Duration,
+    /// After this long without an outcome the person is told it is taking
+    /// longer; the answer follows when it comes (US7 scenario 7).
+    pub slow_after: Duration,
+    /// Posts missed for longer than this are skipped and counted, not
+    /// posted (FR-061, an operator default).
+    pub catch_up_window: Duration,
 }
 
 impl Default for RelayConfig {
@@ -54,6 +77,8 @@ impl Default for RelayConfig {
             post_attempts: 3,
             post_retry: Duration::from_secs(2),
             heartbeat: Duration::from_secs(15),
+            slow_after: Duration::from_secs(10),
+            catch_up_window: Duration::from_secs(24 * 60 * 60),
         }
     }
 }
@@ -163,15 +188,28 @@ impl<G: DiscordGateway> Relay<G> {
         if let Err(e) = self.gateway.acknowledge(interaction, true).await {
             tracing::warn!(reason = e.reason, "could not acknowledge an interaction");
         }
-        let waited = self
+        let mut waited = self
             .db
             .wait_for_outcome(
                 id,
                 &self.wakes.outcomes,
                 self.cfg.outcome_poll,
-                self.cfg.outcome_timeout,
+                self.cfg.slow_after.min(self.cfg.outcome_timeout),
             )
             .await;
+        if matches!(waited, Ok(None)) && self.cfg.slow_after < self.cfg.outcome_timeout {
+            // Still deciding: say so, and keep waiting for the same request.
+            self.reply(interaction, TAKING_LONGER, true).await;
+            waited = self
+                .db
+                .wait_for_outcome(
+                    id,
+                    &self.wakes.outcomes,
+                    self.cfg.outcome_poll,
+                    self.cfg.outcome_timeout - self.cfg.slow_after,
+                )
+                .await;
+        }
         match waited {
             Ok(Some(outcome)) => {
                 self.reply(interaction, &outcome.text, outcome.ephemeral)
@@ -224,31 +262,64 @@ impl<G: DiscordGateway> Relay<G> {
     ///
     /// The first time, with no cursor kept, it starts after the newest post:
     /// a companion switched on later does not replay a world's history.
+    ///
+    /// The first time after a restart, with a cursor kept, what is waiting
+    /// was missed while the companion was away (US8 scenario 3, FR-061):
+    /// each channel is told it is catching up, then gets what it missed in
+    /// the window, in order, once each; anything older is skipped and
+    /// counted in that one line. A post older than the window is never
+    /// posted, whenever it is found.
     pub async fn post_pending(&self) -> Result<usize, sqlx::Error> {
         let mut cursor = self.cursor.lock().await;
-        let mut at = match *cursor {
-            Some(at) => at,
+        let (mut at, resumed) = match *cursor {
+            Some(at) => (at, false),
             None => match self.db.post_cursor().await? {
-                Some(kept) => kept,
+                Some(kept) => (kept, true),
                 None => {
                     let newest = self.db.newest_post().await?;
                     self.db.save_post_cursor(newest).await?;
-                    newest
+                    (newest, false)
                 }
             },
         };
         *cursor = Some(at);
         let mut sent = 0;
+        let mut announced: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         loop {
-            let batch = self.db.posts_after(at, self.cfg.post_batch).await?;
+            let batch = self
+                .db
+                .posts_after(at, self.cfg.post_batch, self.cfg.catch_up_window)
+                .await?;
             if batch.is_empty() {
                 return Ok(sent);
+            }
+            if resumed {
+                // What each channel missed beyond the window, counted before
+                // anything is said.
+                let mut skipped: BTreeMap<&str, usize> = BTreeMap::new();
+                for post in batch.iter().filter(|p| p.stale && p.text.is_some()) {
+                    if let Some(channel) = &post.channel_id {
+                        *skipped.entry(channel.as_str()).or_default() += 1;
+                    }
+                }
+                for post in batch.iter().filter(|p| p.text.is_some()) {
+                    let Some(channel) = &post.channel_id else {
+                        continue;
+                    };
+                    if announced.insert(channel.clone()) {
+                        let line = catching_up(skipped.get(channel.as_str()).copied().unwrap_or(0));
+                        self.send_post(channel, &PostText::new(line)).await;
+                    }
+                }
             }
             for post in batch {
                 // At most once: past it before it is sent.
                 self.db.save_post_cursor(post.id).await?;
                 at = post.id;
                 *cursor = Some(at);
+                if post.stale {
+                    continue;
+                }
                 let (Some(channel), Some(text)) = (&post.channel_id, &post.text) else {
                     continue;
                 };

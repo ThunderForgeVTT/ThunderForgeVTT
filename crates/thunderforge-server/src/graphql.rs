@@ -604,6 +604,10 @@ pub struct QueryRoot(
     actor_conditions::ActorConditionsQuery,
     // Spec 088 (US2): the maps a new world can open on.
     crate::base_maps::graphql::BaseMapQuery,
+    // Spec 123 US8: whether a session is under way; whether the world posts
+    // to Discord.
+    crate::discord::sessions::WorldSessionQuery,
+    crate::discord::post_choices::DiscordPostsQuery,
 );
 
 #[derive(MergedObject, Default)]
@@ -741,6 +745,9 @@ pub struct MutationRoot(
     // Spec 046 US1/US2: `makeAttack`, `resolveOffer`, auto-apply, and what an
     // ability or item is as an attack.
     mutations_attacks::AttackMutation,
+    // Spec 123 US8: Start and End session, and what the Discord channel hears.
+    crate::discord::sessions::WorldSessionMutation,
+    crate::discord::post_choices::DiscordPostsMutation,
     ReconcileMutation,
     HeartbeatMutation,
     // Spec 028 (T086): `sendPeerSignal` — the post box.

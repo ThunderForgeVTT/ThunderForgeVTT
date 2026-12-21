@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT to_hit_roll_id, damage_roll_id FROM world_attacks WHERE id = ANY($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "to_hit_roll_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "to_hit_roll_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "damage_roll_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_attacks",
+            "name": "damage_roll_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "7d0243d48a77d850c11b3a43ba2a3881c37896a1bb100eb2b76e2587b4167b70"
+}

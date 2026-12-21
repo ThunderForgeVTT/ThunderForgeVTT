@@ -162,7 +162,9 @@ mod tests {
             tools.iter().any(|t| t == "reportGeneratedPicture"),
             "reportGeneratedPicture is a tool"
         );
-        // Spec 124's one tool and spec 123's three, on 173.
-        assert_eq!(tools.len(), 177, "{tools:?}");
+        // Spec 123: a world's Discord registration, seen and changed (3), and
+        // sessions started and ended, post choices, a recap posted to
+        // Discord (4), under `connections:read` and `connections:write`.
+        assert_eq!(tools.len(), 181, "{tools:?}");
     }
 }

@@ -57,6 +57,8 @@ pub struct Post {
     pub text: Option<PostText>,
     /// The world's channel, when it is registered and not broken.
     pub channel_id: Option<String>,
+    /// Older than the catch-up window when it was read (US8 scenario 3).
+    pub stale: bool,
 }
 
 #[derive(Clone)]
@@ -174,12 +176,19 @@ impl Db {
         }
     }
 
-    /// Posts after `cursor`, oldest first, with their world's channel.
-    pub async fn posts_after(&self, cursor: i64, limit: i64) -> Result<Vec<Post>, sqlx::Error> {
+    /// Posts after `cursor`, oldest first, with their world's channel, each
+    /// saying whether it is older than `window`.
+    pub async fn posts_after(
+        &self,
+        cursor: i64,
+        limit: i64,
+        window: Duration,
+    ) -> Result<Vec<Post>, sqlx::Error> {
         let rows = sqlx::query!(
             r#"SELECT p.id, p.world_id, p.kind, p.text,
                       COALESCE(p.channel_id,
-                               CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id
+                               CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id,
+                      p.created_at < now() - make_interval(secs => $3) AS "stale!"
                FROM discord_posts p
                LEFT JOIN discord_companion_view v ON v.world_id = p.world_id
                WHERE p.id > $1
@@ -187,6 +196,7 @@ impl Db {
                LIMIT $2"#,
             cursor,
             limit,
+            window.as_secs_f64(),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -198,6 +208,7 @@ impl Db {
                 kind: PostKind::parse(&row.kind),
                 text: serde_json::from_value(row.text).ok(),
                 channel_id: row.channel_id,
+                stale: row.stale,
             })
             .collect())
     }

@@ -1,0 +1,137 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, triggered_by, formula, detail, result_value, visibility, label,\n                revealed_at, speaker_token_id, speaker_label\n         FROM world_roll_records\n         WHERE id = ANY($1) AND world_id = $2\n         ORDER BY created_at, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "triggered_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "triggered_by"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "formula",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "formula"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "detail",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "result_value",
+        "type_info": "Float8",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "result_value"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "visibility"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "revealed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "revealed_at"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "speaker_token_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "speaker_token_id"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "speaker_label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_roll_records",
+            "name": "speaker_label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "88a767280db29c3220a053e19f776703171b9455fa887d1194fcdb55795edb6c"
+}

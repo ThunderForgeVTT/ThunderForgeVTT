@@ -319,6 +319,12 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("worldRoll", R5),
     ("worldRollRecords", R5),
     ("worldRolls", R5),
+    // Spec 123: whether a session is under way, for the world frame's
+    // Start/End control; the tools that start and end one answer it.
+    ("worldSession", R5),
+    // Spec 123: the app's own switch for showing "Post to Discord" on a
+    // recap; `postRecapToDiscord` says why when it cannot post.
+    ("worldPostsToDiscord", R10),
     ("worldSyncBackPlan", R5),
     ("worldSyncPlan", R5),
     // Account-wide, or the person's own claim: a connection reaches only its granted worlds.
@@ -635,6 +641,23 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "unregisterDiscordServer",
         "A world's connection to a Discord server, not content: nothing to mark as AI-assisted.",
+    ),
+    // Spec 123: the table's record and its Discord channel's choices.
+    (
+        "startWorldSession",
+        "A world event saying a session started: not content.",
+    ),
+    (
+        "endWorldSession",
+        "A world event saying a session ended: not content.",
+    ),
+    (
+        "setDiscordPostChoices",
+        "A world setting, not content: nothing to mark as AI-assisted.",
+    ),
+    (
+        "postRecapToDiscord",
+        "Posts a recap as it stands to Discord; the recap itself is not written.",
     ),
 ];
 

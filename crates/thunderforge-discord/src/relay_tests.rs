@@ -19,7 +19,7 @@ use uuid::Uuid;
 use crate::db::{Wakes, run_listener};
 use crate::fake::{FakeGateway, Sent};
 use crate::gateway::{Interaction, Reply};
-use crate::relay::{NO_ANSWER, Relay, RelayConfig, Relayed};
+use crate::relay::{NO_ANSWER, Relay, RelayConfig, Relayed, TAKING_LONGER, catching_up};
 use crate::test_db::{Companion, admin};
 
 pub(crate) fn interaction() -> Interaction {
@@ -398,4 +398,95 @@ async fn the_heartbeat_says_when_it_was_seen() {
     .unwrap();
     assert!(recent);
     companion.drop_role().await;
+}
+
+/// US7 scenario 7: a slow server is said to be slow at `slow_after`, and the
+/// answer follows when it comes, to the same person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_slow_answer_is_said_to_be_slow_then_given() {
+    let admin = admin().await;
+    let running = Running::start(RelayConfig {
+        outcome_poll: Duration::from_millis(50),
+        slow_after: Duration::from_millis(300),
+        outcome_timeout: Duration::from_secs(20),
+        ..RelayConfig::default()
+    })
+    .await;
+    let asked = interaction();
+    let relaying = {
+        let relay = running.relay.clone();
+        let asked = asked.clone();
+        tokio::spawn(async move { relay.relay(&asked, roll()).await })
+    };
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let outcome = Outcome::done("You rolled 1d20+5: [12] = 17", true);
+    decide(&admin, &asked.id, &outcome).await;
+    assert_eq!(relaying.await.unwrap(), Relayed::Answered(outcome.clone()));
+    assert_eq!(
+        running.relay.gateway().replies_to(&asked.id),
+        [
+            Reply {
+                text: TAKING_LONGER.into(),
+                ephemeral: true
+            },
+            Reply {
+                text: outcome.text.clone(),
+                ephemeral: true
+            }
+        ]
+    );
+    running.stop().await;
+}
+
+async fn queue_aged(admin: &PgPool, world: Uuid, text: &str, hours: f64) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO discord_posts (world_id, happening_key, kind, text, created_at)
+         VALUES ($1, $2, $3, $4, now() - make_interval(secs => $5)) RETURNING id",
+    )
+    .bind(world)
+    .bind(format!("test:{}", Uuid::new_v4().simple()))
+    .bind(PostKind::Roll.as_str())
+    .bind(PostText::new(text).to_json())
+    .bind(hours * 3600.0)
+    .fetch_one(admin)
+    .await
+    .unwrap()
+}
+
+/// US8 scenario 3, FR-061: back after a long outage, a channel is told it
+/// is catching up, gets what it missed within the window in order and once,
+/// and is told how many older happenings were skipped instead of them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn back_after_an_outage_a_channel_catches_up_within_the_window() {
+    let _turn = STATE_ROW.lock().await;
+    let admin = admin().await;
+    let channel = format!("c{}", Uuid::new_v4().simple());
+    let world = registered_world(&admin, &channel).await;
+
+    let before = Running::start(RelayConfig::default()).await;
+    before.relay.post_pending().await.unwrap();
+    before.stop().await;
+
+    // While it was away: two happenings 30 hours ago, two within the day.
+    queue_aged(&admin, world, "long ago", 30.0).await;
+    queue_aged(&admin, world, "longer ago", 26.0).await;
+    queue_aged(&admin, world, "this morning", 5.0).await;
+    queue_aged(&admin, world, "just now", 0.0).await;
+
+    let after = Running::start(RelayConfig::default()).await;
+    after.relay.post_pending().await.unwrap();
+    after.relay.post_pending().await.unwrap();
+    assert_eq!(
+        after.relay.gateway().posts_to(&channel),
+        [catching_up(2).as_str(), "this morning", "just now"]
+    );
+
+    // Running on, a new happening is posted plainly.
+    queue_aged(&admin, world, "later", 0.0).await;
+    after.relay.post_pending().await.unwrap();
+    assert_eq!(
+        after.relay.gateway().posts_to(&channel).last().unwrap(),
+        "later"
+    );
+    after.stop().await;
 }

@@ -297,6 +297,7 @@ async fn reroll_d20(
         facets: with_spend,
         reroll_of: Some(row.id),
         reroll_spent: Some(spend.to_string()),
+        ..RollMeta::default()
     }
     .write_to(&mut record);
     let new_row = insert_roll(conn, &record).await?;

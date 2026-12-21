@@ -11,8 +11,42 @@ use uuid::Uuid;
 
 use crate::models::NewRollRecord;
 
+/// Spec 123 (FR-053): where a roll was asked from, as
+/// `world_roll_records.source` stores it. The roll is the same roll whichever
+/// it was; the table only says so.
+#[derive(async_graphql::Enum, Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[graphql(name = "RollSource")]
+pub enum RollSource {
+    /// In the app.
+    #[default]
+    App,
+    /// By a person's assistant, through the MCP surface.
+    Assistant,
+    /// From Discord, through the companion.
+    Discord,
+}
+
+impl RollSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RollSource::App => "app",
+            RollSource::Assistant => "assistant",
+            RollSource::Discord => "discord",
+        }
+    }
+
+    /// A stored value; anything unknown reads as the app's.
+    pub fn parse(value: &str) -> RollSource {
+        match value {
+            "assistant" => RollSource::Assistant,
+            "discord" => RollSource::Discord,
+            _ => RollSource::App,
+        }
+    }
+}
+
 /// What a roll was for, written to its record (data-model.md). The default
-/// is a free roll: no sheet, no kind, no facets, not a reroll.
+/// is a free roll: no sheet, no kind, no facets, not a reroll, from the app.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RollMeta {
     pub actor_id: Option<Uuid>,
@@ -21,10 +55,13 @@ pub struct RollMeta {
     pub facets: Vec<String>,
     pub reroll_of: Option<Uuid>,
     pub reroll_spent: Option<String>,
+    /// Spec 123: where it was asked from.
+    pub source: RollSource,
 }
 
 impl RollMeta {
     pub fn write_to(self, record: &mut NewRollRecord) {
+        record.source = self.source.as_str().to_string();
         record.actor_id = self.actor_id;
         record.roll_kind = self.roll_kind.map(|kind| kind_name(kind).to_string());
         record.check_id = self.check_id;

@@ -443,6 +443,10 @@ pub async fn join_world_impl(
         user_id,
     )
     .await?;
+    // Spec 123 US8: the world's Discord channel hears who joined, when the
+    // world posts joins.
+    crate::discord::post_sources::member_joined(&mut conn, state, world_id, new_member.user_id)
+        .await;
 
     Ok(WorldMembershipPayload {
         id: new_member.id,

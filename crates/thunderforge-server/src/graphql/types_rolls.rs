@@ -106,6 +106,8 @@ pub struct RollLinks<'a> {
     pub offers: &'a [(String, String)],
     /// Spec 103: the speaker as the viewer may read it; none withholds it.
     pub speaker_label: Option<&'a str>,
+    /// Spec 123: where it was asked from.
+    pub source: crate::rolls::facets::RollSource,
 }
 
 fn named(system_id: &str, ids: &[String]) -> Vec<RollFacet> {
@@ -148,6 +150,9 @@ pub struct WorldRoll {
     pub speaker_token_id: Option<uuid::Uuid>,
     /// Spec 103: its name, or "Someone" where the viewer may not read it.
     pub speaker_label: Option<String>,
+    /// Spec 123 (FR-053): where it was asked from: the app, an assistant or
+    /// Discord. The roll is the same roll whichever it was.
+    pub source: crate::rolls::facets::RollSource,
 }
 
 impl WorldRoll {
@@ -200,6 +205,7 @@ impl WorldRoll {
             reroll_until,
             speaker_token_id: row.speaker_token_id,
             speaker_label: links.speaker_label.map(str::to_string),
+            source: links.source,
         }
     }
 }

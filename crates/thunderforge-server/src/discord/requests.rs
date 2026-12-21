@@ -190,11 +190,11 @@ async fn dispatch(
         RequestBody::CloseRegistrations(b) => {
             registration::set_open(&mut *conn().await?, request, b, false).await
         }
-        RequestBody::Roll(_)
-        | RequestBody::Check(_)
-        | RequestBody::Invite(_)
-        | RequestBody::SelfJoin(_)
-        | RequestBody::RoleLost(_) => Err(Refusal::Refused(RefusalReason::NotYetAvailable)),
+        RequestBody::Roll(roll) => super::rolls::roll(state, request, roll).await,
+        RequestBody::Check(check) => super::rolls::check(state, request, check).await,
+        RequestBody::Invite(_) | RequestBody::SelfJoin(_) | RequestBody::RoleLost(_) => {
+            Err(Refusal::Refused(RefusalReason::NotYetAvailable))
+        }
     }
 }
 
