@@ -100,7 +100,14 @@ fixed by an environment variable, which then wins:
 | Pictures the whole instance may make a day | `THUNDERFORGE_IMAGEGEN_DAILY_PER_INSTANCE` | 300 |
 | Words a description may not contain, one per line | `THUNDERFORGE_IMAGEGEN_REFUSED_TERMS` | none |
 
-Admin → Storage lists what was generated, by whom and on which suite, and
-opens one record (its description, model and seed) when you need to answer
-a notice about a picture. A picture someone used is an ordinary image: a
-takedown hides it exactly as it would an upload.
+Admin → Image generation shows how many pictures each world made a day
+and how each ended, never who asked or what for, and the suites connected
+now. Anyone who sees a generated picture can report it from its
+**Generated** mark (or through their assistant), and the report appears
+under **Reported pictures** with the reasons given. Only from an open
+report can you open the picture's record (its description, model and
+seed): you are asked first, because the person who asked for the picture
+is told that an administrator read its description. Each opening is
+recorded on the report. Close the report when you are done. A picture
+someone used is an ordinary image: a takedown hides it exactly as it
+would an upload.

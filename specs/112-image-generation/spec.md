@@ -325,7 +325,9 @@ operation is refused; flag on: the admin list shows a test generation.
    still be accepted for their 24 hours.
 2. **Given** generations have happened, **Then** the admin list shows them
    without the description, and an administrator can open one's record when
-   answering a notice.
+   answering a notice. *(Narrowed by spec 124, owner's decisions of
+   2026-12-20 and 2026-12-21: the list is counts only, and a record opens
+   only from an open report about that picture, recorded and told.)*
 
 ### Edge Cases
 
@@ -477,7 +479,8 @@ operation is refused; flag on: the admin list shows a test generation.
   and outlive the requester's account (shown as a deleted account).
 - **FR-020**: Whoever may see a generated image MUST see that it was
   generated; the record MUST be shown only to those who may edit the target
-  (and to an administrator answering a notice). An uploaded image MUST NOT
+  (and to an administrator answering a notice; spec 124 narrows this to an
+  open picture report). An uploaded image MUST NOT
   carry a mark or record.
 
 **Assistants (MCP)**
@@ -513,7 +516,10 @@ operation is refused; flag on: the admin list shows a test generation.
   notice-and-takedown handling exactly as uploads to the same target do,
   and an administrator MUST be able to list recent generations (requester,
   world, target kind, time, outcome) and read a generation's record when
-  answering a notice.
+  answering a notice. *(Narrowed by spec 124, owner's decisions of
+  2026-12-20 and 2026-12-21: counts by world, outcome and day; a record only
+  from an open picture report, each opening recorded and told to the
+  requester.)*
 
 **Telemetry**
 

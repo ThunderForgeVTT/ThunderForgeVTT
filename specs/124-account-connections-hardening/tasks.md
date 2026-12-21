@@ -108,7 +108,7 @@ for the module touched; never the full suite while iterating.
 - [X] T033 [US4] In `crates/thunderforge-server/src/mcp/reach.rs`: resolve `IdKind` for image jobs and D&D Beyond jobs only among the caller's own jobs (owner filter inside the lookup), so another person's job resolves to nothing and gets the unknown-id refusal; record the refusal (R4).
 - [X] T034 [US4] Superseded by T046–T048 (US5).
 - [X] T035 [US4] Superseded by T050 (US5).
-- [ ] T036 [US4] Update `specs/112-image-generation/spec.md` (administrator record requirement) with a one-line note that spec 124 narrows it to a reported picture, by the owner's decisions of 2026-12-20 and 2026-12-21.
+- [X] T036 [US4] Update `specs/112-image-generation/spec.md` (administrator record requirement) with a one-line note that spec 124 narrows it to a reported picture, by the owner's decisions of 2026-12-20 and 2026-12-21.
 
 **Checkpoint**: T030–T032 pass.
 
@@ -120,19 +120,19 @@ for the module touched; never the full suite while iterating.
 
 ### Tests first
 
-- [ ] T042 [P] [US5] In `crates/thunderforge-server/src/image_generation/report_tests.rs` (new): a member who sees an accepted generated picture reports it: one open report; a second reporter joins it; a stranger, and a random id, get the identical "no such picture" answer and no report is opened.
-- [ ] T043 [P] [US5] Same file: an administrator asking `imageGenerationRecord` with no open report on the picture (none, or closed) is refused; from an open report it returns the prompt, writes a `prompt_viewed` event naming them, and the requester (the original's, for a copy) gets a `prompt_viewed` notice. `imageGenerations` answers counts by world, outcome and day only (fails today, R3).
-- [ ] T044 [P] [US5] Same file: an administrator outside the picture's world reads `generation` on its image as null; a non-administrator Game Master still reads it (fails today, R3).
-- [ ] T045 [P] [US5] Same file: an assistant with `world:read` on the picture's world reports it through the `reportGeneratedPicture` tool with the same checks; an assistant without the world is refused at reach.
+- [X] T042 [P] [US5] In `crates/thunderforge-server/src/image_generation/report_tests.rs` (new): a member who sees an accepted generated picture reports it: one open report; a second reporter joins it; a stranger, and a random id, get the identical "no such picture" answer and no report is opened.
+- [X] T043 [P] [US5] Same file: an administrator asking `imageGenerationRecord` with no open report on the picture (none, or closed) is refused; from an open report it returns the prompt, writes a `prompt_viewed` event naming them, and the requester (the original's, for a copy) gets a `prompt_viewed` notice. `imageGenerations` answers counts by world, outcome and day only (fails today, R3).
+- [X] T044 [P] [US5] Same file: an administrator outside the picture's world reads `generation` on its image as null; a non-administrator Game Master still reads it (fails today, R3).
+- [X] T045 [P] [US5] Same file: an assistant with `world:read` on the picture's world reports it through the `reportGeneratedPicture` tool with the same checks; an assistant without the world is refused at reach.
 
 ### Implementation
 
-- [ ] T046 [US5] Migration `crates/thunderforge-server/migrations/<ts>_picture_reports.{up,down}.sql`: `picture_reports`, `picture_report_events`, the `prompt_viewed` notice kind (data-model.md).
-- [ ] T047 [US5] `crates/thunderforge-server/src/image_generation/reports.rs`: `report`, `open_reports`, `open_record`, `close`; `generatedPictureId` on every image type (provenance macro); `reportGeneratedPicture` mutation (MCP `world:read`, argument `pictureId` as its own reach id kind); admin `pictureReports`, `imageGenerationRecord(reportId)`, `closePictureReport`; `imageGenerations` → counts. Provenance's `generation` drops the administrator flag. Update the schema snapshot and `.sqlx`.
-- [ ] T048 [US5] `notices::kind::PROMPT_VIEWED` and its client text in `apps/web/src/pages/user/noticeText.ts` (with its unit test).
-- [ ] T049 [US5] App reporting (Constitution VIII parity with T047): a "Report this picture" action beside the generated mark (`apps/web/src/components/images/ImageProvenanceMark.tsx`), asking for a reason; `apps/web/src/api/imageProvenance.ts` reads `generatedPictureId`.
-- [ ] T050 [US5] Admin handling: `apps/web/src/api/imageGeneration.ts` and `apps/web/src/pages/admin/components/ImageGenerationPanel.tsx` show counts and open reports; a report's "Open the record" says the person will be told, then shows it; "Close report".
-- [ ] T051 [US5] E2E `apps/web/e2e/image-generation-reports.spec.ts` (slice `image-generation`): a player reports a GM's generated lore cover from its mark; the administrator opens it from the panel and sees the description; the GM's notices say it was read.
+- [X] T046 [US5] Migration `crates/thunderforge-server/migrations/<ts>_picture_reports.{up,down}.sql`: `picture_reports`, `picture_report_events`, the `prompt_viewed` notice kind (data-model.md).
+- [X] T047 [US5] `crates/thunderforge-server/src/image_generation/reports.rs`: `report`, `open_reports`, `open_record`, `close`; `generatedPictureId` on every image type (provenance macro); `reportGeneratedPicture` mutation (MCP `world:read`, argument `pictureId` as its own reach id kind); admin `pictureReports`, `imageGenerationRecord(reportId)`, `closePictureReport`; `imageGenerations` → counts. Provenance's `generation` drops the administrator flag. Update the schema snapshot and `.sqlx`.
+- [X] T048 [US5] `notices::kind::PROMPT_VIEWED` and its client text in `apps/web/src/pages/user/noticeText.ts` (with its unit test).
+- [X] T049 [US5] App reporting (Constitution VIII parity with T047): a "Report this picture" action beside the generated mark (`apps/web/src/components/images/ImageProvenanceMark.tsx`), asking for a reason; `apps/web/src/api/imageProvenance.ts` reads `generatedPictureId`.
+- [X] T050 [US5] Admin handling: `apps/web/src/api/imageGeneration.ts` and `apps/web/src/pages/admin/components/ImageGenerationPanel.tsx` show counts and open reports; a report's "Open the record" says the person will be told, then shows it; "Close report".
+- [X] T051 [US5] E2E `apps/web/e2e/image-generation-reports.spec.ts` (slice `image-generation`): a player reports a GM's generated lore cover from its mark; the administrator opens it from the panel and sees the description; the GM's notices say it was read.
 
 **Checkpoint**: T042–T045 pass; the e2e journey passes.
 
@@ -140,7 +140,7 @@ for the module touched; never the full suite while iterating.
 
 - [X] T037 Walk `contracts/connection-paths.md` row by row and mark each probe with the test that proves it (add a "Proved by" column); any row without one gets a test here.
 - [X] T038 [P] Update `docs/architecture/assistants-mcp-graphql.md` (grant cache is forgotten on ending; refusals recorded) and `docs/guides/telemetry.md` plus spec 086 appendix A.2 for the new `connection.refusals` counter (they must match word for word).
-- [ ] T039 [P] Update `docs/guides/` for administrators (the admin image generation panel: counts, reports, opening a record from a report and that the person is told) and for everyone (reporting a generated picture).
+- [X] T039 [P] Update `docs/guides/` for administrators (the admin image generation panel: counts, reports, opening a record from a report and that the person is told) and for everyone (reporting a generated picture).
 - [X] T040 Run the slices: `make test-rust STACK=checkout ARGS="--no-fail-fast -p thunderforge-server -p thunderforge -p thunderforge-mcp"`, `pnpm e2e:connections`, and the admin slice that covers the image generation panel; then `make ci`.
 - [ ] T041 Run quickstart.md scenarios 1–5 by hand against the checkout stack.
 

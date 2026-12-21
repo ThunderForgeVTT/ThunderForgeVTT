@@ -149,6 +149,11 @@ your ComfyUI finds checkpoints.
   your ThunderForge instance.
 - A request goes only to your own generator, never to someone else's, and
   nobody else's requests reach yours.
+- Administrators see how many pictures were made, not who asked or what
+  for. If someone reports a picture you made (anyone who sees a generated
+  picture can, from its **Generated** mark), an administrator handling the
+  report may read the description you gave for it, and you are told when
+  they do, on your **Account standing** page.
 - The suite sends no telemetry of its own. The instance counts how each
   request ended (finished, failed, cancelled), as it counts everything else
   it does.
