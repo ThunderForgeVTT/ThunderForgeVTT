@@ -466,7 +466,7 @@ test("the GM takes Shapes away and gives it back, without a reload", async ({
     });
     await expect(player.getByTestId("gm-tool-shapes")).toBeVisible();
 
-    await gm.goto(`/world/${worldId}/settings/system`);
+    await gm.goto(`/world/${worldId}/settings/connections`);
     const toggle = gm.getByTestId(`authoring-tool-toggle-${memberId}-shapes`);
     await expect(gm.getByTestId("authoring-tool-grants-card")).toContainText(
       "Players select and draw by default",

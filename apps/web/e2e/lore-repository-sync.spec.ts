@@ -99,9 +99,10 @@ test.describe("Spec 034 User Story 2: a world is unharmed by its mirror", () => 
       `E2E Lore Unharmed ${uniqueSuffix()}`,
     );
 
-    // Visit the settings surface first, so the connection machinery is loaded
-    // and answering rather than never having been asked.
-    await page.goto(`/world/${worldId}/settings/system`);
+    // Visit the Connections page first (spec 123 moved the card there), so
+    // the connection machinery is loaded and answering rather than never
+    // having been asked.
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });
@@ -150,7 +151,7 @@ test.describe("Spec 034: an instance with no repository integration", () => {
     await register(page, freshCredentials("e2elore"));
     const worldId = await createWorld(page, `E2E Lore Repo ${uniqueSuffix()}`);
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
 
     const card = page.getByTestId("lore-repository-card");
     await expect(card).toBeVisible({ timeout: 15_000 });
@@ -216,7 +217,7 @@ test.describe("Spec 034: an instance with no repository integration", () => {
       }
     });
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });
@@ -278,6 +279,13 @@ test.describe("Spec 034: an instance with no repository integration", () => {
       timeout: 15_000,
     });
     await expect(memberPage.getByTestId("lore-repository-card")).toHaveCount(0);
+    // Spec 123: the card lives on the world's Connections page now, which a
+    // Player is not offered either.
+    await memberPage.goto(`/world/${worldId}/settings/connections`);
+    await expect(memberPage.getByTestId("world-nav-character")).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(memberPage.getByTestId("lore-repository-card")).toHaveCount(0);
 
     await ownerContext.close();
     await memberContext.close();
@@ -321,7 +329,7 @@ test.describe("Spec 034 User Story 3: incoming changes are off until asked for",
       `E2E Lore Incoming ${uniqueSuffix()}`,
     );
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });
@@ -359,7 +367,7 @@ test.describe("Spec 034 User Story 3: incoming changes are off until asked for",
       }
     });
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });
@@ -428,7 +436,7 @@ test.describe("Spec 034 T036/T038: connecting a real repository", () => {
     await register(page, freshCredentials("e2eloregrant"));
     const worldId = await createWorld(page, `E2E Lore Grant ${uniqueSuffix()}`);
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });
@@ -492,7 +500,7 @@ test.describe("Spec 034 T036/T038: connecting a real repository", () => {
       `E2E Lore Mirror ${uniqueSuffix()}`,
     );
 
-    await page.goto(`/world/${worldId}/settings/system`);
+    await page.goto(`/world/${worldId}/settings/connections`);
     await expect(page.getByTestId("lore-repository-card")).toBeVisible({
       timeout: 15_000,
     });

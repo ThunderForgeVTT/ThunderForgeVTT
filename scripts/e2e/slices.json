@@ -903,7 +903,7 @@
         "apps/web/src/api/{lore,loreSync}.ts",
         "apps/web/src/pages/world/actor/ActorLorePanel.tsx",
         "apps/web/src/pages/world/lore/**",
-        "apps/web/src/pages/world/settings/LoreRepositoryCard.tsx",
+        "apps/web/src/pages/world/connections/LoreRepositoryCard.tsx",
         "apps/web/src/types/lore.ts",
         "crates/thunderforge-canvas-core/src/lore_link.rs",
         "crates/thunderforge-repo-host/**",
@@ -1513,7 +1513,8 @@
         "live-sync.spec.ts",
         "demo-first-session.spec.ts",
         "world-base-map.spec.ts",
-        "world-navigation.spec.ts"
+        "world-navigation.spec.ts",
+        "world-connections.spec.ts"
       ],
       "neighbours": [
         {
@@ -1531,6 +1532,14 @@
         {
           "spec": "gm-staging-page.spec.ts",
           "seam": "the overview renders from the remembered world (spec 101)"
+        },
+        {
+          "spec": "lore-repository-sync.spec.ts",
+          "seam": "the lore repository card sits on the world's Connections page (spec 123)"
+        },
+        {
+          "spec": "canvas-shapes-by-players.spec.ts",
+          "seam": "the authoring tool grants card sits on the world's Connections page (spec 123)"
         }
       ],
       "paths": [
@@ -1548,7 +1557,9 @@
         "apps/web/src/layouts/world-layout/WorldLayout.tsx",
         "apps/web/src/lib/utils.ts",
         "apps/web/src/pages/world/components/**",
-        "apps/web/src/pages/world/settings/{WorldAppearanceSettingsCard,AuthoringToolGrantsCard}.tsx",
+        "apps/web/src/pages/world/settings/WorldAppearanceSettingsCard.tsx",
+        "apps/web/src/pages/world/connections/{WorldConnectionsSection,AuthoringToolGrantsCard}.tsx",
+        "apps/web/src/pages/world/connections/movedSettingsAnchor*.ts",
         "apps/web/src/pages/world/worldsView.ts",
         "apps/web/src/pages/world/{WorldListPage,CreateWorldPage,JoinWorldPage,WorldPage,BaseMapPicker,useDockSections,WorldBoardOverlays}.tsx",
         "apps/web/src/pages/world/overview/**",
