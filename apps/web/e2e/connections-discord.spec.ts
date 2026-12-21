@@ -70,7 +70,10 @@ test("the Discord section shows only while the feature is on", async ({
   await expect(page.getByTestId("connections-nav-discord")).toHaveCount(0);
 
   await setFlag(true);
+  // Only the hash differs, so goto alone stays on the same document and the
+  // page keeps the flag it read while it was off.
   await page.goto("/settings/connections#discord");
+  await page.reload();
   const section = page.getByTestId("connections-section-discord");
   await expect(section).toBeVisible();
   await expect(page.getByTestId("connections-status-discord")).toHaveAttribute(
