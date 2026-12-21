@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE image_generation_jobs\n         SET state = $2, reason_code = 'worker_silent', reason_message = $3,\n             counts_against_limit = false, finished_at = now(), updated_at = now()\n         WHERE local_ai_key_id = ANY($1) AND state = 'running'\n         RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "image_generation_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2078d7b1a3ea428f86917feb54f83f89ed0917532b966f693bf52eadfe64d40f"
+}

@@ -211,8 +211,41 @@ pub async fn revoke(
     Ok(Some(ended))
 }
 
-/// The key a bearer secret names, if it is known and unrevoked; marks it
-/// seen.
+/// Spec 124 (R7): every unrevoked key of `user_id` ends, as a revoke does:
+/// their running jobs end as interrupted, saying why. The ids of the jobs
+/// that ended.
+pub async fn revoke_all_for(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    why: &str,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    let keys = sqlx::query_scalar!(
+        "UPDATE local_ai_keys SET revoked_at = now(), updated_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL
+         RETURNING id",
+        user_id
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar!(
+        "UPDATE image_generation_jobs
+         SET state = $2, reason_code = 'worker_silent', reason_message = $3,
+             counts_against_limit = false, finished_at = now(), updated_at = now()
+         WHERE local_ai_key_id = ANY($1) AND state = 'running'
+         RETURNING id",
+        &keys,
+        jobs::INTERRUPTED,
+        why,
+    )
+    .fetch_all(&mut *conn)
+    .await
+}
+
+/// The key a bearer secret names, if it is known and unrevoked and its owner
+/// is not disabled; marks it seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bearer {
     pub key_id: Uuid,
@@ -232,11 +265,15 @@ pub async fn authenticate(
     if !secret.starts_with(KEY_PREFIX) {
         return Ok(None);
     }
+    // Spec 124 (R7): a disabled owner's key is refused like a revoked one.
     let row = sqlx::query!(
-        "UPDATE local_ai_keys SET last_seen_at = now()
-         WHERE token_hash = $1 AND revoked_at IS NULL
-         RETURNING id, user_id, name, capacity, reported_model_label,
-                   reported_workflow_fingerprint, reported_negative_prompt",
+        "UPDATE local_ai_keys k SET last_seen_at = now()
+         WHERE k.token_hash = $1 AND k.revoked_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM account_terminations t
+                           WHERE t.account_id = k.user_id AND t.closed_at IS NULL
+                             AND t.disables_account = true)
+         RETURNING k.id, k.user_id, k.name, k.capacity, k.reported_model_label,
+                   k.reported_workflow_fingerprint, k.reported_negative_prompt",
         hash_secret(secret)
     )
     .fetch_optional(&mut *conn)

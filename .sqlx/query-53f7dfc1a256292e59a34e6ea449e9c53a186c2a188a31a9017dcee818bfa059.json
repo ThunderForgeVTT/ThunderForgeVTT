@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT k.id FROM local_ai_keys k\n           WHERE k.id = $1 AND k.revoked_at IS NULL\n             AND NOT EXISTS (SELECT 1 FROM account_terminations t\n                             WHERE t.account_id = k.user_id AND t.closed_at IS NULL\n                               AND t.disables_account = true)\n           FOR SHARE OF k",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "local_ai_keys",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "53f7dfc1a256292e59a34e6ea449e9c53a186c2a188a31a9017dcee818bfa059"
+}

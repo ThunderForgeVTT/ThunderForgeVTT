@@ -221,13 +221,30 @@ async fn require_assistant_may(
     }
 }
 
+/// The person's own import, or `NOT_FOUND` (someone else's reads the same).
+/// Spec 124 (R5): a miss is recorded, and a person past the refusal limit
+/// gets the rate-limit answer instead.
 async fn own_job(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
+    use crate::connection_refusals::{self as refusals, Kind};
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-    jobs::load(&mut conn, job_id)
+    refusals::admit(&mut conn, user_id).await.map_err(db)??;
+    let job = jobs::load(&mut conn, job_id)
         .await
         .map_err(db)?
-        .filter(|j| j.user_id == user_id)
-        .ok_or_else(|| refusal("NOT_FOUND", "No such import."))
+        .filter(|j| j.user_id == user_id);
+    match job {
+        Some(job) => Ok(job),
+        None => {
+            let _ = refusals::record(
+                &mut conn,
+                Some(user_id),
+                Kind::DndBeyond,
+                "graphql.dndBeyondImportJob",
+            )
+            .await;
+            Err(refusal("NOT_FOUND", "No such import."))
+        }
+    }
 }
 
 pub async fn username_of(

@@ -186,6 +186,11 @@ pub(crate) async fn change_password(
 
     let applied = apply_change(&mut conn, user_id, session_id, new_hash).await;
     drop(conn);
+    // Spec 124 (R1): the assistants it ended stop here at once; other
+    // processes hear the ending from the database.
+    if applied.is_ok() {
+        state.assistant_grants.forget_user(user_id);
+    }
 
     let ended = match applied {
         Ok(count) => count,

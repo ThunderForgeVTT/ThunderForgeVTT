@@ -42,6 +42,7 @@ pub mod combat;
 /// sits on. Account-owned, never world-owned.
 pub mod compendium;
 pub mod config;
+pub mod connection_refusals;
 pub mod content;
 pub mod content_patterns;
 pub mod crypto;

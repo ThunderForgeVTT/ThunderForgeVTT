@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "UPDATE local_ai_keys SET last_seen_at = now()\n         WHERE token_hash = $1 AND revoked_at IS NULL\n         RETURNING id, user_id, name, capacity, reported_model_label,\n                   reported_workflow_fingerprint, reported_negative_prompt",
+  "query": "UPDATE local_ai_keys k SET last_seen_at = now()\n         WHERE k.token_hash = $1 AND k.revoked_at IS NULL\n           AND NOT EXISTS (SELECT 1 FROM account_terminations t\n                           WHERE t.account_id = k.user_id AND t.closed_at IS NULL\n                             AND t.disables_account = true)\n         RETURNING k.id, k.user_id, k.name, k.capacity, k.reported_model_label,\n                   k.reported_workflow_fingerprint, k.reported_negative_prompt",
   "describe": {
     "columns": [
       {
@@ -96,5 +96,5 @@
       true
     ]
   },
-  "hash": "8c04265f8ab5a4d90b7653040f247cd219de70f9a82d5f13b598625a9d3f59f0"
+  "hash": "93d4dcd75830c859fdb7b52bb8face2fe1dd41594f22062a169554812dc67912"
 }

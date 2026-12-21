@@ -23,11 +23,22 @@
 //! requests use. If it cannot connect, the server says so once and delivers
 //! on the timer alone, as it did before the wake existed.
 //!
+//! # The same connection hears assistant connections end (spec 124 R1)
+//!
+//! It also listens on `assistant_connection_ended`, which the triggers on
+//! `assistant_connections` and `assistant_connection_worlds` notify at commit
+//! with the connection's id. Each one makes this process forget that
+//! connection's cached grants ([`GrantCaches`]), so an ending reaches every
+//! process within the notification's delivery rather than the cache's five
+//! seconds. A (re)connect forgets them all, since endings sent while it was
+//! down are gone. Still one connection: AGENTS.md allows no second listener.
+//!
 //! An earlier version of this module opened a `LISTEN` connection and never
 //! read it, while its log line claimed it was waiting for notifications. The
 //! wake is counted (`wakes` in the metrics line) so that cannot happen
 //! quietly again.
 
+use crate::mcp::grant::{ENDED_CHANNEL, GrantCaches};
 use crate::models::WorldEvent;
 use sqlx::postgres::{PgConnectOptions, PgListener, PgPoolOptions};
 use std::sync::Arc;
@@ -151,7 +162,11 @@ impl EventSink for RouterSink {
 /// rather than things you can only witness by running the whole stack under
 /// load. What stays here is the part that genuinely needs Postgres and the
 /// router: the two adapters above, the wake listener, and the reporting below.
-pub fn spawn_listen_task(pool: sqlx::PgPool, router: SharedWorldRouter<WorldEvent>) {
+pub fn spawn_listen_task(
+    pool: sqlx::PgPool,
+    router: SharedWorldRouter<WorldEvent>,
+    grants: Arc<GrantCaches>,
+) {
     // The process's one set, so the OpenTelemetry instruments read it.
     let metrics = crate::telemetry::instruments::delivery();
     spawn_metrics_reporter(metrics.clone());
@@ -159,7 +174,14 @@ pub fn spawn_listen_task(pool: sqlx::PgPool, router: SharedWorldRouter<WorldEven
 
     let wake = Some(wake_options(&pool));
     eprintln!("[Server] 🚀 Starting world-event delivery loop");
-    let delivery = start_delivery(pool, router, metrics, DeliveryConfig::default(), wake);
+    let delivery = start_delivery(
+        pool,
+        router,
+        metrics,
+        DeliveryConfig::default(),
+        wake,
+        grants,
+    );
     // Never stopped in the server: delivery and its listener run for the life
     // of the process, and dropping the stop sender would end them, so it is
     // kept by a task that lives exactly as long.
@@ -193,14 +215,15 @@ pub(crate) struct Delivery {
 }
 
 /// Start the delivery loop over `pool`, publishing into `router`, and, given
-/// `wake`, the listener that wakes it on commit. Without `wake` the loop
-/// polls on its timer alone.
+/// `wake`, the listener that wakes it on commit and forgets `grants` of
+/// connections that end. Without `wake` the loop polls on its timer alone.
 pub(crate) fn start_delivery(
     pool: sqlx::PgPool,
     router: SharedWorldRouter<WorldEvent>,
     metrics: Arc<DeliveryMetrics>,
     cfg: DeliveryConfig,
     wake: Option<PgConnectOptions>,
+    grants: Arc<GrantCaches>,
 ) -> Delivery {
     let source = Arc::new(PoolEventSource {
         pool,
@@ -213,8 +236,14 @@ pub(crate) fn start_delivery(
     let (stop, stop_rx) = watch::channel(false);
     let notify = Arc::new(Notify::new());
 
-    let listener = wake
-        .map(|options| tokio::spawn(run_wake_listener(options, notify.clone(), stop_rx.clone())));
+    let listener = wake.map(|options| {
+        tokio::spawn(run_wake_listener(
+            options,
+            notify.clone(),
+            grants,
+            stop_rx.clone(),
+        ))
+    });
     let task = tokio::spawn(run_delivery_woken(
         source, sink, metrics, cfg, stop_rx, notify,
     ));
@@ -237,6 +266,7 @@ pub(crate) fn start_delivery(
 async fn run_wake_listener(
     options: PgConnectOptions,
     wake: Arc<Notify>,
+    grants: Arc<GrantCaches>,
     mut stop: watch::Receiver<bool>,
 ) {
     // Its own pool of one: `PgListener` keeps its connection checked out for
@@ -262,7 +292,7 @@ async fn run_wake_listener(
 
         let connected = async {
             let mut listener = PgListener::connect_with(&pool).await?;
-            listener.listen(WAKE_CHANNEL).await?;
+            listener.listen_all([WAKE_CHANNEL, ENDED_CHANNEL]).await?;
             Ok::<_, sqlx::Error>(listener)
         }
         .await;
@@ -294,20 +324,29 @@ async fn run_wake_listener(
         }
         retry = FIRST_RETRY;
         // Anything committed before LISTEN took effect sent its notification
-        // to nobody: poll once now rather than at the timer.
+        // to nobody: poll once now rather than at the timer, and trust no
+        // cached grant an ending sent meanwhile would have taken away.
+        grants.forget_all();
         wake.notify_one();
 
         loop {
             tokio::select! {
                 _ = stop.changed() => return,
                 received = listener.try_recv() => match received {
+                    // An assistant connection ended: forget it here.
+                    Ok(Some(notification)) if notification.channel() == ENDED_CHANNEL => {
+                        grants.heard(notification.payload());
+                    }
                     // The payload is the event id; the poll finds the row by
                     // its cursor, so only the arrival matters.
                     Ok(Some(_notification)) => wake.notify_one(),
                     // The connection dropped and `PgListener` has already
                     // reconnected and re-issued LISTEN. Notifications sent in
-                    // between are lost, so poll once.
-                    Ok(None) => wake.notify_one(),
+                    // between are lost, so poll once and forget every grant.
+                    Ok(None) => {
+                        grants.forget_all();
+                        wake.notify_one();
+                    }
                     Err(err) => {
                         if !failing {
                             eprintln!(

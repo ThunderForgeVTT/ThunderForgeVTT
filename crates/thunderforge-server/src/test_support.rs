@@ -355,6 +355,7 @@ pub fn test_app_state() -> AppState {
         base_maps: std::sync::Arc::default(),
         image_generation: std::sync::Arc::default(),
         dndbeyond: std::sync::Arc::default(),
+        assistant_grants: std::sync::Arc::default(),
     }
 }
 

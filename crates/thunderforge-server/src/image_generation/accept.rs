@@ -37,13 +37,29 @@ fn db(_: sqlx::Error) -> Error {
 }
 
 /// The requester's job, or `JOB_UNKNOWN` (someone else's job reads the same).
-pub async fn own_job(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
+///
+/// Spec 124 (R5): a miss is recorded under `path`, and a person past the
+/// refusal limit gets the rate-limit answer instead, mine or not.
+pub async fn own_job(
+    state: &AppState,
+    user_id: Uuid,
+    job_id: Uuid,
+    path: &'static str,
+) -> GraphQLResult<JobRow> {
+    use crate::connection_refusals::{self as refusals, Kind};
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-    jobs::load(&mut conn, job_id)
+    refusals::admit(&mut conn, user_id).await.map_err(db)??;
+    let job = jobs::load(&mut conn, job_id)
         .await
         .map_err(db)?
-        .filter(|j| j.requested_by == Some(user_id))
-        .ok_or_else(|| refusal("JOB_UNKNOWN", "No such picture"))
+        .filter(|j| j.requested_by == Some(user_id));
+    match job {
+        Some(job) => Ok(job),
+        None => {
+            let _ = refusals::record(&mut conn, Some(user_id), Kind::LocalAi, path).await;
+            Err(refusal("JOB_UNKNOWN", "No such picture"))
+        }
+    }
 }
 
 fn finished_and_fresh(job: &JobRow) -> GraphQLResult<()> {
@@ -77,6 +93,9 @@ pub async fn accept(
     connection_id: Option<Uuid>,
     job_id: Uuid,
 ) -> GraphQLResult<Accepted> {
+    // Spec 124 (R6): whose it is first, so a stranger learns nothing from
+    // the guard below, and cannot hold it.
+    let job = own_job(state, user_id, job_id, "graphql.acceptGeneratedImage").await?;
     // One "Use this" at a time per picture: a double press would otherwise
     // store it twice. The state check below then refuses the second.
     let hub = state.image_generation.clone();
@@ -86,7 +105,6 @@ pub async fn accept(
             "This picture is already being used",
         ));
     };
-    let job = own_job(state, user_id, job_id).await?;
     finished_and_fresh(&job)?;
     let target = candidate::target_of(&job).ok_or_else(|| Error::new("Unknown target"))?;
     // The person's standing now, not when they asked.
@@ -333,7 +351,7 @@ async fn set_lore_role(
 
 /// Throws a finished picture away.
 pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
-    let job = own_job(state, user_id, job_id).await?;
+    let job = own_job(state, user_id, job_id, "graphql.discardGeneratedImage").await?;
     if job.state != jobs::FINISHED {
         return Err(refusal(
             "JOB_NOT_FINISHED",
@@ -370,7 +388,7 @@ pub async fn discard(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLRe
 
 /// Stops a waiting or running job.
 pub async fn cancel(state: &AppState, user_id: Uuid, job_id: Uuid) -> GraphQLResult<JobRow> {
-    own_job(state, user_id, job_id).await?;
+    own_job(state, user_id, job_id, "graphql.cancelImageGeneration").await?;
     let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
     jobs::cancel(&mut conn, job_id).await.map_err(db)?;
     let row = jobs::load(&mut conn, job_id).await.map_err(db)?;

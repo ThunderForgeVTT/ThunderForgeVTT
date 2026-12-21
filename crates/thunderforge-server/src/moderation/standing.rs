@@ -325,6 +325,13 @@ pub async fn open_termination(
             now,
         )
         .await?;
+        // Spec 124 (R7): and its local AI suites' keys, as a revoke does.
+        crate::image_generation::worker_keys::revoke_all_for(
+            conn,
+            account_id,
+            "The account was disabled",
+        )
+        .await?;
     }
 
     // FR-030/FR-036: told at the **start** of the window what happens at the

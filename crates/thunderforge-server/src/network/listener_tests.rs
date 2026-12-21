@@ -41,7 +41,14 @@ impl Harness {
             poll_interval: interval,
             ..DeliveryConfig::default()
         };
-        let delivery = start_delivery(pool.clone(), router, metrics.clone(), cfg, wake);
+        let delivery = start_delivery(
+            pool.clone(),
+            router,
+            metrics.clone(),
+            cfg,
+            wake,
+            Arc::default(),
+        );
 
         // The connect's own wake is the sign the listener is in place.
         let need_wakes = u64::from(connects);
@@ -302,6 +309,7 @@ async fn the_listener_takes_no_connection_from_the_request_pool() {
         metrics.clone(),
         DeliveryConfig::default(),
         Some(named_options(&pool, &name)),
+        Arc::default(),
     );
     wait_until("the listener's connect", || {
         metrics.wakes.load(Ordering::Relaxed) >= 1

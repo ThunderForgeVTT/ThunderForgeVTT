@@ -132,6 +132,8 @@ pub async fn end_all_sessions(state: &AppState, user_id: uuid::Uuid) -> Result<i
     }
     .await
     .map_err(|_| "Failed to end the sessions".to_string())?;
+    // Spec 124 (R1): its assistants stop here at once.
+    state.assistant_grants.forget_user(user_id);
 
     Ok(i32::try_from(ended).unwrap_or(i32::MAX))
 }

@@ -191,6 +191,8 @@ pub async fn remove_member_impl(
     crate::mcp::ending::forget_world(&mut conn, target_member.user_id, target_member.world_id)
         .await
         .map_err(|e| Error::new(format!("Failed to remove member: {}", e)))?;
+    // Spec 124 (R1): at once on this process; the others hear it.
+    state.assistant_grants.forget_user(target_member.user_id);
 
     // Spec 027 (T058, FR-018): one call replaces four hand-written cleanup
     // blocks — actors, items, lore entries and abilities.

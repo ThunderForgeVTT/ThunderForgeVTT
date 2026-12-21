@@ -69,6 +69,7 @@ pub struct Recorders {
     pub image_generation_jobs: Counter<u64>,
     pub image_generation_refusals: Counter<u64>,
     pub image_generation_duration: Histogram<f64>,
+    pub connection_refusals: Counter<u64>,
 }
 
 impl Recorders {
@@ -106,6 +107,7 @@ impl Recorders {
             image_generation_jobs: counter("thunderforge.image_generation.jobs"),
             image_generation_refusals: counter("thunderforge.image_generation.refusals"),
             image_generation_duration: histogram("thunderforge.image_generation.duration"),
+            connection_refusals: counter("thunderforge.connections.refusals"),
         }
     }
 }
@@ -427,6 +429,7 @@ mod tests {
         r.image_generation_jobs.add(1, &none);
         r.image_generation_refusals.add(1, &none);
         r.image_generation_duration.record(1.0, &none);
+        r.connection_refusals.add(1, &none);
         let seen = m.collect();
         for (name, kind, _) in INSTRUMENTS {
             if matches!(kind, InstrumentKind::Counter | InstrumentKind::Histogram) {

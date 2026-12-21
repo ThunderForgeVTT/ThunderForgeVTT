@@ -402,3 +402,6 @@ async fn the_sweep_expires_an_unanswered_review() {
     assert_eq!(t.job(id).await.state, jobs::EXPIRED);
     let _ = json!({});
 }
+
+#[path = "connection_paths_tests.rs"]
+mod connection_paths;

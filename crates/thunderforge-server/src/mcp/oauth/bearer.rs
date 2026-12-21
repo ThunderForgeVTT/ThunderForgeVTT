@@ -7,8 +7,10 @@
 //! `WWW-Authenticate` header that tells a client where to find the
 //! authorization server). Otherwise the connection's [`McpGrant`] goes on the
 //! request for the executor. Both the switch and each token's grant are
-//! cached for five seconds (SC-006), so a revocation takes effect within
-//! that and the database is not asked on every call.
+//! cached for five seconds (SC-006), so the database is not asked on every
+//! call. A grant is forgotten sooner when its connection ends (spec 124 R1):
+//! the cache is the process's [`GrantCaches`], which the request that ends a
+//! connection and the listener hearing `assistant_connection_ended` empty.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,7 +22,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
 use super::tokens::{grant_for_access_token, hash_secret};
-use crate::mcp::grant::{CACHE_FOR, McpGrant, TtlCache};
+use crate::mcp::grant::{CACHE_FOR, GrantCaches, McpGrant, TtlCache};
 use crate::settings::features::{AI_ASSISTANTS, flag_on};
 use crate::state::AppState;
 
@@ -34,17 +36,19 @@ pub struct Bearer {
     /// `Some` only in tests: the switch's value, instead of reading it (it
     /// is instance-wide, so a test that turned it on would race the rest).
     switch_override: Option<bool>,
-    grants: TtlCache<Vec<u8>, Option<McpGrant>>,
+    /// The process's grant cache (spec 124 R1): forgotten when a
+    /// connection ends, on any process.
+    grants: Arc<GrantCaches>,
 }
 
 impl Bearer {
     pub fn new(state: AppState, origin: impl Into<String>) -> Arc<Self> {
         Arc::new(Self {
-            state,
             origin: origin.into().trim_end_matches('/').to_owned(),
+            grants: state.assistant_grants.clone(),
             switch: TtlCache::new(CACHE_FOR),
             switch_override: None,
-            grants: TtlCache::new(CACHE_FOR),
+            state,
         })
     }
 
@@ -52,11 +56,11 @@ impl Bearer {
     #[cfg(any(test, feature = "test-support"))]
     pub fn with_switch(state: AppState, origin: impl Into<String>, on: bool) -> Arc<Self> {
         Arc::new(Self {
-            state,
             origin: origin.into().trim_end_matches('/').to_owned(),
+            grants: state.assistant_grants.clone(),
             switch: TtlCache::new(CACHE_FOR),
             switch_override: Some(on),
-            grants: TtlCache::new(CACHE_FOR),
+            state,
         })
     }
 
@@ -80,11 +84,12 @@ impl Bearer {
         if let Some(found) = self.grants.get(&key, now) {
             return found;
         }
+        let epoch = self.grants.epoch();
         let mut conn = crate::db::acquire(&self.state.pg).await.ok()?;
         let found = grant_for_access_token(&mut conn, secret, chrono::Utc::now())
             .await
             .ok()?;
-        self.grants.put(key, found.clone(), now);
+        self.grants.put_if_unchanged(epoch, key, found.clone(), now);
         found
     }
 }

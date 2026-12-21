@@ -649,11 +649,50 @@ pub async fn world_of(
     })
 }
 
+/// Spec 124 (R4): the kinds that belong to one person, not to a world. An id
+/// of these reaches only among the caller's own, so another person's reads,
+/// word for word, as an id that leads nowhere.
+pub fn is_personal(kind: IdKind) -> bool {
+    matches!(kind, IdKind::ImageJob | IdKind::DndBeyondJob)
+}
+
+/// The world of one of `caller`'s own jobs, or `None` for anyone else's.
+pub async fn own_world_of(
+    conn: &mut sqlx::PgConnection,
+    caller: Uuid,
+    kind: IdKind,
+    id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    Ok(match kind {
+        IdKind::ImageJob => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM image_generation_jobs WHERE id = $1 AND requested_by = $2",
+                id,
+                caller
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::DndBeyondJob => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM dndbeyond_import_jobs WHERE id = $1 AND user_id = $2",
+                id,
+                caller
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        other => world_of(conn, other, id).await?,
+    })
+}
+
 /// Resolves every world-scoped id to its world: the worlds reached, keyed
 /// by world, each with the first id that led there; or the first id that
-/// leads nowhere (which reads, to the assistant, as outside the grant).
+/// leads nowhere (which reads, to the assistant, as outside the grant). A
+/// personal id ([`is_personal`]) leads somewhere only when it is `caller`'s.
 pub async fn resolve(
     conn: &mut sqlx::PgConnection,
+    caller: Uuid,
     ids: &Ids,
 ) -> Result<Result<BTreeMap<Uuid, String>, String>, sqlx::Error> {
     let mut worlds = BTreeMap::new();
@@ -661,7 +700,7 @@ pub async fn resolve(
         if *kind == IdKind::AccountScoped {
             continue;
         }
-        match world_of(conn, *kind, *id).await? {
+        match own_world_of(conn, caller, *kind, *id).await? {
             Some(world) => {
                 worlds.entry(world).or_insert_with(|| id.to_string());
             }

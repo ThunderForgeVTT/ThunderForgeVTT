@@ -17,6 +17,7 @@ use super::helpers::{app_state, authenticated_user};
 use super::mutations_sheet_import::GraphQLUserSummary;
 use super::mutations_staged_content::GraphQLActorSummary;
 use crate::auth::world_membership::actor_in_world_pg;
+use crate::connection_refusals::refused_assistant as refused;
 use crate::mcp::grant::{Perspective, WorldCapabilities, world_capabilities_pg};
 use crate::mcp::oauth::store::{ApprovedWorld, ConsentRequest};
 use crate::mcp::oauth::store_pg;
@@ -232,7 +233,12 @@ pub async fn revoke_own(
     .fetch_optional(&mut *conn)
     .await?
     .is_some();
-    Ok(theirs && store_pg::revoke_connection_pg(conn, connection_id, "person", now).await? == 1)
+    if !theirs {
+        // Spec 124 (R5): answered as for no connection, and recorded.
+        refused(conn, user_id, "graphql.revokeAssistantConnection").await;
+        return Ok(false);
+    }
+    Ok(store_pg::revoke_connection_pg(conn, connection_id, "person", now).await? == 1)
 }
 
 /// Stores a world's capabilities, and takes away what a connect capability
@@ -431,6 +437,9 @@ pub struct AssistantUsage {
 #[graphql(complex)]
 pub struct AssistantConnection {
     pub id: Uuid,
+    /// Whose it is: each field below that reads more checks it (spec 124 R9).
+    #[graphql(skip)]
+    pub user_id: Uuid,
     pub client_name: String,
     pub scopes: Vec<AssistantScope>,
     pub worlds: Vec<AssistantConnectionWorld>,
@@ -558,14 +567,27 @@ impl AssistantConnection {
         #[graphql(default = 20)] first: i32,
         after: Option<String>,
     ) -> Result<AssistantCallPage> {
+        let user = authenticated_user(ctx)?.user_id;
         let mut conn = connection(app_state(ctx)?).await?;
+        if user != self.user_id {
+            refused(&mut conn, user, "graphql.assistantConnection.recentCalls").await;
+            return Ok(AssistantCallPage {
+                calls: Vec::new(),
+                next_cursor: None,
+            });
+        }
         call_page(&mut conn, self.id, first, after.as_deref())
             .await
             .map_err(message)
     }
 
     async fn usage(&self, ctx: &Context<'_>) -> Result<AssistantUsage> {
+        let user = authenticated_user(ctx)?.user_id;
         let mut conn = connection(app_state(ctx)?).await?;
+        if user != self.user_id {
+            refused(&mut conn, user, "graphql.assistantConnection.usage").await;
+            return Ok(AssistantUsage::default());
+        }
         usage(&mut conn, self.id, Utc::now()).await.map_err(message)
     }
 }
@@ -590,6 +612,7 @@ pub async fn my_connections(
         let shown = connection_worlds(conn, row.id).await?;
         out.push(AssistantConnection {
             id: row.id,
+            user_id,
             client_name: row.client_name,
             scopes: scope_words(row.scopes.into_iter().flatten()),
             worlds: shown,
@@ -922,10 +945,17 @@ impl AssistantMutation {
     /// Ends one of the person's connections at once.
     async fn revoke_assistant_connection(&self, ctx: &Context<'_>, id: Uuid) -> Result<bool> {
         let user = authenticated_user(ctx)?.user_id;
-        let mut conn = connection(app_state(ctx)?).await?;
-        revoke_own(&mut conn, user, id, Utc::now())
+        let state = app_state(ctx)?;
+        let mut conn = connection(state).await?;
+        let revoked = revoke_own(&mut conn, user, id, Utc::now())
             .await
-            .map_err(message)
+            .map_err(message)?;
+        if revoked {
+            // Spec 124 (R1): refused here at once; other processes hear
+            // the ending from the database.
+            state.assistant_grants.forget_connection(id);
+        }
+        Ok(revoked)
     }
 
     /// Sets a world's assistant capabilities. For those who run the world.

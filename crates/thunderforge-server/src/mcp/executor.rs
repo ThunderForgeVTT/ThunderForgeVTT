@@ -262,10 +262,46 @@ impl<E: async_graphql::Executor> ThunderForgeExecutor<E> {
         let mut conn = crate::db::acquire(&self.state.pg)
             .await
             .map_err(|_| Stopped::Failed(vec!["Failed to get DB connection".into()]))?;
+        // Spec 124 (R5): past the refusal limit, a call naming one of the
+        // person's own things gets the limit's answer until the window passes.
+        let personal: Vec<(reach::IdKind, Uuid)> = ids
+            .known
+            .iter()
+            .filter(|(kind, _)| reach::is_personal(*kind))
+            .copied()
+            .collect();
+        if !personal.is_empty()
+            && crate::connection_refusals::over_limit(&mut conn, grant.user_id, chrono::Utc::now())
+                .await
+                .unwrap_or(false)
+        {
+            return Err(Stopped::Refused(
+                crate::connection_refusals::RATE_LIMITED_MESSAGE.to_owned(),
+            ));
+        }
         let decision = async {
-            let worlds = match reach::resolve(&mut conn, &ids).await? {
+            let worlds = match reach::resolve(&mut conn, grant.user_id, &ids).await? {
                 Ok(worlds) => worlds,
                 Err(sent) => {
+                    // Spec 124 (R4, R5): a job id that is not this person's
+                    // (or nobody's) is answered as any id leading nowhere,
+                    // and recorded.
+                    if let Some((kind, _)) = personal.iter().find(|(_, id)| id.to_string() == sent)
+                    {
+                        let kind = match kind {
+                            reach::IdKind::DndBeyondJob => {
+                                crate::connection_refusals::Kind::DndBeyond
+                            }
+                            _ => crate::connection_refusals::Kind::LocalAi,
+                        };
+                        let _ = crate::connection_refusals::record(
+                            &mut conn,
+                            Some(grant.user_id),
+                            kind,
+                            "mcp.reach",
+                        )
+                        .await;
+                    }
                     return Ok(
                         reach::decide(&grant, writes.as_deref(), &ids, Some(&sent), &[])
                             .map(|()| (Vec::new(), None)),

@@ -20,10 +20,10 @@ use crate::test_support::pg::{
 };
 
 const ORIGIN: &str = "https://vtt.example";
-const SCOPES: &str = "world:read images:generate";
+pub(super) const SCOPES: &str = "world:read images:generate";
 
 /// A live connection of `user` to `world`, approved with `scopes`.
-async fn connect(
+pub(super) async fn connect(
     conn: &mut PgConnection,
     user: Uuid,
     world: Uuid,
@@ -115,7 +115,7 @@ pub(super) fn schema(state: &AppState) -> Schema<QueryRoot, MutationRoot, EmptyS
 
 /// Calls `name` as an assistant would: `Ok` with its answer, or `Err` with
 /// the words the assistant is given.
-async fn tool(
+pub(super) async fn tool(
     state: &AppState,
     grant: &McpGrant,
     name: &str,

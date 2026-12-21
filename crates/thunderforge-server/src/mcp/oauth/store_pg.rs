@@ -343,6 +343,21 @@ pub async fn exchange_code(
         return Err(invalid_grant("unknown code"));
     };
     let connection_id = row.connection_id;
+    let request = sqlx::query!(
+        "SELECT client_id, redirect_uri, code_challenge
+         FROM assistant_consent_requests WHERE id = $1",
+        row.consent_request_id,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(db)?;
+    // Spec 124 (R8): the client first. Another client presenting a leaked
+    // code learns nothing and ends nothing; only a replay by the client the
+    // code was issued to trips the reuse alarm.
+    let client = find_client_pg(&mut tx, client_id).await.map_err(db)?;
+    if client.is_none_or(|c| c.id != request.client_id) {
+        return Err(invalid_grant("the code was issued to another client"));
+    }
     if row.used_at.is_some() {
         revoke_connection_pg(&mut tx, connection_id, "reuse_detected", now)
             .await
@@ -354,18 +369,6 @@ pub async fn exchange_code(
     }
     if row.expires_at <= now {
         return Err(invalid_grant("this code has expired"));
-    }
-    let request = sqlx::query!(
-        "SELECT client_id, redirect_uri, code_challenge
-         FROM assistant_consent_requests WHERE id = $1",
-        row.consent_request_id,
-    )
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(db)?;
-    let client = find_client_pg(&mut tx, client_id).await.map_err(db)?;
-    if client.is_none_or(|c| c.id != request.client_id) {
-        return Err(invalid_grant("the code was issued to another client"));
     }
     if request.redirect_uri != redirect_uri {
         return Err(invalid_grant(
@@ -417,15 +420,6 @@ pub async fn refresh(
     if row.kind != "refresh" {
         return Err(invalid_grant("not a refresh token"));
     }
-    if row.replaced_by.is_some() {
-        revoke_connection_pg(&mut tx, connection_id, "reuse_detected", now)
-            .await
-            .map_err(db)?;
-        tx.commit().await.map_err(db)?;
-        return Err(invalid_grant(
-            "this refresh token was already used; its connection has ended",
-        ));
-    }
     let connection = sqlx::query!(
         r#"SELECT client_id, scopes AS "scopes: Vec<Option<String>>"
            FROM assistant_connections WHERE id = $1"#,
@@ -434,12 +428,22 @@ pub async fn refresh(
     .fetch_one(&mut *tx)
     .await
     .map_err(db)?;
+    // Spec 124 (R8): the client first, as for a code.
     if find_client_pg(&mut tx, client_id)
         .await
         .map_err(db)?
         .is_none_or(|c| c.id != connection.client_id)
     {
         return Err(invalid_grant("the refresh token belongs to another client"));
+    }
+    if row.replaced_by.is_some() {
+        revoke_connection_pg(&mut tx, connection_id, "reuse_detected", now)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        return Err(invalid_grant(
+            "this refresh token was already used; its connection has ended",
+        ));
     }
     if let Some(asked) = scope {
         let have: std::collections::BTreeSet<String> =
@@ -477,13 +481,14 @@ pub async fn refresh(
 }
 
 /// RFC 7009: answers nothing either way. A refresh token ends its connection;
-/// an access token only itself.
+/// an access token only itself. The connection whose cached grants should be
+/// forgotten, when it was one of the client's (spec 124 R1).
 pub async fn revoke(
     conn: &mut PgConnection,
     token: &str,
     client_id: &str,
     now: DateTime<Utc>,
-) -> Result<(), sqlx::Error> {
+) -> Result<Option<Uuid>, sqlx::Error> {
     let row = sqlx::query!(
         "SELECT connection_id, kind FROM assistant_tokens WHERE token_hash = $1 LIMIT 1",
         hash_secret(token),
@@ -491,7 +496,7 @@ pub async fn revoke(
     .fetch_optional(&mut *conn)
     .await?;
     let Some(row) = row else {
-        return Ok(());
+        return Ok(None);
     };
     let client_uuid = sqlx::query_scalar!(
         "SELECT client_id FROM assistant_connections WHERE id = $1",
@@ -503,18 +508,27 @@ pub async fn revoke(
         .await?
         .is_none_or(|c| c.id != client_uuid)
     {
-        return Ok(());
+        return Ok(None);
     }
     if row.kind == "refresh" {
-        // The client acting for its person: the person's own ending.
+        // The client acting for its person: the person's own ending. The
+        // trigger announces it to every process.
         revoke_connection_pg(conn, row.connection_id, "person", now).await?;
     } else {
         sqlx::query!(
             "DELETE FROM assistant_tokens WHERE token_hash = $1",
             hash_secret(token),
         )
-        .execute(conn)
+        .execute(&mut *conn)
+        .await?;
+        // Only the token ended, but other processes may have its grant
+        // cached: they forget the connection's and read it again.
+        sqlx::query!(
+            "SELECT pg_notify('assistant_connection_ended', $1)",
+            row.connection_id.to_string(),
+        )
+        .execute(&mut *conn)
         .await?;
     }
-    Ok(())
+    Ok(Some(row.connection_id))
 }

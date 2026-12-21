@@ -72,6 +72,10 @@ pub const SERVER_METRIC_ATTRIBUTES: &[&str] = &[
     // Spec 112 (R13): why an image job failed or a request was refused,
     // from fixed lists.
     "reason",
+    // Spec 124 (R5): which kind of connection a refused request asked for,
+    // and the fixed name of the path it came by. Never an id.
+    "kind",
+    "path",
 ];
 
 /// A browser's resource (contracts/browser-events.md).
@@ -308,6 +312,9 @@ pub const INSTRUMENTS: &[(&str, InstrumentKind, &str)] = &[
         ObservableGauge,
         "{worker}",
     ),
+    // Spec 124 (R5): requests for someone else's connection, refused, by
+    // kind and path. Never who asked or what they asked for.
+    ("thunderforge.connections.refusals", Counter, "{refusal}"),
 ];
 
 /// The gateway's own instruments (contracts/telemetry-gateway.md).
@@ -425,7 +432,7 @@ mod tests {
         assert_eq!(BROWSER_RECORD_ATTRIBUTES.len(), 48);
         assert_eq!(BROWSER_SPAN_ATTRIBUTES.len(), 7);
         assert_eq!(GATEWAY_LABELS.len(), 8);
-        assert_eq!(INSTRUMENTS.len(), 41);
+        assert_eq!(INSTRUMENTS.len(), 42);
         assert_eq!(GATEWAY_INSTRUMENTS.len(), 4);
     }
 

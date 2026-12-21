@@ -358,6 +358,8 @@ pub async fn delete_user_data_owned(
         .await
         .map_err(|_| "Failed to delete user data".to_string())?;
     drop(conn);
+    // Spec 124 (R1): the account's assistants stop here at once.
+    state.assistant_grants.forget_user(user_id);
     // Spec 048 T085: the rows are gone and committed; now the files.
     crate::sheet_import::account::delete_sheet_files(state, &summary.sheet_file_keys).await;
     Ok(summary)

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO world_actor_claims (actor_id, world_member_id)\n                 SELECT $1, id FROM world_members WHERE world_id = $2 AND user_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db85dc6965552b569569f1ff38a26997ae52721b641aaaac9bc7359ce436270d"
+}

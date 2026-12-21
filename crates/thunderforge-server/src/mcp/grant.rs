@@ -1,12 +1,15 @@
 //! What a live connection may do (spec 107, FR-016–FR-027).
 //!
 //! A grant is read from the database at each call, behind a five-second
-//! cache, so a revocation or a Game Master turning a capability off is
-//! honoured within five seconds (SC-006) without a query per tool call.
+//! cache, so a Game Master turning a capability off is honoured within five
+//! seconds (SC-006) without a query per tool call. A connection that ends is
+//! forgotten from the cache at once, on every process ([`GrantCaches`],
+//! spec 124 R1).
 
 use std::collections::{BTreeSet, HashMap};
 use std::hash::Hash;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -255,6 +258,108 @@ impl<K: Eq + Hash, V: Clone> TtlCache<K, V> {
     pub fn forget(&self, key: &K) {
         if let Ok(mut entries) = self.entries.lock() {
             entries.remove(key);
+        }
+    }
+}
+
+impl<K: Eq + Hash, V: Clone> TtlCache<K, V> {
+    /// Forget every entry whose value `matches` (spec 124 R1).
+    pub fn forget_where(&self, matches: impl Fn(&V) -> bool) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.retain(|_, (_, value)| !matches(value));
+        }
+    }
+
+    /// Forget everything.
+    pub fn clear(&self) {
+        if let Ok(mut entries) = self.entries.lock() {
+            entries.clear();
+        }
+    }
+}
+
+/// The channel an ending connection is announced on, payload its id: sent by
+/// the `assistant_connection_ended` triggers at commit (spec 124 R1).
+pub const ENDED_CHANNEL: &str = "assistant_connection_ended";
+
+/// This process's cache of live grants, by access-token hash (spec 124 R1).
+///
+/// Trusted for [`CACHE_FOR`] at most, and less when a connection ends: every
+/// ending is announced on [`ENDED_CHANNEL`], and the process's one listener
+/// (`network::listener`) forgets the connection here. A request that ends a
+/// connection on this process also forgets it at once.
+pub struct GrantCaches {
+    grants: TtlCache<Vec<u8>, Option<McpGrant>>,
+    /// Bumped by every forgetting, so a grant read from the database before
+    /// an ending and stored after it is not kept ([`Self::put_if_unchanged`]).
+    epoch: AtomicU64,
+}
+
+impl Default for GrantCaches {
+    fn default() -> Self {
+        Self {
+            grants: TtlCache::new(CACHE_FOR),
+            epoch: AtomicU64::new(0),
+        }
+    }
+}
+
+impl GrantCaches {
+    pub fn get(&self, token_hash: &Vec<u8>, now: Instant) -> Option<Option<McpGrant>> {
+        self.grants.get(token_hash, now)
+    }
+
+    /// Take before reading a grant from the database; pass to
+    /// [`Self::put_if_unchanged`].
+    pub fn epoch(&self) -> u64 {
+        self.epoch.load(Ordering::Acquire)
+    }
+
+    /// Keeps `grant` unless something was forgotten since `epoch`: an ending
+    /// that committed while it was being read may be the one forgotten.
+    pub fn put_if_unchanged(
+        &self,
+        epoch: u64,
+        token_hash: Vec<u8>,
+        grant: Option<McpGrant>,
+        now: Instant,
+    ) {
+        if self.epoch() == epoch {
+            self.grants.put(token_hash, grant, now);
+        }
+    }
+
+    fn bump(&self) {
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+    }
+
+    /// The connection ended, or lost a world: its next call reads it again.
+    pub fn forget_connection(&self, connection_id: Uuid) {
+        self.bump();
+        self.grants
+            .forget_where(|g| g.as_ref().is_some_and(|g| g.connection_id == connection_id));
+    }
+
+    /// Every connection of `user_id`'s.
+    pub fn forget_user(&self, user_id: Uuid) {
+        self.bump();
+        self.grants
+            .forget_where(|g| g.as_ref().is_some_and(|g| g.user_id == user_id));
+    }
+
+    /// Everything: the listener reconnected, and endings sent meanwhile are
+    /// lost.
+    pub fn forget_all(&self) {
+        self.bump();
+        self.grants.clear();
+    }
+
+    /// One notification's payload: the connection id, or anything else,
+    /// which forgets everything rather than guess.
+    pub fn heard(&self, payload: &str) {
+        match payload.parse::<Uuid>() {
+            Ok(id) => self.forget_connection(id),
+            Err(_) => self.forget_all(),
         }
     }
 }

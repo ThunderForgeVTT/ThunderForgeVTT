@@ -458,6 +458,9 @@ async fn run() {
                 }
             },
         )),
+        // Spec 124 (R1): forgotten when a connection ends, by the listener
+        // below for every process's endings.
+        assistant_grants: std::sync::Arc::default(),
     };
 
     // Materialize any OAUTH_*-env-var-configured provider instances (ADR-041)
@@ -474,7 +477,11 @@ async fn run() {
 
     // Spawn the PostgreSQL LISTEN background task
     eprintln!("[Server] 🚀 Starting PostgreSQL LISTEN background task");
-    thunderforge_server::network::spawn_listen_task(pg.clone(), world_events);
+    thunderforge_server::network::spawn_listen_task(
+        pg.clone(),
+        world_events,
+        app_state.assistant_grants.clone(),
+    );
 
     // Drop presence for worlds everyone has left.
     //

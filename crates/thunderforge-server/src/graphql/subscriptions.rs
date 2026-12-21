@@ -516,7 +516,13 @@ impl SubscriptionRoot {
         let opened = async {
             let state = ctx.data::<AppState>()?.clone();
             let user = authenticated_user(ctx)?;
-            crate::image_generation::accept::own_job(&state, user.user_id, job_id).await?;
+            crate::image_generation::accept::own_job(
+                &state,
+                user.user_id,
+                job_id,
+                "graphql.imageGenerationJobUpdated",
+            )
+            .await?;
             GraphQLResult::Ok((state, user.user_id))
         };
         match opened.await {

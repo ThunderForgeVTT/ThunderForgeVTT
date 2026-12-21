@@ -44,3 +44,7 @@ pub(crate) mod staged_adopt_tests;
 #[cfg(test)]
 #[path = "branch_sites_tests.rs"]
 mod branch_sites_tests;
+
+#[cfg(test)]
+#[path = "connection_paths_tests.rs"]
+mod connection_paths_tests;

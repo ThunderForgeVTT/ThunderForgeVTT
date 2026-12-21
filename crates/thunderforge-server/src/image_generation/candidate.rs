@@ -234,14 +234,35 @@ async fn serve(
     axum::Extension(user): axum::Extension<crate::auth_middleware::AuthenticatedUser>,
     axum::extract::Path(job_id): axum::extract::Path<Uuid>,
 ) -> Response {
+    use crate::connection_refusals::{self as refusals, Kind};
     let job = {
         let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
             return server_error();
         };
-        match jobs::load(&mut conn, job_id).await {
-            Ok(job) => job,
+        // Spec 124 (R5): past the refusal limit, the limit's answer.
+        match refusals::over_limit(&mut conn, user.user_id, Utc::now()).await {
+            Ok(false) => {}
+            Ok(true) => return StatusCode::TOO_MANY_REQUESTS.into_response(),
             Err(_) => return server_error(),
         }
+        let job = match jobs::load(&mut conn, job_id).await {
+            Ok(job) => job,
+            Err(_) => return server_error(),
+        };
+        // Someone else's, or nothing: the same 404 below, and recorded.
+        if !job
+            .as_ref()
+            .is_some_and(|j| j.requested_by == Some(user.user_id))
+        {
+            let _ = refusals::record(
+                &mut conn,
+                Some(user.user_id),
+                Kind::LocalAi,
+                "http.imageGenerationCandidate",
+            )
+            .await;
+        }
+        job
     };
     let Some(job) = job.filter(|j| {
         j.requested_by == Some(user.user_id)

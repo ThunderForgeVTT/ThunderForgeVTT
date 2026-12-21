@@ -437,6 +437,9 @@ pub async fn status(state: &AppState, user_id: Uuid) -> GraphQLResult<ImageGener
     })
 }
 
+const PATH_JOB: &str = "graphql.imageGenerationJob";
+const PATH_JOB_UPDATED: &str = "graphql.imageGenerationJobUpdated";
+
 /// The requester's job, after waiting up to `wait` for it to change.
 pub async fn job_after_wait(
     state: &AppState,
@@ -444,7 +447,7 @@ pub async fn job_after_wait(
     job_id: Uuid,
     wait: Duration,
 ) -> GraphQLResult<JobRow> {
-    let first = accept::own_job(state, user_id, job_id).await?;
+    let first = accept::own_job(state, user_id, job_id, PATH_JOB).await?;
     if wait.is_zero() || jobs::is_terminal(&first.state) {
         return Ok(first);
     }
@@ -453,10 +456,10 @@ pub async fn job_after_wait(
     loop {
         let left = until.saturating_duration_since(tokio::time::Instant::now());
         if left.is_zero() {
-            return accept::own_job(state, user_id, job_id).await;
+            return accept::own_job(state, user_id, job_id, PATH_JOB).await;
         }
         let _ = tokio::time::timeout(left.min(Duration::from_secs(1)), watch.changed()).await;
-        let now = accept::own_job(state, user_id, job_id).await?;
+        let now = accept::own_job(state, user_id, job_id, PATH_JOB).await?;
         if now.state != first.state || now.stage != first.stage {
             return Ok(now);
         }
@@ -476,7 +479,7 @@ pub fn job_updates(
                 return None;
             }
             let row = match &last {
-                None => accept::own_job(&state, user_id, job_id).await,
+                None => accept::own_job(&state, user_id, job_id, PATH_JOB_UPDATED).await,
                 Some(_) => job_after_wait(&state, user_id, job_id, super::CLAIM_WAIT).await,
             };
             match row {
@@ -781,7 +784,19 @@ impl ImageGenerationMutation {
                 }
                 Ok(true)
             }
-            None => Err(refusal("NOT_FOUND", "No such generator")),
+            None => {
+                // Spec 124 (R5): someone else's key reads as none, recorded.
+                if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
+                    let _ = crate::connection_refusals::record(
+                        &mut conn,
+                        Some(user.user_id),
+                        crate::connection_refusals::Kind::LocalAi,
+                        "graphql.revokeLocalAiKey",
+                    )
+                    .await;
+                }
+                Err(refusal("NOT_FOUND", "No such generator"))
+            }
         }
     }
 }

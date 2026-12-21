@@ -64,9 +64,24 @@ pub async fn issue(
     connection_id: Option<Uuid>,
     now: DateTime<Utc>,
 ) -> GraphQLResult<(String, DateTime<Utc>)> {
+    use crate::connection_refusals::{self as refusals, Kind};
     let db = |_: sqlx::Error| async_graphql::Error::new("Failed to reach the database");
+    refusals::admit(conn, user_id).await.map_err(db)??;
     let job = jobs::load(conn, job_id).await.map_err(db)?;
-    if !job.is_some_and(|j| waiting_for(&j, user_id, now)) {
+    if !job.as_ref().is_some_and(|j| waiting_for(j, user_id, now)) {
+        // Spec 124 (R5): recorded when it is not theirs (or nothing).
+        if !job
+            .as_ref()
+            .is_some_and(|j| j.requested_by == Some(user_id))
+        {
+            let _ = refusals::record(
+                conn,
+                Some(user_id),
+                Kind::LocalAi,
+                "graphql.imageCandidateLink",
+            )
+            .await;
+        }
         return Err(refusal("JOB_UNKNOWN", "No such picture"));
     }
     let token = new_secret();

@@ -100,6 +100,11 @@ pub fn spawn_sweeper(pool: sqlx::PgPool) {
                 if let Err(e) = sweep(&mut conn, Utc::now()).await {
                     eprintln!("⚠️  Assistant sweep error: {e}");
                 }
+                // Spec 124 (R5): refusals of someone else's connection are
+                // kept as long as assistants' calls.
+                if let Err(e) = crate::connection_refusals::prune(&mut conn, Utc::now()).await {
+                    eprintln!("⚠️  Connection refusal sweep error: {e}");
+                }
             }
         },
     );

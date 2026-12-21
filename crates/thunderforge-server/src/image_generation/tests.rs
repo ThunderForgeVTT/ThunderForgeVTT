@@ -790,3 +790,6 @@ mod mcp;
 
 #[path = "tests_prompt.rs"]
 mod prompt;
+
+#[path = "connection_paths_tests.rs"]
+mod connection_paths;

@@ -64,6 +64,9 @@ pub struct AppState {
     /// wake-up, where sheets come from, and the session sealer
     /// (`dndbeyond::Hub`).
     pub dndbeyond: std::sync::Arc<crate::dndbeyond::Hub>,
+    /// Spec 124 (R1): this process's cache of assistants' live grants,
+    /// forgotten when a connection ends (`mcp::grant::GrantCaches`).
+    pub assistant_grants: std::sync::Arc<crate::mcp::grant::GrantCaches>,
 }
 
 impl FromRef<AppState> for Key {

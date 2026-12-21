@@ -448,7 +448,15 @@ async fn revoke(State(oauth): State<Arc<OAuth>>, Form(request): Form<RevokeReque
     if let (Some(token), Some(client_id)) = (request.token, request.client_id)
         && let Ok(mut conn) = connection(&oauth).await
     {
-        let _ = store::revoke(&mut conn, &token, &client_id, Utc::now()).await;
+        if let Ok(Some(connection_id)) =
+            store::revoke(&mut conn, &token, &client_id, Utc::now()).await
+        {
+            // Spec 124 (R1): at once here; other processes hear it.
+            oauth
+                .state
+                .assistant_grants
+                .forget_connection(connection_id);
+        }
     }
     StatusCode::OK.into_response()
 }

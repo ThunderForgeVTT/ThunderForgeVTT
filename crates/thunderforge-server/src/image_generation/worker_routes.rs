@@ -61,6 +61,33 @@ fn job_unknown() -> Response {
     )
 }
 
+/// Spec 124 (R5): a job id this key does not hold, recorded against its
+/// owner. The answer stays [`job_unknown`], as for a job that does not exist.
+async fn not_this_keys(conn: &mut sqlx::PgConnection, bearer: &Bearer, path: &'static str) {
+    let _ = crate::connection_refusals::record(
+        conn,
+        Some(bearer.user_id),
+        crate::connection_refusals::Kind::LocalAi,
+        path,
+    )
+    .await;
+}
+
+/// Spec 124 (R5): a key whose owner is past the refusal limit gets the
+/// limit's answer on the job routes until the window passes.
+#[allow(clippy::result_large_err)] // the response itself, given as it is
+async fn within_limit(conn: &mut sqlx::PgConnection, bearer: &Bearer) -> Result<(), Response> {
+    match crate::connection_refusals::over_limit(conn, bearer.user_id, Utc::now()).await {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(refused(
+            StatusCode::TOO_MANY_REQUESTS,
+            crate::connection_refusals::RATE_LIMITED,
+            crate::connection_refusals::RATE_LIMITED_MESSAGE,
+        )),
+        Err(_) => Err(server_error()),
+    }
+}
+
 /// The flag, then the key. `Err` is the response to give.
 #[allow(clippy::result_large_err)] // the response itself, given as it is
 async fn admit(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response> {
@@ -81,11 +108,7 @@ async fn admit(state: &AppState, headers: &HeaderMap) -> Result<Bearer, Response
         .map_err(|_| server_error())?;
     match worker_keys::authenticate(&mut conn, secret).await {
         Ok(Some(bearer)) => Ok(bearer),
-        Ok(None) => Err(refused(
-            StatusCode::UNAUTHORIZED,
-            protocol::KEY_UNKNOWN,
-            "This key is unknown or was revoked. Connect a new generator under Profile → Connections.",
-        )),
+        Ok(None) => Err(key_unknown()),
         Err(_) => Err(server_error()),
     }
 }
@@ -141,11 +164,44 @@ async fn hello(State(state): State<AppState>, headers: HeaderMap, body: Json<Hel
     .into_response()
 }
 
+/// What one attempt at a claim found.
+enum Claimed {
+    Job(ClaimedJob),
+    Nothing,
+    /// The key was revoked, or its owner disabled, since it was presented.
+    KeyGone,
+}
+
+fn key_unknown() -> Response {
+    refused(
+        StatusCode::UNAUTHORIZED,
+        protocol::KEY_UNKNOWN,
+        "This key is unknown or was revoked. Connect a new generator under Profile → Connections.",
+    )
+}
+
 /// One attempt at taking a waiting job of the key owner's. Takes and drops
 /// one connection.
-async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJob>, sqlx::Error> {
+async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Claimed, sqlx::Error> {
     let mut conn = crate::db::acquire(&state.pg).await?;
     let mut tx = sqlx::Connection::begin(&mut *conn).await?;
+    // Spec 124 (R2): the key is checked again in the transaction that hands
+    // out the job, and held (FOR SHARE) so a revoke waits for it: a key
+    // revoked, or an owner disabled, while the claim waited gets nothing.
+    let live = sqlx::query_scalar!(
+        r#"SELECT k.id FROM local_ai_keys k
+           WHERE k.id = $1 AND k.revoked_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM account_terminations t
+                             WHERE t.account_id = k.user_id AND t.closed_at IS NULL
+                               AND t.disables_account = true)
+           FOR SHARE OF k"#,
+        bearer.key_id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    if live.is_none() {
+        return Ok(Claimed::KeyGone);
+    }
     let running = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!" FROM image_generation_jobs
            WHERE local_ai_key_id = $1 AND state = 'running'"#,
@@ -154,7 +210,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
     .fetch_one(&mut *tx)
     .await?;
     if running >= i64::from(bearer.capacity) {
-        return Ok(None);
+        return Ok(Claimed::Nothing);
     }
     // Spec 116: a key whose model does not honour "leave out" text passes
     // over a job that has some while another of the person's connected keys
@@ -183,7 +239,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
     .fetch_optional(&mut *tx)
     .await?
     else {
-        return Ok(None);
+        return Ok(Claimed::Nothing);
     };
     sqlx::query!(
         "UPDATE image_generation_jobs
@@ -212,7 +268,7 @@ async fn try_claim(state: &AppState, bearer: &Bearer) -> Result<Option<ClaimedJo
     )
     .await?;
     tx.commit().await?;
-    Ok(Some(ClaimedJob {
+    Ok(Claimed::Job(ClaimedJob {
         kind: protocol::KIND_IMAGE_GENERATION.to_owned(),
         id: job.id,
         prompt: job.prompt,
@@ -255,12 +311,13 @@ async fn claim(State(state): State<AppState>, headers: HeaderMap) -> Response {
     loop {
         let notified = wake.notified();
         match try_claim(&state, &bearer).await {
-            Ok(Some(job)) => {
+            Ok(Claimed::Job(job)) => {
                 state.image_generation.changed(job.id);
                 tracing::info!(job = %job.id, key = %bearer.key_id, "image job claimed");
                 return Json(ClaimAnswer { job }).into_response();
             }
-            Ok(None) => {}
+            Ok(Claimed::Nothing) => {}
+            Ok(Claimed::KeyGone) => return key_unknown(),
             Err(_) => return server_error(),
         }
         let left = until.saturating_duration_since(Instant::now());
@@ -290,6 +347,9 @@ async fn progress(
     let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return server_error();
     };
+    if let Err(r) = within_limit(&mut conn, &bearer).await {
+        return r;
+    }
     let row = sqlx::query!(
         "UPDATE image_generation_jobs
          SET heartbeat_at = now(),
@@ -313,7 +373,12 @@ async fn progress(
             })
             .into_response()
         }
-        Ok(None) => job_unknown(),
+        Ok(None) => {
+            if let Ok(mut conn) = crate::db::acquire(&state.pg).await {
+                not_this_keys(&mut conn, &bearer, "worker.progress").await;
+            }
+            job_unknown()
+        }
         Err(_) => server_error(),
     }
 }
@@ -341,6 +406,9 @@ async fn fail(
     let Ok(mut conn) = crate::db::acquire(&state.pg).await else {
         return server_error();
     };
+    if let Err(r) = within_limit(&mut conn, &bearer).await {
+        return r;
+    }
     let held = sqlx::query_scalar!(
         r#"SELECT EXISTS (SELECT 1 FROM image_generation_jobs
              WHERE id = $1 AND local_ai_key_id = $2) AS "held!""#,
@@ -351,7 +419,10 @@ async fn fail(
     .await;
     match held {
         Ok(true) => {}
-        Ok(false) => return job_unknown(),
+        Ok(false) => {
+            not_this_keys(&mut conn, &bearer, "worker.fail").await;
+            return job_unknown();
+        }
         Err(_) => return server_error(),
     }
     let message = (!message.is_empty()).then_some(message);

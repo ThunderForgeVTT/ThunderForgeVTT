@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE connection_refusals SET at = now() - interval '11 minutes' WHERE user_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f8267f2f3f816a7b898f0010cc8cc40357c7b56165dfc5daf210f39f3a663c8c"
+}

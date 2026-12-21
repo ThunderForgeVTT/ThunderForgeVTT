@@ -539,3 +539,76 @@ async fn an_idle_connection_cannot_refresh() {
         Some("idle")
     );
 }
+
+/// Spec 124 (R8, T008): a used code or a replaced refresh token presented by
+/// another client is refused, and does not end the person's connection.
+/// Only the client it was issued to can trip the reuse alarm.
+#[tokio::test]
+async fn another_client_cannot_end_a_connection_by_replaying_its_code_or_token() {
+    let state = test_app_state();
+    let mut conn = crate::db::acquire(&state.pg).await.expect("db");
+    let client_a = client(&mut conn).await;
+    let client_b = client(&mut conn).await;
+    let (_, code) = approved_code(&mut conn, &client_a).await;
+    let now = Utc::now();
+    let (connection, first) = exchange_code(
+        &mut conn,
+        &code,
+        REDIRECT,
+        &client_a.client_id,
+        VERIFIER,
+        now,
+    )
+    .await
+    .unwrap();
+
+    let replayed = exchange_code(
+        &mut conn,
+        &code,
+        REDIRECT,
+        &client_b.client_id,
+        VERIFIER,
+        now,
+    )
+    .await;
+    assert_eq!(replayed.unwrap_err().error, "invalid_grant");
+    assert_eq!(
+        revoked(&mut conn, connection).await,
+        None,
+        "another client's replay of the code ended the connection"
+    );
+
+    let (_, second) = refresh(
+        &mut conn,
+        &first.refresh_token,
+        &client_a.client_id,
+        None,
+        now,
+    )
+    .await
+    .expect("rotates");
+    let replayed = refresh(
+        &mut conn,
+        &first.refresh_token,
+        &client_b.client_id,
+        None,
+        now,
+    )
+    .await;
+    assert_eq!(replayed.unwrap_err().error, "invalid_grant");
+    assert_eq!(
+        revoked(&mut conn, connection).await,
+        None,
+        "another client's replay of a replaced token ended the connection"
+    );
+    // The connection still works for its own client.
+    refresh(
+        &mut conn,
+        &second.refresh_token,
+        &client_a.client_id,
+        None,
+        now,
+    )
+    .await
+    .expect("still live");
+}
