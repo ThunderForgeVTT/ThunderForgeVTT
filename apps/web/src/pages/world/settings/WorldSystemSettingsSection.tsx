@@ -46,10 +46,8 @@ import {
 } from "@/hooks/world-chrome-context";
 import { ActiveSystemCard } from "@/pages/world/settings/ActiveSystemCard";
 import { AssistantsCard } from "@/pages/world/settings/AssistantsCard";
-import { AuthoringToolGrantsCard } from "@/pages/world/settings/AuthoringToolGrantsCard";
 import { CompendiumOverviewSettingsCard } from "@/pages/world/settings/CompendiumOverviewSettingsCard";
 import { GameMastersSideOfTheTable } from "@/pages/world/settings/GameMastersSideOfTheTable";
-import { LoreRepositoryCard } from "@/pages/world/settings/LoreRepositoryCard";
 import { PlayPauseHistoryCard } from "@/pages/world/settings/PlayPauseHistoryCard";
 import { WorldAppearanceSettingsCard } from "@/pages/world/settings/WorldAppearanceSettingsCard";
 import { WorldLookCard } from "@/pages/world/settings/WorldLookCard";
@@ -161,7 +159,7 @@ export function WorldSystemSettingsSection({ worldId }: { worldId: string }) {
   );
   const [isSaving, setIsSaving] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const { isGm, role, loading: roleLoading } = useWorldRole(worldId, world);
+  const { isGm, loading: roleLoading } = useWorldRole(worldId, world);
 
   useEffect(() => {
     let live = true;
@@ -605,7 +603,7 @@ export function WorldSystemSettingsSection({ worldId }: { worldId: string }) {
 
       <SettingsSection
         title="Content and contributors"
-        description="What this world's book holds, where it is kept, and who may add to it."
+        description="What this world's book holds, and what assistants may do in it."
       >
         {isGm ? <CompendiumOverviewSettingsCard worldId={worldId} /> : null}
 
@@ -616,18 +614,10 @@ export function WorldSystemSettingsSection({ worldId }: { worldId: string }) {
                 one here would commit the compendium spec being written now to
                 a shape chosen by a settings page. */}
 
-        {/* Spec 031 (FR-046). GM-only chrome over a GM-only mutation: a
-                player who reached this markup would still be refused by
-                `is_dm_of_world` on the write. */}
-        {isGm ? <AuthoringToolGrantsCard worldId={worldId} /> : null}
-        {/* Spec 107 FR-027: what assistants may do here. */}
+        {/* Spec 107 FR-027: what assistants may do here. The lore
+                repository and the authoring tool grants moved to the world's
+                Connections page (spec 123 FR-035). */}
         {isGm && !IN_DEMO ? <AssistantsCard worldId={worldId} /> : null}
-
-        {/* Spec 034 (T035). Owner-only rather than `isGm`, matching the
-                authority every mutation behind it requires (FR-002): a GM shown
-                a connect button the server would refuse is the same broken
-                promise FR-036b forbids for an unconfigured instance. */}
-        {role === "Owner" ? <LoreRepositoryCard worldId={worldId} /> : null}
       </SettingsSection>
 
       {/* Spec 067: the settings the world's system declares, drawn by the

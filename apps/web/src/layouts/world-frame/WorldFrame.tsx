@@ -35,6 +35,7 @@ const HOME_PATHS = [
   "/players",
   "/compendium",
   "/settings/system",
+  "/settings/connections",
   "/overview",
   "/carry",
 ];

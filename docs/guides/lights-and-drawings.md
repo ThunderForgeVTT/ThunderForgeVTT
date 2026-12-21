@@ -65,9 +65,9 @@ They are not undone.
 
 ### Taking the pen away
 
-To stop a player drawing, open the world's dashboard, follow **manage** next
-to the game system, and switch **Shapes** off for them under **Player
-authoring tools**. Their rail drops the tool at once, without a reload, and
+To stop a player drawing, open the world's **Connections** page (in the
+world's navigation, under Admin) and switch **Shapes** off for them under
+**Player authoring tools**. Their rail drops the tool at once, without a reload, and
 what they already drew stays. Switch it on again to give it back.
 
 ## Selecting several things at once

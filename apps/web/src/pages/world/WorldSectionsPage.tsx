@@ -10,6 +10,7 @@ import { Loader } from "@thunderforge/ui/loader/Loader.tsx";
 import { useActorClaimGate } from "@/hooks/useActorClaimGate";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
 import type { WorldAreaId } from "@/layouts/world-frame/worldAreas";
+import { movedSettingsAnchor } from "@/pages/world/connections/movedSettingsAnchor";
 import { compendiumDestination } from "@/pages/world/destinations/oldCompendiumAddress";
 import type { SeoConfig } from "@/types/seo";
 
@@ -52,6 +53,10 @@ const PlayerCarry = lazyNamed(
 const WorldSystemSettingsSection = lazyNamed(
   () => import("@/pages/world/settings/WorldSystemSettingsSection"),
   "WorldSystemSettingsSection",
+);
+const WorldConnectionsSection = lazyNamed(
+  () => import("@/pages/world/connections/WorldConnectionsSection"),
+  "WorldConnectionsSection",
 );
 
 export const worldSectionsPageSeo: SeoConfig = {
@@ -100,6 +105,13 @@ export default function WorldSectionsPage() {
   const destination = compendiumDestination(location.pathname, location.search);
   if (destination && navigationType !== "REPLACE") {
     return <Navigate to={destination} replace />;
+  }
+  // Spec 123 FR-035: the lore repository and authoring tool grants moved
+  // from the system settings to the Connections page; their old anchors
+  // lead there.
+  const moved = movedSettingsAnchor(location.pathname, location.hash);
+  if (moved) {
+    return <Navigate to={moved} replace />;
   }
   return <WorldSections landedOn={landed.pathname} />;
 }
@@ -152,6 +164,7 @@ function WorldSections({ landedOn }: { landedOn: string }) {
       abilities: () => <AbilitiesPreview worldId={id} noun={abilitiesNoun} />,
       brought: () => <BroughtSection worldId={id} />,
       settings: () => <WorldSystemSettingsSection worldId={id} />,
+      connections: () => <WorldConnectionsSection worldId={id} />,
       character: () => <PlayerHome world={world} />,
       carry: () => <PlayerCarry worldId={id} />,
     };

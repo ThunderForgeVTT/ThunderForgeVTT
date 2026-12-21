@@ -112,6 +112,8 @@ export const ROUTE_TEMPLATES = [
   "/settings/local-ai",
   "/connect/assistant",
   "/world/:id/settings/system",
+  // Spec 123 US3: the world's Connections page.
+  "/world/:id/settings/connections",
   "/world/:id/play",
   "/join/:code",
 ] as const;

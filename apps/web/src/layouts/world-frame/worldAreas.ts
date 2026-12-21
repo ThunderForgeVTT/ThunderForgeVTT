@@ -22,6 +22,8 @@ export type WorldAreaId =
   | "abilities"
   | "brought"
   | "settings"
+  // Spec 123 US3: the world's links to the outside.
+  | "connections"
   // Spec 105 US3: the player's own.
   | "character"
   | "carry";
@@ -165,6 +167,18 @@ export function worldAreas({
       description: isGm
         ? "What this world runs on, how it looks at the table, and who may add to it."
         : undefined,
+    },
+    // Spec 123 US3 (FR-035): the Game Master's only; a player's
+    // navigation never offers it (`forPlayer` leaves it out).
+    isGm && {
+      id: "connections",
+      href: `${base}/settings/connections`,
+      label: "Connections",
+      icon: "connections",
+      group: "admin",
+      navTestId: "world-nav-connections",
+      description:
+        "What this world is connected to outside the app, and which map tools each player may use.",
     },
   ];
   const areas = list.filter((area): area is WorldArea => !!area);

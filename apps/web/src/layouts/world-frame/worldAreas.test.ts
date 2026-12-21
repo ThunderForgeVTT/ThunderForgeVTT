@@ -31,10 +31,12 @@ describe("worldAreas", () => {
       "abilities",
       "brought",
       "settings",
+      "connections",
     ]);
     expect(areas.filter((a) => a.group === "admin").map((a) => a.id)).toEqual([
       "brought",
       "settings",
+      "connections",
     ]);
   });
 
@@ -42,6 +44,13 @@ describe("worldAreas", () => {
     expect(ids({})).not.toContain("settings");
     expect(ids({})).not.toContain("brought");
     expect(ids({ playerAskedForSettings: true })).toContain("settings");
+  });
+
+  // Spec 123 US3: the world's Connections page is the Game Master's only.
+  it("never offers a player the world's connections", () => {
+    expect(ids({})).not.toContain("connections");
+    expect(ids({ managesContent: true })).not.toContain("connections");
+    expect(ids({ playerAskedForSettings: true })).not.toContain("connections");
   });
 
   it("keeps the adopt queue for a Trusted Player who manages content", () => {
@@ -70,6 +79,7 @@ describe("worldAreas", () => {
     expect(hrefs.overview).toBe("/world/w1");
     expect(hrefs.lore).toBe("/world/w1/compendium?tab=lore");
     expect(hrefs.settings).toBe("/world/w1/settings/system");
+    expect(hrefs.connections).toBe("/world/w1/settings/connections");
   });
 });
 
