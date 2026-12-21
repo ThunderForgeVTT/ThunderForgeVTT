@@ -17,13 +17,21 @@ async fn a_hand_off_can_be_completed_once() {
     let (state, world, owner) = setup();
     let mut conn = crate::db::acquire(&state.pg).await.expect("a connection");
 
-    let token = begin(&mut conn, world, owner, Some("/world/x/settings/system"))
-        .await
-        .expect("begun");
+    let token = begin(
+        &mut conn,
+        world,
+        owner,
+        Some("/world/x/settings/connections#lore-repository"),
+    )
+    .await
+    .expect("begun");
     let claim = consume(&mut conn, &token, owner).await.expect("consumed");
 
     assert_eq!(claim.world_id, world);
-    assert_eq!(claim.return_to.as_deref(), Some("/world/x/settings/system"));
+    assert_eq!(
+        claim.return_to.as_deref(),
+        Some("/world/x/settings/connections#lore-repository")
+    );
 }
 
 /// Without single use, a captured callback URL replays and rebinds a world

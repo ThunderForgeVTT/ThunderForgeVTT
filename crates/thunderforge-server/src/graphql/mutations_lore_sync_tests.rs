@@ -532,6 +532,18 @@ async fn removing_a_missing_connection_is_not_an_error() {
 /// The directory becomes a path on this server's disk before it becomes a
 /// path in someone's repository, so `..` is refused rather than
 /// normalised away.
+/// Spec 123 FR-035: the host hands the Owner back to the lore repository's
+/// section of the world's Connections page, not to the system settings it
+/// left.
+#[test]
+fn the_host_hands_back_to_the_connections_page() {
+    let world = Uuid::nil();
+    assert_eq!(
+        return_path(world),
+        format!("/world/{world}/settings/connections#lore-repository"),
+    );
+}
+
 #[test]
 fn a_directory_cannot_escape_the_repository() {
     assert!(normalize_directory("../../etc").is_err());

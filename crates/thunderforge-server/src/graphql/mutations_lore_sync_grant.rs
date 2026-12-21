@@ -132,7 +132,7 @@ pub(crate) async fn begin_grant(
         &mut conn,
         world_id,
         started_by,
-        Some(&format!("/world/{world_id}/settings/system")),
+        Some(&return_path(world_id)),
     )
     .await
     .map_err(|e| Error::new(format!("Could not begin the connection: {e:?}")))?;
@@ -154,6 +154,13 @@ pub(crate) async fn begin_grant(
             })
             .collect(),
     })
+}
+
+/// Where a person lands back in the app once the host hands them back: the
+/// lore repository's section of the world's Connections page (spec 123
+/// FR-035), which took it over from the world's system settings.
+pub(crate) fn return_path(world_id: Uuid) -> String {
+    format!("/world/{world_id}/settings/connections#lore-repository")
 }
 
 /// Finish the grant: validate what the host returned and yield the neutral
