@@ -157,6 +157,11 @@ mod tests {
             tools.iter().any(|t| t == "rollBackActor"),
             "rollBackActor is a tool"
         );
-        assert_eq!(tools.len(), 173, "{tools:?}");
+        // Spec 124 US5: reporting a generated picture (1).
+        assert!(
+            tools.iter().any(|t| t == "reportGeneratedPicture"),
+            "reportGeneratedPicture is a tool"
+        );
+        assert_eq!(tools.len(), 174, "{tools:?}");
     }
 }

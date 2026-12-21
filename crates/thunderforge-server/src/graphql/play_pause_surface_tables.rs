@@ -195,6 +195,9 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     // Spec 117: a link to look at one's own waiting picture.
     "imageCandidateLink",
     "imageGenerationJobUpdated",
+    // Spec 124 US5: reporting a generated picture tells the administrators
+    // and changes nothing in its world.
+    "reportGeneratedPicture",
     // A person's own standing, and their route back.
     "fileAppeal",
     "submitCounterNotice",
@@ -250,6 +253,8 @@ pub const OPERATOR: &[&str] = &[
     // repository sync, which a pause should never stand in the way of.
     "deactivateLoreSync",
     "resolveModerationCase",
+    // Spec 124 US5: closing a picture report; administrators only.
+    "closePictureReport",
     "resolveAppeal",
     "executeTermination",
     "acknowledgeOperatorStatement",
