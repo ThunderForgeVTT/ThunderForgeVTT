@@ -82,17 +82,17 @@ Phase 11 is green.
 
 ## Phase 9: User Story 7 - A player rolls from Discord (P2)
 
-- [ ] T040 [P] [US7] Tests `crates/thunderforge-server/src/discord/roll_tests.rs` per US7 scenario: a roll is adjudicated by `roll_and_settle_pg` with the linked user, recorded with `source = 'discord'`, shown on the table; checks as the claimed character via `roll_check_impl`; a player cannot roll GM-only; paused world refused; attack refused without a token on the active scene; unlinked refused.
-- [ ] T041 [US7] `source` through `RollMeta` in `graphql/mutations_roll.rs` / `rolls/`; the app sets `app`, assistant calls `assistant`; the roll card shows "from Discord".
-- [ ] T042 [US7] `discord/rolls.rs` request handlers; companion `/roll` and `/check` in `crates/thunderforge-discord/src/commands/roll.rs` with fake-gateway tests.
+- [X] T040 [P] [US7] Tests `crates/thunderforge-server/src/discord/roll_tests.rs` per US7 scenario: a roll is adjudicated by `roll_and_settle_pg` with the linked user, recorded with `source = 'discord'`, shown on the table; checks as the claimed character via `roll_check_impl`; a player cannot roll GM-only; paused world refused; attack refused without a token on the active scene; unlinked refused.
+- [X] T041 [US7] `source` through `RollMeta` in `graphql/mutations_roll.rs` / `rolls/`; the app sets `app`, assistant calls `assistant`; the roll card shows "from Discord".
+- [X] T042 [US7] `discord/rolls.rs` request handlers; companion `/roll` and `/check` in `crates/thunderforge-discord/src/commands/roll.rs` with fake-gateway tests.
 
 ## Phase 10: User Story 8 - The world talks in its channel (P3)
 
-- [ ] T043 [P] [US8] Tests `crates/thunderforge-server/src/discord/post_tests.rs`: each kind posts only when chosen; a GM-only roll never posts; a GM-eyes roll posts masked as players see it; a recap posts its player-visible rendering; each happening at most once; after a 24 h outage, the missed happenings in order and a one-line summary of older ones.
-- [ ] T044 [US8] Sessions: world event codes `SESSION_STARTED`, `SESSION_ENDED` (`world_events.rs`, `telemetry/event_names.rs`); `startSession`/`endSession` mutations (GM; tools, GAME_MASTER_ONLY); a Start/End session control in the world frame.
-- [ ] T045 [US8] `postRecapToDiscord(recapId)` (GM; tool) and a "Post to Discord" action on the recap page.
-- [ ] T046 [US8] Wire `queue_post` from: roll settled (player-safe text), session events, member joined, recap posted, registration welcome; `setDiscordPostChoices` (tool, GM only).
-- [ ] T047 [US8] Companion: catch-up after an outage (24 h window plus one summary line) in `relay.rs`, fake-gateway test.
+- [X] T043 [P] [US8] Tests `crates/thunderforge-server/src/discord/post_tests.rs`: each kind posts only when chosen; a GM-only roll never posts; a GM-eyes roll posts masked as players see it; a recap posts its player-visible rendering; each happening at most once; after a 24 h outage, the missed happenings in order and a one-line summary of older ones.
+- [X] T044 [US8] Sessions: world event codes `SESSION_STARTED`, `SESSION_ENDED` (`world_events.rs`, `telemetry/event_names.rs`); `startSession`/`endSession` mutations (GM; tools, GAME_MASTER_ONLY); a Start/End session control in the world frame. Done as `startWorldSession`/`endWorldSession`: `endSession` is the sign-in session's.
+- [X] T045 [US8] `postRecapToDiscord(recapId)` (GM; tool) and a "Post to Discord" action on the recap page.
+- [X] T046 [US8] Wire `queue_post` from: roll settled (player-safe text), session events, member joined, recap posted, registration welcome; `setDiscordPostChoices` (tool, GM only). The registration welcome is the registration story's (US2).
+- [X] T047 [US8] Companion: catch-up after an outage (24 h window plus one summary line) in `relay.rs`, fake-gateway test.
 
 ## Phase 11: Polish, deploy and the gate
 

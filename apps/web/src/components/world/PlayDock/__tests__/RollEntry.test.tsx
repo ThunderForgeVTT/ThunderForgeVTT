@@ -164,3 +164,18 @@ describe("RollEntry rerolls", () => {
     expect(html).toContain("Reroll (Heroic Inspiration)");
   });
 });
+
+describe("RollEntry source", () => {
+  /** Spec 123 FR-053: a roll asked from Discord says so on its card. */
+  it("marks a roll asked from Discord", () => {
+    const entry = { ...roll([]), source: "DISCORD" as const };
+    expect(markup(entry)).toContain('data-testid="roll-source"');
+    expect(markup(entry)).toContain(">from Discord<");
+  });
+
+  it("marks nothing for a roll made in the app", () => {
+    expect(markup({ ...roll([]), source: "APP" })).not.toContain(
+      'data-testid="roll-source"',
+    );
+  });
+});

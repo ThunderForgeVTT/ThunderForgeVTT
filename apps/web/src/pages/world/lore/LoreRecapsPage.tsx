@@ -11,6 +11,9 @@ import {
   updateSessionRecap,
 } from "@/api/lore";
 import { useWorldFrame } from "@/layouts/world-frame/WorldFrameContext";
+import { FEATURE_DISCORD_COMPANION } from "@/api/featureFlags";
+import { getWorldPostsToDiscord, postRecapToDiscord } from "@/api/discordPosts";
+import { useFeatureFlag } from "@/hooks/useFeatureFlag";
 import type { SessionRecapRecord } from "@/types/lore";
 import { LoreMarkdownRenderer } from "./LoreMarkdownRenderer";
 
@@ -37,6 +40,27 @@ export default function LoreRecapsPage() {
   const [recaps, setRecaps] = useState<SessionRecapRecord[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
+  // Spec 123 US8: "Post to Discord" only where the companion is on and the
+  // world is registered in a channel the app may post to.
+  const companionOn = useFeatureFlag(FEATURE_DISCORD_COMPANION);
+  const [registered, setRegistered] = useState<{
+    worldId: string;
+    on: boolean;
+  } | null>(null);
+  const mayAsk = isGm && companionOn;
+  const postsToDiscord =
+    mayAsk && registered?.worldId === worldId && registered.on;
+
+  useEffect(() => {
+    if (!mayAsk) return;
+    let live = true;
+    getWorldPostsToDiscord(worldId)
+      .then((on) => live && setRegistered({ worldId, on }))
+      .catch(() => live && setRegistered({ worldId, on: false }));
+    return () => {
+      live = false;
+    };
+  }, [worldId, mayAsk]);
 
   useEffect(() => {
     let live = true;
@@ -125,6 +149,7 @@ export default function LoreRecapsPage() {
               recap={recap}
               worldId={worldId}
               isGm={isGm}
+              postsToDiscord={postsToDiscord}
               onSaved={replace}
               onDeleted={() =>
                 setRecaps((rows) =>
@@ -143,17 +168,34 @@ function RecapItem({
   recap,
   worldId,
   isGm,
+  postsToDiscord,
   onSaved,
   onDeleted,
 }: {
   recap: SessionRecapRecord;
   worldId: string;
   isGm: boolean;
+  postsToDiscord: boolean;
   onSaved: (recap: SessionRecapRecord) => void;
   onDeleted: () => void;
 }) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const [posted, setPosted] = useState<string | null>(null);
+
+  const handlePost = async () => {
+    setPosting(true);
+    setPosted(null);
+    try {
+      const { queued } = await postRecapToDiscord(recap.id);
+      setPosted(queued ? "Posted to Discord." : "Already posted to Discord.");
+    } catch (err) {
+      setPosted(err instanceof Error ? err.message : "Failed to post.");
+    } finally {
+      setPosting(false);
+    }
+  };
   const played = playedOnLabel(recap.playedOn);
 
   if (editing) {
@@ -193,7 +235,18 @@ function RecapItem({
             <h2 className="text-lg font-semibold">{recap.title}</h2>
           </div>
           {isGm ? (
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {postsToDiscord ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => void handlePost()}
+                  disabled={posting}
+                  data-testid="lore-recap-post-discord"
+                >
+                  {posting ? "Posting..." : "Post to Discord"}
+                </Button>
+              ) : null}
               <Button
                 size="sm"
                 variant="ghost"
@@ -224,6 +277,15 @@ function RecapItem({
             </div>
           ) : null}
         </header>
+        {posted ? (
+          <p
+            role="status"
+            className="text-sm text-muted-foreground"
+            data-testid="lore-recap-post-discord-status"
+          >
+            {posted}
+          </p>
+        ) : null}
         {recap.body.trim() ? (
           <LoreMarkdownRenderer html={recap.bodyHtml} worldId={worldId} />
         ) : null}

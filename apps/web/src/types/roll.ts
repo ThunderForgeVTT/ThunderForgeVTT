@@ -89,7 +89,12 @@ export interface WorldRollRecord {
   speakerTokenId?: string | null;
   /** Spec 103: that token's name, or "Someone" where this viewer may not read it. */
   speakerLabel?: string | null;
+  /** Spec 123 (FR-053): where the roll was asked from. */
+  source?: RollSource;
 }
+
+/** Spec 123: where a roll was asked from. */
+export type RollSource = "APP" | "ASSISTANT" | "DISCORD";
 
 /** Spec 084: a facet a roll carries, named as its system names it. */
 export interface RollFacetRecord {

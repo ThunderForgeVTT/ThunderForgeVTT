@@ -130,6 +130,11 @@ export function RollEntry({
             {badge}
           </span>
         ) : null}
+        {entry.source === "DISCORD" ? (
+          <span className={BADGE} data-testid="roll-source">
+            from Discord
+          </span>
+        ) : null}
         {entry.facets.map((facet) => (
           <span
             key={facet.id}

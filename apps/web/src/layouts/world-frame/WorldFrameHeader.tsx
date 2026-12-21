@@ -5,6 +5,7 @@ import { getResumeSceneName } from "@/api/worldStatistics";
 import { Button } from "@thunderforge/ui/button/Button.tsx";
 import { StatusBadge } from "@thunderforge/ui/status-badge/StatusBadge.tsx";
 import { PlayPausedBanner } from "@/components/world/PlayPausedBanner";
+import { WorldSessionControl } from "@/components/world/WorldSessionControl";
 import {
   useRememberWorldChrome,
   useWorldChrome,
@@ -126,6 +127,9 @@ export function WorldFrameHeader({
               {isDeleting ? "Deleting..." : "Delete world"}
             </Button>
           )}
+          {/* Spec 123 (research D7): sessions start and end by the Game
+              Master's hand. */}
+          {isGm && !IN_DEMO ? <WorldSessionControl worldId={world.id} /> : null}
           {isGm ? (
             <Button
               asChild

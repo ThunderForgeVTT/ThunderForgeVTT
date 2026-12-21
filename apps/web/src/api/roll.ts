@@ -104,6 +104,7 @@ const WORLD_ROLL_FIELDS = `
   rerollUntil
   speakerTokenId
   speakerLabel
+  source
 `;
 
 const WORLD_ROLL_ENTRY_FIELDS = `
