@@ -30,6 +30,21 @@ server button, and from there you can configure it further."
 
 ## Clarifications
 
+### Session 2026-12-21
+
+- Q: Can a Discord invite create an account on an invite-only instance? →
+  A: No; it follows the instance's access policy (FR-041a).
+- Q: Which companion actions are assistant tools? → A: Registering,
+  unregistering, the role-loss choice and post choices; Discord invites and
+  role limits stay out, as all membership administration does (FR-071).
+- Q: Who may use the world's Connections page? → A: Any Game Master sees
+  it; each card keeps its own rule: the lore repository stays Owner-only,
+  Discord registration and authoring tool grants are open to any Game
+  Master.
+- Q: What counts as a session starting, ending, and a recap being
+  published? → A: The Game Master presses Start session / End session; a
+  recap is posted when the Game Master chooses "Post to Discord" on it.
+
 ### Session 2026-12-20
 
 - Q: Must a server manager confirm in Discord after the Game Master enters
@@ -598,6 +613,10 @@ A hidden lore entry or Game Master-only note never appears.
 - **FR-041**: The invited member MUST receive a direct message with a
   button that is theirs alone; if it cannot be delivered, the Game Master
   MUST be told and given the link to share otherwise.
+- **FR-041a**: A Discord invite MUST NOT create an account where the
+  instance's own access policy would not: on an instance open to sign-up
+  the person may make an account and join; on an invite-only instance they
+  must already have one (spec 088 FR-010 unchanged).
 - **FR-042**: Joining through a Discord invite MUST link the Discord account
   when the person signs in with it (US4 scenario 3) and MUST offer the
   linking otherwise.
@@ -623,8 +642,11 @@ A hidden lore entry or Game Master-only note never appears.
 
 - **FR-060**: The Game Master MUST be able to choose which kinds of world
   happenings are posted to the bound channel: rolls (on by default),
-  session start and end, published session recaps, and characters joining
-  (off by default). Posts MUST carry only what a player of the world may see.
+  session start and end, session recaps, and characters joining (off by
+  default). A session starts and ends when the Game Master presses Start
+  session / End session in the world (a new, simple world action, recorded
+  as a world event); a recap is posted when the Game Master chooses "Post to
+  Discord" on it. Posts MUST carry only what a player of the world may see.
 - **FR-061**: Each happening MUST be posted at most once; after an outage the
   companion MUST post the last 24 hours' missed happenings in order and
   summarise the rest in one line.
@@ -637,9 +659,13 @@ A hidden lore entry or Game Master-only note never appears.
   does the same (Constitution VIII): register and unregister, role limits, invite
   through Discord, choose posts, see binding state (all on the Connections
   page); rolling already has one.
-- **FR-071**: Registering, unregistering, role limits, the role-loss choice, Discord invites
-  and post choices MUST be reachable through the MCP surface for the Game
-  Master's own assistant, under the same role checks.
+- **FR-071**: Registering, unregistering, the role-loss choice and post
+  choices MUST be reachable through the MCP surface for the Game Master's
+  own assistant, under the same role checks. Discord invites and role
+  limits administer a world's membership and MUST NOT be assistant tools,
+  as no membership administration is (a named exception to Constitution
+  VIII, owner's decision 2026-12-21); they are done in the app or in
+  Discord.
 - **FR-072**: The companion MUST NOT decide rules, narrate, or generate text
   about the game; it relays commands and posts records (never an AI Game
   Master).
