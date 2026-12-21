@@ -793,3 +793,6 @@ mod prompt;
 
 #[path = "connection_paths_tests.rs"]
 mod connection_paths;
+
+#[path = "report_tests.rs"]
+mod reports;

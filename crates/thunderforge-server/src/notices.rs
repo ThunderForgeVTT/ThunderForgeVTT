@@ -47,6 +47,9 @@ pub mod kind {
     /// To an adopter: the copy came back with its source, without their
     /// asking (FR-023d).
     pub const ADOPTED_COPY_RESTORED: &str = "adopted_copy_restored";
+    /// To whoever asked for a generated picture: an administrator read its
+    /// description while handling a report about it (spec 124 FR-010).
+    pub const PROMPT_VIEWED: &str = "prompt_viewed";
 }
 
 /// Write one notice, on a connection the caller already holds — so it lands

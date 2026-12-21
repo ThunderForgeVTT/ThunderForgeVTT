@@ -1,8 +1,9 @@
 //! Spec 112 US5 (FR-018..FR-020): whether an image was generated, and how.
 //!
 //! An image is generated when an accepted job names it. Anyone who sees the
-//! image sees `generated`; the record (`generation`) is for whoever may edit
-//! the image's target, and an administrator. An uploaded image has neither.
+//! image sees `generated` and `generatedPictureId` (to report it, spec 124);
+//! the record (`generation`) is for whoever may edit the image's target. An
+//! uploaded image has none of them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -142,7 +143,8 @@ pub async fn generated(ctx: &Context<'_>, key: Key) -> async_graphql::Result<boo
     Ok(record(ctx, key).await?.is_some())
 }
 
-/// `generation`: the record, for whoever may edit the image's target.
+/// `generation`: the record, for whoever may edit the image's target (an
+/// administrator only as anyone else would: spec 124 R3).
 pub async fn generation(
     ctx: &Context<'_>,
     key: Key,
@@ -154,7 +156,9 @@ pub async fn generation(
         return Ok(None);
     };
     let state = ctx.data::<AppState>()?;
-    if may_edit(state, user.user_id, user.is_admin, &job).await {
+    // Spec 124 (R3): the reader's own rights. Being an administrator adds
+    // nothing; an administrator reads a prompt only from a report.
+    if may_edit(state, user.user_id, false, &job).await {
         Ok(Some(ImageGeneration::from(&job)))
     } else {
         Ok(None)
@@ -255,6 +259,16 @@ macro_rules! provenance_fields {
             async fn generated(&self, ctx: &Context<'_>) -> async_graphql::Result<bool> {
                 let key: fn(&$ty) -> Key = $key;
                 generated(ctx, key(self)).await
+            }
+
+            /// The id to report it by (`reportGeneratedPicture`), for
+            /// anyone who sees it. Null for an upload.
+            async fn generated_picture_id(
+                &self,
+                ctx: &Context<'_>,
+            ) -> async_graphql::Result<Option<Uuid>> {
+                let key: fn(&$ty) -> Key = $key;
+                Ok(record(ctx, key(self)).await?.map(|job| job.id))
             }
 
             /// How it was made. Null unless the reader may edit the image's

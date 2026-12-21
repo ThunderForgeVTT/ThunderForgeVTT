@@ -751,11 +751,13 @@ fn discard_loses_to_a_use_in_flight_on_another_server() {
 // ── US6: the administrator and the limits (T063) ────────────────────────
 
 #[test]
-fn only_an_administrator_lists_generations_and_reads_a_record() {
+fn only_an_administrator_counts_generations_and_the_list_names_no_one() {
+    // Spec 124 US5 narrowed this: counts by world, outcome and day; a
+    // record opens only from a report (`report_tests`).
     with(&on(), || async {
         let t = table();
         let (_, key) = connected_key(&t.state, t.gm).await;
-        let job = finished(
+        finished(
             &t.state,
             t.gm,
             &key,
@@ -764,50 +766,19 @@ fn only_an_administrator_lists_generations_and_reads_a_record() {
         .await;
         let admin = insert_test_user(&mut test_db());
         let list = format!(
-            r#"{{ imageGenerations(worldId: "{}", first: 10) {{ id requestedByName }}
+            r#"{{ imageGenerations(worldId: "{}") {{ worldName day outcome count }}
                  connectedLocalAiSuites {{ name connected }} }}"#,
             t.world
         );
         let seen = gql(&t.state, someone(admin, true), &list).await;
         assert!(seen.errors.is_empty(), "{:?}", seen.errors);
         let seen = seen.data.into_json().unwrap();
-        assert!(
-            seen["imageGenerations"]
-                .to_string()
-                .contains(&job.id.to_string())
-        );
-        assert!(
-            !seen.to_string().contains("a knight"),
-            "no prompt in the list"
-        );
-        let record = gql(
-            &t.state,
-            someone(admin, true),
-            &format!(
-                r#"{{ imageGenerationRecord(id: "{}") {{ prompt seed }} }}"#,
-                job.id
-            ),
-        )
-        .await;
-        assert!(record.errors.is_empty(), "{:?}", record.errors);
-        assert_eq!(
-            record.data.into_json().unwrap()["imageGenerationRecord"]["prompt"],
-            "a knight"
-        );
+        assert_eq!(seen["imageGenerations"][0]["outcome"], "FINISHED");
+        assert_eq!(seen["imageGenerations"][0]["count"], 1);
+        assert!(!seen.to_string().contains("a knight"), "no prompt");
 
-        for query in [
-            list.clone(),
-            format!(
-                r#"{{ imageGenerationRecord(id: "{}") {{ prompt }} }}"#,
-                job.id
-            ),
-        ] {
-            let refused = gql(&t.state, someone(t.gm, false), &query).await;
-            assert!(
-                !refused.errors.is_empty(),
-                "a non-admin is refused: {query}"
-            );
-        }
+        let refused = gql(&t.state, someone(t.gm, false), &list).await;
+        assert!(!refused.errors.is_empty(), "a non-admin is refused");
     });
 }
 

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO picture_reports (id, job_id, world_id) VALUES ($1, $2, $3)\n         ON CONFLICT (job_id) WHERE closed_at IS NULL DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b49c193baabbf8f7175fd9c9ccb95ba5f5bad7cfc3f16519efffdc47a710d803"
+}

@@ -56,3 +56,14 @@ describe("spec 039 US6: what an adopter is told", () => {
     expect(text).toContain("Nobody who took a copy is accused of anything");
   });
 });
+
+describe("spec 124 US5: the person is told their description was read", () => {
+  it("says a report led an administrator to read it, and where", () => {
+    const text = noticeText(
+      notice("prompt_viewed", { worldName: "Emberfall" }),
+    );
+    expect(text).toContain("a picture you generated in Emberfall");
+    expect(text).toContain("administrator read the description");
+    expect(text).toContain("Only a report");
+  });
+});

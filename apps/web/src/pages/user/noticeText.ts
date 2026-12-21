@@ -118,6 +118,17 @@ export function noticeText(notice: AccountNotice): string {
         `too — nobody had to ask.`
       );
     }
+    case "prompt_viewed": {
+      const world =
+        typeof payload.worldName === "string" && payload.worldName
+          ? ` in ${payload.worldName}`
+          : "";
+      return (
+        `Someone reported a picture you generated${world}, and an ` +
+        `administrator read the description you gave for it while handling ` +
+        `the report. Only a report lets an administrator read a description.`
+      );
+    }
     default:
       return "A notice about your account.";
   }

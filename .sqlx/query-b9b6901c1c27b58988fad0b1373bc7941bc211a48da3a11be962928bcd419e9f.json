@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE picture_reports SET closed_at = now(), closed_by = $2\n         WHERE id = $1 AND closed_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b9b6901c1c27b58988fad0b1373bc7941bc211a48da3a11be962928bcd419e9f"
+}

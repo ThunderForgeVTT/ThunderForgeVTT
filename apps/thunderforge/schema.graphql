@@ -1013,6 +1013,17 @@ type AppMutationRoot {
 	"""
 	revokeLocalAiKey(id: UUID!): Boolean!
 	"""
+	Report a generated picture to this instance's administrators: one
+	you can see whose `generated` is true, by its `generatedPictureId`.
+	Say why in `reason` (at most 1000 characters). Nothing in the world
+	changes; an administrator looks at it.
+	"""
+	reportGeneratedPicture(pictureId: UUID!, reason: String!): Boolean! @mcp(scope: "world:read")
+	"""
+	Administrators: close an open picture report. Whether it was open.
+	"""
+	closePictureReport(reportId: UUID!): Boolean!
+	"""
 	A link to see a finished picture you asked for before you use or
 	discard it: the full picture, fetched once, within ten minutes, with
 	no other credential. Ask for another if it lapses. Refused
@@ -2166,18 +2177,27 @@ type AppQueryRoot {
 	"""
 	myLocalAiKeys: [LocalAiKey!]!
 	"""
-	Administrators: recent generations on this instance, newest first.
+	Administrators: how many pictures were asked for, by world, outcome
+	and day (UTC), over the last `days`. Never who asked, through what,
+	or what for: a picture's record opens only from a report about it
+	(`pictureReports`, spec 124).
 	"""
-	imageGenerations(worldId: UUID, first: Int! = 50): [ImageGenerationSummary!]!
-	"""
-	Administrators: one generation's full record, for answering a notice.
-	"""
-	imageGenerationRecord(id: UUID!): ImageGeneration
+	imageGenerations(worldId: UUID, days: Int! = 30): [ImageGenerationCount!]!
 	"""
 	Administrators: every connected generator, with its owner's name.
 	Never a secret.
 	"""
 	connectedLocalAiSuites: [LocalAiKey!]!
+	"""
+	Administrators: open reports about generated pictures, oldest first.
+	"""
+	pictureReports: [PictureReport!]!
+	"""
+	Administrators: the record of an open report's picture, its
+	description included. Each opening is recorded on the report, and
+	the person who asked for the picture is told.
+	"""
+	imageGenerationRecord(reportId: UUID!): ImageGeneration!
 	"""
 	The signed-in person's D&D Beyond username and sign-in, as metadata.
 	Never an assistant's (spec 107 FR-029).
@@ -4538,6 +4558,11 @@ type GraphQLActorImage {
 	"""
 	generated: Boolean!
 	"""
+	The id to report it by (`reportGeneratedPicture`), for
+	anyone who sees it. Null for an upload.
+	"""
+	generatedPictureId: UUID
+	"""
 	How it was made. Null unless the reader may edit the image's
 	target.
 	"""
@@ -4687,6 +4712,11 @@ type GraphQLCanvasImageAsset {
 	Made by the instance's image generator (spec 112).
 	"""
 	generated: Boolean!
+	"""
+	The id to report it by (`reportGeneratedPicture`), for
+	anyone who sees it. Null for an upload.
+	"""
+	generatedPictureId: UUID
 	"""
 	How it was made. Null unless the reader may edit the image's
 	target.
@@ -5817,6 +5847,11 @@ type GraphQLLoreImageAsset {
 	Made by the instance's image generator (spec 112).
 	"""
 	generated: Boolean!
+	"""
+	The id to report it by (`reportGeneratedPicture`), for
+	anyone who sees it. Null for an upload.
+	"""
+	generatedPictureId: UUID
 	"""
 	How it was made. Null unless the reader may edit the image's
 	target.
@@ -7347,6 +7382,24 @@ type ImageGeneration {
 	requestedBy: UserSummary
 }
 
+"""
+How many pictures one world asked for on one day, by outcome: the
+administrator's view outside a report (spec 124 FR-011).
+"""
+type ImageGenerationCount {
+	worldId: UUID!
+	worldName: String!
+	"""
+	The day, UTC, as YYYY-MM-DD.
+	"""
+	day: String!
+	"""
+	Where those pictures ended (or are now).
+	"""
+	outcome: ImageGenerationState!
+	count: Int!
+}
+
 type ImageGenerationJob {
 	id: UUID!
 	worldId: UUID!
@@ -7424,21 +7477,6 @@ type ImageGenerationStatus {
 	shapes: [ImageShape!]!
 	remainingToday: Int!
 	inFlight: Int!
-}
-
-"""
-One row of the administrator's list: no prompt (the record has it).
-"""
-type ImageGenerationSummary {
-	id: UUID!
-	worldId: UUID!
-	worldName: String!
-	requestedByName: String!
-	targetKind: ImageGenerationTargetKind!
-	state: ImageGenerationState!
-	workerName: String
-	assistantClient: String
-	createdAt: DateTime!
 }
 
 type ImageGenerationTarget {
@@ -9128,6 +9166,44 @@ input PickUpPlacedItemInput {
 	actorId: UUID!
 }
 
+"""
+An open report about a generated picture, for an administrator. No
+prompt: `imageGenerationRecord(reportId)` opens it, and the person is
+told.
+"""
+type PictureReport {
+	id: UUID!
+	pictureId: UUID!
+	worldId: UUID!
+	"""
+	Null once the world is gone.
+	"""
+	worldName: String
+	"""
+	Null once the picture is gone.
+	"""
+	targetKind: ImageGenerationTargetKind
+	"""
+	The picture, as an administrator sees it; null once it is gone.
+	"""
+	imageUrl: String
+	openedAt: DateTime!
+	reasons: [PictureReportReason!]!
+	"""
+	How many times an administrator opened its record.
+	"""
+	promptViews: Int!
+}
+
+"""
+One reason a picture was reported. Not who: the administrator handles
+the picture, not the reporters.
+"""
+type PictureReportReason {
+	reason: String!
+	at: DateTime!
+}
+
 input PlaceholderBindingInput {
 	name: String!
 	value: Float!
@@ -9717,6 +9793,11 @@ type SceneImage {
 	Made by the instance's image generator (spec 112).
 	"""
 	generated: Boolean!
+	"""
+	The id to report it by (`reportGeneratedPicture`), for
+	anyone who sees it. Null for an upload.
+	"""
+	generatedPictureId: UUID
 	"""
 	How it was made. Null unless the reader may edit the image's
 	target.
@@ -11117,6 +11198,11 @@ type WorldImage {
 	Made by the instance's image generator (spec 112).
 	"""
 	generated: Boolean!
+	"""
+	The id to report it by (`reportGeneratedPicture`), for
+	anyone who sees it. Null for an upload.
+	"""
+	generatedPictureId: UUID
 	"""
 	How it was made. Null unless the reader may edit the image's
 	target.

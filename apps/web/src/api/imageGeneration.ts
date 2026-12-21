@@ -274,55 +274,85 @@ export async function revokeLocalAiKey(id: string): Promise<boolean> {
   return data.revokeLocalAiKey;
 }
 
-export interface ImageGenerationSummary {
-  id: string;
+/** How many pictures one world asked for on one day, by outcome. */
+export interface ImageGenerationCount {
   worldId: string;
   worldName: string;
-  requestedByName: string;
-  targetKind: ImageGenerationTargetKind;
-  state: ImageGenerationState;
-  workerName: string | null;
-  assistantClient: string | null;
-  createdAt: string;
+  /** YYYY-MM-DD, UTC. */
+  day: string;
+  outcome: ImageGenerationState;
+  count: number;
 }
 
-/** Administrators: recent generations, and every connected suite. */
+/** Spec 124 US5: an open report about a generated picture. No prompt. */
+export interface PictureReport {
+  id: string;
+  pictureId: string;
+  worldId: string;
+  worldName: string | null;
+  targetKind: ImageGenerationTargetKind | null;
+  imageUrl: string | null;
+  openedAt: string;
+  reasons: { reason: string; at: string }[];
+  promptViews: number;
+}
+
+/** Administrators: counts, open reports, and every connected suite. */
 export async function fetchImageGenerationsAdmin(): Promise<{
-  generations: ImageGenerationSummary[];
+  counts: ImageGenerationCount[];
+  reports: PictureReport[];
   suites: LocalAiKey[];
 }> {
   const data = await postGraphQL<{
-    imageGenerations: ImageGenerationSummary[];
+    imageGenerations: ImageGenerationCount[];
+    pictureReports: PictureReport[];
     connectedLocalAiSuites: LocalAiKey[];
   }>(
     `query ImageGenerationsAdmin {
-      imageGenerations(first: 100) {
-        id worldId worldName requestedByName targetKind state workerName
-        assistantClient createdAt
+      imageGenerations(days: 30) { worldId worldName day outcome count }
+      pictureReports {
+        id pictureId worldId worldName targetKind imageUrl openedAt
+        reasons { reason at }
+        promptViews
       }
       connectedLocalAiSuites { ${KEY} }
     }`,
   );
   return {
-    generations: data.imageGenerations,
+    counts: data.imageGenerations,
+    reports: data.pictureReports,
     suites: data.connectedLocalAiSuites,
   };
 }
 
-/** Administrators: one generation's full record, for answering a notice. */
-export async function fetchImageGenerationRecord(
-  id: string,
-): Promise<ImageGenerationRecord | null> {
+/**
+ * Administrators: a reported picture's record, from its open report. The
+ * opening is recorded on the report and the person who asked is told.
+ */
+export async function openReportedRecord(
+  reportId: string,
+): Promise<ImageGenerationRecord> {
   const data = await postGraphQL<{
-    imageGenerationRecord: ImageGenerationRecord | null;
+    imageGenerationRecord: ImageGenerationRecord;
   }>(
-    `query ImageGenerationRecord($id: UUID!) {
-      imageGenerationRecord(id: $id) {
+    `query ImageGenerationRecord($reportId: UUID!) {
+      imageGenerationRecord(reportId: $reportId) {
         prompt negativePrompt negativePromptUsed workerName modelLabel seed width height
         requestedByName assistantClient createdAt
       }
     }`,
-    { id },
+    { reportId },
   );
   return data.imageGenerationRecord;
+}
+
+/** Administrators: close a picture report. Whether it was open. */
+export async function closePictureReport(reportId: string): Promise<boolean> {
+  const data = await postGraphQL<{ closePictureReport: boolean }>(
+    `mutation ClosePictureReport($reportId: UUID!) {
+      closePictureReport(reportId: $reportId)
+    }`,
+    { reportId },
+  );
+  return data.closePictureReport;
 }

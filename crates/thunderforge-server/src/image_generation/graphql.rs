@@ -347,18 +347,17 @@ pub struct CreatedLocalAiKey {
     pub secret: String,
 }
 
-/// One row of the administrator's list: no prompt (the record has it).
+/// How many pictures one world asked for on one day, by outcome: the
+/// administrator's view outside a report (spec 124 FR-011).
 #[derive(SimpleObject, Debug, Clone)]
-pub struct ImageGenerationSummary {
-    pub id: Uuid,
+pub struct ImageGenerationCount {
     pub world_id: Uuid,
     pub world_name: String,
-    pub requested_by_name: String,
-    pub target_kind: TargetKind,
-    pub state: ImageGenerationState,
-    pub worker_name: Option<String>,
-    pub assistant_client: Option<String>,
-    pub created_at: DateTime<Utc>,
+    /// The day, UTC, as YYYY-MM-DD.
+    pub day: String,
+    /// Where those pictures ended (or are now).
+    pub outcome: ImageGenerationState,
+    pub count: i32,
 }
 
 fn db(_: sqlx::Error) -> Error {
@@ -576,13 +575,16 @@ impl ImageGenerationQuery {
             .collect())
     }
 
-    /// Administrators: recent generations on this instance, newest first.
+    /// Administrators: how many pictures were asked for, by world, outcome
+    /// and day (UTC), over the last `days`. Never who asked, through what,
+    /// or what for: a picture's record opens only from a report about it
+    /// (`pictureReports`, spec 124).
     async fn image_generations(
         &self,
         ctx: &Context<'_>,
         world_id: Option<Uuid>,
-        #[graphql(default = 50)] first: i32,
-    ) -> GraphQLResult<Vec<ImageGenerationSummary>> {
+        #[graphql(default = 30)] days: i32,
+    ) -> GraphQLResult<Vec<ImageGenerationCount>> {
         let state = app_state(ctx)?;
         let user = authenticated_user(ctx)?;
         if !user.is_admin {
@@ -590,51 +592,31 @@ impl ImageGenerationQuery {
         }
         let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
         let rows = sqlx::query!(
-            "SELECT j.id, j.world_id, w.name AS world_name, j.requested_by_name, j.target_kind,
-                    j.state, j.worker_name, j.assistant_client, j.created_at
-             FROM image_generation_jobs j JOIN worlds w ON w.id = j.world_id
-             WHERE ($1::uuid IS NULL OR j.world_id = $1)
-             ORDER BY j.created_at DESC
-             LIMIT $2",
+            r#"SELECT j.world_id, w.name AS world_name,
+                      to_char(j.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "day!",
+                      j.state, count(*) AS "count!"
+               FROM image_generation_jobs j JOIN worlds w ON w.id = j.world_id
+               WHERE ($1::uuid IS NULL OR j.world_id = $1)
+                 AND j.created_at >= now() - make_interval(days => $2)
+               GROUP BY j.world_id, w.name, 3, j.state
+               ORDER BY 3 DESC, w.name, j.state
+               LIMIT 1000"#,
             world_id,
-            i64::from(first.clamp(1, 200)),
+            days.clamp(1, 366),
         )
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
         Ok(rows
             .into_iter()
-            .map(|r| ImageGenerationSummary {
-                id: r.id,
+            .map(|r| ImageGenerationCount {
                 world_id: r.world_id,
                 world_name: r.world_name,
-                requested_by_name: r.requested_by_name,
-                target_kind: TargetKind::parse(&r.target_kind).unwrap_or(TargetKind::World),
-                state: ImageGenerationState::parse(&r.state),
-                worker_name: r.worker_name,
-                assistant_client: r.assistant_client,
-                created_at: r.created_at,
+                day: r.day,
+                outcome: ImageGenerationState::parse(&r.state),
+                count: i32::try_from(r.count).unwrap_or(i32::MAX),
             })
             .collect())
-    }
-
-    /// Administrators: one generation's full record, for answering a notice.
-    async fn image_generation_record(
-        &self,
-        ctx: &Context<'_>,
-        id: Uuid,
-    ) -> GraphQLResult<Option<ImageGeneration>> {
-        let state = app_state(ctx)?;
-        let user = authenticated_user(ctx)?;
-        if !user.is_admin {
-            return Err(refusal("FORBIDDEN", "Only an administrator may see this"));
-        }
-        let mut conn = crate::db::acquire(&state.pg).await.map_err(db)?;
-        Ok(jobs::load(&mut conn, id)
-            .await
-            .map_err(db)?
-            .as_ref()
-            .map(ImageGeneration::from))
     }
 
     /// Administrators: every connected generator, with its owner's name.

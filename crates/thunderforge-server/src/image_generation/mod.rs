@@ -27,6 +27,7 @@ pub mod jobs;
 pub mod metrics;
 pub mod prompt_guidance;
 pub mod provenance;
+pub mod reports;
 pub mod sweep;
 pub mod targets;
 pub mod worker_keys;

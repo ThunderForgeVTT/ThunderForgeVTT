@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH RECURSIVE chain AS (\n               SELECT id, requested_by, copied_from, 0 AS depth\n               FROM image_generation_jobs WHERE id = $1\n               UNION ALL\n               SELECT j.id, j.requested_by, j.copied_from, c.depth + 1\n               FROM image_generation_jobs j JOIN chain c ON j.id = c.copied_from\n               WHERE c.requested_by IS NULL AND c.depth < 32\n           )\n           SELECT requested_by AS \"requested_by!\" FROM chain\n           WHERE requested_by IS NOT NULL ORDER BY depth LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "requested_by!",
+        "type_info": "Uuid",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1fc650d452c35f45cf259412dc4b17e3934508c094fd7d75f329042c35e5d6a6"
+}

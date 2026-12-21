@@ -42,6 +42,10 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("myImageGenerationJobs", R11),
     ("imageGenerations", R4),
     ("imageGenerationRecord", R4),
+    // Spec 124 US5: handling picture reports is the administrator's, in the
+    // app (FR-012's intended exception); reporting is a tool.
+    ("pictureReports", R4),
+    ("closePictureReport", R4),
     ("connectedLocalAiSuites", R4),
     // Answers a Game Master's character connection what only the Game
     // Master sees (found by `player_leak_tests`, T089).

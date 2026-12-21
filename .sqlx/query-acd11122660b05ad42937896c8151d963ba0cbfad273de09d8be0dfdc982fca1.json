@@ -1,0 +1,81 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.id, r.job_id, r.world_id, w.name AS \"world_name?\", r.opened_at,\n                      (SELECT count(*) FROM picture_report_events e\n                       WHERE e.report_id = r.id AND e.action = 'prompt_viewed') AS \"prompt_views!\"\n               FROM picture_reports r LEFT JOIN worlds w ON w.id = r.world_id\n               WHERE r.closed_at IS NULL\n               ORDER BY r.opened_at\n               LIMIT 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reports",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "job_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reports",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "picture_reports",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "world_name?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "opened_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "picture_reports",
+            "name": "opened_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "prompt_views!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "acd11122660b05ad42937896c8151d963ba0cbfad273de09d8be0dfdc982fca1"
+}

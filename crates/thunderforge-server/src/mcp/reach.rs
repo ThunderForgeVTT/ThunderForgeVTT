@@ -53,6 +53,9 @@ pub enum IdKind {
     ImageJob,
     /// Spec 118: a D&D Beyond import job.
     DndBeyondJob,
+    /// Spec 124 US5: an accepted generated picture, to report. Anyone's:
+    /// reach finds its world; the resolver checks the person sees it.
+    GeneratedPicture,
     /// Spec 112: `generateImage`'s target, a lore entry, actor, world or
     /// scene by its id. Reach finds its world; the resolver checks it is the
     /// kind named.
@@ -98,6 +101,8 @@ pub const ID_KINDS: &[(&str, IdKind)] = &[
     ("inventoryEntryId", IdKind::InventoryEntry),
     // Spec 112: a picture job.
     ("jobId", IdKind::ImageJob),
+    // Spec 124 US5: a picture to report.
+    ("pictureId", IdKind::GeneratedPicture),
     ("collectionId", IdKind::AccountScoped),
     ("compendiumId", IdKind::AccountScoped),
 ];
@@ -541,6 +546,14 @@ pub async fn world_of(
         IdKind::ImageJob => {
             sqlx::query_scalar!(
                 "SELECT world_id FROM image_generation_jobs WHERE id = $1",
+                id
+            )
+            .fetch_optional(&mut *conn)
+            .await?
+        }
+        IdKind::GeneratedPicture => {
+            sqlx::query_scalar!(
+                "SELECT world_id FROM image_generation_jobs WHERE id = $1 AND state = 'accepted'",
                 id
             )
             .fetch_optional(&mut *conn)
