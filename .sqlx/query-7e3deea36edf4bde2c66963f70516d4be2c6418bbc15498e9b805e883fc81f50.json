@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT role_id, grants, self_join FROM discord_role_limits\n         WHERE world_id = $1 ORDER BY created_at, role_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_role_limits",
+            "name": "role_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "grants",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_role_limits",
+            "name": "grants"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "self_join",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "discord_role_limits",
+            "name": "self_join"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7e3deea36edf4bde2c66963f70516d4be2c6418bbc15498e9b805e883fc81f50"
+}

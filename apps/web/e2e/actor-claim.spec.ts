@@ -217,7 +217,9 @@ test.describe("Spec 017 US1: a joining player picks a GM-designated character", 
       [borinId, borinLabel, ariaLabel],
       [ariaId, ariaLabel, borinLabel],
     ] as const) {
-      await playerPage.goto(`/world/${worldId}/actor-select?offered=${offered}`);
+      await playerPage.goto(
+        `/world/${worldId}/actor-select?offered=${offered}`,
+      );
       const rows = playerPage.getByTestId("available-actor-row");
       await expect(rows).toHaveCount(2, { timeout: 15_000 });
       await expect(rows.first()).toContainText(label);

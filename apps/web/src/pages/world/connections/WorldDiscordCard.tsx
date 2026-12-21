@@ -14,6 +14,7 @@ import {
   type WorldDiscordConnection,
 } from "@/api/discord";
 import { connectionsHref } from "@/pages/user/connections/kinds";
+import { WorldDiscordMembership } from "@/pages/world/connections/WorldDiscordMembership";
 
 const dateTime = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -141,6 +142,11 @@ export function WorldDiscordCard({ worldId }: { worldId: string }) {
           >
             {EVERYONE_SEES}
           </p>
+          {/* Spec 123 US4, US5: role limits, the role-loss choice, invites. */}
+          <WorldDiscordMembership
+            worldId={worldId}
+            roleLoss={registration.roleLoss}
+          />
           <div className="flex flex-wrap gap-2">
             <Button
               variant="secondary"

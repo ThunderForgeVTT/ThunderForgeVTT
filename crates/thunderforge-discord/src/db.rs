@@ -59,6 +59,8 @@ pub struct Post {
     pub channel_id: Option<String>,
     /// Older than the catch-up window when it was read (US8 scenario 3).
     pub stale: bool,
+    /// A direct message to this member instead (an invite, research D13).
+    pub recipient: Option<String>,
 }
 
 #[derive(Clone)]
@@ -185,7 +187,7 @@ impl Db {
         window: Duration,
     ) -> Result<Vec<Post>, sqlx::Error> {
         let rows = sqlx::query!(
-            r#"SELECT p.id, p.world_id, p.kind, p.text,
+            r#"SELECT p.id, p.world_id, p.kind, p.text, p.recipient_discord_user_id,
                       COALESCE(p.channel_id,
                                CASE WHEN v.state = 'registered' THEN v.channel_id END) AS channel_id,
                       p.created_at < now() - make_interval(secs => $3) AS "stale!"
@@ -209,6 +211,7 @@ impl Db {
                 text: serde_json::from_value(row.text).ok(),
                 channel_id: row.channel_id,
                 stale: row.stale,
+                recipient: row.recipient_discord_user_id,
             })
             .collect())
     }
@@ -244,6 +247,20 @@ impl Db {
 
     /// The companion is alive: when, as which application, in which servers,
     /// and its last error per server (fixed reasons).
+    /// The servers a world is registered in: only there does the state row
+    /// name roles and members, and are role losses reported (research D13).
+    pub async fn registered_guilds(
+        &self,
+    ) -> Result<std::collections::BTreeSet<String>, sqlx::Error> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT guild_id AS "guild_id!" FROM discord_companion_view"#
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect())
+    }
+
     /// Every linked Discord account (only the id; research D2).
     pub async fn linked_accounts(&self) -> Result<std::collections::BTreeSet<String>, sqlx::Error> {
         Ok(

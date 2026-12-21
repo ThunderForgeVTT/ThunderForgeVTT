@@ -418,7 +418,6 @@ fn losing_the_role_tells_the_gm_by_default() {
 #[test]
 fn losing_the_role_removes_them_when_the_world_chose_so() {
     with_feature(true, || async {
-        let state = test_app_state();
         let (world, _gm, joiner, discord, guild_id, _party, hero, _invite) =
             joined_through_role(RoleLossChoice::Remove).await;
         // Asked as the companion asks it.

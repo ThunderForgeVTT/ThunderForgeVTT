@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE world_actors SET is_npc = false, available_for_claim = true, label = $2\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "864983651ee582ecafc7c19731127f08e872791e7da9632907e5c3d548889ad2"
+}

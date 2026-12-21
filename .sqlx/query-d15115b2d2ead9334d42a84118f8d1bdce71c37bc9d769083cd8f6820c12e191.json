@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT happening_key, recipient_discord_user_id FROM discord_posts\n         WHERE id = $1 AND kind = 'invite'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "happening_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "happening_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "recipient_discord_user_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "recipient_discord_user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d15115b2d2ead9334d42a84118f8d1bdce71c37bc9d769083cd8f6820c12e191"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO oauth_providers (id, provider_key, display_name, authorization_url,\n                     token_url, scopes)\n                 VALUES ($1, 'discord', 'Discord', 'https://discord.com/oauth2/authorize',\n                     'https://discord.com/api/oauth2/token', ARRAY['identify'])\n                 ON CONFLICT (provider_key) DO UPDATE SET provider_key = EXCLUDED.provider_key\n                 RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "oauth_providers",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "21998fed82fb31fe847cd3621ee9df9945bd088c117e2ef15efbd10571b75cc6"
+}

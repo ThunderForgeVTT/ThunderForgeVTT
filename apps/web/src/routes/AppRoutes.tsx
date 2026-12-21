@@ -95,6 +95,7 @@ const SecuritySettingsPage = lazy(pageLoaders.securitySettings);
 const StandingPage = lazy(pageLoaders.standing);
 const AccountSettingsPage = lazy(pageLoaders.accountSettings);
 const JoinWorldPage = lazy(pageLoaders.joinWorld);
+const DiscordJoinPage = lazy(pageLoaders.discordJoin);
 const NotFoundPage = lazy(pageLoaders.notFound);
 
 interface AppRoutesProps {
@@ -959,6 +960,16 @@ export default function AppRoutes({
         element={
           <RequireAuthenticated>
             {renderPlayRoute(<WorldPage />)}
+          </RequireAuthenticated>
+        }
+      />
+      {/* Spec 123 US4: a Discord invite. Signed in first, where the
+          instance's own sign-up policy applies (FR-041a). */}
+      <Route
+        path="/join/discord/:token"
+        element={
+          <RequireAuthenticated>
+            {renderLazyPage(<DiscordJoinPage />, "Loading the invite")}
           </RequireAuthenticated>
         }
       />

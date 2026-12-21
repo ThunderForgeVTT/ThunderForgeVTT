@@ -1086,6 +1086,44 @@ type AppMutationRoot {
 	"""
 	unregisterDiscordServer(worldId: UUID!): WorldDiscordConnection! @mcp(scope: "connections:write")
 	"""
+	Invite a member of the world's Discord server (Game Master): they
+	get a direct message with a button that is theirs alone, optionally
+	offering an open character. `trusted`: they join as Trusted Player.
+	`expiresInHours`: at most 168 (seven days, the default).
+	"""
+	sendDiscordInvite(worldId: UUID!, discordUserId: String!, offeredActorId: UUID, trusted: Boolean! = false, expiresInHours: Int): DiscordInviteResult!
+	"""
+	Withdraw a Discord invite not yet used (Game Master).
+	"""
+	revokeDiscordInvite(inviteId: UUID!): Boolean!
+	"""
+	Join the world a Discord invite is for, with the invite's role. The
+	invite is used up only by this join.
+	"""
+	joinWithDiscordInvite(token: String!): DiscordInviteJoined!
+	"""
+	Let holders of a Discord role be invited (Game Master), granting
+	Player or Trusted Player on joining; `selfJoin` lets them ask for
+	their own invite in Discord.
+	"""
+	setDiscordRoleLimit(worldId: UUID!, roleId: String!, grants: DiscordRoleGrant!, selfJoin: Boolean!): DiscordRoleLimits!
+	"""
+	Remove a Discord role limit (Game Master).
+	"""
+	clearDiscordRoleLimit(worldId: UUID!, roleId: String!): DiscordRoleLimits!
+	"""
+	What happens when someone who joined a world through a Discord role
+	loses that role (Game Master only): `TELL` the Game Master, who may
+	remove them (the default); `REMOVE` them, their character staying in
+	the world unclaimed; or `NOTHING`. A Game Master is never removed.
+	"""
+	setDiscordRoleLossChoice(worldId: UUID!, choice: DiscordRoleLossChoice!): WorldDiscordConnection! @mcp(scope: "connections:write")
+	"""
+	Keep a member who lost the Discord role they joined through (Game
+	Master): the notice goes.
+	"""
+	dismissDiscordRoleLoss(inviteId: UUID!): Boolean!
+	"""
 	Delete a character and its tokens: the world's Game Master only. An
 	assistant may delete only a character no player holds or claims.
 	"""
@@ -2287,6 +2325,24 @@ type AppQueryRoot {
 	account is a member.
 	"""
 	worldDiscordConnection(worldId: UUID!, guildId: String): WorldDiscordConnection! @mcp(scope: "connections:read")
+	"""
+	The invites a world sent through Discord (Game Master).
+	"""
+	discordInvites(worldId: UUID!): [DiscordInviteSent!]!
+	"""
+	Members of the world's Discord server the Game Master may invite,
+	by name; only holders of a limited role when the world has role
+	limits.
+	"""
+	discordGuildMembers(worldId: UUID!, search: String): [DiscordGuildMember!]!
+	"""
+	A Discord invite, as its holder sees it before joining.
+	"""
+	discordInvite(token: String!): DiscordInvitePreview!
+	"""
+	A world's Discord role limits and its server's roles (Game Master).
+	"""
+	discordRoleLimits(worldId: UUID!): DiscordRoleLimits!
 	"""
 	A link to bring a sheet (a PDF the person has) onto this character in
 	their own browser. Hand it to the person: it works for them alone,
@@ -3963,6 +4019,109 @@ type DiscordCompanionStatus {
 }
 
 """
+A member of the world's server the Game Master may invite.
+"""
+type DiscordGuildMember {
+	discordUserId: String!
+	displayName: String!
+	"""
+	Already linked to a ThunderForge account that is in the world.
+	"""
+	inWorld: Boolean!
+}
+
+"""
+A join through a Discord invite.
+"""
+type DiscordInviteJoined {
+	worldId: UUID!
+	role: DiscordRoleGrant!
+	"""
+	The offered character, while it is still open (FR-043).
+	"""
+	offeredActorId: UUID
+	"""
+	Their account is now linked to the Discord account invited.
+	"""
+	discordLinked: Boolean!
+	"""
+	They joined with another account: linking is offered, not forced.
+	"""
+	linkOffered: Boolean!
+}
+
+"""
+What the person holding a Discord invite sees before joining.
+"""
+type DiscordInvitePreview {
+	worldId: UUID!
+	worldName: String!
+	invitedBy: String
+	offeredActorId: UUID
+	offeredActorName: String
+	role: DiscordRoleGrant!
+	"""
+	`usable`, `used`, `revoked` or `expired`.
+	"""
+	state: String!
+	alreadyMember: Boolean!
+}
+
+"""
+What sending an invite gave the Game Master.
+"""
+type DiscordInviteResult {
+	invite: DiscordInviteSent!
+	"""
+	The button's link, to pass on another way if the message does not
+	arrive (US4 scenario 6). Shown once: only its hash is kept.
+	"""
+	link: String!
+}
+
+"""
+An invite sent, as the Connections page lists it.
+"""
+type DiscordInviteSent {
+	id: UUID!
+	discordUserId: String!
+	"""
+	The member's name in the server, as the companion last saw it.
+	"""
+	memberName: String
+	offeredActorId: UUID
+	offeredActorName: String
+	role: DiscordRoleGrant!
+	"""
+	`sent`, `undeliverable`, `used`, `revoked` or `expired`.
+	"""
+	state: String!
+	expiresAt: DateTime!
+	createdAt: DateTime!
+	"""
+	Who joined with it.
+	"""
+	usedBy: String
+	usedByUserId: UUID
+	"""
+	Joined through this Discord role.
+	"""
+	viaRoleId: String
+	"""
+	They lost that role, and the Game Master was told (FR-038).
+	"""
+	roleLostAt: DateTime
+	"""
+	`told`, `removed` or `dismissed`.
+	"""
+	roleLoss: String
+	"""
+	They are still in the world.
+	"""
+	stillMember: Boolean!
+}
+
+"""
 A person's linked Discord account.
 """
 type DiscordLink {
@@ -4017,6 +4176,59 @@ type DiscordRegistration {
 	`tell`, `remove` or `nothing` (FR-038).
 	"""
 	roleLoss: String!
+}
+
+"""
+A role of the world's server, to choose from.
+"""
+type DiscordRole {
+	id: String!
+	name: String!
+}
+
+"""
+The ThunderForge role a Discord role grants on joining. There is no Game
+Master grant (FR-036).
+"""
+enum DiscordRoleGrant {
+	PLAYER
+	TRUSTED_PLAYER
+}
+
+"""
+What a role limit looks like on the Connections page.
+"""
+type DiscordRoleLimit {
+	roleId: String!
+	"""
+	The role's name in the server, as the companion last saw it.
+	"""
+	roleName: String
+	"""
+	The role is gone from the server (or the companion has not seen it):
+	nobody is let in through it.
+	"""
+	missing: Boolean!
+	grants: DiscordRoleGrant!
+	selfJoin: Boolean!
+}
+
+"""
+A world's role limits and its server's roles.
+"""
+type DiscordRoleLimits {
+	worldId: UUID!
+	limits: [DiscordRoleLimit!]!
+	roles: [DiscordRole!]!
+}
+
+"""
+The role-loss choice, for GraphQL.
+"""
+enum DiscordRoleLossChoice {
+	TELL
+	REMOVE
+	NOTHING
 }
 
 """

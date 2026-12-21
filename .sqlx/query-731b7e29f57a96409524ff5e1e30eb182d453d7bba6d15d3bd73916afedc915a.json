@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.id FROM world_actors a\n                 WHERE a.world_id = $1 AND lower(a.label) = lower($2) AND a.is_npc = false\n                   AND a.available_for_claim = true\n                   AND NOT EXISTS (SELECT 1 FROM world_actor_claims c WHERE c.actor_id = a.id)\n                 ORDER BY a.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "731b7e29f57a96409524ff5e1e30eb182d453d7bba6d15d3bd73916afedc915a"
+}

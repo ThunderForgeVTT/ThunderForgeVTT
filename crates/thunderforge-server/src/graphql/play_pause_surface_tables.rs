@@ -248,6 +248,18 @@ pub const NOT_WORLD_SCOPED: &[&str] = &[
     "endWorldSession",
     "setDiscordPostChoices",
     "postRecapToDiscord",
+    // Spec 123 US4, US5: a world's Discord invites, role limits and
+    // role-loss choice are its Game Master's setup, like its registration
+    // above. `joinWithDiscordInvite` does refuse a paused world, in its
+    // joining transaction, burning nothing (`discord::invite_tests`); it is
+    // here only because the sweep cannot reach it with the feature off.
+    "sendDiscordInvite",
+    "revokeDiscordInvite",
+    "joinWithDiscordInvite",
+    "setDiscordRoleLimit",
+    "clearDiscordRoleLimit",
+    "setDiscordRoleLossChoice",
+    "dismissDiscordRoleLoss",
     // No "leave world" mutation exists: `removeMember` refuses self-removal
     // and is gated as a membership change. Were one added, it belongs here —
     // leaving a paused world harms no one.

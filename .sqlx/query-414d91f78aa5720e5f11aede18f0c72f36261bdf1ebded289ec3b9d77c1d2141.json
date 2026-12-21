@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_invites SET state = 'used', used_by = $2, used_at = now()\n             WHERE id = $1 AND state IN ('sent', 'undeliverable') AND expires_at > now()\n             RETURNING role",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "414d91f78aa5720e5f11aede18f0c72f36261bdf1ebded289ec3b9d77c1d2141"
+}

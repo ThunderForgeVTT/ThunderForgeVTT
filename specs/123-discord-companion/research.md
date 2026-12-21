@@ -245,3 +245,53 @@ choice missing a kind reads that kind as off except rolls, and the column
 default on `discord_registrations.post_choices` follows (migration
 `202612231000020000_discord_link_register`). The foundation had sessions and
 recaps on.
+
+## D13 — Invites, roles and role loss, through the same tables (US4, US5)
+
+**Exists**: the server holds no bot token and cannot send a direct message
+(D1); the state row reports only the linked members of each server (D2);
+the companion writes requests and reads posts, nothing else (D3).
+
+**Decision (2026-12-21, spec 123 US4/US5 build)**:
+
+- **The direct message is a post.** `sendDiscordInvite` (and
+  `/thunderforge invite`) queues a `discord_posts` row of kind `invite`
+  with `recipient_discord_user_id`; the companion sends it as a direct
+  message, its link as a button (only when the link is whole, `http(s)`),
+  never to a channel. When Discord refuses it, the companion asks a
+  `dm_undeliverable` request (`{post_id}`, no interaction, the member's id
+  as the asker, interaction id `dm:<post id>`); the server marks the invite
+  `undeliverable`, which stays usable. The link is shown to the Game
+  Master once, when sent, to pass on another way: only its hash is kept.
+- **The link** is `/join/discord/<token>`, whole when
+  `THUNDERFORGE_PUBLIC_URL` is set; without it the button cannot be made
+  and the message carries the path.
+- **Roles and members, where a world is registered.** The invite picker and
+  role limits need a server's roles and its members by name, linked or not.
+  The companion adds `roles` (`id`, `name`) and `members` (`id`, `name`,
+  `role_ids`) to a server's state-row entry only while a world is
+  registered there (`discord_companion_view`); every other server keeps
+  D2's minimum. From the app, a member's roles are as last reported; from
+  Discord, as the interaction says (FR-037).
+- **Role limits.** No limits: any member may be invited, nobody joins by
+  themselves. With limits: only holders, the limit granting most deciding
+  the role and `via_role_id`; a Game Master's Trusted Player toggle raises
+  it. A limit whose role the companion does not report lets nobody in
+  (shown as missing). There is no Game Master grant.
+- **Role loss.** On a member update the companion compares the roles it
+  had; any role gone, in a server where a world is registered, becomes a
+  `role_lost` request (`{member, roles now}`). The server finds the invites
+  that member used through a role no longer held, once each
+  (`role_lost_at`), skipping anyone now Game Master or Owner and anyone
+  already gone, and follows the world's choice: `tell` (marked `told`; the
+  Connections page offers removal or dismissal), `remove` (removed through
+  the app's own `removeMember` as the Owner, so the claim goes and the
+  character stays; a removal refused, a paused world for one, falls back
+  to `told`), or `nothing`.
+- **Not tools.** Invites, the picker and role limits are membership
+  administration (FR-071); `setDiscordRoleLossChoice` is a tool, Game
+  Master only, `connections:write`.
+- **Sign-up.** `/join/discord/` is not a world link: the sign-in guard of
+  spec 088 (`is_world_link_return`, the web's `isWorldLinkReturn`) leaves
+  it to the instance's own policy (FR-041a).
+

@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.world_id, w.name AS world_name, u.username AS \"invited_by?\",\n                  i.discord_user_id, i.offered_actor_id, a.label AS \"offered_actor_name?\",\n                  i.role, i.state, i.expires_at\n           FROM discord_invites i\n           JOIN worlds w ON w.id = i.world_id\n           LEFT JOIN users u ON u.id = i.created_by\n           LEFT JOIN world_actors a ON a.id = i.offered_actor_id\n           WHERE i.token_hash = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "world_name",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "invited_by?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "username"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "discord_user_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "discord_user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "offered_actor_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "offered_actor_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "offered_actor_name?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "role",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e0d7058aae961590aa33e4783cb2d4524c200708a06f17f1ab00b344800997c9"
+}

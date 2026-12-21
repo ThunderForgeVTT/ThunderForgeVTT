@@ -36,7 +36,9 @@ pub(crate) fn is_world_link_return(return_to: Option<&str>) -> bool {
             Err(_) => return false,
         }
     };
-    path.starts_with("/join/")
+    // Spec 123 FR-041a: a Discord invite is not a world link; sign-up from
+    // it follows the instance's own policy.
+    path.starts_with("/join/") && !path.starts_with("/join/discord/")
 }
 
 /// The refusal: no account, no identity link, no session.

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_invites SET state = 'revoked'\n         WHERE id = $1 AND state IN ('sent', 'undeliverable')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1e2e5117f4c5a046e14c6ba50475a93188d7384d522f0244a9e3b21bbbe427e8"
+}

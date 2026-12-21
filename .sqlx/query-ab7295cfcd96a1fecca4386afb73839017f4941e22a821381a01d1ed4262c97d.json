@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT DISTINCT guild_id AS \"guild_id!\" FROM discord_companion_view",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "guild_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_companion_view",
+            "name": "guild_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ab7295cfcd96a1fecca4386afb73839017f4941e22a821381a01d1ed4262c97d"
+}

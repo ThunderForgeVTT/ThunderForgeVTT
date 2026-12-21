@@ -1,0 +1,101 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT i.id, i.world_id, i.used_by AS \"used_by!\", i.via_role_id AS \"via_role_id!\",\n                      r.role_loss, w.created_by AS \"owner?\", m.role AS \"member_role?\"\n               FROM discord_invites i\n               JOIN discord_registrations r ON r.world_id = i.world_id AND r.guild_id = $1\n               JOIN worlds w ON w.id = i.world_id\n               LEFT JOIN world_members m ON m.world_id = i.world_id AND m.user_id = i.used_by\n               WHERE i.discord_user_id = $2 AND i.state = 'used'\n                 AND i.used_by IS NOT NULL AND i.via_role_id IS NOT NULL\n                 AND i.role_lost_at IS NULL\n               ORDER BY i.used_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "world_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "world_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "used_by!",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "used_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "via_role_id!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_invites",
+            "name": "via_role_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "role_loss",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_registrations",
+            "name": "role_loss"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "owner?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "worlds",
+            "name": "created_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "member_role?",
+        "type_info": "Varchar",
+        "origin": {
+          "Table": {
+            "table": "world_members",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4992fb0936f7ff434c8dca6fa5ecdb7a84876726bf3441c3adef139ca69b7c4a"
+}

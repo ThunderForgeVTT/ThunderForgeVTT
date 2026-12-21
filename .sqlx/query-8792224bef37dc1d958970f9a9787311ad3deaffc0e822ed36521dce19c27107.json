@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.discord_user_id FROM discord_links l\n         WHERE EXISTS (SELECT 1 FROM world_members m WHERE m.world_id = $1 AND m.user_id = l.user_id)\n            OR EXISTS (SELECT 1 FROM worlds w WHERE w.id = $1 AND w.created_by = l.user_id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "discord_user_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "discord_links",
+            "name": "discord_user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8792224bef37dc1d958970f9a9787311ad3deaffc0e822ed36521dce19c27107"
+}

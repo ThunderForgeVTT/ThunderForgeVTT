@@ -60,6 +60,8 @@ const loaders = {
   worldCollections: () =>
     import("@/pages/world-collections/WorldCollectionsPage"),
   joinWorld: () => import("@/pages/world/JoinWorldPage"),
+  // Spec 123 US4: where a Discord invite's button leads.
+  discordJoin: () => import("@/pages/join/DiscordJoinPage"),
   status: () => import("@/pages/status/StatusPage"),
   notFound: () => import("@/pages/not-found/NotFoundPage"),
 } as const;

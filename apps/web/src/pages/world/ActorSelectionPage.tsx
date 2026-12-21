@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import type { HeroSpec } from "@thunderforge/heroes";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   claimActor,
   createAndClaimActor,
@@ -32,6 +32,9 @@ import type { WorldRecord } from "@/types/world";
 export default function ActorSelectionPage() {
   const { id: worldId = "" } = useParams();
   const navigate = useNavigate();
+  /** Spec 123 T035 (FR-043): a Discord invite's offered character. */
+  const [search] = useSearchParams();
+  const offered = search.get("offered");
   const [world, setWorld] = useState<WorldRecord | null>(null);
   const [available, setAvailable] = useState<WorldActorRecord[] | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -176,6 +179,11 @@ export default function ActorSelectionPage() {
   }
 
   const hasAvailable = (available ?? []).length > 0;
+  // The offered character first, while it is still open; the offer
+  // reserves nothing, so the others stay.
+  const listed = [...(available ?? [])].sort(
+    (a, b) => Number(b.id === offered) - Number(a.id === offered),
+  );
   const canCreateOwn = world.allowPlayerCreatedActors;
 
   return (
@@ -219,13 +227,24 @@ export default function ActorSelectionPage() {
               Available characters
             </h2>
             <ul className="grid gap-2">
-              {(available ?? []).map((actor) => (
+              {listed.map((actor) => (
                 <li
                   key={actor.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-border p-3"
+                  className={
+                    actor.id === offered
+                      ? "flex items-center justify-between gap-3 rounded-md border-2 border-primary bg-primary/5 p-3"
+                      : "flex items-center justify-between gap-3 rounded-md border border-border p-3"
+                  }
                   data-testid="available-actor-row"
+                  data-offered={actor.id === offered ? "true" : undefined}
+                  aria-current={actor.id === offered ? "true" : undefined}
                 >
                   <div>
+                    {actor.id === offered ? (
+                      <p className="text-xs font-semibold tracking-wide text-primary uppercase">
+                        Offered to you
+                      </p>
+                    ) : null}
                     <p className="font-medium">{actor.label}</p>
                     {actor.description ? (
                       <p className="text-sm text-muted-foreground">
@@ -234,6 +253,9 @@ export default function ActorSelectionPage() {
                     ) : null}
                   </div>
                   <Button
+                    variant={
+                      offered && actor.id !== offered ? "secondary" : undefined
+                    }
                     onClick={() => void handleClaim(actor.id)}
                     disabled={isClaiming !== null}
                   >

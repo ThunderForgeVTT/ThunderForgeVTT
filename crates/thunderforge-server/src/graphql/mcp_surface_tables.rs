@@ -39,6 +39,19 @@ pub const NOT_EXPOSED: &[(&str, &str)] = &[
     ("myDiscordLink", R1),
     ("unlinkDiscord", R1),
     ("discordCompanion", R4),
+    // Spec 123 US4, US5: inviting through Discord and the roles that limit
+    // who may be invited are membership administration (owner, 2026-12-21).
+    // The role-loss choice is a tool (GM only).
+    ("discordInvites", R1),
+    ("discordGuildMembers", R1),
+    ("discordInvite", R1),
+    ("sendDiscordInvite", R1),
+    ("revokeDiscordInvite", R1),
+    ("joinWithDiscordInvite", R1),
+    ("discordRoleLimits", R1),
+    ("setDiscordRoleLimit", R1),
+    ("clearDiscordRoleLimit", R1),
+    ("dismissDiscordRoleLoss", R1),
     // Spec 112: worker keys; the person's own job list (an assistant has
     // the id `generateImage` gave it); the administrator's views.
     ("createLocalAiKey", R11),
@@ -502,6 +515,17 @@ pub const ACCOUNT_AND_ADMIN: &[&str] = &[
     "myDiscordLink",
     "unlinkDiscord",
     "discordCompanion",
+    // Spec 123 US4, US5: Discord invites and role limits (membership).
+    "discordInvites",
+    "discordGuildMembers",
+    "discordInvite",
+    "sendDiscordInvite",
+    "revokeDiscordInvite",
+    "joinWithDiscordInvite",
+    "discordRoleLimits",
+    "setDiscordRoleLimit",
+    "clearDiscordRoleLimit",
+    "dismissDiscordRoleLoss",
     // Spec 118: a person's D&D Beyond connection and sign-in.
     "myDndBeyondConnection",
     "setDndBeyondUsername",
@@ -658,6 +682,10 @@ pub const WRITES_UNTAGGED: &[(&str, &str)] = &[
     (
         "postRecapToDiscord",
         "Posts a recap as it stands to Discord; the recap itself is not written.",
+    ),
+    (
+        "setDiscordRoleLossChoice",
+        "A world's Discord setting, not content: nothing to mark as AI-assisted.",
     ),
 ];
 

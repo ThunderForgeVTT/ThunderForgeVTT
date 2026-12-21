@@ -20,6 +20,7 @@ use thunderforge_discord_protocol::{Outcome, RefusalReason};
 pub mod companion;
 pub mod graphql;
 pub mod identity;
+mod invite_join;
 pub mod invites;
 pub mod link;
 pub mod post_choices;

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_invites SET role_lost_at = now(), role_loss = $2\n             WHERE id = $1 AND role_lost_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1720e07c5caf2714ed34f3e762da795c69e5249f0f5765ba8998e8240a54a6fd"
+}

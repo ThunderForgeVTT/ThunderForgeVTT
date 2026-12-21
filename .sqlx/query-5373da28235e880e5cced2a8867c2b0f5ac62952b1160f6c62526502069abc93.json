@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE discord_invites SET state = 'undeliverable' WHERE id = $1 AND state = 'sent'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5373da28235e880e5cced2a8867c2b0f5ac62952b1160f6c62526502069abc93"
+}

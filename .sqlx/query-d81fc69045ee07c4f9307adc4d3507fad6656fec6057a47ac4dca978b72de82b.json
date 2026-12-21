@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                 SELECT 1 FROM user_oauth_accounts a\n                 JOIN oauth_providers p ON p.id = a.provider_id AND p.provider_key = 'discord'\n                 WHERE a.user_id = $1 AND a.provider_user_id = $2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d81fc69045ee07c4f9307adc4d3507fad6656fec6057a47ac4dca978b72de82b"
+}

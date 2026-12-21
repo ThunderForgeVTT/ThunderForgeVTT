@@ -74,8 +74,13 @@ drops it.
 | state | text | `sent`, `undeliverable`, `used`, `revoked`, `expired` |
 | expires_at | timestamptz | |
 | via_role_id | text null | set when joined through a role limit (for role loss) |
+| created_by | uuid null | the Game Master who sent it; null for a self-join |
+| used_by, used_at | uuid null, timestamptz null | who joined with it; `used_at` is set exactly when `state = 'used'` |
+| role_lost_at | timestamptz null | they lost `via_role_id`, handled once (research D13) |
+| role_loss | text null | `told`, `removed` or `dismissed`; null under `nothing` |
 
-Burns in the joining transaction (spec 027).
+Burns in the joining transaction (spec 027). The direct message is a
+`discord_posts` row of kind `invite` (research D13).
 
 ## discord_requests — what the companion asks (companion writes)
 
@@ -83,7 +88,7 @@ Burns in the joining transaction (spec 027).
 |---|---|---|
 | id | uuid PK | |
 | interaction_id | text UNIQUE | Discord's id; a retry is the same request |
-| kind | text | `roll`, `check`, `register`, `unregister`, `list_worlds`, `close_registrations`, `open_registrations`, `invite`, `self_join`, `role_lost` |
+| kind | text | `roll`, `check`, `register`, `unregister`, `list_worlds`, `close_registrations`, `open_registrations`, `invite`, `self_join`, `role_lost`, `dm_undeliverable` |
 | discord_user_id | text | |
 | guild_id, channel_id | text | |
 | body | jsonb | the command's arguments |
@@ -98,10 +103,11 @@ Burns in the joining transaction (spec 027).
 | id | bigserial PK | the companion's cursor |
 | world_id | uuid | |
 | happening_key | text UNIQUE | e.g. `roll:<id>`, `session:<event id>`; at most once |
-| kind | text | `roll`, `session_started`, `session_ended`, `recap`, `joined`, `notice` |
+| kind | text | `roll`, `session_started`, `session_ended`, `recap`, `joined`, `notice`, `invite` |
 | text | jsonb | the player-visible rendering |
 | posted_message_id | text null | set by the companion once posted (via its state row, not an update grant) |
 | channel_id | text null | a channel named outright: the farewell when a world is unregistered, sent after its registration is gone |
+| recipient_discord_user_id | text null | an `invite`'s member: a direct message, never a channel post (set exactly for `invite`) |
 
 ## discord_companion_state — the companion's own state (companion writes)
 
@@ -109,7 +115,7 @@ Burns in the joining transaction (spec 027).
 |---|---|---|
 | id | int PK (always 1) | one companion per instance |
 | last_seen_at | timestamptz | connected = seen within 45 s |
-| guilds | jsonb | the servers it is in: `id`, `name`, `channels` (text channels: id, name) and `linked_members` (the linked Discord accounts among its members; research D2) |
+| guilds | jsonb | the servers it is in: `id`, `name`, `channels` (text channels: id, name) and `linked_members` (the linked Discord accounts among its members; research D2); where a world is registered, also `roles` (id, name) and `members` (id, name, role_ids) (research D13) |
 | post_cursor | bigint | last `discord_posts.id` posted |
 | errors | jsonb | last error per guild, fixed reasons |
 

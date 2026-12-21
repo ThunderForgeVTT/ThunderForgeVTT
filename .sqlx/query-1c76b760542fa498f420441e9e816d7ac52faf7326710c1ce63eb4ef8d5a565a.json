@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_role_limits (world_id, role_id, grants, self_join)\n         VALUES ($1, $2, $3, $4)\n         ON CONFLICT (world_id, role_id) DO UPDATE\n         SET grants = EXCLUDED.grants, self_join = EXCLUDED.self_join",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1c76b760542fa498f420441e9e816d7ac52faf7326710c1ce63eb4ef8d5a565a"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT text FROM discord_posts WHERE recipient_discord_user_id = $1 AND kind = 'invite'\n         ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "text",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "discord_posts",
+            "name": "text"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4036dd9fe5129713028e11a00a55c06e8498321cda455675601c294bb4331cc4"
+}

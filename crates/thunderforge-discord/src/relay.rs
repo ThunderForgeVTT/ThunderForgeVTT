@@ -7,6 +7,10 @@
 //!   (FR-061): the cursor moves past a post before it is sent, so a restart
 //!   never sends one twice.
 //! - The state row says the companion is alive every 15 seconds.
+//! - An invite post is a direct message to its member, with its link as a
+//!   button; one Discord will not deliver is reported (`dm_undeliverable`).
+//! - A member losing a role, where a world is registered, is reported
+//!   (`role_lost`); the server decides what follows (spec 123 US5).
 //!
 //! The companion decides nothing (FR-072): it asks and relays.
 
@@ -16,12 +20,21 @@ use std::time::Duration;
 
 use serde_json::json;
 use sqlx::postgres::PgConnectOptions;
-use thunderforge_discord_protocol::{Outcome, PostText, RefusalReason, RequestBody};
+use thunderforge_discord_protocol::{
+    DmUndeliverableBody, Outcome, PostKind, PostText, RefusalReason, RequestBody, RoleLostBody,
+};
 use tokio::sync::watch;
+use uuid::Uuid;
 
 use crate::commands;
+use crate::commands::join::roles_lost;
 use crate::db::{Asked, Db, NewRequest, Wakes, run_listener};
-use crate::gateway::{DiscordGateway, GatewayEvent, Interaction, OutgoingMessage, Reply};
+use crate::gateway::{
+    DiscordGateway, GatewayEvent, Interaction, LinkButton, Member, OutgoingMessage, Reply,
+};
+
+/// The label of an invite's button.
+pub const INVITE_BUTTON: &str = "Join the world";
 
 /// Said when the server does not answer in time.
 pub const NO_ANSWER: &str = "ThunderForge did not answer in time. Please try again.";
@@ -108,20 +121,41 @@ struct Snapshot {
 }
 
 /// A server, as the companion keeps it between heartbeats. Its members stay
-/// here, in memory: only the linked ones among them are reported (research
-/// D2), and only their Discord ids.
+/// here, in memory: everywhere, only the linked ones among them are reported
+/// (research D2), by Discord id; where a world is registered, its roles and
+/// its members' names and roles too, for the Game Master's invite picker and
+/// role limits (research D13).
 #[derive(Debug, Default, Clone)]
 struct GuildSeen {
     name: String,
     channels: BTreeMap<String, String>,
-    members: BTreeSet<String>,
+    roles: BTreeMap<String, String>,
+    members: BTreeMap<String, SeenMember>,
+}
+
+#[derive(Debug, Default, Clone)]
+struct SeenMember {
+    name: String,
+    role_ids: Vec<String>,
+}
+
+impl SeenMember {
+    fn of(member: Member) -> (String, Self) {
+        (
+            member.user_id,
+            Self {
+                name: member.display_name,
+                role_ids: member.role_ids,
+            },
+        )
+    }
 }
 
 impl GuildSeen {
     /// The state row's entry: channels, and the linked accounts among the
-    /// members.
-    fn report(&self, id: &str, linked: &BTreeSet<String>) -> serde_json::Value {
-        json!({
+    /// members; where a world is registered, roles and members.
+    fn report(&self, id: &str, linked: &BTreeSet<String>, registered: bool) -> serde_json::Value {
+        let mut entry = json!({
             "id": id,
             "name": self.name,
             "channels": self
@@ -129,8 +163,25 @@ impl GuildSeen {
                 .iter()
                 .map(|(id, name)| json!({"id": id, "name": name}))
                 .collect::<Vec<_>>(),
-            "linked_members": self.members.intersection(linked).collect::<Vec<_>>(),
-        })
+            "linked_members": self
+                .members
+                .keys()
+                .filter(|m| linked.contains(*m))
+                .collect::<Vec<_>>(),
+        });
+        if registered {
+            entry["roles"] = self
+                .roles
+                .iter()
+                .map(|(id, name)| json!({"id": id, "name": name}))
+                .collect();
+            entry["members"] = self
+                .members
+                .iter()
+                .map(|(id, m)| json!({"id": id, "name": m.name, "role_ids": m.role_ids}))
+                .collect();
+        }
+        entry
     }
 }
 
@@ -232,6 +283,23 @@ impl<G: DiscordGateway> Relay<G> {
     /// A slash command arrived.
     pub async fn handle_interaction(&self, interaction: Interaction) -> Relayed {
         match commands::request_for(&interaction) {
+            Some(RequestBody::Invite(mut body)) => {
+                // The member's roles as the companion sees them now (FR-037).
+                body.member_role_ids = interaction
+                    .guild_id
+                    .as_deref()
+                    .and_then(|guild| {
+                        let snapshot = lock(&self.snapshot);
+                        snapshot
+                            .guilds
+                            .get(guild)?
+                            .members
+                            .get(&body.member_discord_user_id)
+                            .map(|m| m.role_ids.clone())
+                    })
+                    .unwrap_or_default();
+                self.relay(&interaction, RequestBody::Invite(body)).await
+            }
             Some(body) => self.relay(&interaction, body).await,
             None => {
                 self.answer(&interaction, UNKNOWN_COMMAND, true).await;
@@ -297,12 +365,18 @@ impl<G: DiscordGateway> Relay<G> {
                 // What each channel missed beyond the window, counted before
                 // anything is said.
                 let mut skipped: BTreeMap<&str, usize> = BTreeMap::new();
-                for post in batch.iter().filter(|p| p.stale && p.text.is_some()) {
+                for post in batch
+                    .iter()
+                    .filter(|p| p.stale && p.text.is_some() && p.kind != Some(PostKind::Invite))
+                {
                     if let Some(channel) = &post.channel_id {
                         *skipped.entry(channel.as_str()).or_default() += 1;
                     }
                 }
-                for post in batch.iter().filter(|p| p.text.is_some()) {
+                for post in batch
+                    .iter()
+                    .filter(|p| p.text.is_some() && p.kind != Some(PostKind::Invite))
+                {
                     let Some(channel) = &post.channel_id else {
                         continue;
                     };
@@ -317,6 +391,14 @@ impl<G: DiscordGateway> Relay<G> {
                 self.db.save_post_cursor(post.id).await?;
                 at = post.id;
                 *cursor = Some(at);
+                if post.kind == Some(PostKind::Invite) {
+                    if let (Some(recipient), Some(text)) = (&post.recipient, &post.text)
+                        && self.send_invite(post.id, recipient, text).await
+                    {
+                        sent += 1;
+                    }
+                    continue;
+                }
                 if post.stale {
                     continue;
                 }
@@ -328,6 +410,49 @@ impl<G: DiscordGateway> Relay<G> {
                 }
             }
         }
+    }
+
+    /// An invite: a direct message to its member alone, its link as a
+    /// button. Discord refusing it (the member takes no direct messages from
+    /// the server) is reported, so the Game Master is told.
+    async fn send_invite(&self, post_id: i64, recipient: &str, text: &PostText) -> bool {
+        let message = match text.link.as_deref() {
+            Some(url) if url.starts_with("https://") || url.starts_with("http://") => {
+                OutgoingMessage {
+                    text: text.content.clone(),
+                    button: Some(LinkButton {
+                        label: INVITE_BUTTON.to_owned(),
+                        url: url.to_owned(),
+                    }),
+                }
+            }
+            // A path alone (the instance's address unset) is no button.
+            _ => OutgoingMessage::text(text.for_discord()),
+        };
+        let mut last = None;
+        for attempt in 0..self.cfg.post_attempts.max(1) {
+            if attempt > 0 {
+                tokio::time::sleep(self.cfg.post_retry * attempt).await;
+            }
+            match self.gateway.send_dm(recipient, &message).await {
+                Ok(_) => return true,
+                Err(e) => last = Some(e),
+            }
+        }
+        if let Some(e) = last {
+            tracing::info!(reason = e.reason, "an invite could not be delivered");
+        }
+        let request = NewRequest {
+            interaction_id: format!("dm:{post_id}"),
+            discord_user_id: recipient.to_owned(),
+            guild_id: None,
+            channel_id: None,
+            body: RequestBody::DmUndeliverable(DmUndeliverableBody { post_id }),
+        };
+        if let Err(e) = self.db.ask(&request).await {
+            tracing::warn!(error = %e, "could not report an undelivered invite");
+        }
+        false
     }
 
     async fn send_post(&self, channel_id: &str, text: &PostText) -> bool {
@@ -355,11 +480,12 @@ impl<G: DiscordGateway> Relay<G> {
     pub async fn heartbeat(&self) -> Result<(), sqlx::Error> {
         // Read before the snapshot is taken: no lock is held across it.
         let linked = self.db.linked_accounts().await?;
+        let registered = self.db.registered_guilds().await?;
         let snapshot = lock(&self.snapshot).clone();
         let guilds: Vec<_> = snapshot
             .guilds
             .iter()
-            .map(|(id, seen)| seen.report(id, &linked))
+            .map(|(id, seen)| seen.report(id, &linked, registered.contains(id)))
             .collect();
         self.db
             .heartbeat(
@@ -406,10 +532,11 @@ impl<G: DiscordGateway> Relay<G> {
                         GuildSeen {
                             name: guild.name,
                             channels: guild.channels.into_iter().map(|c| (c.id, c.name)).collect(),
+                            roles: guild.roles.into_iter().map(|r| (r.id, r.name)).collect(),
                             members: members
                                 .unwrap_or_default()
                                 .into_iter()
-                                .map(|m| m.user_id)
+                                .map(SeenMember::of)
                                 .collect(),
                         },
                     );
@@ -444,11 +571,23 @@ impl<G: DiscordGateway> Relay<G> {
                     .errors
                     .insert("companion".to_owned(), reason);
             }
-            // Membership, for the state row (research D2). Role loss arrives
-            // with its user story (tasks.md T039).
+            // Membership, for the state row (research D2), and role loss
+            // (US5, T039).
             GatewayEvent::MemberUpdated { guild_id, member } => {
-                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
-                    seen.members.insert(member.user_id);
+                let after = member.role_ids.clone();
+                let user_id = member.user_id.clone();
+                let before = {
+                    let mut snapshot = lock(&self.snapshot);
+                    let Some(seen) = snapshot.guilds.get_mut(&guild_id) else {
+                        return;
+                    };
+                    let (id, now) = SeenMember::of(member);
+                    seen.members.insert(id, now).map(|m| m.role_ids)
+                };
+                if let Some(before) = before
+                    && !roles_lost(&before, &after).is_empty()
+                {
+                    self.report_role_loss(&guild_id, &user_id, after).await;
                 }
             }
             GatewayEvent::MemberRemoved { guild_id, user_id } => {
@@ -456,8 +595,45 @@ impl<G: DiscordGateway> Relay<G> {
                     seen.members.remove(&user_id);
                 }
             }
-            GatewayEvent::RoleUpdated { .. } | GatewayEvent::RoleRemoved { .. } => {}
+            GatewayEvent::RoleUpdated { guild_id, role } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.roles.insert(role.id, role.name);
+                }
+            }
+            GatewayEvent::RoleRemoved { guild_id, role_id } => {
+                if let Some(seen) = lock(&self.snapshot).guilds.get_mut(&guild_id) {
+                    seen.roles.remove(&role_id);
+                }
+            }
             GatewayEvent::Interaction(_) => {}
+        }
+    }
+}
+
+impl<G: DiscordGateway> Relay<G> {
+    /// A member of `guild_id` lost a role and now holds `roles`: told to the
+    /// server where a world is registered there, never elsewhere.
+    async fn report_role_loss(&self, guild_id: &str, member: &str, roles: Vec<String>) {
+        match self.db.registered_guilds().await {
+            Ok(registered) if registered.contains(guild_id) => {}
+            Ok(_) => return,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read where worlds are registered");
+                return;
+            }
+        }
+        let request = NewRequest {
+            interaction_id: format!("role_lost:{}", Uuid::now_v7()),
+            discord_user_id: member.to_owned(),
+            guild_id: Some(guild_id.to_owned()),
+            channel_id: None,
+            body: RequestBody::RoleLost(RoleLostBody {
+                member_discord_user_id: member.to_owned(),
+                member_role_ids: roles,
+            }),
+        };
+        if let Err(e) = self.db.ask(&request).await {
+            tracing::warn!(error = %e, "could not report a role loss");
         }
     }
 }

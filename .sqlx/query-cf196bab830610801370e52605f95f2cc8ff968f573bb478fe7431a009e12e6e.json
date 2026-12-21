@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n             SELECT 1 FROM discord_links l\n             WHERE l.discord_user_id = $2\n               AND (EXISTS (SELECT 1 FROM world_members m\n                            WHERE m.world_id = $1 AND m.user_id = l.user_id)\n                    OR EXISTS (SELECT 1 FROM worlds w\n                               WHERE w.id = $1 AND w.created_by = l.user_id)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cf196bab830610801370e52605f95f2cc8ff968f573bb478fe7431a009e12e6e"
+}

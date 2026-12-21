@@ -51,10 +51,16 @@ function redirectTarget(search: string) {
 
 /**
  * Spec 088 (FR-009): a world link admits existing accounts only, so a
- * sign-in on the way to one offers no way to make an account.
+ * sign-in on the way to one offers no way to make an account. A Discord
+ * invite (`/join/discord/…`) is not a world link: it follows the instance's
+ * own sign-up policy (spec 123 FR-041a).
  */
 export function isWorldLinkReturn(search: string) {
-  return redirectTarget(search)?.startsWith("/join/") ?? false;
+  const target = redirectTarget(search);
+  return (
+    (target?.startsWith("/join/") ?? false) &&
+    !target?.startsWith("/join/discord/")
+  );
 }
 
 function statusVariant(message: string | null) {

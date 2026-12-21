@@ -167,7 +167,9 @@ test.describe("Spec 123 US4, US5: inviting through Discord", () => {
     await page.getByTestId("discord-invite-open").click();
     const form = page.getByTestId("discord-invite-form");
     const memberPicker = form.getByTestId("discord-invite-member");
-    await expect(memberPicker.locator("option", { hasText: "Kalas" })).toHaveCount(1);
+    await expect(
+      memberPicker.locator("option", { hasText: "Kalas" }),
+    ).toHaveCount(1);
     await expect(
       memberPicker.locator("option", { hasText: "Outsider" }),
     ).toHaveCount(0);
@@ -250,7 +252,9 @@ test.describe("Spec 123 US4, US5: inviting through Discord", () => {
     // The Game Master sees it used, by whom.
     await page.reload();
     await expect(
-      page.getByTestId("discord-invites-sent").getByTestId("discord-invite-row"),
+      page
+        .getByTestId("discord-invites-sent")
+        .getByTestId("discord-invite-row"),
     ).toContainText(creds.username, { timeout: 15_000 });
 
     await memberContext.close();

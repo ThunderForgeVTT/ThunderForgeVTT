@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.label FROM world_actors a\n         WHERE a.id = $1 AND a.world_id = $2 AND a.is_npc = false\n           AND a.available_for_claim = true\n           AND NOT EXISTS (SELECT 1 FROM world_actor_claims c WHERE c.actor_id = a.id)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "world_actors",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "560443bdc33a9e720f13915ba6ed98fb8def2b1a7d2b4c5b31bd1189ea4590bc"
+}

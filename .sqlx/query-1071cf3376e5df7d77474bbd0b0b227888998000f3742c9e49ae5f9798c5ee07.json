@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO discord_links (user_id, discord_user_id, display_name, linked_at)\n                 VALUES ($1, $2, '', now())\n                 ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1071cf3376e5df7d77474bbd0b0b227888998000f3742c9e49ae5f9798c5ee07"
+}

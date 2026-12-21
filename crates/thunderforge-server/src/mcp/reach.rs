@@ -188,6 +188,8 @@ pub const GAME_MASTER_ONLY: &[&str] = &[
     "endWorldSession",
     "setDiscordPostChoices",
     "postRecapToDiscord",
+    // Spec 123 US5: what a lost Discord role does to a member.
+    "setDiscordRoleLossChoice",
 ];
 
 /// What a [`GAME_MASTER_ONLY`] tool does, in its refusal's words.
@@ -201,6 +203,7 @@ fn game_master_only_doing(tool: &str) -> &'static str {
         "endWorldSession" => "end a session",
         "setDiscordPostChoices" => "choose what a Discord channel hears",
         "postRecapToDiscord" => "post a recap to Discord",
+        "setDiscordRoleLossChoice" => "choose what a lost Discord role does",
         _ => "adopt staged content",
     }
 }
