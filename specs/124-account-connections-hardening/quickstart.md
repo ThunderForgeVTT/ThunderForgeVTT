@@ -25,9 +25,11 @@ before it.
 3. **Same answer (R4)**: as player B's assistant in a world shared with A,
    ask `imageGenerationJob` for A's job id and for a random id: identical
    text.
-4. **Administrator and prompts (R3)**: as an administrator, open a
-   generation record without a report: refused; open a report on that
-   picture: the prompt shows and the person is told.
+4. **Administrator and prompts (R3, US5)**: as an administrator, the
+   Image generation panel shows counts only. As a player, report a
+   generated picture from its "Generated" mark. As the administrator, open
+   the record from that report: the prompt shows, and the person who asked
+   for the picture has a notice saying so.
 5. **D&D Beyond (R10)**: A saves a D&D Beyond sign-in; the Game Master
    imports A's private character: the import uses the Game Master's
    sign-in or fails as private; A's is never used.

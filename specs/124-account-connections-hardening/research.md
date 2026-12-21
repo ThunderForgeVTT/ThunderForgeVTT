@@ -54,13 +54,66 @@ out the job.
 requester, assistant and worker; `imageGenerations` lists who asked, where,
 through which assistant and worker.
 
+A second path: the provenance field `generation` on every image type
+(spec 112 US5) answers whoever may edit the image's target, and passes the
+administrator flag into those checks, so an administrator reads any
+picture's record, prompt included, without being in its world.
+
 **Decision (owner, 2026-12-20)**: an administrator sees a generation's
 prompt only while handling a moderation report about that picture; the
-viewing is recorded and the person told. `imageGenerationRecord` requires an
-open moderation case whose subject is that picture; `imageGenerations`
-becomes counts (by world, outcome and day), with no requester, assistant,
-worker or prompt. `connectedLocalAiSuites` (owner, key name, model,
-version, no secret) is within FR-005 and stays.
+viewing is recorded and the person told. `imageGenerations` becomes counts
+(by world, outcome and day), with no requester, assistant, worker or
+prompt. `connectedLocalAiSuites` (owner, key name, model, version, no
+secret) is within FR-005 and stays. Provenance's `generation` checks the
+reader's own rights with the administrator flag off.
+
+**Finding (2026-12-21)**: no report about a picture exists to require.
+`content_moderation_actions` is the spec 015 DMCA log: every row carries
+claimant, statement and signature columns; `ModerationEntityType` (the
+GraphQL enum every case and an account's history parse into) covers world
+actors, items, lore entries, abilities and scenes only;
+`strikes_by_account_pg` judges each case with an `account_id` by its latest
+event; `effective_status` hides an entity by its latest event.
+
+**Decision (owner, 2026-12-21)**: add picture reports in this spec.
+
+**Design**: picture reports get two small tables of their own, `picture_reports` (the case) and
+`picture_report_events` (its log: reported, prompt viewed, closed), rather
+than rows in `content_moderation_actions`, because:
+
+- a report is not a DMCA notice: it has a reporter and a reason, not a
+  claimant, statement or signature, and those columns would be empty
+  strings on every row;
+- adding a picture to `ModerationEntityType` changes the DMCA case views,
+  an account's moderation history and their admin pages, which then show
+  a kind of case they cannot act on (no takedown, no counter-notice);
+- a report naming the requester as `account_id` would sit in the strike
+  ledger's input, one constant away from counting.
+
+What is reused: the case shape (a case id with an append-only event log,
+as `content_moderation_actions` has), and `account_notices` for the
+telling, with one new kind, `prompt_viewed` (subject: report and picture;
+payload: the world's name).
+
+The picture is named by its accepted job's id, exposed on every image type
+as `generatedPictureId` (null for an upload) to whoever sees the image,
+like `generated`. Reporting checks that the reporter can see the image
+through the same read that shows it (actor, lore entry, world or scene
+images), so "cannot see" and "does not exist" answer alike. On the
+assistant surface the argument `pictureId` is its own id kind, whose world
+is the picture's world; it is not a personal id (R4), since reporting
+someone else's picture is the point.
+
+`imageGenerationRecord(reportId)` replaces `imageGenerationRecord(id)`: it
+answers only for an open report, writes the "prompt viewed" event and the
+notice in the same transaction, and returns the record. A copied picture
+(spec 112 FR-019) tells the person who asked for the original, following
+`copied_from`.
+
+**Alternatives**: reuse `content_moderation_actions` with a new entity type
+(rejected above); never show prompts (the owner chose reports); a report
+per reporter (an administrator would open the same picture's record
+several times, each time telling the person).
 
 ### R4 — MCP answers "not yours" differently from "doesn't exist" (FR-003, Medium)
 
@@ -143,7 +196,8 @@ for spec 125, where shared generators make per-person fairness a feature.
 
 ### R12 — No administrator security revoke exists (noted)
 
-**Decision**: none is added (this spec adds no features). FR-005's "recorded
+**Decision**: none is added (the only feature this spec adds is picture
+reports, R3). FR-005's "recorded
 and told" binds any administrator revoke added later; `operator_off` stays
 reserved for it.
 

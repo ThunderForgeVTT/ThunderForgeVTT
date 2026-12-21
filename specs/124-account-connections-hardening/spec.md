@@ -24,6 +24,15 @@ can't call someone else's assistant or image generator."
   sign-in is used only for that person's own imports, never for anyone
   else's, including a Game Master importing that person's character.
 
+### Session 2026-12-21
+
+- Q: An administrator may see a prompt only while handling a moderation
+  report about that picture, but no report about a generated picture
+  exists (moderation cases are DMCA notices about world content). Defer,
+  or never show prompts? → A: Add picture reports in spec 124 (owner,
+  2026-12-21): anyone who can see an accepted generated picture may report
+  it; a report is the only way an administrator reaches its prompt.
+
 ## Context
 
 ### What already exists, and is not respecified here
@@ -42,8 +51,9 @@ connected to their own account:
   imports.
 - **Discord** (spec 123, planned): the person's linked Discord account.
 
-Each was built account-scoped. This spec does not add features: it proves,
-on every path, that one person's connection can never be used, seen,
+Each was built account-scoped. This spec adds one feature, picture reports
+(US5, by the owner's decision of 2026-12-21); otherwise it proves, on every
+path, that one person's connection can never be used, seen,
 changed or exhausted by anyone else, and closes any path where it can. It
 is the foundation spec 125 (sharing a generator with a world) relaxes on
 purpose, and only by the owner's explicit choice.
@@ -163,6 +173,47 @@ identical; both are recorded in the security audit.
 
 ---
 
+### User Story 5 - A picture is reported before its prompt is read (Priority: P2)
+
+Anyone who can see an accepted generated picture (on a character, lore
+entry, world or scene they can see) can report it, from the app or through
+their assistant. Administrators see the open reports. Only from an open
+report can an administrator open that picture's record with its prompt;
+opening it is recorded on the report, and the person who asked for the
+picture is told. Outside a report, administrators see counts only.
+
+**Why this priority**: FR-005's one exception to "administrators never
+see prompts" needs a report to hang on; without one, the exception is
+either unusable or unbounded.
+
+**Independent Test**: an administrator asks for a generation's record with
+no report: refused. A player who sees the picture reports it; the
+administrator sees the report, opens the record from it: the prompt shows,
+the report records the viewing, and the requester has a notice. Someone
+who cannot see the picture reporting it gets the same answer as for a
+random id.
+
+**Acceptance Scenarios**:
+
+1. **Given** an accepted generated picture B can see, **When** B reports it
+   with a reason, **Then** an open report names the picture; a second
+   report while it is open joins the same report.
+2. **Given** a picture B cannot see (or a random id), **When** B reports it,
+   **Then** the answer is the same "no such picture" either way, and
+   nothing is recorded on the picture.
+3. **Given** an open report, **When** an administrator opens its record,
+   **Then** they see the prompt, a "prompt viewed" event naming them is
+   added to the report, and the requester gets an account notice saying
+   their picture's description was read while handling a report.
+4. **Given** no open report on a picture (none, or closed), **When** an
+   administrator asks for its record, **Then** it is refused; the
+   generations list shows counts by world, outcome and day only.
+5. **Given** an administrator who is also a picture's Game Master,
+   **When** they read its provenance as Game Master, **Then** they see what
+   any Game Master sees; being an administrator adds nothing.
+
+---
+
 ### Edge Cases
 
 - A person deletes their account: every connection goes with it; a worker
@@ -212,6 +263,24 @@ identical; both are recorded in the security audit.
   test suite; a new connection kind MUST NOT ship without them.
 - **FR-008**: Any path found that breaks FR-001 to FR-006 MUST be fixed in
   this spec, with a test that failed before the fix.
+- **FR-009**: Anyone who can see an accepted generated picture MUST be able
+  to report it, with a reason, from wherever the app marks it as generated
+  and through their assistant, under the same checks. Reporting a picture
+  they cannot see MUST be answered as for a random id. While a picture has
+  an open report, further reports join it.
+- **FR-010**: An administrator MUST be able to list open picture reports,
+  open a reported picture's record (prompt included) only from its open
+  report, and close the report. Each opening MUST be recorded on the report
+  (who, when) and MUST send the person who asked for the picture an
+  account notice; for a copied picture, the person who asked for the
+  original.
+- **FR-011**: Outside a report, administrators MUST see generations only as
+  counts by world, outcome and day; being an administrator MUST NOT reveal
+  a generation's record on any other path (provenance included).
+- **FR-012** (Constitution VIII): reporting is both an app action and an
+  assistant tool. Handling reports is an administrator's app page and
+  GraphQL only, with no assistant tool, as for every administrator field
+  today (intended exception).
 
 ### Key Entities
 
@@ -219,6 +288,9 @@ identical; both are recorded in the security audit.
   account; its owner, kind, health, and what it may reach.
 - **Connection path**: a way a connection is read, used, changed or
   revoked; the unit of the audit and its tests.
+- **Picture report**: an open or closed report about one accepted
+  generated picture; its events (reported with a reason, prompt viewed,
+  closed), each with who and when.
 
 ## Success Criteria *(mandatory)*
 
@@ -233,6 +305,8 @@ identical; both are recorded in the security audit.
   run of mixed accounts and assistants.
 - **SC-004**: Revoking or deleting ends every use within 1 second on every
   path.
+- **SC-005**: 0 paths show an administrator a prompt without an open report
+  on that picture; 100% of report openings are recorded and told.
 
 ## Assumptions
 
@@ -242,4 +316,10 @@ identical; both are recorded in the security audit.
 - Spec 125's sharing relaxes FR-001 for a generator, only for the worlds
   its owner chose, and is specified there; until then, no sharing exists.
 - Findings that need a design change beyond a fix are raised to the owner
-  rather than decided here.
+  rather than decided here; picture reports (US5) were added by the owner's
+  decision of 2026-12-21.
+- Reporting through an assistant uses the `world:read` scope: it reads a
+  picture the person can see and tells administrators, and changes nothing
+  in the world.
+- Closing a report records only that it was closed. Removing the picture or
+  acting on the account uses the tools that exist.

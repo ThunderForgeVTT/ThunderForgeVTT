@@ -61,7 +61,7 @@ paths when they land); 9 fixes (R1–R9); ~13 missing test families (R13)
 | V. Verify before claiming done | Each fix has a test that failed first (FR-008) | ✓ |
 | VI. Every feature proven by its own slice | Server tests per contract row; `pnpm e2e:connections` slice for the page | ✓ |
 | VII. Telemetry on, anonymous | Refusals counted by kind and path only; no ids, no targets | ✓ |
-| VIII. Assistants and the app do the same things | No new capability; administrator generation view changes in both GraphQL and its page | ✓ |
+| VIII. Assistants and the app do the same things | Reporting a picture: an app action and an assistant tool. Handling reports: administrator page and GraphQL, no assistant tool (FR-012, intended exception, as for every administrator field); the generation view changes in both GraphQL and its page | ✓ |
 
 **Post-design re-check**: unchanged; the one new table holds no target and
 no credential; the notification reuses the existing listener.
